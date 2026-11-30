@@ -79,6 +79,8 @@ class MagicResolver {
     }
   }
 
+  Future<void> warmUp() => _sizes();
+
   static String _quote(String name) => name.replaceAll('"', '');
 
   /// Karte über den Namen. Rückgabe: (Karte, exakt gefunden).

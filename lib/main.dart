@@ -60,6 +60,8 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _cardmarket.onShowTab = () => setState(() => _tab = 2);
+    // Preise und Katalog im Hintergrund vorladen, damit der erste Scan nicht wartet.
+    _lookup.warmUp();
   }
 
   @override

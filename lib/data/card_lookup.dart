@@ -21,7 +21,39 @@ class CardLookup {
   late final MagicResolver magic;
   late final YgoResolver yugioh;
 
+  final Map<String, ScanResult> _cache = {};
+
+  /// Lädt beim App-Start, was der erste Scan sonst erst holen müsste:
+  /// Preisdateien, Katalog und die Set-Listen. Fehler (kein Netz) bleiben
+  /// still, der Scan versucht es dann selbst noch einmal.
+  Future<void> warmUp() async {
+    for (final step in <Future<void> Function()>[
+      () => cardmarket.ensure(Game.magic),
+      magic.warmUp,
+      () => cardmarket.ensure(Game.yugioh),
+      yugioh.warmUp,
+    ]) {
+      try {
+        await step();
+      } catch (_) {}
+    }
+  }
+
+  /// Schlägt eine Karte nach. Dieselbe Karte mit denselben Merkmalen kommt
+  /// beim zweiten Mal ohne Netzabruf aus dem Zwischenspeicher.
   Future<ScanResult> resolve(ScanSnapshot s) async {
+    final key = '${s.signature}|${s.copyrightYear}|${s.langCode}';
+    final hit = _cache[key];
+    if (hit != null) return hit;
+    final result = await _resolve(s);
+    if (result.confidence == Confidence.sicher || result.confidence == Confidence.auswahl) {
+      if (_cache.length > 500) _cache.clear();
+      _cache[key] = result;
+    }
+    return result;
+  }
+
+  Future<ScanResult> _resolve(ScanSnapshot s) async {
     switch (s.game) {
       case Game.magic:
         return magic.resolve(s);

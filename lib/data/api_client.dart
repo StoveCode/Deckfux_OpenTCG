@@ -28,7 +28,7 @@ class ApiClient {
   /// Mindestabstand in Millisekunden. Scryfall erlaubt für die Suche
   /// 2 Abrufe pro Sekunde, YGOPRODeck 20 pro Sekunde.
   static const Map<String, int> _spacing = {
-    'api.scryfall.com': 550,
+    'api.scryfall.com': 510,
     'db.ygoprodeck.com': 120,
   };
 

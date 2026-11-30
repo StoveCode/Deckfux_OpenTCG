@@ -308,6 +308,8 @@ class YgoResolver {
     return hits;
   }
 
+  Future<void> warmUp() => _dates();
+
   Future<Map<String, String?>> _dates() async {
     if (_setDates != null) return _setDates!;
     final cached = _db.meta('ygo_sets');

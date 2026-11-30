@@ -182,7 +182,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void _onImage(CameraImage image) {
     if (_busy || _paused || !mounted) return;
     final now = DateTime.now();
-    if (now.difference(_lastFrame) < const Duration(milliseconds: 120)) return;
+    if (now.difference(_lastFrame) < const Duration(milliseconds: 60)) return;
     _lastFrame = now;
     _busy = true;
     _process(image).catchError((Object _) {}).whenComplete(() => _busy = false);
