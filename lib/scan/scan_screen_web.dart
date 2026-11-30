@@ -138,7 +138,8 @@ class _ScanScreenState extends State<ScanScreen> {
                 builder: (context, _) => OutlinedButton(
                   onPressed: widget.onShowList,
                   child: Text(
-                    'Bibliothek: ${widget.session.count} Karten · ${formatEuro(widget.session.total)}',
+                    'Bibliothek: ${widget.session.count} ${widget.session.count == 1 ? 'Karte' : 'Karten'} · '
+                    '${formatEuro(widget.session.total)}',
                   ),
                 ),
               ),
