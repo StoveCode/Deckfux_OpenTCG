@@ -1,34 +1,25 @@
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:sqlite3/sqlite3.dart';
+import 'package:sqlite3/common.dart';
 
-/// Lokale Datenbank auf dem Gerät. Jeder Isolate öffnet seine eigene
-/// Verbindung über den Pfad; Verbindungen werden nie weitergereicht.
+import '../platform/device.dart' as device;
+
+/// Lokale Datenbank auf dem Gerät, im Browser im Speicher des Browsers.
+/// Jeder Isolate öffnet seine eigene Verbindung über den Pfad; Verbindungen
+/// werden nie weitergereicht.
 class AppDb {
   AppDb._(this.path, this.db);
 
   final String path;
-  final Database db;
+  final CommonDatabase db;
 
   static Future<AppDb> open() async {
-    final dir = await getApplicationSupportDirectory();
-    final path = p.join(dir.path, 'tcg_collector.sqlite');
-    return AppDb._(path, openAt(path));
+    final (path, db) = await device.openAppDatabase(schema);
+    return AppDb._(path, db);
   }
 
   /// Öffnet die Datenbank an einem festen Ort, etwa für Tests.
-  factory AppDb.at(String path) => AppDb._(path, openAt(path));
+  factory AppDb.at(String path) => AppDb._(path, device.openDatabaseAt(path, schema));
 
-  static Database openAt(String path) {
-    final db = sqlite3.open(path);
-    db.execute('PRAGMA journal_mode=WAL');
-    db.execute('PRAGMA busy_timeout=10000');
-    db.execute('PRAGMA synchronous=NORMAL');
-    db.execute(_schema);
-    return db;
-  }
-
-  static const String _schema = '''
+  static const String schema = '''
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS products (
   id_product INTEGER PRIMARY KEY, game INTEGER NOT NULL, name TEXT NOT NULL, name_norm TEXT NOT NULL,

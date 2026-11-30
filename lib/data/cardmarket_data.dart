@@ -1,19 +1,15 @@
-import 'dart:io';
-import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as p;
-import 'package:sqlite3/sqlite3.dart';
 
-import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 import 'api_client.dart';
+import '../platform/device.dart' as device;
 import 'app_db.dart';
-import 'json_object_stream.dart';
-import 'models.dart';
+import 'importers.dart';
 
-enum CmFile { prices, singles, sealed }
+export 'importers.dart' show CmFile;
+import 'models.dart';
 
 /// Die öffentlichen Cardmarket-Dateien: Preise (täglich) und Katalog.
 /// Sie werden ohne Login geladen, in die lokale Datenbank eingelesen und
@@ -27,14 +23,12 @@ class CardmarketData {
   /// Fortschrittstext für die Oberfläche, null wenn nichts läuft.
   final ValueNotifier<String?> status = ValueNotifier<String?>(null);
 
-  static const _host = 'https://downloads.s3.cardmarket.com/productCatalog';
-
   static Uri url(CmFile file, Game game) {
     final g = game.cardmarketId;
-    return Uri.parse(switch (file) {
-      CmFile.prices => '$_host/priceGuide/price_guide_$g.json',
-      CmFile.singles => '$_host/productList/products_singles_$g.json',
-      CmFile.sealed => '$_host/productList/products_nonsingles_$g.json',
+    return device.cardmarketFileUrl(switch (file) {
+      CmFile.prices => 'priceGuide/price_guide_$g.json',
+      CmFile.singles => 'productList/products_singles_$g.json',
+      CmFile.sealed => 'productList/products_nonsingles_$g.json',
     });
   }
 
@@ -103,32 +97,25 @@ class CardmarketData {
       await res.stream.drain<void>();
       throw ApiException(res.statusCode, 'Cardmarket $label');
     }
-    final tmp = File(p.join(p.dirname(_db.path), '$key.json.tmp'));
-    final sink = tmp.openWrite();
     final total = res.contentLength ?? 0;
-    var got = 0, shown = -1;
-    String? created;
-    try {
-      try {
-        // Bricht ab, wenn 30 Sekunden lang nichts mehr ankommt.
-        await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
-          sink.add(chunk);
-          got += chunk.length;
-          final pct = total > 0 ? (got * 100 ~/ total) : 0;
-          if (pct ~/ 5 != shown) {
-            shown = pct ~/ 5;
-            status.value = 'Lade $label ${game.label} … $pct %';
-          }
+    var shown = -1;
+    // Bricht ab, wenn 30 Sekunden lang nichts mehr ankommt.
+    final created = await device.importCardmarket(
+      _db.path,
+      _db.db,
+      AppDb.schema,
+      res.stream.timeout(const Duration(seconds: 30)),
+      total,
+      file,
+      game.cardmarketId,
+      (got) {
+        final pct = total > 0 ? (got * 100 ~/ total) : 0;
+        if (pct ~/ 5 != shown) {
+          shown = pct ~/ 5;
+          status.value = pct >= 100 ? 'Lese $label ${game.label} ein …' : 'Lade $label ${game.label} … $pct %';
         }
-      } finally {
-        await sink.close();
-      }
-      if (total > 0 && got != total) throw ApiException(0, 'Cardmarket $label unvollständig');
-      status.value = 'Lese $label ${game.label} ein …';
-      created = await _importInBackground(_db.path, tmp.path, file, game.cardmarketId);
-    } finally {
-      if (await tmp.exists()) await tmp.delete();
-    }
+      },
+    );
     _db.setMeta('${key}_created', created ?? DateTime.now().toIso8601String());
     _db.setMeta('${key}_etag', res.headers['etag']);
     if (file != CmFile.prices) {
@@ -136,11 +123,6 @@ class CardmarketData {
       _db.db.execute('DELETE FROM ygo_set_map');
     }
   }
-
-  /// Eigene Funktion, damit der Hintergrund-Isolate nur diese vier Werte
-  /// mitbekommt und keine Objekte der Oberfläche.
-  static Future<String?> _importInBackground(String dbPath, String filePath, CmFile file, int game) =>
-      Isolate.run(() => importCardmarketFile(dbPath, filePath, file, game));
 
   PriceInfo? price(Game game, int idProduct) {
     final rows = _db.db.select(
@@ -162,59 +144,5 @@ class CardmarketData {
       lowFoil: foil ? d('low_foil') : null,
       asOf: createdAt(CmFile.prices, game),
     );
-  }
-}
-
-/// Liest eine Cardmarket-Datei in die Datenbank ein. Läuft in einem eigenen
-/// Isolate, damit die Oberfläche flüssig bleibt. Gibt `createdAt` zurück.
-Future<String?> importCardmarketFile(String dbPath, String filePath, CmFile file, int game) async {
-  final db = AppDb.openAt(dbPath);
-  try {
-    final table = switch (file) {
-      CmFile.prices => 'prices',
-      CmFile.singles => 'products',
-      CmFile.sealed => 'sealed',
-    };
-    final PreparedStatement stmt = switch (file) {
-      CmFile.prices => db.prepare('INSERT OR REPLACE INTO prices VALUES (?,?,?,?,?,?,?,?,?,?,?)'),
-      CmFile.singles => db.prepare('INSERT OR REPLACE INTO products VALUES (?,?,?,?,?,?,?)'),
-      CmFile.sealed => db.prepare('INSERT OR REPLACE INTO sealed VALUES (?,?,?,?)'),
-    };
-    final norm = game == 3 ? normYgoName : normName;
-    // Jedes Preisfeld kann fehlen, auch ganze Gruppen (zum Beispiel alle Foil-Felder).
-    double? n(Map<String, dynamic> o, String k) => (o[k] as num?)?.toDouble();
-    final stream = JsonObjectStream(onObject: (o) {
-      final id = o['idProduct'];
-      if (id is! int) return;
-      switch (file) {
-        case CmFile.prices:
-          stmt.execute([
-            id, game, n(o, 'avg'), n(o, 'low'), n(o, 'trend'), n(o, 'avg1'), n(o, 'avg7'), n(o, 'avg30'),
-            n(o, 'avg-foil'), n(o, 'low-foil'), n(o, 'trend-foil'),
-          ]);
-        case CmFile.singles:
-          final name = (o['name'] ?? '').toString();
-          stmt.execute([id, game, name, norm(name), o['idMetacard'], o['idExpansion'], o['dateAdded']]);
-        case CmFile.sealed:
-          stmt.execute([id, game, o['idExpansion'], (o['name'] ?? '').toString()]);
-      }
-    });
-    db.execute('BEGIN IMMEDIATE');
-    try {
-      db.execute('DELETE FROM $table WHERE game = ?', [game]);
-      await for (final chunk in File(filePath).openRead()) {
-        stream.add(chunk);
-      }
-      if (stream.count == 0) throw const FormatException('Datei ohne Einträge');
-      db.execute('COMMIT');
-    } catch (_) {
-      db.execute('ROLLBACK');
-      rethrow;
-    } finally {
-      stmt.close();
-    }
-    return stream.headerValue('createdAt');
-  } finally {
-    db.close();
   }
 }
