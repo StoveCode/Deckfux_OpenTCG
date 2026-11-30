@@ -141,6 +141,7 @@ void main() {
             'preis': result.best?.price?.value,
             'abrufe': result.requests,
             'text': result.summary,
+            'anzeige': '${result.best?.printedName} / ${result.best?.name} / ${result.best?.language}',
             'schritte': result.steps,
             'bildvergleich': bild,
           })}');

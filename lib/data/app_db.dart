@@ -25,6 +25,12 @@ class AppDb {
     db.execute('PRAGMA busy_timeout=10000');
     db.execute('PRAGMA synchronous=NORMAL');
     db.execute(_schema);
+    try {
+      // Später hinzugekommen: der gedruckte (deutsche) Name zu einem Suchnamen.
+      db.execute('ALTER TABLE mtg_names ADD COLUMN printed TEXT');
+    } catch (_) {
+      // Die Spalte gibt es schon.
+    }
     return db;
   }
 

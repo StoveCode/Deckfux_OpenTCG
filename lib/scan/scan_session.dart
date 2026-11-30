@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../core/text_norm.dart';
 import '../data/app_db.dart';
 import '../data/cardmarket_data.dart';
+import '../data/local_names.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 
@@ -66,6 +67,7 @@ class SessionEntry {
 class ScanSession extends ChangeNotifier {
   ScanSession([this._db, this._cm]) {
     _load();
+    _repairNames();
   }
 
   final AppDb? _db;
@@ -122,7 +124,25 @@ class ScanSession extends ChangeNotifier {
   /// Nach neuen Preisen: Werte neu einlesen.
   void reload() {
     _load();
+    _repairNames();
     notifyListeners();
+  }
+
+  /// Ersetzt Namen, die früher aus dem gelesenen Text der Kamera kamen, durch
+  /// den Namen aus den Daten. Kennen die Daten keinen deutschen Namen, bleibt
+  /// der englische.
+  void _repairNames() {
+    final db = _db;
+    if (db == null) return;
+    final names = LocalNames(db);
+    for (final e in _entries) {
+      if (e.card.printedName == null) continue;
+      final fromData = names.german(e.card.game, e.card.name);
+      if (fromData == e.card.printedName) continue;
+      e.card = e.card.withPrintedName(fromData);
+      e.alternatives = [for (final a in e.alternatives) a.withPrintedName(fromData)];
+      _save(e);
+    }
   }
 
   void _save(SessionEntry e) {
@@ -195,7 +215,7 @@ class ScanSession extends ChangeNotifier {
     String? language,
   }) {
     if (card.price == null) card = _priced(card);
-    final lang = language ?? (card.printedName != null ? 'DE' : 'EN');
+    final lang = language ?? card.language ?? (card.printedName != null ? 'DE' : 'EN');
     for (final e in _entries) {
       if (_sameCard(e.card, card) && e.condition == 'NM' && e.language == lang && !e.foil) {
         e.quantity += quantity;

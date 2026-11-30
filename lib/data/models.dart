@@ -44,6 +44,7 @@ class CardCandidate {
     this.imageUrl,
     this.releasedAt,
     this.note,
+    this.language,
   });
 
   final Game game;
@@ -67,6 +68,9 @@ class CardCandidate {
   final String? releasedAt;
   final String? note;
 
+  /// Sprache der gescannten Karte (DE oder EN), falls erkannt.
+  final String? language;
+
   /// Für die Bibliothek und die Sicherungsdatei. Preise werden nicht
   /// gespeichert, sie kommen täglich neu aus der Preisdatei.
   Map<String, dynamic> toJson() => {
@@ -80,6 +84,7 @@ class CardCandidate {
         if (cardmarketId != null) 'cardmarketId': cardmarketId,
         if (imageUrl != null) 'imageUrl': imageUrl,
         if (releasedAt != null) 'releasedAt': releasedAt,
+        if (language != null) 'language': language,
       };
 
   factory CardCandidate.fromJson(Map<String, dynamic> j, {PriceInfo? price}) => CardCandidate(
@@ -93,6 +98,7 @@ class CardCandidate {
         cardmarketId: j['cardmarketId'] as int?,
         imageUrl: j['imageUrl'] as String?,
         releasedAt: j['releasedAt'] as String?,
+        language: j['language'] as String?,
         price: price,
       );
 
@@ -109,6 +115,25 @@ class CardCandidate {
         imageUrl: imageUrl,
         releasedAt: releasedAt,
         note: note ?? this.note,
+        language: language,
+      );
+
+  /// Dieselbe Karte mit dem Namen aus den Daten. [printed] darf null sein:
+  /// Dann wird nur der englische Name gezeigt.
+  CardCandidate withPrintedName(String? printed) => CardCandidate(
+        game: game,
+        name: name,
+        printedName: printed,
+        setName: setName,
+        setCode: setCode,
+        collectorNumber: collectorNumber,
+        variant: variant,
+        cardmarketId: cardmarketId,
+        price: price,
+        imageUrl: imageUrl,
+        releasedAt: releasedAt,
+        note: note,
+        language: language,
       );
 }
 

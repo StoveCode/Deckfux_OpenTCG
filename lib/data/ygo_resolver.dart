@@ -155,6 +155,44 @@ class YgoResolver {
     return result;
   }
 
+  final Set<int> _noGermanName = {};
+
+  /// Deutscher Name einer Karte aus den Daten. Fehlt er dort (neue Karten),
+  /// wird er einmal bei Yugipedia über den Kartencode erfragt und gemerkt.
+  Future<String?> _germanName(int id) async {
+    final rows = _db.db.select('SELECT name FROM ygo_names WHERE id = ? LIMIT 1', [id]);
+    if (rows.isNotEmpty) return rows.first['name'] as String?;
+    if (_noGermanName.contains(id)) return null;
+    try {
+      final res = await _api.getJson(
+        Uri.parse('https://yugipedia.com/api.php').replace(queryParameters: {
+          'action': 'ask',
+          'format': 'json',
+          'query': '[[Password::${id.toString().padLeft(8, '0')}]]|?German name|limit=3',
+        }),
+        nullOn400: true,
+      );
+      final results = res is Map ? (res['query'] is Map ? (res['query'] as Map)['results'] : null) : null;
+      if (results is Map) {
+        for (final entry in results.values) {
+          final names = entry is Map ? ((entry['printouts'] as Map?)?['German name'] as List?) : null;
+          final name = names == null || names.isEmpty ? null : names.first.toString();
+          if (name == null || name.isEmpty) continue;
+          _db.db.execute(
+            "INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'yugipedia')",
+            [normYgoName(name), id, name],
+          );
+          return name;
+        }
+      }
+    } catch (_) {
+      // Ohne Netz bleibt es beim englischen Namen.
+      return null;
+    }
+    _noGermanName.add(id);
+    return null;
+  }
+
   List<(String, int)>? _nameIndex;
   String? _nameIndexStamp;
 
@@ -312,7 +350,13 @@ class YgoResolver {
     ScanResult Function(Confidence, List<CardCandidate>, String) done,
   ) async {
     final name = card['name'] as String;
-    final printed = ocrName != null && nameSimilarity(ocrName, name) < 0.8 ? ocrName : null;
+    // Deutsche Karte? Dann kommt der deutsche Name aus den Daten, nie aus
+    // dem gelesenen Text.
+    final german = code != null
+        ? code.lang.toUpperCase().startsWith('D') || code.lang.toUpperCase() == 'G'
+        : ocrName != null && nameSimilarity(ocrName, name) < 0.8;
+    final printed = german ? await _germanName(card['id'] as int) : null;
+    final language = german ? 'DE' : 'EN';
     final sets = ((card['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>();
     final image = ((card['card_images'] as List?)?.firstOrNull as Map?)?['image_url_small'] as String?;
     final metas = _db.db
@@ -389,6 +433,7 @@ class YgoResolver {
           game: Game.yugioh,
           name: name,
           printedName: printed,
+          language: language,
           setName: setName,
           setCode: setCode,
           variant: rarities.join(' / '),
@@ -411,6 +456,7 @@ class YgoResolver {
           game: Game.yugioh,
           name: name,
           printedName: printed,
+          language: language,
           setName: setName,
           setCode: setCode,
           variant: priced.length == 1

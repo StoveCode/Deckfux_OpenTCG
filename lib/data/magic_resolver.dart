@@ -6,6 +6,7 @@ import '../scan/scan_aggregator.dart';
 import 'api_client.dart';
 import 'app_db.dart';
 import 'cardmarket_data.dart';
+import 'local_names.dart';
 import 'models.dart';
 
 /// Findet zu den gelesenen Merkmalen einer Magic-Karte den Druck bei
@@ -108,15 +109,35 @@ class MagicResolver {
     );
     if (rows.length == 1) return {'oracle_id': rows.first['oracle_id'], 'name': rows.first['name']};
     if (rows.length > 1) return null;
-    final alias = _db.db.select('SELECT oracle_id, name FROM mtg_names WHERE name_norm = ?', [norm]);
-    return alias.isEmpty ? null : {'oracle_id': alias.first['oracle_id'], 'name': alias.first['name']};
+    final alias = _db.db.select('SELECT oracle_id, name, printed FROM mtg_names WHERE name_norm = ?', [norm]);
+    if (alias.isEmpty) return null;
+    final printed = alias.first['printed'] as String?;
+    final english = alias.first['name'] as String;
+    return {
+      'oracle_id': alias.first['oracle_id'],
+      'name': english,
+      if (printed != null) 'lang': 'de',
+      'printed_name': ?printed,
+      // Früher gemerkte fremdsprachige Namen tragen noch keinen gedruckten
+      // Namen: Der wird beim nächsten Scan einmal online nachgeholt.
+      if (printed == null && !english.split(' // ').any((f) => normName(f) == norm)) '_ohneNamen': true,
+    };
+  }
+
+  /// Gedruckter Name eines nicht englischen Drucks, so wie Scryfall ihn führt.
+  static String? _printedName(Map<String, dynamic> card) {
+    if (card['lang'] == null || card['lang'] == 'en') return null;
+    if (card['printed_name'] is String) return card['printed_name'] as String;
+    final faces = (card['card_faces'] as List?)?.cast<Map<String, dynamic>>();
+    final first = faces?.firstOrNull?['printed_name'];
+    return first is String ? first : null;
   }
 
   void _remember(String scanned, Map<String, dynamic> card) {
     final oracle = card['oracle_id'];
     if (oracle == null) return;
-    _db.db.execute('INSERT OR REPLACE INTO mtg_names (name_norm, oracle_id, name) VALUES (?,?,?)',
-        [normName(scanned), oracle, card['name']]);
+    _db.db.execute('INSERT OR REPLACE INTO mtg_names (name_norm, oracle_id, name, printed) VALUES (?,?,?,?)',
+        [normName(scanned), oracle, card['name'], _printedName(card)]);
   }
 
   /// Alle gedruckten englischen Drucke einer Karte aus den lokalen Daten.
@@ -134,7 +155,23 @@ class MagicResolver {
   Future<(Map<String, dynamic>, bool)?> _cardByName(String name, String? number, List<String> steps) async {
     if (_local) {
       final local = _localCard(name);
+      if (local != null && local['_ohneNamen'] != true) {
+        steps.add('Name lokal gefunden: ${local['name']}');
+        return (local, true);
+      }
       if (local != null) {
+        // Karte bekannt, der gedruckte Name fehlt noch: einmal online holen.
+        try {
+          final hits = await _searchAll('!"${_quote(name)}" lang:any', unique: 'cards', maxPages: 1);
+          final same = hits.where((h) => h['oracle_id'] == local['oracle_id']).toList();
+          if (same.isNotEmpty) {
+            _remember(name, same.first);
+            steps.add('Name lokal gefunden, gedruckten Namen ergänzt: ${same.first['name']}');
+            return (same.first, true);
+          }
+        } catch (_) {
+          // Ohne Netz bleibt es beim englischen Namen.
+        }
         steps.add('Name lokal gefunden: ${local['name']}');
         return (local, true);
       }
@@ -242,7 +279,13 @@ class MagicResolver {
       if (card != null) {
         steps.add('Über Set ${s.setCode} und Nummer ${collector.number} gefunden');
         final english = ocrName != null && _names(card).any((n) => nameSimilarity(ocrName, n) >= 0.8);
-        final cand = _candidate(card, printed: english ? null : ocrName);
+        // Der Name kommt aus den Daten, nie aus dem gelesenen Text.
+        final german = !english || (s.langCode ?? '').toUpperCase() == 'DE';
+        final cand = _candidate(
+          card,
+          printed: german ? LocalNames(_db).german(Game.magic, card['name'] as String) : null,
+          language: german ? 'DE' : 'EN',
+        );
         // Bei deutschem Titel lässt sich der Name hier nicht gegenprüfen.
         final lang = (s.langCode ?? 'EN').toUpperCase();
         if (english) {
@@ -329,7 +372,9 @@ class MagicResolver {
   ) async {
     final oracle = card['oracle_id'] ?? (card['card_faces'] as List?)?.first['oracle_id'];
     final english = card['name'] as String;
-    final printed = ocrName != null && nameSimilarity(ocrName, english) < 0.8 ? ocrName : null;
+    // Der angezeigte Name kommt aus den Daten, nie aus dem gelesenen Text.
+    final printed = _printedName(card);
+    final language = printed != null || (ocrName != null && nameSimilarity(ocrName, english) < 0.8) ? 'DE' : 'EN';
     final base = 'oracleid:$oracle lang:en game:paper';
 
     var numberMatched = false;
@@ -386,7 +431,7 @@ class MagicResolver {
       steps.add('${prints.length} nach Jahr $year');
     }
 
-    final cands = [for (final p in prints.take(40)) _candidate(p, printed: printed)];
+    final cands = [for (final p in prints.take(40)) _candidate(p, printed: printed, language: language)];
     if (cands.isEmpty) {
       return done(Confidence.nichtGefunden, const [], 'Zu „$english“ gibt es keinen gedruckten englischen Druck.');
     }
@@ -396,7 +441,7 @@ class MagicResolver {
       if (twins.isNotEmpty) {
         return done(
           Confidence.auswahl,
-          [...cands, for (final t in twins) _candidate(t, printed: printed)],
+          [...cands, for (final t in twins) _candidate(t, printed: printed, language: language)],
           'Diese Karte gibt es auch als Nachdruck mit gleicher Nummer (The List, Mystery Booster). Bitte wählen.',
         );
       }
@@ -447,7 +492,7 @@ class MagicResolver {
   static String? _imageUrl(String? id) =>
       id == null || id.length < 2 ? null : 'https://cards.scryfall.io/small/front/${id[0]}/${id[1]}/$id.jpg';
 
-  CardCandidate _candidate(Map<String, dynamic> p, {String? printed}) {
+  CardCandidate _candidate(Map<String, dynamic> p, {String? printed, String? language}) {
     final id = p['cardmarket_id'] as int?;
     var price = id == null ? null : _cm.price(Game.magic, id);
     if (id != null && price?.value == null) {
@@ -461,6 +506,7 @@ class MagicResolver {
       game: Game.magic,
       name: p['name'] as String,
       printedName: printed,
+      language: language,
       setName: p['set_name'] as String? ?? '',
       setCode: (p['set'] as String?)?.toUpperCase(),
       collectorNumber: p['collector_number'] as String?,
