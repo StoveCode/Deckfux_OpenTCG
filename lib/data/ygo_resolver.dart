@@ -126,11 +126,13 @@ class YgoResolver {
         steps.add('Druckcode ${code.english}: ${card?['name']}');
       }
     }
+    var similarName = false;
     if (card == null) {
       for (final n in s.names.take(2)) {
-        card = await _byName(n.value);
-        if (card != null) {
-          steps.add('Über den Titel gefunden: ${card['name']}');
+        final hit = await _byName(n.value, steps);
+        if (hit != null) {
+          card = hit.$1;
+          similarName = !hit.$2;
           break;
         }
       }
@@ -139,22 +141,125 @@ class YgoResolver {
       return done(Confidence.nichtGefunden, const [], 'Weder Kartencode noch Druckcode führen zu einer Karte.');
     }
     final result = await _forCard(card, code, s.bestName, viaPasscode && code != null, steps, done);
-    if (guessedCode && result.candidates.isNotEmpty) {
-      // Nur ein gedeuteter Druckcode trägt diesen Treffer: immer nachfragen.
+    if ((guessedCode || similarName) && result.candidates.isNotEmpty) {
+      // Nur ein gedeuteter Druckcode oder ein ähnlicher Titel trägt diesen
+      // Treffer: immer nachfragen.
       return done(
         Confidence.unsicher,
         result.candidates,
-        'Der Druckcode war nicht sauber lesbar. Ist das die Karte?',
+        guessedCode
+            ? 'Der Druckcode war nicht sauber lesbar. Ist das die Karte?'
+            : 'Der Titel wurde nur ähnlich gelesen. Ist das die Karte?',
       );
     }
     return result;
   }
 
-  Future<Map<String, dynamic>?> _byName(String name) async {
-    if (_local) {
-      final rows = _db.db.select('SELECT json FROM ygo_cards WHERE name_norm = ? LIMIT 2', [normYgoName(name)]);
-      if (rows.length == 1) return jsonDecode(rows.first['json'] as String) as Map<String, dynamic>;
+  List<(String, int)>? _nameIndex;
+  String? _nameIndexStamp;
+
+  /// Alle bekannten Namen, englisch und deutsch, für die unscharfe Suche.
+  List<(String, int)> _names() {
+    final stamp = '${_db.meta('cards_yugioh_at')}|${_db.meta('cards_yugioh_de_n')}|'
+        '${_db.db.select('SELECT COUNT(*) AS n FROM ygo_names').first['n']}';
+    if (_nameIndex != null && _nameIndexStamp == stamp) return _nameIndex!;
+    _nameIndexStamp = stamp;
+    return _nameIndex = [
+      for (final r in _db.db.select('SELECT name_norm, id FROM ygo_cards UNION ALL SELECT name_norm, id FROM ygo_names'))
+        (r['name_norm'] as String, r['id'] as int),
+    ];
+  }
+
+  /// Karte über den Namen aus den lokalen Daten. Rückgabe: (Karte, exakt).
+  /// Englische und deutsche Namen zählen gleich. Mit ein bis drei Lesefehlern
+  /// wird ein Name noch gefunden, wenn er dann eindeutig ist.
+  (Map<String, dynamic>, bool)? _localByName(String name) {
+    final norm = normYgoName(name);
+    if (norm.length < 3) return null;
+    final exact = {
+      for (final r in _db.db.select(
+        'SELECT id FROM ygo_cards WHERE name_norm = ? UNION SELECT id FROM ygo_names WHERE name_norm = ?',
+        [norm, norm],
+      ))
+        r['id'] as int,
+    };
+    if (exact.length == 1) {
+      final card = _localById(exact.first);
+      if (card != null) return (card, true);
     }
+    if (exact.length > 1 || norm.length < 6) return null;
+    final limit = norm.length <= 12 ? 1 : (norm.length <= 24 ? 2 : 3);
+    var best = limit + 1;
+    final ids = <int>{};
+    for (final (candidate, id) in _names()) {
+      if ((candidate.length - norm.length).abs() > limit) continue;
+      final d = editDistance(norm, candidate, max: limit);
+      if (d < best) {
+        best = d;
+        ids
+          ..clear()
+          ..add(id);
+      } else if (d == best && d <= limit) {
+        ids.add(id);
+      }
+    }
+    if (best > limit || ids.length != 1) return null;
+    final card = _localById(ids.first);
+    return card == null ? null : (card, false);
+  }
+
+  /// Deutscher Name bei Yugipedia. YGOPRODeck führt für neue Karten oft noch
+  /// keinen deutschen Namen. Yugipedia findet Namen nur in genauer
+  /// Schreibweise, deshalb werden übliche Schreibweisen probiert. Ein Treffer
+  /// wird gemerkt und kommt beim nächsten Mal aus den lokalen Daten.
+  Future<Map<String, dynamic>?> _yugipedia(String name, List<String> steps) async {
+    for (final variant in germanTitleVariants(name).take(3)) {
+      if (variant.contains('[') || variant.contains(']') || variant.contains('|')) continue;
+      final dynamic res;
+      try {
+        res = await _api.getJson(
+          Uri.parse('https://yugipedia.com/api.php').replace(queryParameters: {
+            'action': 'ask',
+            'format': 'json',
+            'query': '[[German name::$variant]]|?Password|limit=5',
+          }),
+          nullOn400: true,
+        );
+      } catch (_) {
+        return null;
+      }
+      final results = res is Map ? (res['query'] is Map ? (res['query'] as Map)['results'] : null) : null;
+      if (results is! Map) continue;
+      for (final entry in results.values) {
+        final passwords = entry is Map ? ((entry['printouts'] as Map?)?['Password'] as List?) : null;
+        final id = passwords == null || passwords.isEmpty ? null : int.tryParse(passwords.first.toString());
+        if (id == null) continue;
+        final card = (_local ? _localById(id) : null) ?? await _card({'id': '$id'});
+        if (card == null) continue;
+        steps.add('Deutscher Name bei Yugipedia gefunden: ${card['name']}');
+        _db.db.execute(
+          "INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'yugipedia')",
+          [normYgoName(variant), card['id'], variant],
+        );
+        return card;
+      }
+    }
+    return null;
+  }
+
+  /// Karte über den Titel, deutsch oder englisch. Rückgabe: (Karte, exakt).
+  Future<(Map<String, dynamic>, bool)?> _byName(String name, List<String> steps) async {
+    if (_local) {
+      final local = _localByName(name);
+      if (local != null) {
+        steps.add(local.$2
+            ? 'Titel lokal gefunden: ${local.$1['name']}'
+            : 'Titel lokal ähnlich gefunden: ${local.$1['name']}');
+        return local;
+      }
+    }
+    final wiki = await _yugipedia(name, steps);
+    if (wiki != null) return (wiki, true);
     for (final q in [
       {'fname': name, 'language': 'de'},
       {'fname': name},
@@ -170,11 +275,12 @@ class YgoResolver {
         }
       }
       if (best != null && bestSim >= 0.8) {
+        steps.add('Titel online gefunden: ${best['name']}');
         if (q.containsKey('language')) {
           // Für die Zuordnung zählt der englische Name.
-          return await _card({'id': best['id'].toString()}) ?? best;
+          return (await _card({'id': best['id'].toString()}) ?? best, bestSim > 0.99);
         }
-        return best;
+        return (best, bestSim > 0.99);
       }
     }
     return null;
@@ -192,9 +298,9 @@ class YgoResolver {
           requests: _api.requests - before,
         );
     await _cm.ensure(Game.yugioh);
-    final card = await _byName(name);
-    if (card == null) return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
-    return _forCard(card, null, name, false, steps, done);
+    final hit = await _byName(name, steps);
+    if (hit == null) return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
+    return _forCard(hit.$1, null, name, false, steps, done);
   }
 
   Future<ScanResult> _forCard(
@@ -459,15 +565,27 @@ class YgoResolver {
       return (cached.first['id_expansion'] as int?, cached.first['ok'] == 1);
     }
     final names = await _setCardNames(setName);
+    // Erweiterungen aller Karten des Sets in wenigen Abfragen holen, statt
+    // einer Abfrage je Karte: Ein Set hat oft über hundert Karten.
+    final norms = [for (final n in names) normYgoName(n)];
+    final expansionsOf = <String, Set<int>>{};
+    final distinct = norms.toSet().toList();
+    for (var i = 0; i < distinct.length; i += 300) {
+      final part = distinct.sublist(i, i + 300 > distinct.length ? distinct.length : i + 300);
+      final rows = _db.db.select(
+        'SELECT DISTINCT name_norm, id_expansion FROM products WHERE game = 3 AND id_expansion IS NOT NULL '
+        'AND name_norm IN (${List.filled(part.length, '?').join(',')})',
+        part,
+      );
+      for (final r in rows) {
+        expansionsOf.putIfAbsent(r['name_norm'] as String, () => <int>{}).add(r['id_expansion'] as int);
+      }
+    }
     final count = <int, int>{};
     var known = 0;
-    for (final n in names) {
-      final exps = _db.db
-          .select('SELECT DISTINCT id_expansion FROM products WHERE game = 3 AND name_norm = ?', [normYgoName(n)])
-          .map((r) => r['id_expansion'] as int?)
-          .whereType<int>()
-          .toList();
-      if (exps.isEmpty) continue;
+    for (final norm in norms) {
+      final exps = expansionsOf[norm];
+      if (exps == null || exps.isEmpty) continue;
       known++;
       for (final e in exps) {
         count[e] = (count[e] ?? 0) + 1;

@@ -67,7 +67,8 @@ class CardData extends ChangeNotifier {
         if (g == Game.magic) {
           _db.db.execute('DELETE FROM mtg_prints');
         } else {
-          _db.db.execute('DELETE FROM ygo_cards; DELETE FROM ygo_ids; DELETE FROM ygo_prints;');
+          _db.db.execute('DELETE FROM ygo_cards; DELETE FROM ygo_ids; DELETE FROM ygo_prints; DELETE FROM ygo_names;');
+          _db.db.execute('DELETE FROM meta WHERE key = ?', ['cards_yugioh_de_n']);
         }
         _db.setMeta('cards_${g.name}_at', null);
         _db.db.execute('DELETE FROM meta WHERE key = ?', ['cards_${g.name}_at']);
@@ -75,6 +76,13 @@ class CardData extends ChangeNotifier {
 
   /// Holt Neues, höchstens einmal am Tag je Spiel. Fehler bleiben still.
   Future<void> refreshIfDue() => _exclusive(() async {
+        // Wer die Yu-Gi-Oh-Karten schon vor den deutschen Namen geladen hat,
+        // bekommt sie beim nächsten Start nachgereicht.
+        if (loaded(Game.yugioh) && germanYgoNames == null) {
+          try {
+            await _downloadYgoGerman();
+          } catch (_) {}
+        }
         for (final g in Game.values) {
           if (!loaded(g)) continue;
           final last = DateTime.tryParse(_db.meta('cards_${g.name}_checked') ?? '');
@@ -230,7 +238,36 @@ class CardData extends ChangeNotifier {
     _db.setMeta('cards_yugioh_checked', DateTime.now().toIso8601String());
     // Die Kartenlisten der Sets kommen jetzt aus den lokalen Daten.
     _db.db.execute('DELETE FROM ygo_set_names; DELETE FROM ygo_set_map;');
+    try {
+      await _downloadYgoGerman();
+    } catch (_) {
+      // Die deutschen Namen sind eine Zugabe: Beim nächsten Start noch einmal.
+    }
   }
+
+  /// Deutsche Kartennamen von YGOPRODeck (rund 11.800 Karten, 3 MB). Neue
+  /// Karten fehlen dort oft noch; die sucht der Scan bei Bedarf einzeln.
+  Future<void> _downloadYgoGerman() async {
+    final file = await _fetch(
+      Uri.parse('https://db.ygoprodeck.com/api/v7/cardinfo.php?language=de'),
+      'ygo_de.json',
+      'deutsche Yu-Gi-Oh-Namen',
+    );
+    _say('Lese deutsche Yu-Gi-Oh-Namen ein …');
+    final int names;
+    try {
+      names = await _importYgoGerman(_db.path, file.path);
+    } finally {
+      if (await file.exists()) await file.delete();
+    }
+    _db.setMeta('cards_yugioh_de_n', '$names');
+  }
+
+  static Future<int> _importYgoGerman(String dbPath, String filePath) =>
+      Isolate.run(() => importYgoGermanFile(dbPath, filePath));
+
+  /// Zahl der Yu-Gi-Oh-Karten mit deutschem Namen, null wenn nicht geladen.
+  int? get germanYgoNames => int.tryParse(_db.meta('cards_yugioh_de_n') ?? '');
 
   static Future<int> _importYgo(String dbPath, String filePath) =>
       Isolate.run(() => importYgoFile(dbPath, filePath));
@@ -353,6 +390,40 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
     card.close();
     ids.close();
     prints.close();
+    db.close();
+  }
+  return n;
+}
+
+/// Liest die deutschen Namen aus dem deutschen Abzug von YGOPRODeck:
+/// `{"data":[{"id":..,"name":"deutsch","name_en":"englisch"}]}`.
+Future<int> importYgoGermanFile(String dbPath, String filePath) async {
+  final db = AppDb.openAt(dbPath);
+  final stmt = db.prepare("INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'ygoprodeck')");
+  var n = 0;
+  try {
+    db.execute('BEGIN IMMEDIATE');
+    // Einzeln nachgeschlagene Namen (Yugipedia) bleiben erhalten.
+    db.execute("DELETE FROM ygo_names WHERE source = 'ygoprodeck'");
+    final stream = JsonObjectStream(onObject: (c) {
+      final id = c['id'];
+      final name = c['name'];
+      if (id is! int || name is! String || name.isEmpty) return;
+      // Ohne Übersetzung steht dort der englische Name: den kennt die Suche schon.
+      if (name == c['name_en']) return;
+      stmt.execute([normYgoName(name), id, name]);
+      n++;
+    });
+    await for (final chunk in File(filePath).openRead()) {
+      stream.add(chunk);
+    }
+    if (n == 0) throw const FormatException('Abzug ohne deutsche Namen');
+    db.execute('COMMIT');
+  } catch (_) {
+    if (!db.autocommit) db.execute('ROLLBACK');
+    rethrow;
+  } finally {
+    stmt.close();
     db.close();
   }
   return n;

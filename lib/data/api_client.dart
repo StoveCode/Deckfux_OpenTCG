@@ -30,6 +30,7 @@ class ApiClient {
   static const Map<String, int> _spacing = {
     'api.scryfall.com': 510,
     'db.ygoprodeck.com': 120,
+    'yugipedia.com': 1100,
   };
 
   final Map<String, Future<void>> _queue = {};

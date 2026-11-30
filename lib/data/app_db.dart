@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS ygo_ids (passcode INTEGER PRIMARY KEY, id INTEGER NOT
 CREATE TABLE IF NOT EXISTS ygo_prints (id INTEGER NOT NULL, set_name TEXT NOT NULL, set_code TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ygo_prints_set ON ygo_prints (set_name);
 CREATE INDEX IF NOT EXISTS ygo_prints_code ON ygo_prints (set_code);
+CREATE TABLE IF NOT EXISTS ygo_names (name_norm TEXT NOT NULL, id INTEGER NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'ygoprodeck');
+CREATE INDEX IF NOT EXISTS ygo_names_norm ON ygo_names (name_norm);
 ''';
 
   String? meta(String key) {

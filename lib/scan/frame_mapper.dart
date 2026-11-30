@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'art_match.dart';
 import 'frame_reading.dart';
 
 /// Textzeile, wie die Texterkennung sie liefert: Koordinaten in Pixeln des
@@ -12,9 +13,12 @@ class RawLine {
 
 /// Alle Zeilen eines Bildes mit der Größe des aufrechten Bildes.
 class OcrFrame {
-  const OcrFrame(this.lines, this.imageSize);
+  const OcrFrame(this.lines, this.imageSize, {this.luma});
   final List<RawLine> lines;
   final Size imageSize;
+
+  /// Helligkeit des Bildes für den Bildvergleich, falls vorhanden.
+  final FrameLuma? luma;
 }
 
 class FrameMapper {

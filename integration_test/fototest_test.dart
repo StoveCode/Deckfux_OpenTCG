@@ -15,6 +15,7 @@ import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/scan/art_matcher.dart';
 import 'package:tcg_collector/scan/frame_mapper.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
@@ -61,6 +62,8 @@ void main() {
     }
     final ocr = TextRecognitionService();
     var nameOk = 0, idOk = 0, cardOk = 0, sure = 0, wrongSure = 0, n = 0;
+    final art = ArtMatcher();
+    var bildVersuche = 0, bildRichtig = 0, bildFalschSicher = 0;
     for (final (foto, rect, name, kennung, products) in cases) {
       if (only.isNotEmpty && !only.contains(foto)) continue;
       n++;
@@ -87,6 +90,21 @@ void main() {
           candidates: const [],
           summary: 'Fehler: $e',
         );
+      }
+      // Bildvergleich: Passt die Abbildung des erwarteten Produkts am besten?
+      String? bild;
+      if (frame.luma != null && result.candidates.length > 1) {
+        final ranked = await art.rank(frame.luma!, inImage, result.candidates);
+        if (ranked != null) {
+          final group = ranked.order.take(ranked.sameArt).toList();
+          final inGroup = group.any((r) => products.contains(r.card.cardmarketId));
+          bildVersuche++;
+          if (inGroup) bildRichtig++;
+          if (ranked.decisive && !products.contains(ranked.order.first.card.cardmarketId)) bildFalschSicher++;
+          bild = '${inGroup ? 'richtig' : 'FALSCH'}: Motivgruppe ${group.map((r) => '${r.card.setCode} ${r.score?.toStringAsFixed(2)}').join(', ')} | '
+              'andere ${ranked.order.skip(ranked.sameArt).take(3).map((r) => '${r.card.setCode} ${r.score?.toStringAsFixed(2)}').join(', ')} | '
+              'eindeutig=${ranked.unique} ohneRückfrage=${ranked.decisive}';
+        }
       }
       final readId = [
         if (reading.collector != null) reading.collector!.printed,
@@ -124,6 +142,7 @@ void main() {
             'abrufe': result.requests,
             'text': result.summary,
             'schritte': result.steps,
+            'bildvergleich': bild,
           })}');
       if (verbose) {
         for (final l in lines) {
@@ -140,8 +159,12 @@ void main() {
           'karte_richtig_oder_in_auswahl': cardOk,
           'sicher': sure,
           'sicher_aber_falsch': wrongSure,
+          'bildvergleich_versucht': bildVersuche,
+          'bildvergleich_motiv_richtig': bildRichtig,
+          'bildvergleich_ohne_rueckfrage_falsch': bildFalschSicher,
         })}');
     await ocr.dispose();
     expect(wrongSure, 0, reason: 'Keine Karte darf ohne Rückfrage falsch übernommen werden.');
+    expect(bildFalschSicher, 0, reason: 'Der Bildvergleich darf keine falsche Version ohne Rückfrage wählen.');
   }, timeout: const Timeout(Duration(minutes: 20)));
 }

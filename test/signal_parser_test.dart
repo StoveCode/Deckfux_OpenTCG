@@ -159,15 +159,45 @@ void main() {
       expect(const LookupGate().ready(s), isTrue);
     });
 
-    test('ohne Kennung wartet die Suche zunächst', () {
+    test('ohne Kennung wartet die Suche nach Zeit, nicht nach Bildern', () {
       final a = ScanAggregator();
-      for (var i = 0; i < 4; i++) {
-        a.add(const FrameReading(game: Game.magic, name: 'Ebene'));
+      final t0 = DateTime(2026, 1, 1, 12);
+      // Ein schnelles Handy: 20 Bilder in einer Sekunde reichen nicht.
+      for (var i = 0; i < 20; i++) {
+        a.add(const FrameReading(game: Game.magic, name: 'Ebene'), at: t0.add(Duration(milliseconds: 50 * i)));
       }
       expect(const LookupGate().ready(a.snapshot()), isFalse);
-      for (var i = 0; i < 4; i++) {
-        a.add(const FrameReading(game: Game.magic, name: 'Ebene'));
+      a.add(const FrameReading(game: Game.magic, name: 'Ebene'), at: t0.add(const Duration(milliseconds: 2600)));
+      expect(const LookupGate().ready(a.snapshot()), isTrue);
+    });
+
+    test('eine einmal gelesene Nummer verlängert das Warten', () {
+      final a = ScanAggregator();
+      final t0 = DateTime(2026, 1, 1, 12);
+      a.add(const FrameReading(game: Game.magic, name: 'Sun Titan', collector: CollectorInfo('37', 312)), at: t0);
+      for (var i = 1; i <= 6; i++) {
+        a.add(const FrameReading(game: Game.magic, name: 'Sun Titan'), at: t0.add(Duration(milliseconds: 500 * i)));
       }
+      // Nach 3 Sekunden: Die Nummer kam erst einmal, also weiter warten.
+      expect(const LookupGate().ready(a.snapshot()), isFalse);
+      a
+        ..add(const FrameReading(game: Game.magic, name: 'Sun Titan', collector: CollectorInfo('37', 312)),
+            at: t0.add(const Duration(milliseconds: 3200)))
+        ..add(const FrameReading(game: Game.magic, name: 'Sun Titan', collector: CollectorInfo('37', 312)),
+            at: t0.add(const Duration(milliseconds: 3300)));
+      final s = a.snapshot();
+      expect(s.collector!.value, const CollectorInfo('37', 312));
+      expect(const LookupGate().ready(s), isTrue);
+    });
+
+    test('Yu-Gi-Oh: die zweite Kennung bekommt anderthalb Sekunden', () {
+      final a = ScanAggregator();
+      final t0 = DateTime(2026, 1, 1, 12);
+      for (var i = 0; i < 4; i++) {
+        a.add(const FrameReading(game: Game.yugioh, passcode: '13203964'), at: t0.add(Duration(milliseconds: 100 * i)));
+      }
+      expect(const LookupGate().ready(a.snapshot()), isFalse);
+      a.add(const FrameReading(game: Game.yugioh, passcode: '13203964'), at: t0.add(const Duration(milliseconds: 1600)));
       expect(const LookupGate().ready(a.snapshot()), isTrue);
     });
 

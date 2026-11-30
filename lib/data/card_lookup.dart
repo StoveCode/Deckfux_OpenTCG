@@ -11,13 +11,14 @@ import 'ygo_resolver.dart';
 /// Einstieg für den Scan: schlägt die gelesenen Merkmale beim passenden
 /// Spiel nach.
 class CardLookup {
-  CardLookup(AppDb db, {ApiClient? api}) : api = api ?? ApiClient() {
+  CardLookup(this.db, {ApiClient? api}) : api = api ?? ApiClient() {
     cardmarket = CardmarketData(db, this.api);
     cards = CardData(db, this.api);
     magic = MagicResolver(this.api, db, cardmarket);
     yugioh = YgoResolver(this.api, db, cardmarket);
   }
 
+  final AppDb db;
   final ApiClient api;
   late final CardmarketData cardmarket;
   late final CardData cards;

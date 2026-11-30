@@ -9,6 +9,7 @@ import '../cardmarket/cardmarket_tab.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
 import '../data/models.dart';
+import 'art_matcher.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
 import 'result_sheet.dart';
@@ -22,6 +23,10 @@ import 'text_recognition_service.dart';
 /// Kamera mit Kartenrahmen. Liest laufend Bilder, wertet nur Text innerhalb
 /// des Rahmens aus und schlägt die Karte nach, sobald mehrere Bilder
 /// übereinstimmen.
+/// Mit `--dart-define=SCAN_DIAG=true` gebaut, schreibt der Scan alle zwei
+/// Sekunden Messwerte ins Geräteprotokoll (Bildgröße, gelesene Zeilen).
+const bool _scanDiagnostics = bool.fromEnvironment('SCAN_DIAG');
+
 class ScanScreen extends StatefulWidget {
   const ScanScreen({
     super.key,
@@ -54,8 +59,18 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   bool get _paused => _pauseDepth > 0;
   Future<void>? _stopping;
   bool _torch = false;
+
+  /// Zoom der Kamera. Neuere iPhones stellen erst ab etwa 20 cm scharf; aus
+  /// dieser Entfernung füllt eine Karte den Rahmen nur mit Zoom. Ohne Zoom
+  /// bleibt das Bild unscharf und die kleine Schrift unlesbar.
+  double _zoom = 1;
+  double _maxZoom = 1;
+  static const List<double> _zoomSteps = [1, 1.5, 2, 2.5, 3];
+  static const String _zoomKey = 'scan_zoom';
+  DateTime _lastDiag = DateTime.fromMillisecondsSinceEpoch(0);
   Game? _forced;
   final ScanAggregator _aggregator = ScanAggregator();
+  final ArtMatcher _art = ArtMatcher();
   static const LookupGate _gate = LookupGate();
   ScanSnapshot? _snapshot;
   ScanSnapshot? _suppressed;
@@ -128,9 +143,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     try {
       final cameras = await availableCameras();
       if (cameras.isEmpty) throw CameraException('NoCamera', 'Keine Kamera gefunden.');
-      final back = cameras.firstWhere(
-        (c) => c.lensDirection == CameraLensDirection.back,
-        orElse: () => cameras.first,
+      // Die Hauptkamera, nicht Tele oder Ultraweitwinkel.
+      final backs = cameras.where((c) => c.lensDirection == CameraLensDirection.back).toList();
+      final back = backs.firstWhere(
+        (c) => c.lensType == CameraLensType.wide,
+        orElse: () => backs.isNotEmpty ? backs.first : cameras.first,
       );
       controller = CameraController(
         back,
@@ -144,11 +161,24 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         await controller.dispose();
         return;
       }
+      var maxZoom = 1.0;
+      var zoom = 1.0;
+      try {
+        maxZoom = await controller.getMaxZoomLevel();
+        final saved = double.tryParse(widget.lookup.db.meta(_zoomKey) ?? '');
+        // Auf dem iPhone ist 2,5-fach der Ausgangswert, siehe [_zoom].
+        zoom = (saved ?? (Platform.isIOS ? 2.5 : 1.0)).clamp(1.0, maxZoom);
+        if (zoom > 1) await controller.setZoomLevel(zoom);
+      } catch (_) {
+        zoom = 1;
+      }
       await controller.startImageStream(_onImage);
       _aggregator.reset();
       setState(() {
         _camera = controller;
         _torch = false;
+        _zoom = zoom;
+        _maxZoom = maxZoom;
       });
     } on CameraException catch (e) {
       await controller?.dispose();
@@ -207,7 +237,16 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final ocrMs = ocrWatch.elapsedMilliseconds;
     final frameInImage =
         FrameMapper.viewToImage(FrameMapper.frameInView(_viewSize), _viewSize, frame.imageSize);
-    final reading = SignalParser.parse(FrameMapper.linesInFrame(frame, frameInImage), forced: _forced);
+    final inFrame = FrameMapper.linesInFrame(frame, frameInImage);
+    final reading = SignalParser.parse(inFrame, forced: _forced);
+    if (_scanDiagnostics && DateTime.now().difference(_lastDiag) > const Duration(seconds: 2)) {
+      _lastDiag = DateTime.now();
+      // Auf die Fehlerausgabe: Nur die liest der Mac vom iPhone mit.
+      stderr.writeln('SCANDIAG puffer=${image.width}x${image.height} aufrecht=${frame.imageSize.width.round()}x'
+          '${frame.imageSize.height.round()} zeilen=${frame.lines.length} imRahmen=${inFrame.length} '
+          'ocr=${ocrMs}ms zoom=$_zoom name=${reading.name} nr=${reading.collector} '
+          'code=${reading.passcode} set=${reading.ygoSetCode} spiel=${reading.game?.name}');
+    }
 
     if (reading.isEmpty) {
       _emptyFrames++;
@@ -228,7 +267,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     setState(() => _snapshot = snapshot);
 
     if (_gate.ready(snapshot) && !_sameCard(snapshot, _suppressed)) {
-      await _lookup(snapshot);
+      await _lookup(snapshot, frame, frameInImage);
     }
   }
 
@@ -255,7 +294,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _ocrMsTotal = 0;
   }
 
-  Future<void> _lookup(ScanSnapshot snapshot) async {
+  Future<void> _lookup(ScanSnapshot snapshot, OcrFrame frame, Rect frameInImage) async {
     _pauseDepth++;
     try {
       setState(() => _status = 'Suche Karte …');
@@ -274,6 +313,18 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           summary: 'Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
         );
       }
+      // Mehrere Versionen: das Kamerabild mit den Abbildungen vergleichen.
+      ArtRanking? ranking;
+      final luma = frame.luma;
+      if (luma != null && result.candidates.length > 1 && result.confidence != Confidence.nichtGefunden) {
+        if (mounted) setState(() => _status = 'Vergleiche Bilder …');
+        try {
+          ranking = await _art.rank(luma, frameInImage, result.candidates);
+        } catch (_) {
+          ranking = null;
+        }
+        if (ranking != null) result = _applyRanking(result, ranking);
+      }
       ScanLog.instance.add(ScanLogEntry(
         at: DateTime.now(),
         readout: _readout(snapshot),
@@ -288,7 +339,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() => _status = null);
       _suppressed = snapshot;
-      await _present(result, _readout(snapshot));
+      await _present(result, _readout(snapshot), preselect: ranking != null && ranking.unique ? 0 : null);
     } finally {
       _aggregator.reset();
       _resetTiming();
@@ -296,19 +347,49 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _present(ScanResult result, String readout, {bool ask = false}) async {
+  /// Ordnet die Treffer nach dem Bildvergleich. Zeigt genau eine Version das
+  /// Motiv der Karte und alle anderen deutlich nicht, gilt sie als erkannt.
+  ScanResult _applyRanking(ScanResult r, ArtRanking k) {
+    final cards = [for (final s in k.order) s.card];
+    final decisive = k.decisive && r.confidence == Confidence.auswahl;
+    final sorted = k.sameArt < cards.length;
+    final note = !sorted
+        ? ''
+        : k.sameArt == 1
+            ? ' Nach Bild sortiert: Die erste Version zeigt das Motiv der Karte.'
+            : ' Nach Bild sortiert: Die ersten ${k.sameArt} Versionen zeigen das Motiv der Karte.';
+    return ScanResult(
+      game: r.game,
+      confidence: decisive ? Confidence.sicher : r.confidence,
+      candidates: cards,
+      summary: decisive ? 'Der Name passt, und nur diese Version zeigt das Motiv der Karte.' : '${r.summary}$note',
+      steps: [
+        ...r.steps,
+        'Bildvergleich: bestes ${k.best.toStringAsFixed(2)}, anderes Motiv ${k.nextOther.toStringAsFixed(2)}, '
+            '${k.sameArt} von ${cards.length} mit dem Motiv',
+      ],
+      requests: r.requests,
+    );
+  }
+
+  Future<void> _present(ScanResult result, String readout, {bool ask = false, int? preselect}) async {
     final session = widget.session;
     if (!ask && _auto && result.confidence == Confidence.sicher && result.best != null) {
-      // Sicher erkannt: Die Karte wird ohne Rückfrage übernommen.
+      // Sicher erkannt: Die Karte wird ohne Rückfrage übernommen. Gab es
+      // weitere Versionen, bleiben sie zum späteren Wechseln am Eintrag.
       HapticFeedback.mediumImpact();
-      final entry = session.add(result.best!);
+      final entry = session.add(
+        result.best!,
+        alternatives: result.candidates.length > 1 ? result.candidates : const [],
+      );
       setState(() => _lastAdded = entry);
       return;
     }
     // Ist die Version offen, wird immer gefragt: Set und Seltenheit stehen
-    // zur Auswahl, die zuletzt gewählte Version ist vorbelegt.
+    // zur Auswahl. Vorbelegt ist die zuletzt gewählte Version, sonst die
+    // einzige, die das Motiv der Karte zeigt.
     final known = session.remembered(result.candidates);
-    final initial = known == null ? null : result.candidates.indexOf(known);
+    final initial = known == null ? preselect : result.candidates.indexOf(known);
     var manual = false;
     final picked = await showModalBottomSheet<CardCandidate>(
       context: context,
@@ -398,6 +479,17 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Der Titel steht, aber noch keine Nummer und kein Code.
+  bool get _waitingForNumber {
+    final s = _snapshot;
+    return s != null &&
+        s.bestName != null &&
+        s.collector == null &&
+        s.setCode == null &&
+        s.passcode == null &&
+        s.ygoSetCode == null;
+  }
+
   String _readout(ScanSnapshot? s) {
     if (s == null) return 'noch nichts';
     final parts = <String>[
@@ -410,6 +502,47 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     ];
     return parts.isEmpty ? 'noch nichts' : parts.join(' · ');
   }
+
+  Future<void> _cycleZoom() async {
+    final controller = _camera;
+    if (controller == null) return;
+    final steps = _zoomSteps.where((z) => z <= _maxZoom + 0.01).toList();
+    if (steps.length < 2) return;
+    final next = steps[(steps.indexWhere((z) => (z - _zoom).abs() < 0.01) + 1) % steps.length];
+    try {
+      await controller.setZoomLevel(next);
+      widget.lookup.db.setMeta(_zoomKey, '$next');
+      _aggregator.reset();
+      if (mounted) setState(() => _zoom = next);
+    } catch (_) {
+      // Die Kamera bleibt beim bisherigen Zoom.
+    }
+  }
+
+  /// Stellt auf die angetippte Stelle scharf.
+  Future<void> _focusAt(Offset inView) async {
+    final controller = _camera;
+    if (controller == null || _viewSize.isEmpty) return;
+    // Die Vorschau zeigt das Bild formatfüllend: Der Punkt wird auf das ganze
+    // Kamerabild umgerechnet.
+    final preview = controller.value.previewSize;
+    if (preview == null) return;
+    final upright = Size(preview.height, preview.width);
+    final inImage = FrameMapper.viewToImage(Rect.fromLTWH(inView.dx, inView.dy, 0, 0), _viewSize, upright);
+    final point = Offset(
+      (inImage.left / upright.width).clamp(0.0, 1.0),
+      (inImage.top / upright.height).clamp(0.0, 1.0),
+    );
+    try {
+      await controller.setFocusPoint(point);
+      await controller.setExposurePoint(point);
+    } catch (_) {
+      // Nicht jede Kamera erlaubt einen Fokuspunkt.
+    }
+  }
+
+  static String _zoomLabel(double z) =>
+      '${z == z.roundToDouble() ? z.toStringAsFixed(0) : z.toStringAsFixed(1).replaceAll('.', ',')}×';
 
   Future<void> _toggleTorch() async {
     final controller = _camera;
@@ -538,7 +671,24 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            CustomPaint(painter: _FramePainter(frame, _snapshot?.game != null)),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) => _focusAt(d.localPosition),
+              child: CustomPaint(painter: _FramePainter(frame, _snapshot?.game != null)),
+            ),
+            if (_maxZoom > 1.4)
+              Positioned(
+                right: 8,
+                top: 8,
+                child: FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(52, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: _cycleZoom,
+                  child: Text(_zoomLabel(_zoom)),
+                ),
+              ),
             Positioned(
               left: frame.left,
               right: view.width - frame.right,
@@ -547,7 +697,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 // Beim ersten Scan eines Spiels werden erst die Preise geladen.
                 valueListenable: widget.lookup.cardmarket.status,
                 builder: (context, loading, _) => Text(
-                  loading ?? _status ?? 'Karte in den Rahmen legen. Gelesen: ${_readout(_snapshot)}',
+                  loading ??
+                      _status ??
+                      '${_zoom > 1.2 ? 'Karte aus etwa ${(_zoom * 10).round()} cm in den Rahmen bringen' : 'Karte in den Rahmen legen'}. '
+                          'Gelesen: ${_readout(_snapshot)}${_waitingForNumber ? ' · warte auf Nummer oder Code, bitte ruhig halten' : ''}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 4)]),
                 ),

@@ -77,7 +77,9 @@ class _DataScreenState extends State<DataScreen> {
                         Text(g.label, style: theme.textTheme.titleSmall),
                         Text(
                           cards.loaded(g)
-                              ? '${cards.count(g)} ${g == Game.magic ? 'Drucke' : 'Karten'}, geladen am ${_date(cards.loadedAt(g))}'
+                              ? '${cards.count(g)} ${g == Game.magic ? 'Drucke' : 'Karten'}'
+                                  '${g == Game.yugioh && cards.germanYgoNames != null ? ', davon ${cards.germanYgoNames} mit deutschem Namen' : ''}'
+                                  ', geladen am ${_date(cards.loadedAt(g))}'
                               : g == Game.magic
                                   ? 'Nicht geladen. Download rund 81 MB, am besten im WLAN.'
                                   : 'Nicht geladen. Download wenige MB.',
@@ -206,7 +208,8 @@ class _DataScreenState extends State<DataScreen> {
               Text('Quellen', style: theme.textTheme.titleMedium),
               const Text(
                 'Preise und Katalog: Cardmarket (öffentliche Dateien). Magic-Kartendaten und Bilder: Scryfall. '
-                'Yu-Gi-Oh-Kartendaten und Bilder: YGOPRODeck. Diese App ist ein privates Projekt und steht in '
+                'Yu-Gi-Oh-Kartendaten und Bilder: YGOPRODeck. Deutsche Namen neuer Yu-Gi-Oh-Karten: Yugipedia '
+                '(CC BY-SA). Diese App ist ein privates Projekt und steht in '
                 'keiner Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
               ),
             ],

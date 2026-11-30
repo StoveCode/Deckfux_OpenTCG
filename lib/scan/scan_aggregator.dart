@@ -27,6 +27,8 @@ class ScanSnapshot {
     this.ygoSetCode,
     this.framesWithIdentifier = 0,
     this.framesWithName = 0,
+    this.sinceFirstName = Duration.zero,
+    this.sinceFirstIdentifier = Duration.zero,
   });
 
   /// Zahl der ausgewerteten Bilder im Fenster.
@@ -46,6 +48,12 @@ class ScanSnapshot {
   /// Bilder im Fenster, in denen eine Kennung (Nummer oder Code) gelesen wurde.
   final int framesWithIdentifier;
   final int framesWithName;
+
+  /// Zeit, seit zum ersten Mal ein Titel gelesen wurde.
+  final Duration sinceFirstName;
+
+  /// Zeit, seit zum ersten Mal eine Kennung gelesen wurde, auch eine einzelne.
+  final Duration sinceFirstIdentifier;
 
   String? get bestName => names.isEmpty ? null : names.first.value;
 
@@ -79,14 +87,37 @@ class ScanAggregator {
 
   int get length => _frames.length;
 
-  void add(FrameReading reading) {
+  DateTime? _firstNameAt;
+  DateTime? _firstIdentifierAt;
+  DateTime? _lastAt;
+
+  /// Nimmt das Ergebnis eines Bildes auf. [at] ist der Zeitpunkt des Bildes,
+  /// in Tests frei wählbar.
+  void add(FrameReading reading, {DateTime? at}) {
+    final now = at ?? DateTime.now();
+    _lastAt = now;
+    if (reading.name != null) _firstNameAt ??= now;
+    if (reading.collector != null ||
+        reading.setCode != null ||
+        reading.passcode != null ||
+        reading.ygoSetCode != null) {
+      _firstIdentifierAt ??= now;
+    }
     _frames.addLast(reading);
     while (_frames.length > window) {
       _frames.removeFirst();
     }
   }
 
-  void reset() => _frames.clear();
+  void reset() {
+    _frames.clear();
+    _firstNameAt = null;
+    _firstIdentifierAt = null;
+    _lastAt = null;
+  }
+
+  Duration _since(DateTime? start) =>
+      start == null || _lastAt == null ? Duration.zero : _lastAt!.difference(start);
 
   ScanSnapshot snapshot({Game? forced}) {
     final games = <Game, int>{};
@@ -141,6 +172,8 @@ class ScanAggregator {
       ygoSetCode: _trusted(_frames.map((f) => f.ygoSetCode)),
       framesWithIdentifier: framesWithId,
       framesWithName: framesWithName,
+      sinceFirstName: _since(_firstNameAt),
+      sinceFirstIdentifier: _since(_firstIdentifierAt),
     );
   }
 
@@ -161,34 +194,50 @@ class ScanAggregator {
 }
 
 /// Entscheidet, ob genug gelesen ist, um die Karte nachzuschlagen.
+///
+/// Der Titel ist groß und sofort lesbar, Sammlernummer und Codes sind klein
+/// und brauchen ein scharfes Bild. Gewartet wird deshalb nach Zeit, nicht
+/// nach der Zahl der Bilder: Ein schnelles Handy liest zehn Bilder pro
+/// Sekunde, noch bevor die Kamera scharf gestellt hat.
 class LookupGate {
-  const LookupGate({this.minVotes = 3, this.patience = 8});
+  const LookupGate({
+    this.minVotes = 3,
+    this.patience = const Duration(milliseconds: 2500),
+    this.extended = const Duration(milliseconds: 4500),
+    this.second = const Duration(milliseconds: 1500),
+  });
 
   /// So oft muss ein Wert übereinstimmend gelesen sein.
   final int minVotes;
 
-  /// Nach so vielen Bildern mit Titel wird auch ohne Kennung gesucht.
-  final int patience;
+  /// So lange wartet der Scan nach dem ersten Titel auf eine Kennung.
+  final Duration patience;
+
+  /// Wartezeit, wenn schon einmal eine Kennung gelesen wurde, sie aber noch
+  /// nicht oft genug übereinstimmt, und für Karten ohne erkanntes Spiel.
+  final Duration extended;
+
+  /// Bei Yu-Gi-Oh: Zeit für die zweite Kennung, wenn die erste feststeht.
+  final Duration second;
 
   bool ready(ScanSnapshot s) {
+    final name = s.names.isNotEmpty && s.names.first.votes >= minVotes;
     switch (s.game) {
       case Game.yugioh:
         final code = (s.passcode?.votes ?? 0) >= minVotes;
         final set = (s.ygoSetCode?.votes ?? 0) >= minVotes;
         if (code && set) return true;
         // Eine der beiden Kennungen steht: der anderen noch etwas Zeit geben.
-        if ((code || set) && s.framesWithIdentifier >= minVotes + 4) return true;
-        final name = s.names.isNotEmpty && s.names.first.votes >= minVotes;
-        return name && s.framesWithName >= patience + 4;
+        if (code || set) return s.sinceFirstIdentifier >= second;
+        // Nur über den Titel sind Yu-Gi-Oh-Karten selten zu finden.
+        return name && s.sinceFirstName >= extended;
       case Game.magic:
-        final name = s.names.isNotEmpty && s.names.first.votes >= minVotes;
         if (!name) return false;
         if ((s.collector?.votes ?? 0) >= minVotes) return true;
-        return s.framesWithName >= patience;
+        return s.sinceFirstName >= (s.framesWithIdentifier > 0 ? extended : patience);
       case null:
         // Spiel nicht erkennbar: Nach längerem Warten zählt der Titel allein.
-        final name = s.names.isNotEmpty && s.names.first.votes >= minVotes;
-        return name && s.framesWithName >= patience + 4;
+        return name && s.sinceFirstName >= extended;
     }
   }
 }

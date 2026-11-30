@@ -87,3 +87,39 @@ double nameSimilarity(String a, String b) {
   final longest = x.length > y.length ? x.length : y.length;
   return 1 - editDistance(x, y) / longest;
 }
+
+const Set<String> _germanSmallWords = {
+  'der', 'die', 'das', 'des', 'dem', 'den', 'von', 'vom', 'und', 'mit', 'im', 'in', 'aus', 'zum', 'zur', 'auf',
+  'am', 'an', 'für', 'zu', 'ohne', 'unter', 'über', 'bei', 'vor', 'nach',
+};
+
+/// Mögliche Schreibweisen eines Titels, den die Texterkennung in
+/// Großbuchstaben liefert (Yu-Gi-Oh-Titel sind in Kapitälchen gesetzt).
+/// Quellen wie Yugipedia finden Namen nur in richtiger Groß- und
+/// Kleinschreibung: "KETTEN DES ROTDRACHEN-ERZUNTERWELTLERS" wird zu
+/// "Ketten des Rotdrachen-Erzunterweltlers".
+List<String> germanTitleVariants(String read) {
+  final text = read.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (text.isEmpty) return const [];
+  String cap(String part) {
+    final lower = part.toLowerCase();
+    final i = lower.indexOf(RegExp('[a-zà-ÿ]'));
+    return i < 0 ? lower : lower.substring(0, i) + lower[i].toUpperCase() + lower.substring(i + 1);
+  }
+
+  String title(bool keepSmallWordsLower) {
+    final words = text.split(' ');
+    return [
+      for (var w = 0; w < words.length; w++)
+        keepSmallWordsLower && w > 0 && _germanSmallWords.contains(words[w].toLowerCase())
+            ? words[w].toLowerCase()
+            : words[w].split('-').map(cap).join('-'),
+    ].join(' ');
+  }
+
+  final out = <String>[];
+  for (final v in [if (text != text.toUpperCase()) text, title(true), title(false)]) {
+    if (!out.contains(v)) out.add(v);
+  }
+  return out;
+}
