@@ -1,0 +1,194 @@
+import 'dart:collection';
+
+import '../core/text_norm.dart';
+import 'frame_reading.dart';
+
+/// Ein Wert mit der Zahl der Bilder, in denen er gelesen wurde.
+class Voted<T> {
+  const Voted(this.value, this.votes);
+  final T value;
+  final int votes;
+
+  @override
+  String toString() => '$value ($votes)';
+}
+
+/// Zusammenfassung der letzten Bilder.
+class ScanSnapshot {
+  const ScanSnapshot({
+    required this.frames,
+    required this.game,
+    required this.names,
+    this.collector,
+    this.copyrightYear,
+    this.setCode,
+    this.langCode,
+    this.passcode,
+    this.ygoSetCode,
+    this.framesWithIdentifier = 0,
+    this.framesWithName = 0,
+  });
+
+  /// Zahl der ausgewerteten Bilder im Fenster.
+  final int frames;
+  final Game? game;
+
+  /// Gelesene Titel, häufigster zuerst.
+  final List<Voted<String>> names;
+
+  final Voted<CollectorInfo>? collector;
+  final int? copyrightYear;
+  final String? setCode;
+  final String? langCode;
+  final Voted<String>? passcode;
+  final Voted<YgoSetCode>? ygoSetCode;
+
+  /// Bilder im Fenster, in denen eine Kennung (Nummer oder Code) gelesen wurde.
+  final int framesWithIdentifier;
+  final int framesWithName;
+
+  String? get bestName => names.isEmpty ? null : names.first.value;
+
+  /// Stabiler Schlüssel: Ändert er sich nicht, liegt dieselbe Karte im Rahmen.
+  String get signature => [
+        game?.name ?? '-',
+        bestName == null ? '-' : normName(bestName!),
+        collector?.value.printed ?? '-',
+        setCode ?? '-',
+        passcode?.value ?? '-',
+        ygoSetCode?.value.printed ?? '-',
+      ].join('|');
+
+  @override
+  String toString() => 'ScanSnapshot($signature, frames: $frames)';
+}
+
+/// Sammelt die Ergebnisse mehrerer Kamerabilder und stimmt ab. Ein einzelnes
+/// Bild reicht nicht: Im Fototest wurde zum Beispiel 119 statt 169 gelesen.
+class ScanAggregator {
+  ScanAggregator({this.window = 14, this.minVotes = 3});
+
+  /// Zahl der Bilder, die in die Abstimmung eingehen.
+  final int window;
+
+  /// Kennungen (Nummer, Jahr, Set, Codes) zählen erst, wenn so viele Bilder
+  /// übereinstimmen. Ein einmal gelesener Wert kann ein Lesefehler sein und
+  /// darf nie zu einer Übernahme ohne Rückfrage führen.
+  final int minVotes;
+  final Queue<FrameReading> _frames = Queue<FrameReading>();
+
+  int get length => _frames.length;
+
+  void add(FrameReading reading) {
+    _frames.addLast(reading);
+    while (_frames.length > window) {
+      _frames.removeFirst();
+    }
+  }
+
+  void reset() => _frames.clear();
+
+  ScanSnapshot snapshot({Game? forced}) {
+    final games = <Game, int>{};
+    for (final f in _frames) {
+      if (f.game != null) games[f.game!] = (games[f.game!] ?? 0) + 1;
+    }
+    Game? game = forced;
+    if (game == null && games.isNotEmpty) {
+      final sorted = games.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      game = sorted.first.key;
+    }
+
+    // Titel: Schreibvarianten desselben Namens zählen zusammen.
+    final byNorm = <String, Map<String, int>>{};
+    var framesWithName = 0;
+    for (final f in _frames) {
+      final n = f.name;
+      if (n == null) continue;
+      framesWithName++;
+      final key = normName(n);
+      if (key.isEmpty) continue;
+      final variants = byNorm.putIfAbsent(key, () => <String, int>{});
+      variants[n] = (variants[n] ?? 0) + 1;
+    }
+    final names = <Voted<String>>[];
+    for (final variants in byNorm.values) {
+      final total = variants.values.fold<int>(0, (a, b) => a + b);
+      final best = variants.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+      names.add(Voted(best, total));
+    }
+    names.sort((a, b) {
+      final c = b.votes.compareTo(a.votes);
+      return c != 0 ? c : b.value.length.compareTo(a.value.length);
+    });
+
+    var framesWithId = 0;
+    for (final f in _frames) {
+      if (f.collector != null || f.setCode != null || f.passcode != null || f.ygoSetCode != null) {
+        framesWithId++;
+      }
+    }
+
+    return ScanSnapshot(
+      frames: _frames.length,
+      game: game,
+      names: names,
+      collector: _trusted(_frames.map((f) => f.collector)),
+      copyrightYear: _trusted(_frames.map((f) => f.copyrightYear))?.value,
+      setCode: _trusted(_frames.map((f) => f.setCode))?.value,
+      langCode: _trusted(_frames.map((f) => f.langCode))?.value,
+      passcode: _trusted(_frames.map((f) => f.passcode)),
+      ygoSetCode: _trusted(_frames.map((f) => f.ygoSetCode)),
+      framesWithIdentifier: framesWithId,
+      framesWithName: framesWithName,
+    );
+  }
+
+  Voted<T>? _trusted<T extends Object>(Iterable<T?> values) {
+    final t = _top(values);
+    return t != null && t.votes >= minVotes ? t : null;
+  }
+
+  static Voted<T>? _top<T extends Object>(Iterable<T?> values) {
+    final counts = <T, int>{};
+    for (final v in values) {
+      if (v != null) counts[v] = (counts[v] ?? 0) + 1;
+    }
+    if (counts.isEmpty) return null;
+    final best = counts.entries.reduce((a, b) => b.value > a.value ? b : a);
+    return Voted(best.key, best.value);
+  }
+}
+
+/// Entscheidet, ob genug gelesen ist, um die Karte nachzuschlagen.
+class LookupGate {
+  const LookupGate({this.minVotes = 3, this.patience = 8});
+
+  /// So oft muss ein Wert übereinstimmend gelesen sein.
+  final int minVotes;
+
+  /// Nach so vielen Bildern mit Titel wird auch ohne Kennung gesucht.
+  final int patience;
+
+  bool ready(ScanSnapshot s) {
+    switch (s.game) {
+      case Game.yugioh:
+        final code = (s.passcode?.votes ?? 0) >= minVotes;
+        final set = (s.ygoSetCode?.votes ?? 0) >= minVotes;
+        if (code && set) return true;
+        // Eine der beiden Kennungen steht: der anderen noch etwas Zeit geben.
+        if ((code || set) && s.framesWithIdentifier >= minVotes + 4) return true;
+        final name = s.names.isNotEmpty && s.names.first.votes >= minVotes;
+        return name && s.framesWithName >= patience + 4;
+      case Game.magic:
+        final name = s.names.isNotEmpty && s.names.first.votes >= minVotes;
+        if (!name) return false;
+        if ((s.collector?.votes ?? 0) >= minVotes) return true;
+        return s.framesWithName >= patience;
+      case null:
+        // Spiel nicht erkennbar: Nach längerem Warten zählt der Titel allein.
+        final name = s.names.isNotEmpty && s.names.first.votes >= minVotes;
+        return name && s.framesWithName >= patience + 4;
+    }
+  }
+}

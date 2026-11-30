@@ -1,0 +1,10 @@
+HTTP/2 200
+content-type: application/json
+content-length: 17727410
+accept-ranges: bytes
+last-modified: Sun, 29 Nov 2026 01:47:06 GMT
+etag: "564123eb0211cb677b85e5cb6ed55c3a"
+
+If-None-Match: "564123eb0211cb677b85e5cb6ed55c3a" -> HTTP/2 304 (etag repeated, no body)
+If-Modified-Since: Sun, 29 Nov 2026 01:47:06 GMT -> HTTP/2 304
+unknown file (price_guide_99.json) -> HTTP 403

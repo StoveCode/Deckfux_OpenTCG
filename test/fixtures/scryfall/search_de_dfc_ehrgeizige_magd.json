@@ -1,0 +1,64 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/cards/search?q=%21%22Ehrgeizige+Magd%22+lang%3Aany&unique=cards",
+  "http_status": 200,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "list",
+ "total_cards": 1,
+ "has_more": false,
+ "data": [
+  {
+   "object": "card",
+   "id": "434e0079-a2d1-4c67-97b8-a9a515b85e63",
+   "oracle_id": "b85e7ab2-6f57-4b65-8c16-034b342996f0",
+   "name": "Ambitious Farmhand // Seasoned Cathar",
+   "lang": "de",
+   "released_at": "2021-09-24",
+   "layout": "transform",
+   "set": "mid",
+   "set_name": "Innistrad: Midnight Hunt",
+   "set_type": "expansion",
+   "collector_number": "2",
+   "rarity": "uncommon",
+   "artist": "Bryan Sola",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "arena",
+    "paper",
+    "mtgo"
+   ],
+   "card_faces": [
+    {
+     "object": "card_face",
+     "name": "Ambitious Farmhand",
+     "printed_name": "Ehrgeizige Magd",
+     "image_uris": {
+      "small": "https://cards.scryfall.io/small/front/4/3/434e0079-a2d1-4c67-97b8-a9a515b85e63.jpg?1782873114",
+      "normal": "https://cards.scryfall.io/normal/front/4/3/434e0079-a2d1-4c67-97b8-a9a515b85e63.jpg?1782873114"
+     }
+    },
+    {
+     "object": "card_face",
+     "name": "Seasoned Cathar",
+     "printed_name": "Routinierte Katharerin",
+     "image_uris": {
+      "small": "https://cards.scryfall.io/small/back/4/3/434e0079-a2d1-4c67-97b8-a9a515b85e63.jpg?1782873114",
+      "normal": "https://cards.scryfall.io/normal/back/4/3/434e0079-a2d1-4c67-97b8-a9a515b85e63.jpg?1782873114"
+     }
+    }
+   ],
+   "prices": {
+    "eur": null,
+    "eur_foil": null
+   }
+  }
+ ]
+}

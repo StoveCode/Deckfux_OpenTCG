@@ -1,0 +1,186 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/scan_aggregator.dart';
+import 'package:tcg_collector/scan/signal_parser.dart';
+
+OcrLine l(String t, double x, double y, {double w = 0.4, double h = 0.03}) =>
+    OcrLine(t, x, y, x + w, y + h);
+
+void main() {
+  group('Magic, alter Rahmen', () {
+    test('deutsche Karte mit Copyright-Zeile', () {
+      final r = SignalParser.parse([
+        l('Mauer der Omen 1', 0.06, 0.05, w: 0.7),
+        l('Kreatur — Mauer', 0.08, 0.57),
+        l('Verteidiger', 0.09, 0.65),
+        l('0/4', 0.82, 0.88, w: 0.1),
+        l('James Paick', 0.2, 0.92),
+        l('™ & © 1993–2010 Wizards of the Coast LLC 53/248', 0.06, 0.95, w: 0.6),
+      ]);
+      expect(r.game, Game.magic);
+      expect(r.name, 'Mauer der Omen');
+      expect(r.collector, const CollectorInfo('53', 248));
+      expect(r.copyrightYear, 2010);
+    });
+
+    test('Stärke/Widerstandskraft wird nicht zur Sammlernummer', () {
+      final r = SignalParser.parse([
+        l('Makindi-Greif', 0.06, 0.05),
+        l('2/4', 0.82, 0.88, w: 0.1),
+        l('Wizards of the Coast LLC', 0.2, 0.95),
+      ]);
+      expect(r.game, Game.magic);
+      expect(r.collector, isNull);
+    });
+
+    test('Nummer als eigene Zeile', () {
+      final r = SignalParser.parse([
+        l('Kabira-Scheideweg', 0.06, 0.05),
+        l('TM & C 1993-2009 Wizards of the Coast LLC', 0.06, 0.95, w: 0.5),
+        l('216/249', 0.6, 0.95, w: 0.1),
+      ]);
+      expect(r.collector, const CollectorInfo('216', 249));
+      expect(r.copyrightYear, 2009);
+    });
+
+    test('obere Copyright-Zeile gewinnt gegen die Karte darunter', () {
+      final r = SignalParser.parse([
+        l('Grenzlandwaldläufer 2', 0.06, 0.05, w: 0.7),
+        l('TM & © 1993-2012 Wizards of the Coast LLC 169/244', 0.06, 0.94, w: 0.6),
+        l('& © 1993-2010 Wizards of the Coast LLC 213/248', 0.1, 0.985, w: 0.6),
+      ]);
+      expect(r.collector, const CollectorInfo('169', 244));
+      expect(r.copyrightYear, 2012);
+    });
+  });
+
+  group('Magic, neuer Rahmen', () {
+    test('Nummer mit Gesamtzahl und Set-Kürzel', () {
+      final r = SignalParser.parse([
+        l('Llanowar Elves', 0.07, 0.05),
+        l('168/269 C', 0.06, 0.93, w: 0.2),
+        l('DOM • EN  Chris Rahn', 0.06, 0.955, w: 0.4),
+        l('™ & © 2018 Wizards of the Coast', 0.55, 0.955, w: 0.4),
+      ]);
+      expect(r.collector, const CollectorInfo('168', 269));
+      expect(r.setCode, 'DOM');
+      expect(r.langCode, 'EN');
+      expect(r.copyrightYear, 2018);
+    });
+
+    test('Nummer ohne Gesamtzahl ab 2023', () {
+      final r = SignalParser.parse([
+        l('Schneller Geselle', 0.07, 0.05),
+        l('C 0123', 0.06, 0.93, w: 0.15),
+        l('BLB · DE  Artist', 0.06, 0.955, w: 0.4),
+        l('™ & © 2024 Wizards of the Coast', 0.55, 0.955, w: 0.4),
+      ]);
+      expect(r.collector, const CollectorInfo('123'));
+      expect(r.setCode, 'BLB');
+      expect(r.langCode, 'DE');
+    });
+  });
+
+  group('Yu-Gi-Oh', () {
+    test('Kartencode und Druckcode', () {
+      final r = SignalParser.parse([
+        l('ROTER NOVA-DRACHE - BRENNENDE SEELE', 0.07, 0.06, w: 0.7),
+        l('FINSTERNIS', 0.85, 0.05, w: 0.1),
+        l('MAMS-DE008', 0.72, 0.72, w: 0.2),
+        l('[DRACHE/SYNCHRO/EFFEKT]', 0.08, 0.76),
+        l('ATK/3500 DEF/3000', 0.55, 0.9),
+        l('65541655 1. Auflage', 0.04, 0.95, w: 0.3),
+        l('©2020 Studio Dice/SHUEISHA, TV TOKYO, KONAMI', 0.45, 0.95, w: 0.5),
+      ]);
+      expect(r.game, Game.yugioh);
+      expect(r.passcode, '65541655');
+      expect(r.ygoSetCode, const YgoSetCode('MAMS', 'DE', '008'));
+      expect(r.ygoSetCode!.english, 'MAMS-EN008');
+      expect(r.name, 'ROTER NOVA-DRACHE - BRENNENDE SEELE');
+    });
+
+    test('O statt 0 im Druckcode wird korrigiert', () {
+      final r = SignalParser.parse([
+        l('KNOCHEN-ERZUNTERWELTLER', 0.07, 0.06, w: 0.7),
+        l('MAMS-DEO77', 0.72, 0.72, w: 0.2),
+        l('25784595 1. Auflage', 0.04, 0.95, w: 0.3),
+      ]);
+      expect(r.ygoSetCode, const YgoSetCode('MAMS', 'DE', '077'));
+      expect(r.passcode, '25784595');
+    });
+
+    test('alte Druckcodes ohne oder mit einstelligem Sprachteil', () {
+      expect(
+        SignalParser.parse([l('SDK-001', 0.7, 0.72, w: 0.15)]).ygoSetCode,
+        const YgoSetCode('SDK', '', '001'),
+      );
+      expect(
+        SignalParser.parse([l('LOB-G001', 0.7, 0.72, w: 0.15)]).ygoSetCode,
+        const YgoSetCode('LOB', 'G', '001'),
+      );
+      expect(const YgoSetCode('LOB', 'G', '001').english, 'LOB-EN001');
+      expect(const YgoSetCode('SDK', '', '001').english, 'SDK-001');
+    });
+
+    test('LINK-5 und ATK-Werte sind kein Druckcode', () {
+      final r = SignalParser.parse([
+        l('ATK/5000 LINK-5', 0.5, 0.9),
+        l('13203964 1. Auflage', 0.04, 0.95, w: 0.3),
+      ]);
+      expect(r.ygoSetCode, isNull);
+      expect(r.passcode, '13203964');
+    });
+  });
+
+  group('Titel', () {
+    test('Reste von Manasymbolen fallen weg', () {
+      expect(SignalParser.cleanName('Kazandu Tuskcaller 1 @'), 'Kazandu Tuskcaller');
+      expect(SignalParser.cleanName('| Goldnacht-Erlöserin 4**'), 'Goldnacht-Erlöserin');
+      expect(SignalParser.cleanName('12'), isNull);
+    });
+  });
+
+  group('Abstimmung über mehrere Bilder', () {
+    test('ein Lesefehler wird überstimmt', () {
+      final a = ScanAggregator();
+      FrameReading f(String number) => FrameReading(
+            game: Game.magic,
+            name: 'Grenzlandwaldläufer',
+            collector: CollectorInfo(number, 244),
+          );
+      a
+        ..add(f('169'))
+        ..add(f('119'))
+        ..add(f('169'))
+        ..add(f('169'));
+      final s = a.snapshot();
+      expect(s.collector!.value, const CollectorInfo('169', 244));
+      expect(s.collector!.votes, 3);
+      expect(const LookupGate().ready(s), isTrue);
+    });
+
+    test('ohne Kennung wartet die Suche zunächst', () {
+      final a = ScanAggregator();
+      for (var i = 0; i < 4; i++) {
+        a.add(const FrameReading(game: Game.magic, name: 'Ebene'));
+      }
+      expect(const LookupGate().ready(a.snapshot()), isFalse);
+      for (var i = 0; i < 4; i++) {
+        a.add(const FrameReading(game: Game.magic, name: 'Ebene'));
+      }
+      expect(const LookupGate().ready(a.snapshot()), isTrue);
+    });
+
+    test('Schreibvarianten eines Titels zählen zusammen', () {
+      final a = ScanAggregator();
+      a
+        ..add(const FrameReading(name: 'Mauer der Omen'))
+        ..add(const FrameReading(name: 'Mauer der Omen'))
+        ..add(const FrameReading(name: 'MAUER DER OMEN'))
+        ..add(const FrameReading(name: 'Mauer der 0men'));
+      final s = a.snapshot();
+      expect(s.names.first.value, 'Mauer der Omen');
+      expect(s.names.first.votes, 3);
+    });
+  });
+}

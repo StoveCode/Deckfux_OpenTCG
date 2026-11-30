@@ -1,0 +1,23 @@
+foto;spiel;sprache;kartenname;kennung_soll;zusatz_soll;ersatz_ocr_name;ersatz_ocr_kennung;bemerkung
+p01;Magic;EN;Kazandu Tuskcaller;191/248;;ja;ja;alter Rahmen ohne Set-Kuerzel
+p02;Magic;DE;Goldnacht-Erlöserin;23/244;Copyright 2012;ja;ja;alter Rahmen ohne Set-Kuerzel
+p03;Magic;DE;Mauer der Omen;53/248;Copyright 2010;ja;ja;Nachbarkarten im Bild
+p04;Magic;DE;Grenzlandwaldläufer;169/244;;ja;nein;119 statt 169 gelesen
+p05;Magic;DE;Ebene (Full Art);232/249;Copyright 2009;ja;ja;Nachbarkarten im Bild
+p06;Magic;DE;Wildherz-Beschwörer;213/248;;ja;nein;Nummer nicht gelesen, Nachbarkarten im Bild
+p07;Magic;DE;Oran-Rief-Einsiedlerspinne;173/249;;ja;teilweise;173 gelesen, Gesamtzahl verstuemmelt, Nachbarkarten im Bild
+p08;Magic;DE;Kabira-Scheideweg;216/249;;ja;ja;
+p09;Magic;DE;Makindi-Greif;36/248;;ja;ja;
+p10;Yu-Gi-Oh;DE;Perfektron-Hydralaufwerk-Drache;MAMS-DE028;Kartencode 13203964;ja;nein;Set-Code nicht gelesen, Kartencode gelesen
+p11;Yu-Gi-Oh;DE;Roter Nova-Drache - Brennende Seele;MAMS-DE008;Kartencode 65541655;ja;ja;
+p12;Yu-Gi-Oh;DE;Knochen-Erzunterweltler;MAMS-DE077;Kartencode 25784595;ja;ja;Set-Code erst nach Korrektur O zu 0
+p13;Yu-Gi-Oh;DE;Fallenkarte, Titel endet auf Erzunterweltlers (englisch laut YGOPRODeck: Red Dragon Archfiend's Chains);MAMS-DE009;Kartencode 92936364;nein;ja;Foil-Titel unlesbar
+p14;Yu-Gi-Oh;EN;Dingirsu, the Orcust of the Evening Star;MAMS-EN036;Kartencode 93854893;ja;ja;
+p15;Yu-Gi-Oh;EN;Funny Dark Rabbit;MAMS-EN039;Kartencode 45536531;ja;ja;Nachbarkarten im Bild
+p16;Yu-Gi-Oh;EN;Incredible Ecclesia, the Virtuous;MAMS-EN034;Kartencode 55273560;teilweise;ja;Foil-Titel nur teilweise gelesen
+p17;Riftbound;EN;Graves;RAD 085/167;;ja;ja;
+p18;Riftbound;EN;Seraphine, Starry-Eyed Songstress;RAD 151/167;;ja;ja;
+p19;Riftbound;EN;Battle Preparations;RAD 032/167;;ja;nein;schraeg und unscharf
+p20;Riftbound;EN;Strigian Oracle;RAD 053/167;;ja;ja;
+p21;Riftbound;EN;Bilgewater Tracker;RAD 003/167;;ja;ja;
+p22;Riftbound;EN;Iridescent Avian;RAD 027/167;;ja;ja;

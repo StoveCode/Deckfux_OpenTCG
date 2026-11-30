@@ -1,0 +1,28 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/sets/roe",
+  "http_status": 200,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "set",
+ "id": "eadb8a82-ec56-4623-b50e-42e7e60cb535",
+ "code": "roe",
+ "mtgo_code": "roe",
+ "arena_code": "roe",
+ "tcgplayer_id": 98,
+ "name": "Rise of the Eldrazi",
+ "uri": "https://api.scryfall.com/sets/eadb8a82-ec56-4623-b50e-42e7e60cb535",
+ "scryfall_uri": "https://scryfall.com/sets/roe",
+ "search_uri": "https://api.scryfall.com/cards/search?include_extras=true&include_variations=true&order=set&q=e%3Aroe&unique=prints",
+ "released_at": "2010-04-23",
+ "set_type": "expansion",
+ "card_count": 248,
+ "printed_size": 248,
+ "digital": false,
+ "nonfoil_only": false,
+ "foil_only": false,
+ "block_code": "zen",
+ "block": "Zendikar",
+ "icon_svg_uri": "https://svgs.scryfall.io/sets/roe.svg?1795410000"
+}

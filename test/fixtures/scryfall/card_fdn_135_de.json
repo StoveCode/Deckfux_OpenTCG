@@ -1,0 +1,42 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/cards/fdn/135/de",
+  "http_status": 200,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "card",
+ "id": "0fdb27e3-42d4-4eac-be83-378c2e1c9b2f",
+ "oracle_id": "95e94dea-5ac0-4d6f-adec-ca147aee861f",
+ "name": "Ajani's Pridemate",
+ "printed_name": "Ajanis Rudelmitglied",
+ "lang": "de",
+ "released_at": "2024-11-15",
+ "layout": "normal",
+ "set": "fdn",
+ "set_name": "Foundations",
+ "set_type": "core",
+ "collector_number": "135",
+ "rarity": "uncommon",
+ "artist": "Kevin Sidharta",
+ "border_color": "black",
+ "frame": "2015",
+ "full_art": false,
+ "finishes": [
+  "nonfoil",
+  "foil"
+ ],
+ "games": [
+  "paper",
+  "arena",
+  "mtgo"
+ ],
+ "image_uris": {
+  "small": "https://cards.scryfall.io/small/front/0/f/0fdb27e3-42d4-4eac-be83-378c2e1c9b2f.jpg?1791685890",
+  "normal": "https://cards.scryfall.io/normal/front/0/f/0fdb27e3-42d4-4eac-be83-378c2e1c9b2f.jpg?1791685890"
+ },
+ "prices": {
+  "eur": null,
+  "eur_foil": null
+ }
+}

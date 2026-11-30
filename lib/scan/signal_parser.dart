@@ -1,0 +1,247 @@
+import 'frame_reading.dart';
+
+/// Liest aus den Textzeilen eines Bildes die Merkmale, über die eine Karte
+/// gefunden wird: Titel, Sammlernummer und Jahr (Magic), Druckcode und
+/// achtstelliger Kartencode (Yu-Gi-Oh).
+///
+/// Die Zeilen müssen bereits auf den Kartenrahmen bezogen sein, siehe
+/// [OcrLine]. Text außerhalb des Rahmens gehört nicht in die Liste.
+class SignalParser {
+  const SignalParser._();
+
+  // --- Yu-Gi-Oh -----------------------------------------------------------
+
+  static const _ygoLangs = 'EN|DE|FR|IT|SP|PT|JP|JA|KR|AE|E|G|F|I|S|P';
+
+  /// Druckcode wie MAMS-DE028, LOB-G001, SDK-001 oder BOSH-ENSE1.
+  static final RegExp _ygoSet = RegExp(
+    '(?<![A-Z0-9])([A-Z0-9]{2,5}) ?[-‐-―_] ?($_ygoLangs)?([A-Z]{0,2}[0-9OILSBZ]{2,3})(?![A-Z0-9])',
+  );
+
+  static final RegExp _passcode = RegExp(r'(?<![0-9A-Za-z])([0-9OoIlSBZ]{8})(?![0-9A-Za-z])');
+
+  // --- Magic --------------------------------------------------------------
+
+  static final RegExp _pair = RegExp(r'(?<![0-9])([0-9]{1,4}) ?/ ?([0-9]{1,4})(?![0-9])');
+  static final RegExp _yearRange =
+      RegExp('(?<![0-9])(?:19|20)[0-9]{2} ?[-‐-―~_.]? ?((?:19|20)[0-9]{2})(?![0-9])');
+  static final RegExp _yearSingle = RegExp('(?:©|\\(c\\)|&) ?((?:19|20)[0-9]{2})(?![0-9])');
+  static const _mtgLangs = 'EN|DE|FR|IT|ES|SP|PT|JA|JP|KO|KR|RU|ZHS|ZHT|CS|CT|PH';
+
+  /// Set-Kürzel mit Sprache auf neuen Karten, zum Beispiel "DOM • DE".
+  static final RegExp _setLang = RegExp(
+    '(?<![A-Z0-9])([A-Z0-9]{3,5}) ?[•·∙*.\\-‐-―] ?($_mtgLangs)(?![A-Z])',
+  );
+
+  /// Seltenheit mit Nummer ohne Gesamtzahl auf Karten ab 2023, zum Beispiel "U 0123".
+  static final RegExp _rarityNumber = RegExp(r'^[^A-Za-z0-9]*[CURMLTSP] ([0-9]{3,4})(?![0-9/])');
+  static final RegExp _context = RegExp(r'wizards|coast|llc|©|\(c\)', caseSensitive: false);
+
+  static final RegExp _typeLine = RegExp(
+    r'^\W*(Kreatur|Creature|Standardland|Basic Land|Land|Hexerei|Sorcery|Spontanzauber|Instant|'
+    r'Verzauberung|Enchantment|Artefakt|Artifact|Planeswalker|Legend\w+ (Kreatur|Creature))\b',
+  );
+  static final RegExp _word = RegExp('[A-Za-zÀ-ɏ]{2,}');
+  static final RegExp _letter = RegExp('[A-Za-zÀ-ɏ]');
+  static final RegExp _edge = RegExp('^[^A-Za-z0-9À-ɏ]+|[^A-Za-z0-9À-ɏ!?]+\$');
+
+  /// Wertet die Zeilen eines Bildes aus. Mit [forced] ist das Spiel fest
+  /// vorgegeben, sonst wird es an den Merkmalen erkannt.
+  static FrameReading parse(List<OcrLine> lines, {Game? forced}) {
+    if (lines.isEmpty) return const FrameReading();
+
+    final passcode = forced == Game.magic ? null : _findPasscode(lines);
+    final ygoSet = forced == Game.magic ? null : _findYgoSet(lines);
+    final bottom = lines.where((l) => l.cy > 0.80).toList()..sort((a, b) => a.cy.compareTo(b.cy));
+    final collector = forced == Game.yugioh ? null : _findCollector(bottom);
+    final setLang = forced == Game.yugioh ? null : _findSetLang(bottom);
+    final year = forced == Game.yugioh ? null : _findYear(bottom);
+
+    final all = lines.map((l) => l.text).join('\n');
+    final upper = all.toUpperCase();
+    var ygoScore = (passcode != null ? 2 : 0) + (ygoSet != null ? 2 : 0);
+    if (upper.contains('KONAMI')) ygoScore += 2;
+    if (upper.contains('ATK/') || upper.contains('DEF/')) ygoScore += 1;
+    var mtgScore = (collector != null ? 2 : 0) + (setLang != null ? 2 : 0);
+    if (upper.contains('WIZARDS')) mtgScore += 2;
+    // Die Typzeile in der Kartenmitte verrät Magic auch dann, wenn die kleine
+    // Copyright-Zeile nicht lesbar war.
+    if (lines.any((l) => l.cy > 0.45 && l.cy < 0.70 && _typeLine.hasMatch(l.text))) mtgScore += 1;
+
+    Game? game = forced;
+    if (game == null) {
+      if (ygoScore > mtgScore) {
+        game = Game.yugioh;
+      } else if (mtgScore > ygoScore) {
+        game = Game.magic;
+      }
+    }
+
+    final name = _findTitle(lines);
+
+    if (game == Game.yugioh) {
+      return FrameReading(game: game, name: name, passcode: passcode, ygoSetCode: ygoSet);
+    }
+    if (game == Game.magic) {
+      return FrameReading(
+        game: game,
+        name: name,
+        collector: collector,
+        copyrightYear: year,
+        setCode: setLang?.$1,
+        langCode: setLang?.$2,
+      );
+    }
+    // Spiel noch offen: Der Titel zählt trotzdem schon mit.
+    return FrameReading(name: name);
+  }
+
+  // --- Titel --------------------------------------------------------------
+
+  static String? _findTitle(List<OcrLine> lines) {
+    // Die Titelzeile ist der oberste Text der Karte. Rechts oben stehen
+    // Manakosten (Magic) oder das Attribut (Yu-Gi-Oh), die gehören nicht dazu.
+    final top = lines
+        .where((l) => l.cy < 0.16 && l.left < 0.78 && _word.hasMatch(l.text))
+        .toList()
+      ..sort((a, b) => a.top.compareTo(b.top));
+    if (top.isEmpty) return null;
+    final first = top.first;
+    final row = top.where((l) => (l.cy - first.cy).abs() < 0.025).toList()
+      ..sort((a, b) => a.left.compareTo(b.left));
+    return cleanName(row.map((l) => l.text).join(' '));
+  }
+
+  /// Entfernt Reste von Manasymbolen und Rahmenkanten am Anfang und Ende.
+  static String? cleanName(String raw) {
+    final tokens = raw.trim().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    while (tokens.isNotEmpty && !_word.hasMatch(tokens.last)) {
+      tokens.removeLast();
+    }
+    while (tokens.isNotEmpty && !_letter.hasMatch(tokens.first)) {
+      tokens.removeAt(0);
+    }
+    if (tokens.isEmpty) return null;
+    final name = tokens.join(' ').replaceAll(_edge, '').trim();
+    return name.length < 3 ? null : name;
+  }
+
+  // --- Yu-Gi-Oh -----------------------------------------------------------
+
+  static String? _findPasscode(List<OcrLine> lines) {
+    // Der Kartencode steht unten links.
+    final cands = lines.where((l) => l.cy > 0.86 && l.left < 0.45).toList()
+      ..sort((a, b) => a.left.compareTo(b.left));
+    for (final l in cands) {
+      for (final m in _passcode.allMatches(l.text)) {
+        final raw = m.group(1)!;
+        final digits = RegExp('[0-9]').allMatches(raw).length;
+        if (digits < 6) continue;
+        return _toDigits(raw);
+      }
+    }
+    return null;
+  }
+
+  static YgoSetCode? _findYgoSet(List<OcrLine> lines) {
+    for (final l in lines) {
+      final text = l.text.toUpperCase().trim();
+      for (final m in _ygoSet.allMatches(text)) {
+        final prefix = m.group(1)!;
+        final lang = m.group(2) ?? '';
+        var tail = m.group(3)!;
+        // Der Druckcode steht allein in seiner Zeile. In Fließtext zählt ein
+        // Treffer nur mit zweistelligem Sprachteil.
+        if (text.length > 16 && lang.length < 2) continue;
+        if (!RegExp('[A-Z]').hasMatch(prefix)) continue;
+        if (RegExp(r'^[0-9O][0-9OILSBZ]{2}$').hasMatch(tail)) {
+          tail = _toDigits(tail);
+        } else if (RegExp(r'^[A-Z][0-9]{2}$').hasMatch(tail)) {
+          // Speed-Duel-Codes wie SGX1-ENB01: Der Buchstabe gehört zur Nummer.
+        } else {
+          final head = tail.replaceAll(RegExp(r'[0-9OILSBZ]+$'), '');
+          tail = head + _toDigits(tail.substring(head.length));
+        }
+        if (!RegExp('[0-9]').hasMatch(tail)) continue;
+        return YgoSetCode(prefix, lang, tail);
+      }
+    }
+    return null;
+  }
+
+  static String _toDigits(String s) => s
+      .replaceAll(RegExp('[Oo]'), '0')
+      .replaceAll(RegExp('[IlL]'), '1')
+      .replaceAll('S', '5')
+      .replaceAll('B', '8')
+      .replaceAll('Z', '2');
+
+  // --- Magic --------------------------------------------------------------
+
+  static CollectorInfo? _findCollector(List<OcrLine> bottom) {
+    // 1. Alte Karten: Nummer und Gesamtzahl stehen am Ende der Copyright-Zeile.
+    //    Die oberste passende Zeile gehört zur Karte im Rahmen, tiefere zu
+    //    Karten, die darunter hervorschauen.
+    for (final l in bottom) {
+      if (!_context.hasMatch(l.text)) continue;
+      final m = _lastPair(l.text, minTotal: 1);
+      if (m != null) return m;
+    }
+    // 2. Karten ab 2015: "123/280 U" am Zeilenanfang.
+    for (final l in bottom) {
+      final m = RegExp(r'^[^A-Za-z0-9]*([0-9]{1,4}) ?/ ?([0-9]{1,4}) [CURMLTSP](?![A-Za-z])').firstMatch(l.text);
+      if (m != null) return CollectorInfo(_trimZeros(m.group(1)!), int.parse(m.group(2)!));
+    }
+    // 3. Karten ab 2023: "U 0123" ohne Gesamtzahl.
+    for (final l in bottom) {
+      final m = _rarityNumber.firstMatch(l.text);
+      if (m != null && l.left < 0.5) return CollectorInfo(_trimZeros(m.group(1)!));
+    }
+    // 4. Nummer steht als eigene Zeile da. Stärke/Widerstandskraft (4/4)
+    //    scheidet über die Mindestgröße der Gesamtzahl aus.
+    for (final l in bottom) {
+      final m = _lastPair(l.text, minTotal: 30);
+      if (m != null) return m;
+    }
+    return null;
+  }
+
+  static CollectorInfo? _lastPair(String text, {required int minTotal}) {
+    CollectorInfo? found;
+    for (final m in _pair.allMatches(text)) {
+      final total = int.parse(m.group(2)!);
+      final number = int.parse(m.group(1)!);
+      if (total < minTotal || number == 0) continue;
+      found = CollectorInfo(_trimZeros(m.group(1)!), total);
+    }
+    return found;
+  }
+
+  static String _trimZeros(String s) {
+    final t = s.replaceFirst(RegExp('^0+'), '');
+    return t.isEmpty ? '0' : t;
+  }
+
+  static (String, String)? _findSetLang(List<OcrLine> bottom) {
+    for (final l in bottom) {
+      final m = _setLang.firstMatch(l.text.toUpperCase());
+      if (m != null && RegExp('[A-Z]').hasMatch(m.group(1)!)) {
+        return (m.group(1)!, m.group(2)!);
+      }
+    }
+    return null;
+  }
+
+  static int? _findYear(List<OcrLine> bottom) {
+    for (final l in bottom) {
+      final r = _yearRange.firstMatch(l.text);
+      if (r != null) return int.parse(r.group(1)!);
+    }
+    for (final l in bottom) {
+      if (!_context.hasMatch(l.text)) continue;
+      final s = _yearSingle.firstMatch(l.text);
+      if (s != null) return int.parse(s.group(1)!);
+    }
+    return null;
+  }
+}

@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+
+import '../core/cached_image.dart';
+import '../data/models.dart';
+
+/// Zeile für einen Treffer: Bild, Name, Version und Preis.
+class CandidateTile extends StatelessWidget {
+  const CandidateTile({
+    super.key,
+    required this.card,
+    this.selected = false,
+    this.onTap,
+    this.onOpenCardmarket,
+    this.trailing,
+  });
+
+  final CardCandidate card;
+  final bool selected;
+  final VoidCallback? onTap;
+  final VoidCallback? onOpenCardmarket;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final price = card.price;
+    final details = [
+      card.setName,
+      if (card.setCode != null && card.collectorNumber != null)
+        '${card.setCode} ${card.collectorNumber}'
+      else if (card.setCode != null)
+        card.setCode!,
+      if (card.variant != null) card.variant!,
+    ].join(' · ');
+    return Material(
+      color: selected ? theme.colorScheme.secondaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CardImage(url: card.imageUrl),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(card.printedName ?? card.name, style: theme.textTheme.titleSmall),
+                    if (card.printedName != null && card.printedName != card.name)
+                      Text(card.name, style: theme.textTheme.bodySmall),
+                    Text(details, style: theme.textTheme.bodySmall),
+                    if (card.note != null)
+                      Text(card.note!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+                    const SizedBox(height: 4),
+                    Text(
+                      card.cardmarketId == null
+                          ? 'kein Cardmarket-Produkt'
+                          : [
+                              'Trend ${formatEuro(price?.value)}',
+                              if (price?.low != null) 'ab ${formatEuro(price!.low)}',
+                              if (price?.foilValue != null) 'Foil ${formatEuro(price!.foilValue)}',
+                            ].join(' · '),
+                      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+              if (trailing != null)
+                trailing!
+              else if (onOpenCardmarket != null && card.cardmarketId != null)
+                IconButton(
+                  tooltip: 'Auf Cardmarket ansehen',
+                  icon: const Icon(Icons.open_in_new),
+                  onPressed: onOpenCardmarket,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Rückfrage nach einem Scan, der nicht eindeutig war: Der Nutzer wählt die
+/// richtige Version oder verwirft den Treffer.
+class ResultSheet extends StatefulWidget {
+  const ResultSheet({
+    super.key,
+    required this.result,
+    required this.readout,
+    required this.onOpenCardmarket,
+    required this.onManualSearch,
+  });
+
+  final ScanResult result;
+
+  /// Was die Kamera gelesen hat, zur Kontrolle.
+  final String readout;
+  final void Function(CardCandidate card) onOpenCardmarket;
+  final VoidCallback onManualSearch;
+
+  @override
+  State<ResultSheet> createState() => _ResultSheetState();
+}
+
+class _ResultSheetState extends State<ResultSheet> {
+  int? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.result.candidates.length == 1) _selected = 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final r = widget.result;
+    final (label, color) = switch (r.confidence) {
+      Confidence.sicher => ('Sicher erkannt', Colors.green),
+      Confidence.auswahl => ('Bitte Version wählen', theme.colorScheme.primary),
+      Confidence.unsicher => ('Unsicher, bitte prüfen', Colors.orange),
+      Confidence.nichtGefunden => ('Nicht gefunden', theme.colorScheme.error),
+    };
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.circle, size: 12, color: color),
+                const SizedBox(width: 8),
+                Text(label, style: theme.textTheme.titleMedium),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(r.summary),
+            Text('Gelesen: ${widget.readout}', style: theme.textTheme.bodySmall),
+            const SizedBox(height: 8),
+            if (r.candidates.isNotEmpty)
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: r.candidates.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 4),
+                  itemBuilder: (context, i) => CandidateTile(
+                    card: r.candidates[i],
+                    selected: _selected == i,
+                    onTap: () => setState(() => _selected = i),
+                    onOpenCardmarket: () => widget.onOpenCardmarket(r.candidates[i]),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                TextButton(onPressed: widget.onManualSearch, child: const Text('Von Hand suchen')),
+                TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Verwerfen')),
+                FilledButton(
+                  onPressed: _selected == null ? null : () => Navigator.of(context).pop(r.candidates[_selected!]),
+                  child: const Text('Übernehmen'),
+                ),
+              ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

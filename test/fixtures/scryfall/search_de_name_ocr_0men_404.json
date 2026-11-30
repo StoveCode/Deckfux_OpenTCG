@@ -1,0 +1,12 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/cards/search?q=%21%22Mauer+der+0men%22+lang%3Aany&unique=cards",
+  "http_status": 404,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "error",
+ "code": "not_found",
+ "status": 404,
+ "details": "Your query didn’t match any cards. Adjust your search terms or refer to the syntax guide at https://scryfall.com/docs/reference"
+}

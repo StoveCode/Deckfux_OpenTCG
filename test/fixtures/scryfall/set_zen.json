@@ -1,0 +1,28 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/sets/zen",
+  "http_status": 200,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "set",
+ "id": "eb16a2bd-a218-4e4e-8339-4aa1afc0c8d2",
+ "code": "zen",
+ "mtgo_code": "zen",
+ "arena_code": "zen",
+ "tcgplayer_id": 124,
+ "name": "Zendikar",
+ "uri": "https://api.scryfall.com/sets/eb16a2bd-a218-4e4e-8339-4aa1afc0c8d2",
+ "scryfall_uri": "https://scryfall.com/sets/zen",
+ "search_uri": "https://api.scryfall.com/cards/search?include_extras=true&include_variations=true&order=set&q=e%3Azen&unique=prints",
+ "released_at": "2009-10-02",
+ "set_type": "expansion",
+ "card_count": 269,
+ "printed_size": 249,
+ "digital": false,
+ "nonfoil_only": false,
+ "foil_only": false,
+ "block_code": "zen",
+ "block": "Zendikar",
+ "icon_svg_uri": "https://svgs.scryfall.io/sets/zen.svg?1795410000"
+}

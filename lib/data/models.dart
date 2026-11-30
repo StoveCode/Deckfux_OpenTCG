@@ -1,0 +1,124 @@
+import '../scan/frame_reading.dart';
+
+/// Preise eines Cardmarket-Produkts aus der täglichen Preisdatei, in Euro.
+class PriceInfo {
+  const PriceInfo({
+    this.trend,
+    this.low,
+    this.avg,
+    this.avg7,
+    this.avg30,
+    this.trendFoil,
+    this.lowFoil,
+    this.source = 'Cardmarket',
+    this.asOf,
+  });
+
+  final double? trend, low, avg, avg7, avg30, trendFoil, lowFoil;
+
+  /// Herkunft der Zahlen: Cardmarket-Preisdatei oder ersatzweise Scryfall.
+  final String source;
+
+  /// Erstelldatum der Preisdatei.
+  final String? asOf;
+
+  /// Als Preis gilt das Feld trend. Null oder 0 bedeutet "kein Preis".
+  double? get value => (trend ?? 0) > 0 ? trend : null;
+  double? get foilValue => (trendFoil ?? 0) > 0 ? trendFoil : null;
+}
+
+String formatEuro(double? v) => v == null ? 'kein Preis' : '${v.toStringAsFixed(2).replaceAll('.', ',')} €';
+
+/// Ein möglicher Treffer: eine bestimmte Version einer Karte.
+class CardCandidate {
+  const CardCandidate({
+    required this.game,
+    required this.name,
+    this.printedName,
+    required this.setName,
+    this.setCode,
+    this.collectorNumber,
+    this.variant,
+    this.cardmarketId,
+    this.price,
+    this.imageUrl,
+    this.releasedAt,
+    this.note,
+  });
+
+  final Game game;
+
+  /// Englischer Kartenname, so führt ihn Cardmarket.
+  final String name;
+
+  /// Name in der Sprache der gescannten Karte, falls bekannt.
+  final String? printedName;
+  final String setName;
+  final String? setCode;
+  final String? collectorNumber;
+
+  /// Unterscheidung mehrerer Versionen, zum Beispiel die Seltenheit.
+  final String? variant;
+
+  /// Produktnummer bei Cardmarket (idProduct). Null heißt: kein Produkt bekannt.
+  final int? cardmarketId;
+  final PriceInfo? price;
+  final String? imageUrl;
+  final String? releasedAt;
+  final String? note;
+
+  CardCandidate copyWith({PriceInfo? price, String? note, String? variant}) => CardCandidate(
+        game: game,
+        name: name,
+        printedName: printedName,
+        setName: setName,
+        setCode: setCode,
+        collectorNumber: collectorNumber,
+        variant: variant ?? this.variant,
+        cardmarketId: cardmarketId,
+        price: price ?? this.price,
+        imageUrl: imageUrl,
+        releasedAt: releasedAt,
+        note: note ?? this.note,
+      );
+}
+
+/// Wie sicher die App eine Karte erkannt hat.
+enum Confidence {
+  /// Genau eine Version passt zu allen gelesenen Merkmalen.
+  sicher,
+
+  /// Die Karte steht fest, aber mehrere Versionen kommen in Frage.
+  auswahl,
+
+  /// Die Merkmale passen nicht eindeutig zusammen, der Nutzer prüft.
+  unsicher,
+
+  nichtGefunden,
+}
+
+class ScanResult {
+  const ScanResult({
+    required this.game,
+    required this.confidence,
+    required this.candidates,
+    required this.summary,
+    this.steps = const [],
+    this.requests = 0,
+  });
+
+  final Game game;
+  final Confidence confidence;
+  final List<CardCandidate> candidates;
+
+  /// Ein Satz für den Nutzer, was erkannt wurde und was offen ist.
+  final String summary;
+
+  /// Nachvollziehbare Schritte der Zuordnung, für die Diagnose.
+  final List<String> steps;
+
+  /// Zahl der Netzabrufe für diesen Scan.
+  final int requests;
+
+  CardCandidate? get best => candidates.isEmpty ? null : candidates.first;
+}

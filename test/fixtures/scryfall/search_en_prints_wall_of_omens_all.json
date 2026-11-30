@@ -1,0 +1,653 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/cards/search?q=oracleid%3A5f601f48-d24b-4883-9fde-b3f620e7c9ea+lang%3Aen&unique=prints&order=released&dir=asc",
+  "http_status": 200,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "list",
+ "total_cards": 19,
+ "has_more": false,
+ "data": [
+  {
+   "object": "card",
+   "id": "6e3510f5-e450-400b-98ea-341dbf212054",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2010-04-23",
+   "layout": "normal",
+   "set": "roe",
+   "set_name": "Rise of the Eldrazi",
+   "set_type": "expansion",
+   "collector_number": "53",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2003",
+   "full_art": false,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "cardmarket_id": 22454,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/6/e/6e3510f5-e450-400b-98ea-341dbf212054.jpg?1783942000",
+    "normal": "https://cards.scryfall.io/normal/front/6/e/6e3510f5-e450-400b-98ea-341dbf212054.jpg?1783942000"
+   },
+   "prices": {
+    "eur": "0.28",
+    "eur_foil": "2.73"
+   }
+  },
+  {
+   "object": "card",
+   "id": "eff71574-bb6c-45e0-b022-a8f10f3b4573",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2011-01-01",
+   "layout": "normal",
+   "set": "f11",
+   "set_name": "Friday Night Magic 2011",
+   "set_type": "promo",
+   "collector_number": "3",
+   "rarity": "rare",
+   "artist": "Howard Lyon",
+   "border_color": "black",
+   "frame": "2003",
+   "full_art": false,
+   "finishes": [
+    "foil"
+   ],
+   "games": [
+    "paper"
+   ],
+   "cardmarket_id": 245986,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/e/f/eff71574-bb6c-45e0-b022-a8f10f3b4573.jpg?1783941560",
+    "normal": "https://cards.scryfall.io/normal/front/e/f/eff71574-bb6c-45e0-b022-a8f10f3b4573.jpg?1783941560"
+   },
+   "prices": {
+    "eur": null,
+    "eur_foil": "2.11"
+   }
+  },
+  {
+   "object": "card",
+   "id": "4b64798d-e400-4e17-8b88-842a7a3e1bd1",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2011-06-17",
+   "layout": "normal",
+   "set": "cmd",
+   "set_name": "Commander 2011",
+   "set_type": "commander",
+   "collector_number": "37",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2003",
+   "full_art": false,
+   "finishes": [
+    "nonfoil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "cardmarket_id": 247383,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/4/b/4b64798d-e400-4e17-8b88-842a7a3e1bd1.jpg?1783941244",
+    "normal": "https://cards.scryfall.io/normal/front/4/b/4b64798d-e400-4e17-8b88-842a7a3e1bd1.jpg?1783941244"
+   },
+   "prices": {
+    "eur": "0.57",
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "a94fad00-43ee-4ab0-b5b2-4d57e74aa455",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2013-01-11",
+   "layout": "normal",
+   "set": "prm",
+   "set_name": "Magic Online Promos",
+   "set_type": "promo",
+   "collector_number": "39624",
+   "rarity": "uncommon",
+   "artist": "Howard Lyon",
+   "border_color": "black",
+   "frame": "2003",
+   "full_art": false,
+   "finishes": [
+    "foil"
+   ],
+   "games": [
+    "mtgo"
+   ],
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/a/9/a94fad00-43ee-4ab0-b5b2-4d57e74aa455.jpg?1783940186",
+    "normal": "https://cards.scryfall.io/normal/front/a/9/a94fad00-43ee-4ab0-b5b2-4d57e74aa455.jpg?1783940186"
+   },
+   "prices": {
+    "eur": null,
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "0596155d-8f83-40ca-be31-9a0df1ced65e",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2013-03-15",
+   "layout": "normal",
+   "set": "ddk",
+   "set_name": "Duel Decks: Sorin vs. Tibalt",
+   "set_type": "duel_deck",
+   "collector_number": "4",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2003",
+   "full_art": false,
+   "finishes": [
+    "nonfoil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "cardmarket_id": 260812,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/0/5/0596155d-8f83-40ca-be31-9a0df1ced65e.jpg?1783940086",
+    "normal": "https://cards.scryfall.io/normal/front/0/5/0596155d-8f83-40ca-be31-9a0df1ced65e.jpg?1783940086"
+   },
+   "prices": {
+    "eur": "0.20",
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "9fdf5779-a85d-4785-a1b3-c2feeb0d0e0b",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2015-11-18",
+   "layout": "normal",
+   "set": "pz1",
+   "set_name": "Legendary Cube Prize Pack",
+   "set_type": "treasure_chest",
+   "collector_number": "16",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "mtgo"
+   ],
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/9/f/9fdf5779-a85d-4785-a1b3-c2feeb0d0e0b.jpg?1783938012",
+    "normal": "https://cards.scryfall.io/normal/front/9/f/9fdf5779-a85d-4785-a1b3-c2feeb0d0e0b.jpg?1783938012"
+   },
+   "prices": {
+    "eur": null,
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "f5c2aad9-1dc4-4e33-a630-9b828de1ed20",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2016-06-10",
+   "layout": "normal",
+   "set": "ema",
+   "set_name": "Eternal Masters",
+   "set_type": "masters",
+   "collector_number": "34",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "cardmarket_id": 290348,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/f/5/f5c2aad9-1dc4-4e33-a630-9b828de1ed20.jpg?1783937623",
+    "normal": "https://cards.scryfall.io/normal/front/f/5/f5c2aad9-1dc4-4e33-a630-9b828de1ed20.jpg?1783937623"
+   },
+   "prices": {
+    "eur": "0.34",
+    "eur_foil": "1.07"
+   }
+  },
+  {
+   "object": "card",
+   "id": "9b1d4bcd-de97-423a-9d98-af5add4a50c1",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2019-11-07",
+   "layout": "normal",
+   "set": "plst",
+   "set_name": "The List",
+   "set_type": "masters",
+   "collector_number": "EMA-34",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil"
+   ],
+   "games": [
+    "paper"
+   ],
+   "cardmarket_id": 416696,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/9/b/9b1d4bcd-de97-423a-9d98-af5add4a50c1.jpg?1783932351",
+    "normal": "https://cards.scryfall.io/normal/front/9/b/9b1d4bcd-de97-423a-9d98-af5add4a50c1.jpg?1783932351"
+   },
+   "prices": {
+    "eur": "0.16",
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "2561dc8e-1ea6-43f3-8cf1-afd7ec9a2191",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2021-02-05",
+   "layout": "normal",
+   "set": "khc",
+   "set_name": "Kaldheim Commander",
+   "set_type": "commander",
+   "collector_number": "35",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "cardmarket_id": 535178,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/2/5/2561dc8e-1ea6-43f3-8cf1-afd7ec9a2191.jpg?1783928328",
+    "normal": "https://cards.scryfall.io/normal/front/2/5/2561dc8e-1ea6-43f3-8cf1-afd7ec9a2191.jpg?1783928328"
+   },
+   "prices": {
+    "eur": "0.26",
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "0db4b34f-2d60-4ff3-8ef7-9cedb9b71cdc",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2021-07-23",
+   "layout": "normal",
+   "set": "afc",
+   "set_name": "Forgotten Realms Commander",
+   "set_type": "commander",
+   "collector_number": "77",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil"
+   ],
+   "games": [
+    "paper"
+   ],
+   "cardmarket_id": 572250,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/0/d/0db4b34f-2d60-4ff3-8ef7-9cedb9b71cdc.jpg?1783926228",
+    "normal": "https://cards.scryfall.io/normal/front/0/d/0db4b34f-2d60-4ff3-8ef7-9cedb9b71cdc.jpg?1783926228"
+   },
+   "prices": {
+    "eur": "0.36",
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "6504e634-d8cd-41bc-978d-769431bd896d",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2022-07-08",
+   "layout": "normal",
+   "set": "2x2",
+   "set_name": "Double Masters 2022",
+   "set_type": "masters",
+   "collector_number": "33",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "cardmarket_id": 665716,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/6/5/6504e634-d8cd-41bc-978d-769431bd896d.jpg?1783921925",
+    "normal": "https://cards.scryfall.io/normal/front/6/5/6504e634-d8cd-41bc-978d-769431bd896d.jpg?1783921925"
+   },
+   "prices": {
+    "eur": "0.26",
+    "eur_foil": "0.46"
+   }
+  },
+  {
+   "object": "card",
+   "id": "79c9e989-b3fd-43ca-b2a5-d051f3b504b3",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2022-07-08",
+   "layout": "normal",
+   "set": "2x2",
+   "set_name": "Double Masters 2022",
+   "set_type": "masters",
+   "collector_number": "344",
+   "rarity": "uncommon",
+   "artist": "Dan Frazier",
+   "border_color": "borderless",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "paper"
+   ],
+   "cardmarket_id": 665810,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/7/9/79c9e989-b3fd-43ca-b2a5-d051f3b504b3.jpg?1783921774",
+    "normal": "https://cards.scryfall.io/normal/front/7/9/79c9e989-b3fd-43ca-b2a5-d051f3b504b3.jpg?1783921774"
+   },
+   "prices": {
+    "eur": "0.37",
+    "eur_foil": "0.60"
+   }
+  },
+  {
+   "object": "card",
+   "id": "3ab5686b-64b3-4e1c-ba0c-ba6701c525d6",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2022-12-18",
+   "layout": "normal",
+   "set": "prm",
+   "set_name": "Magic Online Promos",
+   "set_type": "promo",
+   "collector_number": "102217",
+   "rarity": "uncommon",
+   "artist": "Dan Frazier",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "mtgo"
+   ],
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/3/a/3ab5686b-64b3-4e1c-ba0c-ba6701c525d6.jpg?1783919636",
+    "normal": "https://cards.scryfall.io/normal/front/3/a/3ab5686b-64b3-4e1c-ba0c-ba6701c525d6.jpg?1783919636"
+   },
+   "prices": {
+    "eur": null,
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "6e9b9e7c-b666-4880-9e66-dd266ba0b393",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2023-11-17",
+   "layout": "normal",
+   "set": "plst",
+   "set_name": "The List",
+   "set_type": "masters",
+   "collector_number": "KHC-35",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil"
+   ],
+   "games": [
+    "paper"
+   ],
+   "cardmarket_id": 744209,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/6/e/6e9b9e7c-b666-4880-9e66-dd266ba0b393.jpg?1783913660",
+    "normal": "https://cards.scryfall.io/normal/front/6/e/6e9b9e7c-b666-4880-9e66-dd266ba0b393.jpg?1783913660"
+   },
+   "prices": {
+    "eur": "0.26",
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "83f4d580-0a3c-4f4f-9700-4a2afed4ded0",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2024-02-05",
+   "layout": "normal",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "set_type": "box",
+   "collector_number": "1518",
+   "rarity": "rare",
+   "artist": "Alexander Khabbazi",
+   "border_color": "borderless",
+   "frame": "2015",
+   "full_art": true,
+   "finishes": [
+    "nonfoil"
+   ],
+   "games": [
+    "paper"
+   ],
+   "cardmarket_id": 755297,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/8/3/83f4d580-0a3c-4f4f-9700-4a2afed4ded0.jpg?1783913086",
+    "normal": "https://cards.scryfall.io/normal/front/8/3/83f4d580-0a3c-4f4f-9700-4a2afed4ded0.jpg?1783913086"
+   },
+   "prices": {
+    "eur": "4.66",
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "9de38a06-7b5d-4358-99da-3266186c0144",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2024-02-05",
+   "layout": "normal",
+   "set": "sld",
+   "set_name": "Secret Lair Drop",
+   "set_type": "box",
+   "collector_number": "1518★",
+   "rarity": "rare",
+   "artist": "Alexander Khabbazi",
+   "border_color": "borderless",
+   "frame": "2015",
+   "full_art": true,
+   "finishes": [
+    "foil"
+   ],
+   "games": [
+    "paper"
+   ],
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/9/d/9de38a06-7b5d-4358-99da-3266186c0144.jpg?1783913087",
+    "normal": "https://cards.scryfall.io/normal/front/9/d/9de38a06-7b5d-4358-99da-3266186c0144.jpg?1783913087"
+   },
+   "prices": {
+    "eur": null,
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "32341fcd-b29b-434c-b004-3430e307a45b",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2024-02-09",
+   "layout": "normal",
+   "set": "mkc",
+   "set_name": "Murders at Karlov Manor Commander",
+   "set_type": "commander",
+   "collector_number": "90",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "cardmarket_id": 753333,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/3/2/32341fcd-b29b-434c-b004-3430e307a45b.jpg?1783913023",
+    "normal": "https://cards.scryfall.io/normal/front/3/2/32341fcd-b29b-434c-b004-3430e307a45b.jpg?1783913023"
+   },
+   "prices": {
+    "eur": "0.23",
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "3d134bb2-17ec-4e65-976e-f06fa983f3fb",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2025-04-11",
+   "layout": "normal",
+   "set": "tdc",
+   "set_name": "Tarkir: Dragonstorm Commander",
+   "set_type": "commander",
+   "collector_number": "138",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2015",
+   "full_art": false,
+   "finishes": [
+    "nonfoil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "cardmarket_id": 818752,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/3/d/3d134bb2-17ec-4e65-976e-f06fa983f3fb.jpg?1783907116",
+    "normal": "https://cards.scryfall.io/normal/front/3/d/3d134bb2-17ec-4e65-976e-f06fa983f3fb.jpg?1783907116"
+   },
+   "prices": {
+    "eur": "0.18",
+    "eur_foil": null
+   }
+  },
+  {
+   "object": "card",
+   "id": "ae94ab2a-5a6b-4358-ad7f-bdc9a98a9ac0",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2025-06-13",
+   "layout": "normal",
+   "set": "fca",
+   "set_name": "Final Fantasy: Through the Ages",
+   "set_type": "masterpiece",
+   "collector_number": "27",
+   "rarity": "uncommon",
+   "artist": "ISAMU KAMIKOKURYO",
+   "border_color": "borderless",
+   "frame": "2015",
+   "full_art": true,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "paper",
+    "arena",
+    "mtgo"
+   ],
+   "cardmarket_id": 824973,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/a/e/ae94ab2a-5a6b-4358-ad7f-bdc9a98a9ac0.jpg?1783906386",
+    "normal": "https://cards.scryfall.io/normal/front/a/e/ae94ab2a-5a6b-4358-ad7f-bdc9a98a9ac0.jpg?1783906386"
+   },
+   "prices": {
+    "eur": "0.20",
+    "eur_foil": "0.66"
+   }
+  }
+ ]
+}

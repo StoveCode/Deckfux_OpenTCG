@@ -1,0 +1,12 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/cards/zen/232/de",
+  "http_status": 404,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "error",
+ "code": "not_found",
+ "status": 404,
+ "details": "No card found with the given ID or set code and collector number."
+}

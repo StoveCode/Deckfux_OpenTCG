@@ -1,0 +1,89 @@
+/// Textvereinheitlichung für den Abgleich von Kartennamen.
+///
+/// `normName` entspricht der Funktion `norm` aus Schritt 1A (ygolib.py):
+/// Akzente entfernen, klein schreiben, Anführungszeichen streichen,
+/// Bindestriche und alle übrigen Sonderzeichen zu Leerzeichen.
+library;
+
+const Map<String, String> _fold = {
+  'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'ā': 'a', 'ă': 'a', 'ą': 'a',
+  'ç': 'c', 'ć': 'c', 'č': 'c',
+  'ď': 'd',
+  'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e', 'ē': 'e', 'ė': 'e', 'ę': 'e', 'ě': 'e',
+  'ì': 'i', 'í': 'i', 'î': 'i', 'ï': 'i', 'ī': 'i', 'į': 'i',
+  'ñ': 'n', 'ń': 'n', 'ň': 'n',
+  'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ō': 'o', 'ő': 'o',
+  'ř': 'r',
+  'ś': 's', 'š': 's', 'ş': 's',
+  'ť': 't',
+  'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u', 'ū': 'u', 'ů': 'u', 'ű': 'u',
+  'ý': 'y', 'ÿ': 'y',
+  'ź': 'z', 'ż': 'z', 'ž': 'z',
+};
+
+final RegExp _quotes = RegExp('[‘’“”„«»\'"`]');
+final RegExp _dashes = RegExp('[‐-―\\-]');
+final RegExp _nonAlnum = RegExp('[^a-z0-9 ]');
+final RegExp _spaces = RegExp(r'\s+');
+
+/// Entfernt Akzente (ä -> a, é -> e). Das ß bleibt stehen und wird in
+/// [normName] wie in Schritt 1A zu einem Leerzeichen.
+String foldAccents(String s) {
+  final b = StringBuffer();
+  for (final r in s.runes) {
+    final c = String.fromCharCode(r);
+    b.write(_fold[c] ?? c);
+  }
+  return b.toString();
+}
+
+String normName(String s) {
+  var t = foldAccents(s.toLowerCase());
+  t = t.replaceAll(_quotes, '');
+  t = t.replaceAll(_dashes, ' ');
+  t = t.replaceAll(_nonAlnum, ' ');
+  return t.replaceAll(_spaces, ' ').trim();
+}
+
+/// Cardmarket- und YGOPRODeck-Namen für Yu-Gi-Oh (ygomap.cname):
+/// Zusatz "(Skill Card)" und Sternsymbole entfallen vor dem Vergleich.
+String normYgoName(String s) {
+  var t = s.replaceAll(RegExp(r'\s*\((Skill Card|Skill|Skills)\)\s*$'), '');
+  t = t.replaceAll('★', '').replaceAll('☆', '');
+  return normName(t);
+}
+
+/// Editierabstand (Levenshtein) mit optionaler Obergrenze.
+int editDistance(String a, String b, {int? max}) {
+  if (a == b) return 0;
+  if (a.isEmpty) return b.length;
+  if (b.isEmpty) return a.length;
+  if (max != null && (a.length - b.length).abs() > max) return max + 1;
+  var prev = List<int>.generate(b.length + 1, (i) => i);
+  var cur = List<int>.filled(b.length + 1, 0);
+  for (var i = 1; i <= a.length; i++) {
+    cur[0] = i;
+    var rowMin = cur[0];
+    for (var j = 1; j <= b.length; j++) {
+      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      var v = prev[j] + 1;
+      if (cur[j - 1] + 1 < v) v = cur[j - 1] + 1;
+      if (prev[j - 1] + cost < v) v = prev[j - 1] + cost;
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
+    }
+    if (max != null && rowMin > max) return max + 1;
+    final t = prev;
+    prev = cur;
+    cur = t;
+  }
+  return prev[b.length];
+}
+
+/// Ähnlichkeit zweier Namen zwischen 0 und 1 nach [normName].
+double nameSimilarity(String a, String b) {
+  final x = normName(a), y = normName(b);
+  if (x.isEmpty || y.isEmpty) return 0;
+  final longest = x.length > y.length ? x.length : y.length;
+  return 1 - editDistance(x, y) / longest;
+}

@@ -1,0 +1,42 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/cards/fdn/135",
+  "http_status": 200,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "card",
+ "id": "222c1a68-e34c-4103-b1be-17d4ceaef6ce",
+ "oracle_id": "95e94dea-5ac0-4d6f-adec-ca147aee861f",
+ "name": "Ajani's Pridemate",
+ "lang": "en",
+ "released_at": "2024-11-15",
+ "layout": "normal",
+ "set": "fdn",
+ "set_name": "Foundations",
+ "set_type": "core",
+ "collector_number": "135",
+ "rarity": "uncommon",
+ "artist": "Kevin Sidharta",
+ "border_color": "black",
+ "frame": "2015",
+ "full_art": false,
+ "finishes": [
+  "nonfoil",
+  "foil"
+ ],
+ "games": [
+  "paper",
+  "arena",
+  "mtgo"
+ ],
+ "cardmarket_id": 795118,
+ "image_uris": {
+  "small": "https://cards.scryfall.io/small/front/2/2/222c1a68-e34c-4103-b1be-17d4ceaef6ce.jpg?1783909088",
+  "normal": "https://cards.scryfall.io/normal/front/2/2/222c1a68-e34c-4103-b1be-17d4ceaef6ce.jpg?1783909088"
+ },
+ "prices": {
+  "eur": "0.14",
+  "eur_foil": "0.10"
+ }
+}

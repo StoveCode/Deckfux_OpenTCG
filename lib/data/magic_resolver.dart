@@ -1,0 +1,361 @@
+import 'dart:convert';
+
+import '../core/text_norm.dart';
+import '../scan/frame_reading.dart';
+import '../scan/scan_aggregator.dart';
+import 'api_client.dart';
+import 'app_db.dart';
+import 'cardmarket_data.dart';
+import 'models.dart';
+
+/// Findet zu den gelesenen Merkmalen einer Magic-Karte den Druck bei
+/// Scryfall und darüber das Cardmarket-Produkt.
+///
+/// Der Name (deutsch oder englisch) bestimmt nur die Karte. Der Druck wird
+/// unter den englischen Drucken über Sammlernummer, Gesamtzahl und Jahr
+/// gesucht, weil deutsche Drucke bei Scryfall lückenhaft sind und fast nie
+/// eine Cardmarket-Nummer tragen.
+class MagicResolver {
+  MagicResolver(this._api, this._db, this._cm);
+
+  final ApiClient _api;
+  final AppDb _db;
+  final CardmarketData _cm;
+
+  static const _base = 'https://api.scryfall.com';
+  Map<String, int>? _printedSize;
+
+  /// Nachdrucke aus "The List" und den Mystery Boostern tragen dieselbe
+  /// Nummer, Gesamtzahl und Copyright-Zeile wie das Original, sind bei
+  /// Cardmarket aber eigene Produkte. Die Kamera kann sie nicht unterscheiden.
+  static const _reprintSets = {'plst', 'mb1', 'mb2', 'fmb1'};
+  static const _reprintQuery = '(e:plst or e:mb1 or e:mb2 or e:fmb1)';
+
+  static List<Map<String, dynamic>> _twins(Iterable<Map<String, dynamic>> hits, Map<String, dynamic> original) {
+    final tag = '${(original['set'] as String).toUpperCase()}-${original['collector_number']}';
+    return hits
+        .where((h) => h['set'] == 'plst' ? h['collector_number'] == tag : _reprintSets.contains(h['set']))
+        .toList();
+  }
+
+  Uri _search(String q, {String unique = 'prints'}) => Uri.parse('$_base/cards/search').replace(
+        queryParameters: {'q': q, 'unique': unique, 'order': 'released', 'dir': 'asc'},
+      );
+
+  /// Sucht mit höchstens [maxPages] Seiten zu je 175 Karten.
+  Future<List<Map<String, dynamic>>> _searchAll(String q, {String unique = 'prints', int maxPages = 2}) async {
+    final out = <Map<String, dynamic>>[];
+    Uri? url = _search(q, unique: unique);
+    for (var page = 0; page < maxPages && url != null; page++) {
+      final res = await _api.getJson(url) as Map<String, dynamic>?;
+      if (res == null) break;
+      out.addAll((res['data'] as List).cast<Map<String, dynamic>>());
+      url = res['has_more'] == true ? Uri.parse(res['next_page'] as String) : null;
+    }
+    return out;
+  }
+
+  /// Gedruckte Gesamtzahl je Set. Nur ein Teil der Sets führt das Feld; wo
+  /// es fehlt, entfällt die Prüfung der Gesamtzahl.
+  Future<Map<String, int>> _sizes() async {
+    if (_printedSize != null) return _printedSize!;
+    final cached = _db.meta('sf_sets');
+    final at = DateTime.tryParse(_db.meta('sf_sets_at') ?? '');
+    if (cached != null && at != null && DateTime.now().difference(at) < const Duration(days: 7)) {
+      return _printedSize = (jsonDecode(cached) as Map<String, dynamic>).cast<String, int>();
+    }
+    try {
+      final res = await _api.getJson(Uri.parse('$_base/sets')) as Map<String, dynamic>?;
+      final map = <String, int>{
+        for (final s in (res?['data'] as List? ?? const []).cast<Map<String, dynamic>>())
+          if (s['printed_size'] is int) s['code'] as String: s['printed_size'] as int,
+      };
+      _db.setMeta('sf_sets', jsonEncode(map));
+      _db.setMeta('sf_sets_at', DateTime.now().toIso8601String());
+      return _printedSize = map;
+    } catch (_) {
+      if (cached != null) return _printedSize = (jsonDecode(cached) as Map<String, dynamic>).cast<String, int>();
+      rethrow;
+    }
+  }
+
+  static String _quote(String name) => name.replaceAll('"', '');
+
+  /// Karte über den Namen. Rückgabe: (Karte, exakt gefunden).
+  Future<(Map<String, dynamic>, bool)?> _cardByName(String name, String? number, List<String> steps) async {
+    // 1. Exakter Name in allen Sprachen. Fehlende Umlaute, Bindestriche und
+    //    Großschreibung verzeiht Scryfall hier bereits.
+    var hits = await _searchAll('!"${_quote(name)}" lang:any', unique: 'cards', maxPages: 1);
+    if (hits.isNotEmpty) {
+      final oracles = {for (final h in hits) h['oracle_id']};
+      if (oracles.length > 1) {
+        // Ein deutscher Name kann dem englischen Namen einer anderen Karte
+        // gleichen (Regeneration). Dann entscheidet die Sammlernummer.
+        if (number != null) {
+          final byNumber = (await _searchAll('!"${_quote(name)}" lang:any cn:$number', maxPages: 1))
+              .where((h) => h['collector_number'] == number)
+              .toList();
+          if ({for (final h in byNumber) h['oracle_id']}.length == 1) {
+            steps.add('Name mehrdeutig, über die Nummer entschieden: ${byNumber.first['name']}');
+            return (byNumber.first, true);
+          }
+        }
+        steps.add('Name mehrdeutig (${oracles.length} Karten)');
+        return (hits.first, false);
+      }
+      steps.add('Name exakt gefunden: ${hits.first['name']}');
+      return (hits.first, true);
+    }
+    // 2. Wortsuche über die reinen Buchstabenwörter, mit Nummer falls gelesen.
+    final words = name
+        .split(RegExp('[^A-Za-zÀ-ɏ]+'))
+        .where((w) => w.length >= 3)
+        .take(5)
+        .join(' ');
+    if (words.isNotEmpty) {
+      hits = await _searchAll('lang:any $words${number != null ? ' cn:$number' : ''}', maxPages: 1);
+      if (hits.isEmpty && number != null) {
+        hits = await _searchAll('lang:any $words', unique: 'cards', maxPages: 1);
+      }
+      Map<String, dynamic>? best;
+      var bestSim = 0.0;
+      for (final h in hits) {
+        for (final n in _names(h)) {
+          final sim = nameSimilarity(name, n);
+          if (sim > bestSim) {
+            bestSim = sim;
+            best = h;
+          }
+        }
+      }
+      if (best != null && bestSim >= 0.72) {
+        steps.add('Name ähnlich gefunden (${(bestSim * 100).round()} %): ${best['name']}');
+        return (best, false);
+      }
+    }
+    // 3. Unscharfe Namenssuche von Scryfall.
+    final fuzzy = await _api.getJson(
+      Uri.parse('$_base/cards/named').replace(queryParameters: {'fuzzy': name}),
+    ) as Map<String, dynamic>?;
+    if (fuzzy != null && fuzzy['object'] == 'card') {
+      steps.add('Name unscharf gefunden: ${fuzzy['name']}');
+      return (fuzzy, false);
+    }
+    return null;
+  }
+
+  static Iterable<String> _names(Map<String, dynamic> card) sync* {
+    if (card['name'] is String) yield card['name'] as String;
+    if (card['printed_name'] is String) yield card['printed_name'] as String;
+    for (final f in (card['card_faces'] as List? ?? const []).cast<Map<String, dynamic>>()) {
+      if (f['name'] is String) yield f['name'] as String;
+      if (f['printed_name'] is String) yield f['printed_name'] as String;
+    }
+  }
+
+  Future<ScanResult> resolve(ScanSnapshot s) async {
+    final before = _api.requests;
+    final steps = <String>[];
+    ScanResult done(Confidence c, List<CardCandidate> cands, String summary) => ScanResult(
+          game: Game.magic,
+          confidence: c,
+          candidates: cands,
+          summary: summary,
+          steps: steps,
+          requests: _api.requests - before,
+        );
+    await _cm.ensure(Game.magic);
+    final collector = s.collector?.value;
+    final ocrName = s.bestName;
+
+    // Neue Karten tragen Set-Kürzel und Nummer: Das führt direkt zum Druck.
+    if (s.setCode != null && collector != null) {
+      final card = await _api.getJson(
+        Uri.parse('$_base/cards/${s.setCode!.toLowerCase()}/${Uri.encodeComponent(collector.number)}'),
+      ) as Map<String, dynamic>?;
+      if (card != null) {
+        steps.add('Über Set ${s.setCode} und Nummer ${collector.number} gefunden');
+        final english = ocrName != null && _names(card).any((n) => nameSimilarity(ocrName, n) >= 0.8);
+        final cand = _candidate(card, printed: english ? null : ocrName);
+        // Bei deutschem Titel lässt sich der Name hier nicht gegenprüfen.
+        final lang = (s.langCode ?? 'EN').toUpperCase();
+        if (english) {
+          final twins = _twins(
+            await _searchAll('oracleid:${card['oracle_id']} lang:en game:paper $_reprintQuery', maxPages: 1),
+            card,
+          );
+          if (twins.isNotEmpty) {
+            return done(
+              Confidence.auswahl,
+              [cand, for (final t in twins) _candidate(t)],
+              'Diese Karte gibt es auch als Nachdruck mit gleicher Nummer (The List, Mystery Booster). Bitte wählen.',
+            );
+          }
+        }
+        if (english || (lang != 'EN' && ocrName != null)) {
+          return done(
+            english ? Confidence.sicher : Confidence.auswahl,
+            [cand],
+            english
+                ? 'Set, Nummer und Name passen zusammen.'
+                : 'Über Set und Nummer gefunden. Bitte den Namen kurz prüfen.',
+          );
+        }
+        return done(Confidence.unsicher, [cand], 'Über Set und Nummer gefunden, der Titel passt nicht dazu.');
+      }
+      steps.add('Set ${s.setCode} mit Nummer ${collector.number} gibt es bei Scryfall nicht');
+    }
+
+    // Alte Karten: erst die Karte über den Namen, dann der Druck.
+    (Map<String, dynamic>, bool)? found;
+    for (final n in s.names.take(2)) {
+      found = await _cardByName(n.value, collector?.number, steps);
+      if (found != null) break;
+    }
+    if (found == null) {
+      return done(
+        Confidence.nichtGefunden,
+        const [],
+        ocrName == null ? 'Der Titel war nicht lesbar.' : 'Zu „$ocrName“ gibt es keinen Treffer.',
+      );
+    }
+    final (card, exact) = found;
+    return _prints(card, exact, collector, s.copyrightYear, ocrName, steps, done);
+  }
+
+  Future<ScanResult> _prints(
+    Map<String, dynamic> card,
+    bool exactName,
+    CollectorInfo? collector,
+    int? year,
+    String? ocrName,
+    List<String> steps,
+    ScanResult Function(Confidence, List<CardCandidate>, String) done,
+  ) async {
+    final oracle = card['oracle_id'] ?? (card['card_faces'] as List?)?.first['oracle_id'];
+    final english = card['name'] as String;
+    final printed = ocrName != null && nameSimilarity(ocrName, english) < 0.8 ? ocrName : null;
+    final base = 'oracleid:$oracle lang:en game:paper';
+
+    var numberMatched = false;
+    var prints = <Map<String, dynamic>>[];
+    var reprints = <Map<String, dynamic>>[];
+    if (collector != null) {
+      final hits = await _searchAll('$base (cn:${collector.number} or $_reprintQuery)');
+      prints = hits
+          .where((p) => p['collector_number'] == collector.number && !_reprintSets.contains(p['set']))
+          .toList();
+      reprints = hits.where((p) => _reprintSets.contains(p['set'])).toList();
+      numberMatched = prints.isNotEmpty;
+    }
+    if (prints.isEmpty) {
+      // Erst mit Jahr suchen: Standardländer haben über 700 Drucke.
+      if (year != null) prints = await _searchAll('$base year=$year');
+      if (prints.isEmpty) prints = await _searchAll(base);
+      if (collector != null) steps.add('Kein englischer Druck mit Nummer ${collector.number}');
+    }
+    steps.add('${prints.length} englische Drucke');
+
+    var totalMatched = false;
+    if (collector?.total != null && prints.isNotEmpty) {
+      final sizes = await _sizes();
+      final byTotal = prints.where((p) => sizes[p['set']] == collector!.total).toList();
+      if (byTotal.isNotEmpty) {
+        prints = byTotal;
+        totalMatched = true;
+      } else if (numberMatched) {
+        // Sets ohne gedruckte Gesamtzahl bei Scryfall bleiben im Rennen,
+        // Sets mit abweichender Gesamtzahl nicht.
+        final unknown = prints.where((p) => !sizes.containsKey(p['set'])).toList();
+        if (unknown.isNotEmpty) prints = unknown;
+      }
+      steps.add('${prints.length} nach Gesamtzahl ${collector!.total}');
+    }
+    if (year != null && prints.length > 1) {
+      final byYear = prints.where((p) => (p['released_at'] as String? ?? '').startsWith('$year')).toList();
+      if (byYear.isNotEmpty) prints = byYear;
+      steps.add('${prints.length} nach Jahr $year');
+    }
+
+    final cands = [for (final p in prints.take(40)) _candidate(p, printed: printed)];
+    if (cands.isEmpty) {
+      return done(Confidence.nichtGefunden, const [], 'Zu „$english“ gibt es keinen gedruckten englischen Druck.');
+    }
+    final identified = numberMatched && (collector!.total == null || totalMatched);
+    if (cands.length == 1 && exactName && identified) {
+      final twins = _twins(reprints, prints.first);
+      if (twins.isNotEmpty) {
+        return done(
+          Confidence.auswahl,
+          [...cands, for (final t in twins) _candidate(t, printed: printed)],
+          'Diese Karte gibt es auch als Nachdruck mit gleicher Nummer (The List, Mystery Booster). Bitte wählen.',
+        );
+      }
+      return done(Confidence.sicher, cands, 'Name, Nummer und Gesamtzahl passen zu genau einem Druck.');
+    }
+    if (cands.length == 1 && exactName && collector == null && prints.length == 1) {
+      return done(Confidence.auswahl, cands, 'Die Karte hat nur diesen einen Druck. Die Nummer war nicht lesbar.');
+    }
+    if (!exactName) {
+      return done(Confidence.unsicher, cands, 'Der Titel wurde nur ähnlich gefunden. Bitte prüfen.');
+    }
+    if (collector != null && !identified) {
+      return done(
+        Confidence.unsicher,
+        cands,
+        'Die gelesene Nummer ${collector.printed} passt zu keinem Druck dieser Karte. Bitte die Version wählen.',
+      );
+    }
+    return done(
+      Confidence.auswahl,
+      cands,
+      collector == null
+          ? 'Die Karte steht fest, die Nummer war nicht lesbar. Bitte die Version wählen.'
+          : 'Mehrere Versionen tragen die Nummer ${collector.printed}. Bitte wählen.',
+    );
+  }
+
+  Future<ScanResult> searchByName(String name, {bool exactOnly = false}) async {
+    final before = _api.requests;
+    final steps = <String>[];
+    ScanResult done(Confidence c, List<CardCandidate> cands, String summary) => ScanResult(
+          game: Game.magic,
+          confidence: c,
+          candidates: cands,
+          summary: summary,
+          steps: steps,
+          requests: _api.requests - before,
+        );
+    await _cm.ensure(Game.magic);
+    final found = await _cardByName(name, null, steps);
+    if (found == null || (exactOnly && !found.$2)) {
+      return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
+    }
+    return _prints(found.$1, found.$2, null, null, name, steps, done);
+  }
+
+  CardCandidate _candidate(Map<String, dynamic> p, {String? printed}) {
+    final id = p['cardmarket_id'] as int?;
+    var price = id == null ? null : _cm.price(Game.magic, id);
+    if (id != null && price?.value == null) {
+      // Ersatz, falls die Preisdatei das Produkt (noch) nicht führt.
+      final eur = double.tryParse((p['prices'] as Map?)?['eur']?.toString() ?? '');
+      final foil = double.tryParse((p['prices'] as Map?)?['eur_foil']?.toString() ?? '');
+      if (eur != null || foil != null) price = PriceInfo(trend: eur, trendFoil: foil, source: 'Scryfall');
+    }
+    final images = (p['image_uris'] ?? ((p['card_faces'] as List?)?.first as Map?)?['image_uris']) as Map?;
+    return CardCandidate(
+      game: Game.magic,
+      name: p['name'] as String,
+      printedName: printed,
+      setName: p['set_name'] as String? ?? '',
+      setCode: (p['set'] as String?)?.toUpperCase(),
+      collectorNumber: p['collector_number'] as String?,
+      variant: p['full_art'] == true ? 'Full Art' : null,
+      cardmarketId: id,
+      price: price,
+      imageUrl: images?['small'] as String?,
+      releasedAt: p['released_at'] as String?,
+    );
+  }
+}

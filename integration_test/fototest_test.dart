@@ -1,0 +1,140 @@
+// Fototest: liest die 16 Testfotos mit ML Kit auf dem Gerät und schlägt die
+// Karten live nach. Die Fotos liefert der Rechner über
+//   python3 -m http.server 8765 --directory fototest/fotos
+//   adb reverse tcp:8765 tcp:8765
+//   flutter test integration_test/fototest_test.dart -d <gerät>
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:integration_test/integration_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:tcg_collector/core/text_norm.dart';
+import 'package:tcg_collector/data/app_db.dart';
+import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/scan/frame_mapper.dart';
+import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/scan_aggregator.dart';
+import 'package:tcg_collector/scan/signal_parser.dart';
+import 'package:tcg_collector/scan/text_recognition_service.dart';
+
+const base = String.fromEnvironment('FOTO_URL', defaultValue: 'http://127.0.0.1:8765');
+const verbose = bool.fromEnvironment('VERBOSE');
+
+/// Foto, Kartenrahmen im Bild (links, oben, rechts, unten in Pixeln bei
+/// 1512 x 2016), erwarteter Name, erwartete Kennung, erlaubte Produkte.
+const cases = <(String, List<double>, String, String, List<int>)>[
+  ('p01', [318, 640, 1072, 1690], 'Kazandu Tuskcaller', '191/248', [22378]),
+  ('p02', [362, 548, 1215, 1668], 'Goldnacht-Erlöserin', '23/244', [254425]),
+  ('p03', [400, 600, 1160, 1640], 'Mauer der Omen', '53/248', [22454]),
+  ('p04', [352, 672, 1095, 1700], 'Grenzlandwaldläufer', '169/244', [254689]),
+  ('p05', [470, 760, 1225, 1790], 'Ebene', '232/249', [21689]),
+  ('p06', [455, 730, 1190, 1740], 'Wildherz-Beschwörer', '213/248', [22594]),
+  ('p07', [420, 625, 1210, 1700], 'Oran-Rief-Einsiedlerspinne', '173/249', [21951]),
+  ('p08', [310, 650, 1145, 1790], 'Kabira-Scheideweg', '216/249', [21969]),
+  ('p09', [375, 625, 1140, 1715], 'Makindi-Greif', '36/248', [22619]),
+  ('p10', [428, 590, 1135, 1700], 'Perfektron-Hydralaufwerk-Drache', 'MAMS-DE028 13203964', [921527, 921655, 921656]),
+  ('p11', [440, 650, 1170, 1720], 'Roter Nova-Drache - Brennende Seele', 'MAMS-DE008 65541655', [921462, 921463, 921464, 921465]),
+  ('p12', [345, 628, 1140, 1740], 'Knochen-Erzunterweltler', 'MAMS-DE077 25784595', [921583]),
+  ('p13', [300, 720, 1100, 1790], 'Ketten des Rotdrachen-Erzunterweltlers', 'MAMS-DE009 92936364', [921467, 921468, 921469, 921470]),
+  ('p14', [300, 605, 1170, 1790], 'Dingirsu, the Orcust of the Evening Star', 'MAMS-EN036 93854893', [921535, 921671, 921672]),
+  ('p15', [425, 670, 1225, 1800], 'Funny Dark Rabbit', 'MAMS-EN039 45536531', [921538, 921677, 921678]),
+  ('p16', [290, 640, 1150, 1790], 'Incredible Ecclesia, the Virtuous', 'MAMS-EN034 55273560', [921533, 921667, 921668]),
+];
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Fototest mit ML Kit', (tester) async {
+    final only = const String.fromEnvironment('ONLY').split(',').where((s) => s.isNotEmpty).toSet();
+    final dir = await Directory.systemTemp.createTemp('fototest');
+    final appDb = await AppDb.open();
+    final lookup = CardLookup(appDb);
+    final ocr = TextRecognitionService();
+    var nameOk = 0, idOk = 0, cardOk = 0, sure = 0, wrongSure = 0, n = 0;
+    for (final (foto, rect, name, kennung, products) in cases) {
+      if (only.isNotEmpty && !only.contains(foto)) continue;
+      n++;
+      final res = await http.get(Uri.parse('$base/$foto.jpg'));
+      expect(res.statusCode, 200, reason: 'Foto $foto nicht erreichbar');
+      final file = File(p.join(dir.path, '$foto.jpg'));
+      await file.writeAsBytes(res.bodyBytes);
+      final watch = Stopwatch()..start();
+      final frame = await ocr.processFile(file.path);
+      final ocrMs = watch.elapsedMilliseconds;
+      final sx = frame.imageSize.width / 1512, sy = frame.imageSize.height / 2016;
+      final inImage = Rect.fromLTRB(rect[0] * sx, rect[1] * sy, rect[2] * sx, rect[3] * sy);
+      final lines = FrameMapper.linesInFrame(frame, inImage);
+      final reading = SignalParser.parse(lines);
+      final agg = ScanAggregator(minVotes: 1)..add(reading);
+      final snap = agg.snapshot();
+      ScanResult result;
+      try {
+        result = await lookup.resolve(snap);
+      } catch (e) {
+        result = ScanResult(
+          game: Game.magic,
+          confidence: Confidence.nichtGefunden,
+          candidates: const [],
+          summary: 'Fehler: $e',
+        );
+      }
+      final readId = [
+        if (reading.collector != null) reading.collector!.printed,
+        if (reading.ygoSetCode != null) reading.ygoSetCode!.printed,
+        if (reading.passcode != null) reading.passcode!,
+      ].join(' ');
+      final nOk = reading.name != null && normName(reading.name!) == normName(name);
+      final iOk = readId == kennung;
+      final ids = result.candidates.map((c) => c.cardmarketId).whereType<int>().toList();
+      final isSure = result.confidence == Confidence.sicher;
+      final cOk = isSure ? products.contains(result.best?.cardmarketId) : ids.any(products.contains);
+      if (nOk) nameOk++;
+      if (iOk) idOk++;
+      if (cOk) cardOk++;
+      if (isSure) sure++;
+      if (isSure && !products.contains(result.best?.cardmarketId)) wrongSure++;
+      // ignore: avoid_print
+      print('RESULT ${jsonEncode({
+            'foto': foto,
+            'bild': '${frame.imageSize.width.round()}x${frame.imageSize.height.round()}',
+            'ocr_ms': ocrMs,
+            'zeilen': '${lines.length}/${frame.lines.length}',
+            'name': reading.name,
+            'name_ok': nOk,
+            'kennung': readId,
+            'kennung_ok': iOk,
+            'jahr': reading.copyrightYear,
+            'spiel': reading.game?.name,
+            'ergebnis': result.confidence.name,
+            'treffer': result.candidates.length,
+            'produkte': ids.take(6).toList(),
+            'karte_ok': cOk,
+            'preis': result.best?.price?.value,
+            'abrufe': result.requests,
+            'text': result.summary,
+            'schritte': result.steps,
+          })}');
+      if (verbose) {
+        for (final l in lines) {
+          // ignore: avoid_print
+          print('LINE $foto $l');
+        }
+      }
+    }
+    // ignore: avoid_print
+    print('SUMMARY ${jsonEncode({
+          'fotos': n,
+          'name_gelesen': nameOk,
+          'kennung_gelesen': idOk,
+          'karte_richtig_oder_in_auswahl': cardOk,
+          'sicher': sure,
+          'sicher_aber_falsch': wrongSure,
+        })}');
+    await ocr.dispose();
+    expect(wrongSure, 0, reason: 'Keine Karte darf ohne Rückfrage falsch übernommen werden.');
+  }, timeout: const Timeout(Duration(minutes: 20)));
+}

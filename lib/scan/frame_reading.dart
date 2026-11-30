@@ -1,0 +1,125 @@
+/// Datentypen für das, was die Texterkennung aus einem Kamerabild liest.
+library;
+
+enum Game { magic, yugioh }
+
+extension GameLabel on Game {
+  String get label => this == Game.magic ? 'Magic' : 'Yu-Gi-Oh';
+
+  /// Nummer des Spiels in den Cardmarket-Dateien.
+  int get cardmarketId => this == Game.magic ? 1 : 3;
+
+  /// Pfadteil der Cardmarket-Webseite.
+  String get cardmarketPath => this == Game.magic ? 'Magic' : 'YuGiOh';
+}
+
+/// Eine erkannte Textzeile. Die Koordinaten sind auf den Kartenrahmen
+/// bezogen: (0,0) ist die linke obere Ecke der Karte, (1,1) die rechte untere.
+class OcrLine {
+  const OcrLine(this.text, this.left, this.top, this.right, this.bottom);
+
+  final String text;
+  final double left, top, right, bottom;
+
+  double get cx => (left + right) / 2;
+  double get cy => (top + bottom) / 2;
+
+  @override
+  String toString() =>
+      '[${left.toStringAsFixed(2)},${top.toStringAsFixed(2)}-${right.toStringAsFixed(2)},${bottom.toStringAsFixed(2)}] $text';
+}
+
+/// Druckcode einer Yu-Gi-Oh-Karte, zum Beispiel MAMS-DE028.
+class YgoSetCode {
+  const YgoSetCode(this.prefix, this.lang, this.tail);
+
+  /// Set-Kürzel, zum Beispiel MAMS.
+  final String prefix;
+
+  /// Sprachteil, zum Beispiel DE oder EN. Leer bei alten Karten (SDK-001).
+  final String lang;
+
+  /// Nummernteil, zum Beispiel 028 oder SE1.
+  final String tail;
+
+  String get printed => '$prefix-$lang$tail';
+
+  /// Schreibweise bei YGOPRODeck: Der Sprachteil ist dort immer EN.
+  String get english => '$prefix-${lang.isEmpty ? '' : 'EN'}$tail';
+
+  /// Schlüssel für den Vergleich ohne Sprachteil.
+  String get key => '$prefix#$tail';
+
+  @override
+  String toString() => printed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is YgoSetCode && other.prefix == prefix && other.lang == lang && other.tail == tail;
+
+  @override
+  int get hashCode => Object.hash(prefix, lang, tail);
+}
+
+/// Sammlernummer einer Magic-Karte mit der gedruckten Gesamtzahl,
+/// zum Beispiel 53/248. Neue Karten tragen keine Gesamtzahl mehr.
+class CollectorInfo {
+  const CollectorInfo(this.number, [this.total]);
+
+  final String number;
+  final int? total;
+
+  String get printed => total == null ? number : '$number/$total';
+
+  @override
+  String toString() => printed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CollectorInfo && other.number == number && other.total == total;
+
+  @override
+  int get hashCode => Object.hash(number, total);
+}
+
+/// Ergebnis eines einzelnen Bildes.
+class FrameReading {
+  const FrameReading({
+    this.game,
+    this.name,
+    this.collector,
+    this.copyrightYear,
+    this.setCode,
+    this.langCode,
+    this.passcode,
+    this.ygoSetCode,
+  });
+
+  /// Aus dem Bild erkanntes Spiel, falls eindeutige Merkmale vorhanden sind.
+  final Game? game;
+
+  /// Titelzeile der Karte, bereinigt.
+  final String? name;
+
+  // Magic
+  final CollectorInfo? collector;
+  final int? copyrightYear;
+  final String? setCode;
+  final String? langCode;
+
+  // Yu-Gi-Oh
+  final String? passcode;
+  final YgoSetCode? ygoSetCode;
+
+  bool get isEmpty =>
+      name == null &&
+      collector == null &&
+      copyrightYear == null &&
+      setCode == null &&
+      passcode == null &&
+      ygoSetCode == null;
+
+  @override
+  String toString() => 'FrameReading(game: $game, name: $name, collector: $collector, '
+      'year: $copyrightYear, set: $setCode/$langCode, passcode: $passcode, ygoSet: $ygoSetCode)';
+}

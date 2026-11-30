@@ -1,0 +1,28 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/sets/avr",
+  "http_status": 200,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "set",
+ "id": "039810a9-92d7-4f2d-b2d0-ca661ac586c0",
+ "code": "avr",
+ "mtgo_code": "avr",
+ "arena_code": "avr",
+ "tcgplayer_id": 362,
+ "name": "Avacyn Restored",
+ "uri": "https://api.scryfall.com/sets/039810a9-92d7-4f2d-b2d0-ca661ac586c0",
+ "scryfall_uri": "https://scryfall.com/sets/avr",
+ "search_uri": "https://api.scryfall.com/cards/search?include_extras=true&include_variations=true&order=set&q=e%3Aavr&unique=prints",
+ "released_at": "2012-05-04",
+ "set_type": "expansion",
+ "card_count": 244,
+ "printed_size": 244,
+ "digital": false,
+ "nonfoil_only": false,
+ "foil_only": false,
+ "block_code": "isd",
+ "block": "Innistrad",
+ "icon_svg_uri": "https://svgs.scryfall.io/sets/avr.svg?1795410000"
+}

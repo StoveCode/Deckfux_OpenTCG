@@ -1,0 +1,13 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/cards/named?fuzzy=Ebene",
+  "http_status": 404,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "error",
+ "code": "not_found",
+ "type": "ambiguous",
+ "status": 404,
+ "details": "Too many cards match ambiguous name “Ebene”. Add more words to refine your search."
+}

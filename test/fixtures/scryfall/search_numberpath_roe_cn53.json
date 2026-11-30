@@ -1,0 +1,83 @@
+{
+ "_fixture": {
+  "url": "https://api.scryfall.com/cards/search?q=cn%3A53+%28e%3Aroe%29+%28lang%3Aen+or+lang%3Ade%29&unique=prints&order=released&dir=asc",
+  "http_status": 200,
+  "fetched": "2026-11-30",
+  "trimmed": true
+ },
+ "object": "list",
+ "total_cards": 2,
+ "has_more": false,
+ "data": [
+  {
+   "object": "card",
+   "id": "6e3510f5-e450-400b-98ea-341dbf212054",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "lang": "en",
+   "released_at": "2010-04-23",
+   "layout": "normal",
+   "set": "roe",
+   "set_name": "Rise of the Eldrazi",
+   "set_type": "expansion",
+   "collector_number": "53",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2003",
+   "full_art": false,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "cardmarket_id": 22454,
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/6/e/6e3510f5-e450-400b-98ea-341dbf212054.jpg?1783942000",
+    "normal": "https://cards.scryfall.io/normal/front/6/e/6e3510f5-e450-400b-98ea-341dbf212054.jpg?1783942000"
+   },
+   "prices": {
+    "eur": "0.28",
+    "eur_foil": "2.73"
+   }
+  },
+  {
+   "object": "card",
+   "id": "ab055255-e5b0-430f-88cf-8ddbc5d71221",
+   "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
+   "name": "Wall of Omens",
+   "printed_name": "Mauer der Omen",
+   "lang": "de",
+   "released_at": "2010-04-23",
+   "layout": "normal",
+   "set": "roe",
+   "set_name": "Rise of the Eldrazi",
+   "set_type": "expansion",
+   "collector_number": "53",
+   "rarity": "uncommon",
+   "artist": "James Paick",
+   "border_color": "black",
+   "frame": "2003",
+   "full_art": false,
+   "finishes": [
+    "nonfoil",
+    "foil"
+   ],
+   "games": [
+    "paper",
+    "mtgo"
+   ],
+   "image_uris": {
+    "small": "https://cards.scryfall.io/small/front/a/b/ab055255-e5b0-430f-88cf-8ddbc5d71221.jpg?1782998157",
+    "normal": "https://cards.scryfall.io/normal/front/a/b/ab055255-e5b0-430f-88cf-8ddbc5d71221.jpg?1782998157"
+   },
+   "prices": {
+    "eur": null,
+    "eur_foil": null
+   }
+  }
+ ]
+}
