@@ -50,7 +50,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   late final CardLookup _lookup = CardLookup(widget.db);
-  final ScanSession _session = ScanSession();
+  late final ScanSession _session = ScanSession(widget.db);
   final CardmarketNavigator _cardmarket = CardmarketNavigator();
   final TextRecognitionService _ocr = TextRecognitionService();
   int _tab = 0;

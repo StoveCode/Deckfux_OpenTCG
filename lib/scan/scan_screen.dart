@@ -14,6 +14,7 @@ import 'frame_reading.dart';
 import 'result_sheet.dart';
 import 'scan_aggregator.dart';
 import 'scan_session.dart';
+import 'session_list_screen.dart';
 import 'signal_parser.dart';
 import 'text_recognition_service.dart';
 
@@ -61,7 +62,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Size _viewSize = Size.zero;
   DateTime _lastFrame = DateTime.fromMillisecondsSinceEpoch(0);
   String? _status;
-  CardCandidate? _lastAdded;
+  SessionEntry? _lastAdded;
+
+  /// Automatik: Steht die Karte fest, wird sie ohne Rückfrage übernommen,
+  /// auch wenn die Version noch offen ist.
+  bool _auto = true;
 
   @override
   void initState() {
@@ -257,12 +262,35 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _present(ScanResult result, String readout) async {
-    if (result.confidence == Confidence.sicher && result.best != null) {
+  /// Version, mit der eine Karte in der Automatik vorbelegt wird: die zuletzt
+  /// gewählte, sonst die günstigste. Die günstigste ist bei Yu-Gi-Oh in aller
+  /// Regel die häufigste Seltenheit.
+  (CardCandidate, bool) _defaultVersion(List<CardCandidate> cands) {
+    final known = widget.session.remembered(cands);
+    if (known != null) return (known, false);
+    CardCandidate? cheapest;
+    for (final c in cands) {
+      final v = c.price?.value;
+      if (v != null && (cheapest == null || v < cheapest.price!.value!)) cheapest = c;
+    }
+    return (cheapest ?? cands.first, cands.length > 1);
+  }
+
+  Future<void> _present(ScanResult result, String readout, {bool ask = false}) async {
+    final session = widget.session;
+    if (!ask && result.confidence == Confidence.sicher && result.best != null) {
       // Sicher erkannt: Die Karte wird ohne Rückfrage übernommen.
       HapticFeedback.mediumImpact();
-      widget.session.add(result.best!);
-      setState(() => _lastAdded = result.best);
+      final entry = session.add(result.best!);
+      setState(() => _lastAdded = entry);
+      return;
+    }
+    if (!ask && _auto && result.confidence == Confidence.auswahl && result.candidates.isNotEmpty) {
+      // Karte steht fest, nur die Version ist offen: vorbelegen und weiter.
+      final (card, open) = _defaultVersion(result.candidates);
+      HapticFeedback.mediumImpact();
+      final entry = session.add(card, alternatives: result.candidates, versionOpen: open);
+      setState(() => _lastAdded = entry);
       return;
     }
     var manual = false;
@@ -286,8 +314,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     if (picked != null) {
-      widget.session.add(picked);
-      setState(() => _lastAdded = picked);
+      final entry = session.add(picked, alternatives: result.candidates);
+      if (result.candidates.length > 1) session.chooseVersion(entry, picked);
+      setState(() => _lastAdded = entry);
     } else if (manual) {
       await _manualSearch(initial: result.game);
     }
@@ -344,17 +373,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() => _status = null);
       // Eine Suche von Hand übernimmt nie ohne Rückfrage.
-      final asked = result.confidence == Confidence.sicher
-          ? ScanResult(
-              game: result.game,
-              confidence: Confidence.auswahl,
-              candidates: result.candidates,
-              summary: result.summary,
-              steps: result.steps,
-              requests: result.requests,
-            )
-          : result;
-      await _present(asked, 'Suche nach „${query.trim()}“');
+      await _present(result, 'Suche nach „${query.trim()}“', ask: true);
     }
     } finally {
       _aggregator.reset();
@@ -427,6 +446,22 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 _suppressed = null;
               }),
             ),
+          ),
+          IconButton(
+            tooltip: 'Automatik',
+            color: _auto ? Colors.greenAccent : Colors.white54,
+            icon: Icon(_auto ? Icons.bolt : Icons.bolt_outlined),
+            onPressed: () {
+              setState(() => _auto = !_auto);
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(
+                  duration: const Duration(seconds: 3),
+                  content: Text(_auto
+                      ? 'Automatik an: Karten werden sofort übernommen. Ist die Version offen, nimmt die App die zuletzt gewählte oder die günstigste.'
+                      : 'Automatik aus: Bei offener Version fragt die App nach.'),
+                ));
+            },
           ),
           IconButton(
             tooltip: 'Licht',
@@ -510,38 +545,78 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   Widget _footer(ThemeData theme) {
     final session = widget.session;
-    final last = _lastAdded;
+    final last = session.entries.contains(_lastAdded) ? _lastAdded : null;
     return Material(
       color: theme.colorScheme.surface,
-      child: InkWell(
-        onTap: widget.onShowList,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (last != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          last.card.printedName ?? last.card.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        Text(
+                          [
+                            if (last.card.setCode != null) last.card.setCode!,
+                            if ((last.card.variant ?? '').isNotEmpty) last.card.variant!,
+                            formatEuro(last.card.price?.value),
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (last.alternatives.length > 1)
+                    IconButton(
+                      tooltip: last.versionOpen ? 'Version prüfen' : 'Version ändern',
+                      color: last.versionOpen ? Colors.orange : null,
+                      icon: Icon(last.versionOpen ? Icons.help_outline : Icons.swap_horiz),
+                      onPressed: () async {
+                        _pauseDepth++;
+                        try {
+                          await chooseVersion(context, session, last);
+                        } finally {
+                          _pauseDepth--;
+                        }
+                      },
+                    ),
+                  QuantityStepper(session: session, entry: last),
+                ],
+              ),
+            InkWell(
+              onTap: widget.onShowList,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
                   children: [
-                    Text(
-                      last == null
-                          ? 'Noch keine Karte übernommen'
-                          : 'Zuletzt: ${last.printedName ?? last.name} · ${formatEuro(last.price?.value)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium,
+                    Expanded(
+                      child: Text(
+                        session.count == 0
+                            ? 'Noch keine Karte übernommen'
+                            : '${session.count} ${session.count == 1 ? 'Karte' : 'Karten'} · Summe ${formatEuro(session.total)}'
+                                '${session.openVersions > 0 ? ' · ${session.openVersions} Versionen ungeprüft' : ''}',
+                        style: theme.textTheme.titleSmall,
+                      ),
                     ),
-                    Text(
-                      '${session.count} Karten · Summe ${formatEuro(session.total)}',
-                      style: theme.textTheme.titleSmall,
-                    ),
+                    const Icon(Icons.chevron_right),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

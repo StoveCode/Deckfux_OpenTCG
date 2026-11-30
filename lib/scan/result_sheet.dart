@@ -100,8 +100,8 @@ class ResultSheet extends StatefulWidget {
 
   /// Was die Kamera gelesen hat, zur Kontrolle.
   final String readout;
-  final void Function(CardCandidate card) onOpenCardmarket;
-  final VoidCallback onManualSearch;
+  final void Function(CardCandidate card)? onOpenCardmarket;
+  final VoidCallback? onManualSearch;
 
   @override
   State<ResultSheet> createState() => _ResultSheetState();
@@ -154,7 +154,8 @@ class _ResultSheetState extends State<ResultSheet> {
                     card: r.candidates[i],
                     selected: _selected == i,
                     onTap: () => setState(() => _selected = i),
-                    onOpenCardmarket: () => widget.onOpenCardmarket(r.candidates[i]),
+                    onOpenCardmarket:
+                        widget.onOpenCardmarket == null ? null : () => widget.onOpenCardmarket!(r.candidates[i]),
                   ),
                 ),
               ),
@@ -166,7 +167,8 @@ class _ResultSheetState extends State<ResultSheet> {
               spacing: 8,
               runSpacing: 4,
               children: [
-                TextButton(onPressed: widget.onManualSearch, child: const Text('Von Hand suchen')),
+                if (widget.onManualSearch != null)
+                  TextButton(onPressed: widget.onManualSearch, child: const Text('Von Hand suchen')),
                 TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Verwerfen')),
                 FilledButton(
                   onPressed: _selected == null ? null : () => Navigator.of(context).pop(r.candidates[_selected!]),
