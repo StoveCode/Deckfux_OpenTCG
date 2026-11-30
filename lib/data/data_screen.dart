@@ -63,8 +63,9 @@ class _DataScreenState extends State<DataScreen> {
             children: [
               Text('Kartendaten auf dem Handy', style: theme.textTheme.titleMedium),
               const Text(
-                'Mit geladenen Kartendaten erkennt der Scan Karten deutlich schneller und fast ohne Netz. '
-                'Du wählst pro Spiel. Neues holt die App danach von selbst, höchstens einmal am Tag.',
+                'Mit geladenen Kartendaten erkennt der Scan Karten schneller und ohne Netz. '
+                'Du wählst pro Spiel die Sprachen: Englisch ist die Grundlage mit allen Karten und Versionen, '
+                'Deutsch ergänzt die deutschen Namen. Wer Deutsch lädt, bekommt die Grundlage dazu.',
               ),
               const SizedBox(height: 8),
               for (final g in Game.values)
@@ -74,24 +75,24 @@ class _DataScreenState extends State<DataScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(g.label, style: theme.textTheme.titleSmall),
+                        Text(g.label, style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 6),
+                        Text('Englisch', style: theme.textTheme.titleSmall),
                         Text(
                           cards.loaded(g)
-                              ? '${cards.count(g)} ${g == Game.magic ? 'Drucke' : 'Karten'}'
-                                  '${g == Game.yugioh && cards.germanYgoNames != null ? ', davon ${cards.germanYgoNames} mit deutschem Namen' : ''}'
-                                  ', geladen am ${_date(cards.loadedAt(g))}'
+                              ? '${cards.count(g)} ${g == Game.magic ? 'Drucke' : 'Karten'}, '
+                                  'geladen am ${_date(cards.loadedAt(g))}'
                               : g == Game.magic
                                   ? 'Nicht geladen. Download rund 81 MB, am besten im WLAN.'
-                                  : 'Nicht geladen. Download wenige MB.',
+                                  : 'Nicht geladen. Download rund 4 MB.',
                         ),
-                        const SizedBox(height: 4),
                         Wrap(
                           spacing: 8,
                           children: [
                             if (!cards.loaded(g))
                               FilledButton(
                                 onPressed: cards.busy ? null : () => _run(() => cards.download(g), 'Download'),
-                                child: const Text('Herunterladen'),
+                                child: const Text('Englisch laden'),
                               )
                             else ...[
                               OutlinedButton(
@@ -100,6 +101,41 @@ class _DataScreenState extends State<DataScreen> {
                               ),
                               TextButton(
                                 onPressed: cards.busy ? null : () => _run(() => cards.remove(g), 'Löschen'),
+                                child: const Text('Löschen'),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text('Deutsch', style: theme.textTheme.titleSmall),
+                        Text(
+                          cards.germanLoaded(g)
+                              ? '${cards.germanCount(g)} Karten mit deutschem Namen'
+                                  '${cards.germanLoadedAt(g) == null ? '' : ', geladen am ${_date(cards.germanLoadedAt(g))}'}'
+                                  '${g == Game.yugioh && cards.germanYgoOpen > 0 ? '. Bei ${cards.germanYgoOpen} Karten ist der deutsche Name noch nicht gesucht.' : ''}'
+                              : g == Game.magic
+                                  ? 'Nicht geladen. Download rund 408 MB (die Datei enthält alle Sprachen), '
+                                      'auf dem Handy bleiben rund 2 MB. Nur im WLAN.'
+                                  : 'Nicht geladen. Download rund 3 MB, danach etwa 6 Minuten Nachladen '
+                                      'der Namen neuer Karten von Yugipedia.',
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            if (!cards.germanLoaded(g))
+                              FilledButton(
+                                onPressed: cards.busy ? null : () => _run(() => cards.downloadGerman(g), 'Download'),
+                                child: const Text('Deutsch laden'),
+                              )
+                            else ...[
+                              if (g == Game.yugioh && cards.germanYgoOpen > 0)
+                                OutlinedButton(
+                                  onPressed:
+                                      cards.busy ? null : () => _run(cards.completeGerman, 'Vervollständigen'),
+                                  child: const Text('Vervollständigen'),
+                                ),
+                              TextButton(
+                                onPressed: cards.busy ? null : () => _run(() => cards.removeGerman(g), 'Löschen'),
                                 child: const Text('Löschen'),
                               ),
                             ],

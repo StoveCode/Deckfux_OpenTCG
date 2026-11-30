@@ -88,6 +88,9 @@ class MagicResolver {
   /// Liegen die Magic-Karten auf dem Gerät?
   bool get _local => _db.meta('cards_magic_at') != null;
 
+  /// Liegen deutsche Magic-Namen auf dem Gerät?
+  bool get _germanLocal => _db.meta('names_de_magic_at') != null;
+
   static Map<String, dynamic> _row(Map<String, dynamic> r) => {
         'id': r['id'],
         'oracle_id': r['oracle_id'],
@@ -103,16 +106,30 @@ class MagicResolver {
 
   /// Karte über den Namen aus den lokalen Daten: englische Namen aus dem
   /// Download, fremdsprachige Namen aus früheren Treffern.
-  Map<String, dynamic>? _localCard(String name) {
+  Map<String, dynamic>? _localCard(String name, [String? number]) {
     final norm = normName(name);
     if (norm.isEmpty) return null;
     final rows = _db.db.select(
       'SELECT DISTINCT oracle_id, name FROM mtg_prints WHERE name_norm = ? AND oracle_id IS NOT NULL LIMIT 3',
       [norm],
     );
-    if (rows.length == 1) return {'oracle_id': rows.first['oracle_id'], 'name': rows.first['name']};
-    if (rows.length > 1) return null;
     final alias = _db.db.select('SELECT oracle_id, name, printed FROM mtg_names WHERE name_norm = ?', [norm]);
+    if (rows.length == 1) {
+      final english = {'oracle_id': rows.first['oracle_id'], 'name': rows.first['name']};
+      if (alias.isEmpty || alias.first['oracle_id'] == rows.first['oracle_id']) return english;
+      // Der Name ist englisch der einer Karte und deutsch der einer anderen
+      // (Regeneration). Dann entscheidet die Sammlernummer, sonst die Suche
+      // im Netz.
+      if (number == null) return null;
+      bool has(Object? oracle) => _db.db.select(
+            "SELECT 1 FROM mtg_prints WHERE oracle_id = ? AND collector_number = ? AND lang = 'en' LIMIT 1",
+            [oracle, number],
+          ).isNotEmpty;
+      final a = has(rows.first['oracle_id']), b = has(alias.first['oracle_id']);
+      if (a && !b) return english;
+      if (a || !b) return null;
+    }
+    if (rows.length > 1) return null;
     if (alias.isEmpty) return null;
     final printed = alias.first['printed'] as String?;
     final english = alias.first['name'] as String;
@@ -156,8 +173,8 @@ class MagicResolver {
 
   /// Karte über den Namen. Rückgabe: (Karte, exakt gefunden).
   Future<(Map<String, dynamic>, bool)?> _cardByName(String name, String? number, List<String> steps) async {
-    if (_local) {
-      final local = _localCard(name);
+    if (_local || _germanLocal) {
+      final local = _localCard(name, number);
       if (local != null && local['_ohneNamen'] != true) {
         steps.add('Name lokal gefunden: ${local['name']}');
         return (local, true);

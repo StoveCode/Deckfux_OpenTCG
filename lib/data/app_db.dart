@@ -80,6 +80,8 @@ CREATE INDEX IF NOT EXISTS ygo_prints_set ON ygo_prints (set_name);
 CREATE INDEX IF NOT EXISTS ygo_prints_code ON ygo_prints (set_code);
 CREATE TABLE IF NOT EXISTS ygo_names (name_norm TEXT NOT NULL, id INTEGER NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'ygoprodeck');
 CREATE INDEX IF NOT EXISTS ygo_names_norm ON ygo_names (name_norm);
+CREATE INDEX IF NOT EXISTS ygo_names_id ON ygo_names (id);
+CREATE TABLE IF NOT EXISTS ygo_name_checks (id INTEGER PRIMARY KEY);
 ''';
 
   String? meta(String key) {
