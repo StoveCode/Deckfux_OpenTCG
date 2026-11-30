@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
 import '../data/models.dart';
@@ -143,7 +144,30 @@ class _SalesScreenState extends State<SalesScreen> {
         final list = [for (final s in all) if (_filter == null || s.status == _filter) s];
         int n(String st) => all.where((s) => s.status == st).length;
         return Scaffold(
-          appBar: AppBar(title: const Text('Verkauf')),
+          appBar: AppBar(
+            title: const Text('Verkauf'),
+            actions: [
+              IconButton(
+                tooltip: 'Liste kopieren',
+                icon: const Icon(Icons.copy),
+                onPressed: list.isEmpty
+                    ? null
+                    : () async {
+                        // Klartext mit Anzahl und englischem Namen, wie in der Bibliothek.
+                        final lines = <String, int>{};
+                        for (final s in list) {
+                          lines[s.card.name] = (lines[s.card.name] ?? 0) + s.quantity;
+                        }
+                        await Clipboard.setData(
+                          ClipboardData(text: [for (final l in lines.entries) '${l.value} ${l.key}'].join('\n')),
+                        );
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('${lines.length} Einträge kopiert.')));
+                      },
+              ),
+            ],
+          ),
           body: Column(
             children: [
               SingleChildScrollView(
