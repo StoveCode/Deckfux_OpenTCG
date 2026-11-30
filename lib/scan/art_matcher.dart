@@ -36,7 +36,10 @@ class ArtRanking {
   bool get unique => sameArt == 1 && best >= ArtMatcher.confident;
 
   /// So eindeutig, dass die Karte ohne Rückfrage übernommen werden kann.
-  bool get decisive => sameArt == 1 && best >= 0.65 && nextOther <= best - 0.35;
+  /// Gilt nur, wenn zu jedem Treffer ein Vergleichsbild vorlag: Ein Treffer
+  /// ohne Bild (kein Netz, Zeit abgelaufen) könnte dasselbe Motiv zeigen.
+  bool get decisive =>
+      order.every((s) => s.score != null) && sameArt == 1 && best >= 0.65 && nextOther <= best - 0.35;
 }
 
 /// Sortiert die Treffer eines Scans danach, wie gut ihre Abbildung zur Karte

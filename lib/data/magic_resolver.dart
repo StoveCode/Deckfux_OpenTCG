@@ -24,6 +24,9 @@ class MagicResolver {
   final CardmarketData _cm;
 
   static const _base = 'https://api.scryfall.com';
+
+  /// So viele Versionen einer Karte kommen höchstens in die Auswahl.
+  static const int maxCandidates = 40;
   Map<String, int>? _printedSize;
 
   /// Nachdrucke aus "The List" und den Mystery Boostern tragen dieselbe
@@ -431,7 +434,9 @@ class MagicResolver {
       steps.add('${prints.length} nach Jahr $year');
     }
 
-    final cands = [for (final p in prints.take(40)) _candidate(p, printed: printed, language: language)];
+    final cands = [
+      for (final p in prints.take(maxCandidates)) _candidate(p, printed: printed, language: language),
+    ];
     if (cands.isEmpty) {
       return done(Confidence.nichtGefunden, const [], 'Zu „$english“ gibt es keinen gedruckten englischen Druck.');
     }
@@ -459,6 +464,17 @@ class MagicResolver {
         cands,
         'Die gelesene Nummer ${collector.printed} passt zu keinem Druck dieser Karte. Bitte die Version wählen.',
       );
+    }
+    if (collector != null && identified) {
+      // Mehrere Versionen tragen die Nummer: Auch ihre Nachdrucke aus The List
+      // und den Mystery Boostern gehören in die Auswahl, sie sehen gleich aus.
+      for (final p in prints.take(maxCandidates)) {
+        for (final t in _twins(reprints, p)) {
+          if (!cands.any((c) => c.cardmarketId != null && c.cardmarketId == t['cardmarket_id'])) {
+            cands.add(_candidate(t, printed: printed, language: language));
+          }
+        }
+      }
     }
     return done(
       Confidence.auswahl,

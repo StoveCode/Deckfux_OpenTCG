@@ -211,7 +211,7 @@ class YgoResolver {
   /// Karte über den Namen aus den lokalen Daten. Rückgabe: (Karte, exakt).
   /// Englische und deutsche Namen zählen gleich. Mit ein bis drei Lesefehlern
   /// wird ein Name noch gefunden, wenn er dann eindeutig ist.
-  (Map<String, dynamic>, bool)? _localByName(String name) {
+  (Map<String, dynamic>, bool)? _localByName(String name, {required bool fuzzy}) {
     final norm = normYgoName(name);
     if (norm.length < 3) return null;
     final exact = {
@@ -225,7 +225,7 @@ class YgoResolver {
       final card = _localById(exact.first);
       if (card != null) return (card, true);
     }
-    if (exact.length > 1 || norm.length < 6) return null;
+    if (!fuzzy || exact.length > 1 || norm.length < 6) return null;
     final limit = norm.length <= 12 ? 1 : (norm.length <= 24 ? 2 : 3);
     var best = limit + 1;
     final ids = <int>{};
@@ -288,16 +288,23 @@ class YgoResolver {
   /// Karte über den Titel, deutsch oder englisch. Rückgabe: (Karte, exakt).
   Future<(Map<String, dynamic>, bool)?> _byName(String name, List<String> steps) async {
     if (_local) {
-      final local = _localByName(name);
+      final local = _localByName(name, fuzzy: false);
       if (local != null) {
-        steps.add(local.$2
-            ? 'Titel lokal gefunden: ${local.$1['name']}'
-            : 'Titel lokal ähnlich gefunden: ${local.$1['name']}');
+        steps.add('Titel lokal gefunden: ${local.$1['name']}');
         return local;
       }
     }
+    // Erst die genaue Abfrage bei Yugipedia, dann die unscharfe Suche: Viele
+    // neue Karten fehlen lokal und haben eine fast gleichnamige Schwesterkarte.
     final wiki = await _yugipedia(name, steps);
     if (wiki != null) return (wiki, true);
+    if (_local) {
+      final similar = _localByName(name, fuzzy: true);
+      if (similar != null) {
+        steps.add('Titel lokal ähnlich gefunden: ${similar.$1['name']}');
+        return (similar.$1, false);
+      }
+    }
     for (final q in [
       {'fname': name, 'language': 'de'},
       {'fname': name},
@@ -338,7 +345,12 @@ class YgoResolver {
     await _cm.ensure(Game.yugioh);
     final hit = await _byName(name, steps);
     if (hit == null) return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
-    return _forCard(hit.$1, null, name, false, steps, done);
+    final result = await _forCard(hit.$1, null, name, false, steps, done);
+    if (!hit.$2 && result.candidates.isNotEmpty) {
+      // Nur ein ähnlicher Titel: Das kann eine Schwesterkarte sein.
+      return done(Confidence.unsicher, result.candidates, 'Der Titel wurde nur ähnlich gefunden. Ist das die Karte?');
+    }
+    return result;
   }
 
   Future<ScanResult> _forCard(

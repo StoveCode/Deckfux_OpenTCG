@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
+import '../data/magic_resolver.dart';
 import '../data/models.dart';
 import 'art_matcher.dart';
 import 'frame_mapper.dart';
@@ -351,7 +352,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Motiv der Karte und alle anderen deutlich nicht, gilt sie als erkannt.
   ScanResult _applyRanking(ScanResult r, ArtRanking k) {
     final cards = [for (final s in k.order) s.card];
-    final decisive = k.decisive && r.confidence == Confidence.auswahl;
+    // Lange Trefferlisten sind auf 40 Versionen gekürzt: Die richtige Version
+    // kann fehlen, dann beweist ein einzelnes passendes Motiv nichts.
+    final decisive = k.decisive && r.confidence == Confidence.auswahl && cards.length < MagicResolver.maxCandidates;
     final sorted = k.sameArt < cards.length;
     final note = !sorted
         ? ''

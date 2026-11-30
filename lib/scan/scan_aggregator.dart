@@ -29,6 +29,7 @@ class ScanSnapshot {
     this.framesWithName = 0,
     this.sinceFirstName = Duration.zero,
     this.sinceFirstIdentifier = Duration.zero,
+    this.identifierSeen = false,
   });
 
   /// Zahl der ausgewerteten Bilder im Fenster.
@@ -54,6 +55,10 @@ class ScanSnapshot {
 
   /// Zeit, seit zum ersten Mal eine Kennung gelesen wurde, auch eine einzelne.
   final Duration sinceFirstIdentifier;
+
+  /// Seit Beginn des Wartens wurde mindestens einmal eine Kennung gelesen,
+  /// auch wenn sie inzwischen aus dem Fenster der letzten Bilder gefallen ist.
+  final bool identifierSeen;
 
   String? get bestName => names.isEmpty ? null : names.first.value;
 
@@ -88,6 +93,8 @@ class ScanAggregator {
   int get length => _frames.length;
 
   DateTime? _firstNameAt;
+  String? _clockName;
+  int _otherName = 0;
   DateTime? _firstIdentifierAt;
   DateTime? _lastAt;
 
@@ -96,7 +103,24 @@ class ScanAggregator {
   void add(FrameReading reading, {DateTime? at}) {
     final now = at ?? DateTime.now();
     _lastAt = now;
-    if (reading.name != null) _firstNameAt ??= now;
+    final name = reading.name;
+    if (name != null) {
+      // Liegt plötzlich eine andere Karte im Rahmen, beginnt das Warten neu.
+      // Sonst erbte sie die Wartezeit der vorigen Karte.
+      if (_clockName != null && nameSimilarity(name, _clockName!) < 0.5) {
+        _otherName++;
+        if (_otherName >= 3) {
+          _firstNameAt = now;
+          _firstIdentifierAt = null;
+          _clockName = name;
+          _otherName = 0;
+        }
+      } else {
+        _otherName = 0;
+      }
+      _firstNameAt ??= now;
+      _clockName ??= name;
+    }
     if (reading.collector != null ||
         reading.setCode != null ||
         reading.passcode != null ||
@@ -114,6 +138,8 @@ class ScanAggregator {
     _firstNameAt = null;
     _firstIdentifierAt = null;
     _lastAt = null;
+    _clockName = null;
+    _otherName = 0;
   }
 
   Duration _since(DateTime? start) =>
@@ -174,6 +200,7 @@ class ScanAggregator {
       framesWithName: framesWithName,
       sinceFirstName: _since(_firstNameAt),
       sinceFirstIdentifier: _since(_firstIdentifierAt),
+      identifierSeen: _firstIdentifierAt != null,
     );
   }
 
@@ -234,7 +261,7 @@ class LookupGate {
       case Game.magic:
         if (!name) return false;
         if ((s.collector?.votes ?? 0) >= minVotes) return true;
-        return s.sinceFirstName >= (s.framesWithIdentifier > 0 ? extended : patience);
+        return s.sinceFirstName >= (s.identifierSeen ? extended : patience);
       case null:
         // Spiel nicht erkennbar: Nach längerem Warten zählt der Titel allein.
         return name && s.sinceFirstName >= extended;
