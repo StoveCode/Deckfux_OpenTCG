@@ -81,10 +81,64 @@ class MagicResolver {
 
   Future<void> warmUp() => _sizes();
 
+  /// Liegen die Magic-Karten auf dem Gerät?
+  bool get _local => _db.meta('cards_magic_at') != null;
+
+  static Map<String, dynamic> _row(Map<String, dynamic> r) => {
+        'id': r['id'],
+        'oracle_id': r['oracle_id'],
+        'name': r['name'],
+        'set': r['set_code'],
+        'set_name': r['set_name'],
+        'collector_number': r['collector_number'],
+        'released_at': r['released_at'],
+        'cardmarket_id': r['cardmarket_id'],
+        'full_art': r['full_art'] == 1,
+        'prices': {'eur': r['eur'], 'eur_foil': r['eur_foil']},
+      };
+
+  /// Karte über den Namen aus den lokalen Daten: englische Namen aus dem
+  /// Download, fremdsprachige Namen aus früheren Treffern.
+  Map<String, dynamic>? _localCard(String name) {
+    final norm = normName(name);
+    if (norm.isEmpty) return null;
+    final rows = _db.db.select(
+      'SELECT DISTINCT oracle_id, name FROM mtg_prints WHERE name_norm = ? AND oracle_id IS NOT NULL LIMIT 3',
+      [norm],
+    );
+    if (rows.length == 1) return {'oracle_id': rows.first['oracle_id'], 'name': rows.first['name']};
+    if (rows.length > 1) return null;
+    final alias = _db.db.select('SELECT oracle_id, name FROM mtg_names WHERE name_norm = ?', [norm]);
+    return alias.isEmpty ? null : {'oracle_id': alias.first['oracle_id'], 'name': alias.first['name']};
+  }
+
+  void _remember(String scanned, Map<String, dynamic> card) {
+    final oracle = card['oracle_id'];
+    if (oracle == null) return;
+    _db.db.execute('INSERT OR REPLACE INTO mtg_names (name_norm, oracle_id, name) VALUES (?,?,?)',
+        [normName(scanned), oracle, card['name']]);
+  }
+
+  /// Alle gedruckten englischen Drucke einer Karte aus den lokalen Daten.
+  List<Map<String, dynamic>> _localPrints(Object? oracle) => [
+        for (final r in _db.db.select(
+          "SELECT * FROM mtg_prints WHERE oracle_id = ? AND lang = 'en' AND paper = 1 ORDER BY released_at",
+          [oracle],
+        ))
+          _row(r),
+      ];
+
   static String _quote(String name) => name.replaceAll('"', '');
 
   /// Karte über den Namen. Rückgabe: (Karte, exakt gefunden).
   Future<(Map<String, dynamic>, bool)?> _cardByName(String name, String? number, List<String> steps) async {
+    if (_local) {
+      final local = _localCard(name);
+      if (local != null) {
+        steps.add('Name lokal gefunden: ${local['name']}');
+        return (local, true);
+      }
+    }
     // 1. Exakter Name in allen Sprachen. Fehlende Umlaute, Bindestriche und
     //    Großschreibung verzeiht Scryfall hier bereits.
     var hits = await _searchAll('!"${_quote(name)}" lang:any', unique: 'cards', maxPages: 1);
@@ -106,6 +160,8 @@ class MagicResolver {
         return (hits.first, false);
       }
       steps.add('Name exakt gefunden: ${hits.first['name']}');
+      // Deutsche Namen merken: Beim nächsten Mal geht es ohne Netz.
+      _remember(name, hits.first);
       return (hits.first, true);
     }
     // 2. Wortsuche über die reinen Buchstabenwörter, mit Nummer falls gelesen.
@@ -172,7 +228,15 @@ class MagicResolver {
 
     // Neue Karten tragen Set-Kürzel und Nummer: Das führt direkt zum Druck.
     if (s.setCode != null && collector != null) {
-      final card = await _api.getJson(
+      Map<String, dynamic>? card;
+      if (_local) {
+        final rows = _db.db.select(
+          "SELECT * FROM mtg_prints WHERE set_code = ? AND collector_number = ? AND lang = 'en' LIMIT 1",
+          [s.setCode!.toLowerCase(), collector.number],
+        );
+        if (rows.isNotEmpty) card = _row(rows.first);
+      }
+      card ??= await _api.getJson(
         Uri.parse('$_base/cards/${s.setCode!.toLowerCase()}/${Uri.encodeComponent(collector.number)}'),
       ) as Map<String, dynamic>?;
       if (card != null) {
@@ -183,7 +247,9 @@ class MagicResolver {
         final lang = (s.langCode ?? 'EN').toUpperCase();
         if (english) {
           final twins = _twins(
-            await _searchAll('oracleid:${card['oracle_id']} lang:en game:paper $_reprintQuery', maxPages: 1),
+            _local
+                ? _localPrints(card['oracle_id'])
+                : await _searchAll('oracleid:${card['oracle_id']} lang:en game:paper $_reprintQuery', maxPages: 1),
             card,
           );
           if (twins.isNotEmpty) {
@@ -269,7 +335,21 @@ class MagicResolver {
     var numberMatched = false;
     var prints = <Map<String, dynamic>>[];
     var reprints = <Map<String, dynamic>>[];
-    if (collector != null) {
+    final local = _local ? _localPrints(oracle) : const <Map<String, dynamic>>[];
+    if (local.isNotEmpty) {
+      steps.add('Drucke aus den lokalen Daten');
+      reprints = local.where((p) => _reprintSets.contains(p['set'])).toList();
+      if (collector != null) {
+        prints = local
+            .where((p) => p['collector_number'] == collector.number && !_reprintSets.contains(p['set']))
+            .toList();
+        numberMatched = prints.isNotEmpty;
+      }
+      if (prints.isEmpty) {
+        prints = local;
+        if (collector != null) steps.add('Kein englischer Druck mit Nummer ${collector.number}');
+      }
+    } else if (collector != null) {
       final hits = await _searchAll('$base (cn:${collector.number} or $_reprintQuery)');
       prints = hits
           .where((p) => p['collector_number'] == collector.number && !_reprintSets.contains(p['set']))
@@ -277,7 +357,7 @@ class MagicResolver {
       reprints = hits.where((p) => _reprintSets.contains(p['set'])).toList();
       numberMatched = prints.isNotEmpty;
     }
-    if (prints.isEmpty) {
+    if (prints.isEmpty && local.isEmpty) {
       // Erst mit Jahr suchen: Standardländer haben über 700 Drucke.
       if (year != null) prints = await _searchAll('$base year=$year');
       if (prints.isEmpty) prints = await _searchAll(base);
@@ -363,6 +443,10 @@ class MagicResolver {
     return _prints(found.$1, found.$2, null, null, name, steps, done);
   }
 
+  /// Bildadresse bei Scryfall, abgeleitet aus der Kennung des Drucks.
+  static String? _imageUrl(String? id) =>
+      id == null || id.length < 2 ? null : 'https://cards.scryfall.io/small/front/${id[0]}/${id[1]}/$id.jpg';
+
   CardCandidate _candidate(Map<String, dynamic> p, {String? printed}) {
     final id = p['cardmarket_id'] as int?;
     var price = id == null ? null : _cm.price(Game.magic, id);
@@ -383,7 +467,7 @@ class MagicResolver {
       variant: p['full_art'] == true ? 'Full Art' : null,
       cardmarketId: id,
       price: price,
-      imageUrl: images?['small'] as String?,
+      imageUrl: images?['small'] as String? ?? _imageUrl(p['id'] as String?),
       releasedAt: p['released_at'] as String?,
     );
   }

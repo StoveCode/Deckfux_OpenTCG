@@ -2,6 +2,7 @@ import '../scan/frame_reading.dart';
 import '../scan/scan_aggregator.dart';
 import 'api_client.dart';
 import 'app_db.dart';
+import 'card_data.dart';
 import 'cardmarket_data.dart';
 import 'magic_resolver.dart';
 import 'models.dart';
@@ -12,12 +13,14 @@ import 'ygo_resolver.dart';
 class CardLookup {
   CardLookup(AppDb db, {ApiClient? api}) : api = api ?? ApiClient() {
     cardmarket = CardmarketData(db, this.api);
+    cards = CardData(db, this.api);
     magic = MagicResolver(this.api, db, cardmarket);
     yugioh = YgoResolver(this.api, db, cardmarket);
   }
 
   final ApiClient api;
   late final CardmarketData cardmarket;
+  late final CardData cards;
   late final MagicResolver magic;
   late final YgoResolver yugioh;
 
@@ -32,12 +35,16 @@ class CardLookup {
       magic.warmUp,
       () => cardmarket.ensure(Game.yugioh),
       yugioh.warmUp,
+      cards.refreshIfDue,
     ]) {
       try {
         await step();
       } catch (_) {}
     }
   }
+
+  /// Nach neuen Daten gelten alte Treffer nicht mehr.
+  void clearCache() => _cache.clear();
 
   /// Schlägt eine Karte nach. Dieselbe Karte mit denselben Merkmalen kommt
   /// beim zweiten Mal ohne Netzabruf aus dem Zwischenspeicher.

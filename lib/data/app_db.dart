@@ -43,10 +43,21 @@ CREATE TABLE IF NOT EXISTS prices (
 CREATE TABLE IF NOT EXISTS ygo_set_names (set_name TEXT PRIMARY KEY, names_json TEXT NOT NULL, db_version TEXT);
 CREATE TABLE IF NOT EXISTS ygo_set_map (
   set_name TEXT PRIMARY KEY, id_expansion INTEGER, ok INTEGER NOT NULL, catalogue TEXT);
-CREATE TABLE IF NOT EXISTS mtg_cards (
-  id TEXT PRIMARY KEY, oracle_id TEXT, name TEXT, lang TEXT, set_code TEXT, set_name TEXT,
-  collector_number TEXT, released_at TEXT, rarity TEXT, cardmarket_id INTEGER,
-  finishes TEXT, frame TEXT, full_art INTEGER, layout TEXT);
+DROP TABLE IF EXISTS mtg_cards;
+CREATE TABLE IF NOT EXISTS mtg_prints (
+  id TEXT PRIMARY KEY, oracle_id TEXT, name TEXT, name_norm TEXT, lang TEXT, set_code TEXT, set_name TEXT,
+  collector_number TEXT, released_at TEXT, cardmarket_id INTEGER, full_art INTEGER, paper INTEGER,
+  eur REAL, eur_foil REAL);
+CREATE INDEX IF NOT EXISTS mtg_prints_name ON mtg_prints (name_norm);
+CREATE INDEX IF NOT EXISTS mtg_prints_oracle ON mtg_prints (oracle_id);
+CREATE INDEX IF NOT EXISTS mtg_prints_set ON mtg_prints (set_code, collector_number);
+CREATE TABLE IF NOT EXISTS mtg_names (name_norm TEXT PRIMARY KEY, oracle_id TEXT NOT NULL, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ygo_cards (id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_norm TEXT NOT NULL, json TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ygo_cards_name ON ygo_cards (name_norm);
+CREATE TABLE IF NOT EXISTS ygo_ids (passcode INTEGER PRIMARY KEY, id INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ygo_prints (id INTEGER NOT NULL, set_name TEXT NOT NULL, set_code TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ygo_prints_set ON ygo_prints (set_name);
+CREATE INDEX IF NOT EXISTS ygo_prints_code ON ygo_prints (set_code);
 ''';
 
   String? meta(String key) {

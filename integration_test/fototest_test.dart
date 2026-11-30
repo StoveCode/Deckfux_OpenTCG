@@ -53,6 +53,12 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('fototest');
     final appDb = await AppDb.open();
     final lookup = CardLookup(appDb);
+    // Mit LOKAL=true laufen die Fotos gegen die Kartendaten auf dem Gerät.
+    if (const bool.fromEnvironment('LOKAL')) {
+      for (final g in Game.values) {
+        if (!lookup.cards.loaded(g)) await lookup.cards.download(g);
+      }
+    }
     final ocr = TextRecognitionService();
     var nameOk = 0, idOk = 0, cardOk = 0, sure = 0, wrongSure = 0, n = 0;
     for (final (foto, rect, name, kennung, products) in cases) {

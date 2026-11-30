@@ -102,7 +102,7 @@ class _HomeShellState extends State<HomeShell> {
             ocr: _ocr,
             onShowList: _showList,
           ),
-          DataScreen(db: widget.db, lookup: _lookup),
+          DataScreen(lookup: _lookup),
           CardmarketTab(navigator: _cardmarket),
         ],
       ),

@@ -38,7 +38,22 @@ class YgoResolver {
 
   Map<String, String?>? _setDates;
 
+  /// Liegen die Yu-Gi-Oh-Karten auf dem Gerät?
+  bool get _local => _db.meta('cards_yugioh_at') != null;
+
+  Map<String, dynamic>? _localById(int passcode) {
+    final rows = _db.db.select(
+      'SELECT c.json FROM ygo_ids i JOIN ygo_cards c ON c.id = i.id WHERE i.passcode = ?',
+      [passcode],
+    );
+    return rows.isEmpty ? null : jsonDecode(rows.first['json'] as String) as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>?> _card(Map<String, String> query) async {
+    if (_local && query['id'] != null) {
+      final hit = _localById(int.parse(query['id']!));
+      if (hit != null) return hit;
+    }
     final res = await _api.getJson(
       Uri.parse('$_base/cardinfo.php').replace(queryParameters: {...query, 'misc': 'yes'}),
       nullOn400: true,
@@ -80,6 +95,27 @@ class YgoResolver {
       viaPasscode = card != null;
       steps.add(card != null ? 'Kartencode $passcode: ${card['name']}' : 'Kartencode $passcode unbekannt');
     }
+    var guessedCode = false;
+    if (card == null && code != null && _local) {
+      final rows = _db.db.select('SELECT DISTINCT id FROM ygo_prints WHERE set_code = ?', [code.english]);
+      if (rows.length == 1) {
+        card = _localById(rows.first['id'] as int);
+        steps.add('Druckcode ${code.english}: ${card?['name']}');
+      } else if (rows.isEmpty) {
+        // Druckcode mit einem Lesefehler (AMS-DE028 statt MAMS-DE028): Passt
+        // genau ein bekannter Code mit derselben Nummer, wird er vorgeschlagen.
+        final near = <int>{};
+        for (final r in _db.db.select('SELECT DISTINCT id, set_code FROM ygo_prints WHERE set_code LIKE ?', ['%${code.tail}'])) {
+          final k = ygoCodeKey(r['set_code'] as String);
+          if (k != null && k.$2 == code.tail && editDistance(k.$1, code.prefix, max: 1) <= 1) near.add(r['id'] as int);
+        }
+        if (near.length == 1) {
+          card = _localById(near.first);
+          guessedCode = card != null;
+          if (card != null) steps.add('Druckcode ${code.printed} gedeutet: ${card['name']}');
+        }
+      }
+    }
     if (card == null && code != null) {
       final info = await _api.getJson(
         Uri.parse('$_base/cardsetsinfo.php').replace(queryParameters: {'setcode': code.english}),
@@ -102,10 +138,23 @@ class YgoResolver {
     if (card == null) {
       return done(Confidence.nichtGefunden, const [], 'Weder Kartencode noch Druckcode führen zu einer Karte.');
     }
-    return _forCard(card, code, s.bestName, viaPasscode && code != null, steps, done);
+    final result = await _forCard(card, code, s.bestName, viaPasscode && code != null, steps, done);
+    if (guessedCode && result.candidates.isNotEmpty) {
+      // Nur ein gedeuteter Druckcode trägt diesen Treffer: immer nachfragen.
+      return done(
+        Confidence.unsicher,
+        result.candidates,
+        'Der Druckcode war nicht sauber lesbar. Ist das die Karte?',
+      );
+    }
+    return result;
   }
 
   Future<Map<String, dynamic>?> _byName(String name) async {
+    if (_local) {
+      final rows = _db.db.select('SELECT json FROM ygo_cards WHERE name_norm = ? LIMIT 2', [normYgoName(name)]);
+      if (rows.length == 1) return jsonDecode(rows.first['json'] as String) as Map<String, dynamic>;
+    }
     for (final q in [
       {'fname': name, 'language': 'de'},
       {'fname': name},
@@ -210,7 +259,8 @@ class YgoResolver {
 
     final cands = <CardCandidate>[];
     var uncertain = false;
-    const maxSets = 6;
+    // Mit lokalen Daten kostet ein Set keinen Abruf, dann kommen alle in Frage.
+    final maxSets = _local ? 60 : 6;
     for (final setName in setNames.take(maxSets)) {
       final ofSet = entries.where((e) => e['set_name'] == setName).toList();
       final rarities = {for (final e in ofSet) e['set_rarity'] as String? ?? ''}..remove('');
@@ -335,6 +385,16 @@ class YgoResolver {
   Future<List<String>> _setCardNames(String setName) async {
     final rows = _db.db.select('SELECT names_json FROM ygo_set_names WHERE set_name = ?', [setName]);
     if (rows.isNotEmpty) return (jsonDecode(rows.first['names_json'] as String) as List).cast<String>();
+    if (_local) {
+      final local = _db.db
+          .select(
+            'SELECT DISTINCT c.name FROM ygo_prints p JOIN ygo_cards c ON c.id = p.id WHERE p.set_name = ? ORDER BY c.name',
+            [setName],
+          )
+          .map((r) => r['name'] as String)
+          .toList();
+      if (local.isNotEmpty) return local;
+    }
     final cards = await _cards({'cardset': setName});
     final names = <String>{
       for (final c in cards)
