@@ -13,6 +13,7 @@ import 'frame_mapper.dart';
 import 'frame_reading.dart';
 import 'result_sheet.dart';
 import 'scan_aggregator.dart';
+import 'scan_log.dart';
 import 'scan_session.dart';
 import '../library/library_screen.dart';
 import 'signal_parser.dart';
@@ -59,6 +60,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   ScanSnapshot? _snapshot;
   ScanSnapshot? _suppressed;
   int _emptyFrames = 0;
+
+  // Messwerte für das Scan-Protokoll.
+  DateTime? _firstReadingAt;
+  int _framesRead = 0;
+  int _ocrMsTotal = 0;
   Size _viewSize = Size.zero;
   DateTime _lastFrame = DateTime.fromMillisecondsSinceEpoch(0);
   String? _status;
@@ -191,12 +197,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _process(CameraImage image) async {
     final controller = _camera;
     if (controller == null || _viewSize.isEmpty) return;
+    final ocrWatch = Stopwatch()..start();
     final frame = await widget.ocr.processCameraImage(
       image,
       controller.description,
       controller.value.deviceOrientation,
     );
     if (frame == null || !mounted || _paused) return;
+    final ocrMs = ocrWatch.elapsedMilliseconds;
     final frameInImage =
         FrameMapper.viewToImage(FrameMapper.frameInView(_viewSize), _viewSize, frame.imageSize);
     final reading = SignalParser.parse(FrameMapper.linesInFrame(frame, frameInImage), forced: _forced);
@@ -207,9 +215,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         // Die Karte ist aus dem Rahmen: Die nächste darf dieselbe sein.
         _aggregator.reset();
         _suppressed = null;
+        _resetTiming();
       }
     } else {
       _emptyFrames = 0;
+      _firstReadingAt ??= DateTime.now();
+      _framesRead++;
+      _ocrMsTotal += ocrMs;
     }
     _aggregator.add(reading);
     final snapshot = _aggregator.snapshot(forced: _forced);
@@ -237,10 +249,20 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     return x != null && y != null && nameSimilarity(x, y) >= 0.8;
   }
 
+  void _resetTiming() {
+    _firstReadingAt = null;
+    _framesRead = 0;
+    _ocrMsTotal = 0;
+  }
+
   Future<void> _lookup(ScanSnapshot snapshot) async {
     _pauseDepth++;
     try {
       setState(() => _status = 'Suche Karte …');
+      final readMs = _firstReadingAt == null ? 0 : DateTime.now().difference(_firstReadingAt!).inMilliseconds;
+      final frames = _framesRead;
+      final ocrMs = frames == 0 ? 0 : _ocrMsTotal ~/ frames;
+      final watch = Stopwatch()..start();
       ScanResult result;
       try {
         result = await widget.lookup.resolve(snapshot);
@@ -252,12 +274,24 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           summary: 'Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
         );
       }
+      ScanLog.instance.add(ScanLogEntry(
+        at: DateTime.now(),
+        readout: _readout(snapshot),
+        outcome: '${result.confidence.name}, ${result.candidates.length} Treffer',
+        readMs: readMs,
+        lookupMs: watch.elapsedMilliseconds,
+        frames: frames,
+        ocrMs: ocrMs,
+        requests: result.requests,
+        steps: result.steps,
+      ));
       if (!mounted) return;
       setState(() => _status = null);
       _suppressed = snapshot;
       await _present(result, _readout(snapshot));
     } finally {
       _aggregator.reset();
+      _resetTiming();
       _pauseDepth--;
     }
   }

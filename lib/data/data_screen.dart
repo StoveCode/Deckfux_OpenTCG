@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../scan/frame_reading.dart';
+import '../scan/scan_log.dart';
 import 'card_lookup.dart';
 import 'cardmarket_data.dart';
 
@@ -150,6 +152,56 @@ class _DataScreenState extends State<DataScreen> {
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
                 ),
+              const Divider(height: 32),
+              Text('Scan-Protokoll', style: theme.textTheme.titleMedium),
+              const Text(
+                'Die letzten Scans mit Lesezeit, Suchzeit und dem Weg der Zuordnung. '
+                'Wenn ein Scan langsam oder falsch war: kopieren und weitergeben. '
+                'Das Protokoll bleibt auf dem Gerät, bis du es kopierst.',
+              ),
+              ListenableBuilder(
+                listenable: ScanLog.instance,
+                builder: (context, _) {
+                  final log = ScanLog.instance.entries;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final e in log.take(5))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(e.line, style: theme.textTheme.bodySmall, maxLines: 4, overflow: TextOverflow.ellipsis),
+                        ),
+                      if (log.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text('Noch kein Scan seit dem Start der App.', style: theme.textTheme.bodySmall),
+                        ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.copy, size: 18),
+                            label: Text('Kopieren (${log.length})'),
+                            onPressed: log.isEmpty
+                                ? null
+                                : () async {
+                                    await Clipboard.setData(ClipboardData(text: ScanLog.instance.asText()));
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context)
+                                        .showSnackBar(const SnackBar(content: Text('Scan-Protokoll kopiert.')));
+                                  },
+                          ),
+                          TextButton(
+                            onPressed: log.isEmpty ? null : ScanLog.instance.clear,
+                            child: const Text('Leeren'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
               const Divider(height: 32),
               Text('Quellen', style: theme.textTheme.titleMedium),
               const Text(
