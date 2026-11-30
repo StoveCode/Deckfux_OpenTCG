@@ -16,6 +16,9 @@ class AppDb {
     return AppDb._(path, openAt(path));
   }
 
+  /// Öffnet die Datenbank an einem festen Ort, etwa für Tests.
+  factory AppDb.at(String path) => AppDb._(path, openAt(path));
+
   static Database openAt(String path) {
     final db = sqlite3.open(path);
     db.execute('PRAGMA journal_mode=WAL');
@@ -44,6 +47,13 @@ CREATE TABLE IF NOT EXISTS ygo_set_names (set_name TEXT PRIMARY KEY, names_json 
 CREATE TABLE IF NOT EXISTS ygo_set_map (
   set_name TEXT PRIMARY KEY, id_expansion INTEGER, ok INTEGER NOT NULL, catalogue TEXT);
 DROP TABLE IF EXISTS mtg_cards;
+CREATE TABLE IF NOT EXISTS decks (id INTEGER PRIMARY KEY AUTOINCREMENT, game TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS deck_cards (
+  deck_id INTEGER NOT NULL, name TEXT NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (deck_id, name));
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, card_json TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 1,
+  price REAL, status TEXT NOT NULL DEFAULT 'vorgemerkt', buyer TEXT, note TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS library (
   id INTEGER PRIMARY KEY AUTOINCREMENT, card_json TEXT NOT NULL, alternatives_json TEXT NOT NULL DEFAULT '[]',
   quantity INTEGER NOT NULL DEFAULT 1, condition TEXT NOT NULL DEFAULT 'NM', language TEXT NOT NULL DEFAULT 'EN',

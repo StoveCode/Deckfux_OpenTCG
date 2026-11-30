@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import 'cardmarket/cardmarket_tab.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
-import 'data/data_screen.dart';
 import 'scan/scan_screen.dart';
+import 'trade/decks_screen.dart';
+import 'trade/sales_screen.dart';
+import 'trade/trade_store.dart';
 import 'scan/scan_session.dart';
 import 'library/library_screen.dart';
 import 'scan/text_recognition_service.dart';
@@ -52,13 +54,14 @@ class _HomeShellState extends State<HomeShell> {
   late final CardLookup _lookup = CardLookup(widget.db);
   late final ScanSession _session = ScanSession(widget.db, _lookup.cardmarket);
   final CardmarketNavigator _cardmarket = CardmarketNavigator();
+  late final TradeStore _trade = TradeStore(widget.db, _lookup.cardmarket, _session);
   final TextRecognitionService _ocr = TextRecognitionService();
   int _tab = 0;
 
   @override
   void initState() {
     super.initState();
-    _cardmarket.onShowTab = () => setState(() => _tab = 3);
+    _cardmarket.onShowTab = () => setState(() => _tab = 4);
     // Preise und Katalog im Hintergrund vorladen, damit der erste Scan nicht wartet.
     // Danach die Werte der Bibliothek mit den neuen Preisen einlesen.
     _lookup.warmUp().then((_) => _session.reload());
@@ -77,7 +80,7 @@ class _HomeShellState extends State<HomeShell> {
       canPop: _tab == 0,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        if (_tab == 3 && await (_cardmarket.goBack?.call() ?? Future.value(false))) return;
+        if (_tab == 4 && await (_cardmarket.goBack?.call() ?? Future.value(false))) return;
         if (mounted) setState(() => _tab = 0);
       },
       child: Scaffold(
@@ -92,8 +95,9 @@ class _HomeShellState extends State<HomeShell> {
             ocr: _ocr,
             onShowList: () => setState(() => _tab = 1),
           ),
-          LibraryScreen(session: _session, cardmarket: _cardmarket, lookup: _lookup),
-          DataScreen(lookup: _lookup),
+          LibraryScreen(session: _session, cardmarket: _cardmarket, lookup: _lookup, trade: _trade),
+          DecksScreen(store: _trade),
+          SalesScreen(store: _trade, cardmarket: _cardmarket),
           CardmarketTab(navigator: _cardmarket),
         ],
       ),
@@ -103,7 +107,8 @@ class _HomeShellState extends State<HomeShell> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.center_focus_strong), label: 'Scan'),
           NavigationDestination(icon: Icon(Icons.collections_bookmark_outlined), label: 'Bibliothek'),
-          NavigationDestination(icon: Icon(Icons.storage), label: 'Daten'),
+          NavigationDestination(icon: Icon(Icons.layers_outlined), label: 'Decks'),
+          NavigationDestination(icon: Icon(Icons.sell_outlined), label: 'Verkauf'),
           NavigationDestination(icon: Icon(Icons.storefront), label: 'Cardmarket'),
         ],
       ),

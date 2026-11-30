@@ -9,10 +9,12 @@ import 'package:share_plus/share_plus.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
 import '../data/card_lookup.dart';
+import '../data/data_screen.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
 import '../scan/scan_session.dart';
+import '../trade/trade_store.dart';
 
 /// Minus, Stückzahl, Plus.
 class QuantityStepper extends StatelessWidget {
@@ -69,11 +71,18 @@ Future<void> chooseVersion(BuildContext context, ScanSession session, SessionEnt
 /// Die Kartenbibliothek: alle übernommenen Karten mit Stückzahl, Angaben zum
 /// Exemplar, Einzelwert und Gesamtwert. Dazu Kopieren, Import und Sicherung.
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key, required this.session, required this.cardmarket, required this.lookup});
+  const LibraryScreen({
+    super.key,
+    required this.session,
+    required this.cardmarket,
+    required this.lookup,
+    required this.trade,
+  });
 
   final ScanSession session;
   final CardmarketNavigator cardmarket;
   final CardLookup lookup;
+  final TradeStore trade;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -339,6 +348,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             widget.cardmarket.open(CardmarketUrls.product(e.card.game, e.card.cardmarketId!));
                           },
                         ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.sell_outlined, size: 18),
+                        label: const Text('Zum Verkauf vormerken'),
+                        onPressed: () {
+                          Navigator.pop(context);
+                          widget.trade.offer(e);
+                          _toast('Vorgemerkt mit ${formatEuro(e.unitValue)} als Preisvorschlag. Siehe Tab Verkauf.');
+                        },
+                      ),
                       TextButton.icon(
                         icon: const Icon(Icons.delete_outline, size: 18),
                         label: const Text('Entfernen'),
@@ -377,6 +395,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
           appBar: AppBar(
             title: const Text('Bibliothek'),
             actions: [
+              IconButton(
+                tooltip: 'Daten und Preise',
+                icon: const Icon(Icons.storage),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => DataScreen(lookup: widget.lookup)),
+                ),
+              ),
               IconButton(tooltip: 'Kopieren', icon: const Icon(Icons.copy), onPressed: () => _copy('name')),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {

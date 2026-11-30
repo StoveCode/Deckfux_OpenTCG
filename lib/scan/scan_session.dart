@@ -194,6 +194,7 @@ class ScanSession extends ChangeNotifier {
     int quantity = 1,
     String? language,
   }) {
+    if (card.price == null) card = _priced(card);
     final lang = language ?? (card.printedName != null ? 'DE' : 'EN');
     for (final e in _entries) {
       if (_sameCard(e.card, card) && e.condition == 'NM' && e.language == lang && !e.foil) {
