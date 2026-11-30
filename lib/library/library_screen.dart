@@ -1,16 +1,11 @@
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
 import '../data/card_lookup.dart';
 import '../data/data_screen.dart';
 import '../data/models.dart';
+import '../platform/device.dart' as device;
 import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
 import '../scan/scan_session.dart';
@@ -122,11 +117,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _exportBackup() async {
     try {
-      final dir = await getTemporaryDirectory();
       final day = DateTime.now().toIso8601String().substring(0, 10);
-      final file = File(p.join(dir.path, 'tcg-collector-sicherung-$day.json'));
-      await file.writeAsString(_lib.exportBackup(), flush: true);
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')]));
+      await device.shareTextFile('tcg-collector-sicherung-$day.json', _lib.exportBackup());
     } catch (e) {
       _toast('Die Sicherung ließ sich nicht erstellen: $e');
     }
@@ -134,10 +126,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _importBackup() async {
     try {
-      final picked = await FilePicker.pickFiles(type: FileType.any);
-      final path = picked.isEmpty ? null : picked.first.path;
-      if (path == null || !mounted) return;
-      final text = await File(path).readAsString();
+      final text = await device.pickTextFile();
+      if (text == null) return;
       if (!mounted) return;
       final replace = await showDialog<bool>(
         context: context,

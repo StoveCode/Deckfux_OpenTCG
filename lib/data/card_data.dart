@@ -1,17 +1,13 @@
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as p;
-import 'package:sqlite3/sqlite3.dart';
 
-import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 import 'api_client.dart';
+import '../platform/device.dart' as device;
 import 'app_db.dart';
-import 'json_object_stream.dart';
+import 'importers.dart';
 
 /// Kartendaten auf dem Gerät. Der Nutzer wählt pro Spiel, ob er sie lädt.
 /// Mit lokalen Daten braucht der Scan für englische Magic-Karten und für
@@ -61,6 +57,9 @@ class CardData extends ChangeNotifier {
     return mine;
   }
 
+  /// Im Browser gibt es die Magic-Gesamtdatei nicht (entpackt über 600 MB).
+  bool supported(Game g) => g != Game.magic || device.magicBulkSupported;
+
   Future<void> download(Game g) => _exclusive(() => g == Game.magic ? _downloadMagic() : _downloadYgo());
 
   Future<void> remove(Game g) => _exclusive(() async {
@@ -91,34 +90,26 @@ class CardData extends ChangeNotifier {
         _db.setMeta('cards_${g.name}_checked', DateTime.now().toIso8601String());
       });
 
-  Future<File> _fetch(Uri uri, String name, String label) async {
-    final file = File(p.join(p.dirname(_db.path), name));
+  /// Öffnet einen Download als Datenstrom. Rückgabe: (Strom, erwartete Bytes).
+  Future<(Stream<List<int>>, int)> _open(Uri uri, String label) async {
     final req = http.Request('GET', uri)..headers.addAll(ApiClient.headers);
     final res = await _api.raw.send(req).timeout(const Duration(seconds: 60));
     if (res.statusCode != 200) {
       await res.stream.drain<void>();
       throw ApiException(res.statusCode, label);
     }
-    final total = res.contentLength ?? 0;
-    final sink = file.openWrite();
-    var got = 0, shown = -1;
-    try {
-      await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
-        sink.add(chunk);
-        got += chunk.length;
-        final mb = got ~/ 1000000;
-        if (mb != shown) {
-          shown = mb;
-          _say(total > 0 ? 'Lade $label … ${got * 100 ~/ total} %' : 'Lade $label … $mb MB');
-        }
+    return (res.stream.timeout(const Duration(seconds: 30)), res.contentLength ?? 0);
+  }
+
+  void Function(int) _progress(String label, int total) {
+    var shown = -1;
+    return (got) {
+      final mb = got ~/ 1000000;
+      if (mb != shown) {
+        shown = mb;
+        _say(total > 0 ? 'Lade $label … ${got * 100 ~/ total} %' : 'Lade $label … $mb MB');
       }
-      await sink.close();
-    } catch (_) {
-      await sink.close();
-      if (await file.exists()) await file.delete();
-      rethrow;
-    }
-    return file;
+    };
   }
 
   // --- Magic --------------------------------------------------------------
@@ -132,33 +123,24 @@ class CardData extends ChangeNotifier {
     // Die Adresse enthält einen Zeitstempel und wechselt täglich.
     final uri = entry['jsonl_download_uri'] as String?;
     if (uri == null) throw const FormatException('Scryfall nennt keine Datei "default_cards".');
-    final watch = Stopwatch()..start();
-    final file = await _fetch(Uri.parse(uri), 'default_cards.jsonl.gz', 'Magic-Karten');
-    final bytes = await file.length();
-    final download = watch.elapsed;
-    _say('Lese Magic-Karten ein …');
-    watch
-      ..reset()
-      ..start();
-    final int cards;
-    try {
-      cards = await _importMagic(_db.path, file.path);
-    } finally {
-      if (await file.exists()) await file.delete();
-    }
+    final (body, total) = await _open(Uri.parse(uri), 'Magic-Karten');
+    final (cards, bytes, download, import) = await device.importMagicBulk(
+      _db.path,
+      AppDb.schema,
+      body,
+      _progress('Magic-Karten', total),
+      () => _say('Lese Magic-Karten ein …'),
+    );
     _db.setMeta('mtg_import', jsonEncode({
       'bytes': bytes,
       'download_s': download.inMilliseconds / 1000,
-      'import_s': watch.elapsedMilliseconds / 1000,
+      'import_s': import.inMilliseconds / 1000,
       'cards': cards,
     }));
     _db.setMeta('cards_magic_n', '$cards');
     _db.setMeta('cards_magic_at', DateTime.now().toIso8601String());
     _db.setMeta('cards_magic_checked', DateTime.now().toIso8601String());
   }
-
-  static Future<int> _importMagic(String dbPath, String filePath) =>
-      Isolate.run(() => importScryfallFile(dbPath, filePath));
 
   /// Lädt nur Sets nach, die lokal noch fehlen.
   Future<void> _updateMagic() async {
@@ -212,18 +194,11 @@ class CardData extends ChangeNotifier {
 
   Future<void> _downloadYgo() async {
     final version = await _ygoVersion();
-    final file = await _fetch(
+    final (body, total) = await _open(
       Uri.parse('https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes'),
-      'ygo_all.json',
       'Yu-Gi-Oh-Karten',
     );
-    _say('Lese Yu-Gi-Oh-Karten ein …');
-    final int cards;
-    try {
-      cards = await _importYgo(_db.path, file.path);
-    } finally {
-      if (await file.exists()) await file.delete();
-    }
+    final cards = await device.importYgo(_db.path, _db.db, AppDb.schema, body, _progress('Yu-Gi-Oh-Karten', total));
     _db.setMeta('cards_yugioh_n', '$cards');
     _db.setMeta('cards_yugioh_version', version);
     _db.setMeta('cards_yugioh_at', DateTime.now().toIso8601String());
@@ -232,128 +207,10 @@ class CardData extends ChangeNotifier {
     _db.db.execute('DELETE FROM ygo_set_names; DELETE FROM ygo_set_map;');
   }
 
-  static Future<int> _importYgo(String dbPath, String filePath) =>
-      Isolate.run(() => importYgoFile(dbPath, filePath));
-
   Future<void> _updateYgo() async {
     _say('Prüfe Yu-Gi-Oh-Daten …');
     final version = await _ygoVersion();
     if (version != null && version == _db.meta('cards_yugioh_version')) return;
     await _downloadYgo();
   }
-}
-
-PreparedStatement prepareMagicInsert(Database db) =>
-    db.prepare('INSERT OR REPLACE INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-
-final PreparedStatementCache _aliasCache = PreparedStatementCache();
-
-class PreparedStatementCache {
-  final Map<Database, PreparedStatement> _m = {};
-  PreparedStatement of(Database db) => _m[db] ??=
-      db.prepare('INSERT OR IGNORE INTO mtg_names (name_norm, oracle_id, name) VALUES (?,?,?)');
-}
-
-/// Schreibt eine Scryfall-Karte als Druck in die Datenbank. Bei doppelseitigen
-/// Karten wird zusätzlich der Name jeder Seite als Suchname vermerkt.
-void insertMagicCard(Database db, PreparedStatement stmt, Map<String, dynamic> c) {
-  final faces = (c['card_faces'] as List?)?.cast<Map<String, dynamic>>();
-  final oracle = c['oracle_id'] ?? faces?.firstOrNull?['oracle_id'];
-  final name = c['name'] as String? ?? '';
-  final prices = c['prices'] as Map?;
-  stmt.execute([
-    c['id'], oracle, name, normName(name), c['lang'], c['set'], c['set_name'], c['collector_number'],
-    c['released_at'], c['cardmarket_id'], c['full_art'] == true ? 1 : 0,
-    ((c['games'] as List?) ?? const []).contains('paper') ? 1 : 0,
-    double.tryParse(prices?['eur']?.toString() ?? ''), double.tryParse(prices?['eur_foil']?.toString() ?? ''),
-  ]);
-  if (faces != null && oracle != null) {
-    for (final f in faces) {
-      final n = f['name'] as String?;
-      if (n != null) _aliasCache.of(db).execute([normName(n), oracle, name]);
-    }
-  }
-}
-
-/// Entpackt die Scryfall-Datei (gzip, eine Karte pro Zeile) und liest sie ein.
-Future<int> importScryfallFile(String dbPath, String filePath) async {
-  final db = AppDb.openAt(dbPath);
-  final stmt = prepareMagicInsert(db);
-  var n = 0;
-  db.execute('BEGIN IMMEDIATE');
-  try {
-    final lines = File(filePath).openRead().transform(gzip.decoder).transform(utf8.decoder).transform(const LineSplitter());
-    await for (final line in lines) {
-      if (line.length < 2) continue;
-      insertMagicCard(db, stmt, jsonDecode(line) as Map<String, dynamic>);
-      n++;
-      // In Abschnitten festschreiben, damit die Datenbank für den Scan frei bleibt.
-      if (n % 5000 == 0) {
-        db.execute('COMMIT');
-        db.execute('BEGIN IMMEDIATE');
-      }
-    }
-    db.execute('COMMIT');
-  } catch (_) {
-    if (!db.autocommit) db.execute('ROLLBACK');
-    rethrow;
-  } finally {
-    stmt.close();
-    db.close();
-  }
-  return n;
-}
-
-/// Liest den Gesamtabzug von YGOPRODeck ein: `{"data":[{Karte},{Karte}]}`.
-Future<int> importYgoFile(String dbPath, String filePath) async {
-  final db = AppDb.openAt(dbPath);
-  final card = db.prepare('INSERT OR REPLACE INTO ygo_cards VALUES (?,?,?,?)');
-  final ids = db.prepare('INSERT OR REPLACE INTO ygo_ids VALUES (?,?)');
-  final prints = db.prepare('INSERT INTO ygo_prints VALUES (?,?,?)');
-  var n = 0;
-  try {
-    db.execute('BEGIN IMMEDIATE');
-    db.execute('DELETE FROM ygo_cards');
-    db.execute('DELETE FROM ygo_ids');
-    db.execute('DELETE FROM ygo_prints');
-    // Stückweise lesen: Die Datei ist ungepackt rund 25 MB groß.
-    final stream = JsonObjectStream(onObject: (c) {
-      if (c['id'] is! int || c['name'] is! String) return;
-      final id = c['id'] as int;
-      final name = c['name'] as String;
-      // Nur was der Scan braucht: Das hält die Datenbank klein.
-      final slim = {
-        'id': id,
-        'name': name,
-        'card_sets': c['card_sets'] ?? const [],
-        'card_images': [
-          if ((c['card_images'] as List?)?.isNotEmpty ?? false)
-            {'image_url_small': ((c['card_images'] as List).first as Map)['image_url_small']},
-        ],
-      };
-      card.execute([id, name, normYgoName(name), jsonEncode(slim)]);
-      ids.execute([id, id]);
-      for (final img in ((c['card_images'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
-        if (img['id'] is int) ids.execute([img['id'], id]);
-      }
-      for (final s in ((c['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
-        prints.execute([id, s['set_name'], (s['set_code'] as String? ?? '').toUpperCase()]);
-      }
-      n++;
-    });
-    await for (final chunk in File(filePath).openRead()) {
-      stream.add(chunk);
-    }
-    if (n == 0) throw const FormatException('Abzug ohne Karten');
-    db.execute('COMMIT');
-  } catch (_) {
-    if (!db.autocommit) db.execute('ROLLBACK');
-    rethrow;
-  } finally {
-    card.close();
-    ids.close();
-    prints.close();
-    db.close();
-  }
-  return n;
 }

@@ -1,0 +1,9 @@
+# Start im Projektordner: docker compose -f docker/docker-compose.yml up -d --build
+services:
+  tcg-collector:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      - "8080:80"
+    restart: unless-stopped

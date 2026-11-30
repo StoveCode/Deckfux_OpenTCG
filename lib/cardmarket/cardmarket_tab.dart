@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -55,6 +56,8 @@ class CardmarketTab extends StatefulWidget {
 }
 
 class _CardmarketTabState extends State<CardmarketTab> {
+  /// Im Browser lässt sich Cardmarket nicht einbetten: Dort öffnet sich die
+  /// Seite in einem neuen Tab.
   late final WebViewController _web;
   int _progress = 0;
   String? _error;
@@ -65,6 +68,11 @@ class _CardmarketTabState extends State<CardmarketTab> {
   @override
   void initState() {
     super.initState();
+    widget.navigator.addListener(_onRequest);
+    if (kIsWeb) {
+      _onRequest();
+      return;
+    }
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
@@ -94,9 +102,8 @@ class _CardmarketTabState extends State<CardmarketTab> {
           },
         ),
       );
-    widget.navigator.addListener(_onRequest);
     widget.navigator.goBack = () async {
-      if (!_loadedOnce || !await _web.canGoBack()) return false;
+      if (kIsWeb || !_loadedOnce || !await _web.canGoBack()) return false;
       await _web.goBack();
       return true;
     };
@@ -118,6 +125,11 @@ class _CardmarketTabState extends State<CardmarketTab> {
   }
 
   void _load(Uri url) {
+    if (kIsWeb) {
+      setState(() => _current = url);
+      launchUrl(url, webOnlyWindowName: '_blank');
+      return;
+    }
     _loadedOnce = true;
     setState(() {
       _current = url;
@@ -146,13 +158,13 @@ class _CardmarketTabState extends State<CardmarketTab> {
             tooltip: 'Zurück',
             icon: const Icon(Icons.arrow_back),
             onPressed: () async {
-              if (await _web.canGoBack()) await _web.goBack();
+              if (!kIsWeb && await _web.canGoBack()) await _web.goBack();
             },
           ),
           IconButton(
             tooltip: 'Neu laden',
             icon: const Icon(Icons.refresh),
-            onPressed: _loadedOnce ? _web.reload : null,
+            onPressed: _loadedOnce && !kIsWeb ? _web.reload : null,
           ),
           IconButton(
             tooltip: 'Im Browser öffnen',
@@ -200,6 +212,17 @@ class _CardmarketTabState extends State<CardmarketTab> {
   }
 
   Widget _body() {
+    if (kIsWeb) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Im Browser öffnet sich Cardmarket in einem neuen Tab. Wähle oben ein Ziel.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
     if (!_loadedOnce) {
       return Center(
         child: Padding(

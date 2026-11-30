@@ -31,3 +31,18 @@ Projektdateien, lokal unter `fototest/fotos/`):
     flutter build apk --release --target-platform android-arm64
 
 Die Release-Datei ist vorerst mit dem Debug-Schlüssel dieses Rechners signiert.
+
+## Web-Fassung (Schritt 5, Zweig `web`)
+
+Derselbe Code läuft im Browser, ohne Kamera-Scan: ML Kit gibt es dort nicht,
+Karten kommen über die Suche nach dem Namen. Bibliothek, Decks und Verkauf
+liegen im Speicher des Browsers (IndexedDB) und sind von den Daten auf dem
+Handy getrennt; die Sicherungsdatei überträgt sie.
+
+    flutter build web --release
+    docker compose -f docker/docker-compose.yml up -d --build
+
+Danach läuft die App unter http://localhost:8080. Der Container liefert nur
+Dateien aus und reicht die Cardmarket-Dateien unter `/cardmarket/` durch, weil
+Cardmarket Abrufe aus dem Browser nicht erlaubt. `web/sqlite3.wasm` stammt aus
+dem Release `sqlite3-3.5.2` von sqlite3.dart und muss zur Paketversion passen.

@@ -1,0 +1,8 @@
+android
+ios
+.dart_tool
+.git
+fototest
+dist
+build/app
+build/ios

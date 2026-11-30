@@ -4,13 +4,12 @@ import 'package:flutter/services.dart';
 import 'cardmarket/cardmarket_tab.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
-import 'scan/scan_screen.dart';
+import 'scan/scan_entry.dart';
 import 'trade/decks_screen.dart';
 import 'trade/sales_screen.dart';
 import 'trade/trade_store.dart';
 import 'scan/scan_session.dart';
 import 'library/library_screen.dart';
-import 'scan/text_recognition_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

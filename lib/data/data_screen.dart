@@ -84,7 +84,9 @@ class _DataScreenState extends State<DataScreen> {
                         Wrap(
                           spacing: 8,
                           children: [
-                            if (!cards.loaded(g))
+                            if (!cards.supported(g))
+                              const Text('Im Browser nicht verfügbar. Magic-Karten werden hier online gesucht.')
+                            else if (!cards.loaded(g))
                               FilledButton(
                                 onPressed: cards.busy ? null : () => _run(() => cards.download(g), 'Download'),
                                 child: const Text('Herunterladen'),
