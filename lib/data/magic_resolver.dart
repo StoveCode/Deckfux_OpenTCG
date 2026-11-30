@@ -419,7 +419,7 @@ class MagicResolver {
       Confidence.auswahl,
       cands,
       collector == null
-          ? 'Die Karte steht fest, die Nummer war nicht lesbar. Bitte die Version wählen.'
+          ? 'Die Karte steht fest. Ohne Sammlernummer kommen mehrere Versionen in Frage, bitte wählen.'
           : 'Mehrere Versionen tragen die Nummer ${collector.printed}. Bitte wählen.',
     );
   }

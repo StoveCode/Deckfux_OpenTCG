@@ -14,7 +14,7 @@ import 'frame_reading.dart';
 import 'result_sheet.dart';
 import 'scan_aggregator.dart';
 import 'scan_session.dart';
-import 'session_list_screen.dart';
+import '../library/library_screen.dart';
 import 'signal_parser.dart';
 import 'text_recognition_service.dart';
 

@@ -1,13 +1,34 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/text_norm.dart';
 import '../data/app_db.dart';
+import '../data/cardmarket_data.dart';
 import '../data/models.dart';
+import '../scan/frame_reading.dart';
 
-/// Eine übernommene Karte mit Stückzahl.
+/// Zustände nach der Skala von Cardmarket.
+const List<String> cardConditions = ['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
+const List<String> cardLanguages = ['DE', 'EN', 'FR', 'IT', 'ES', 'PT', 'JP'];
+
+/// Ein Eintrag der Bibliothek: eine Kartenversion mit Stückzahl und Angaben
+/// zum eigenen Exemplar.
 class SessionEntry {
-  SessionEntry(this.card, {this.quantity = 1, this.alternatives = const [], this.versionOpen = false});
+  SessionEntry(
+    this.card, {
+    this.id,
+    this.quantity = 1,
+    this.alternatives = const [],
+    this.versionOpen = false,
+    this.condition = 'NM',
+    this.language = 'EN',
+    this.foil = false,
+    this.buyPrice,
+    DateTime? addedAt,
+  }) : addedAt = addedAt ?? DateTime.now();
 
+  int? id;
   CardCandidate card;
   int quantity;
 
@@ -16,16 +37,39 @@ class SessionEntry {
 
   /// Die Version wurde von der App vorbelegt und noch nicht bestätigt.
   bool versionOpen;
+  String condition;
+  String language;
+  bool foil;
+
+  /// Einkaufspreis pro Stück in Euro.
+  double? buyPrice;
+  final DateTime addedAt;
+
+  /// Aktueller Wert eines Exemplars: Trend, bei Foil der Foil-Trend.
+  double? get unitValue => foil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
+
+  Map<String, dynamic> toJson() => {
+        'card': card.toJson(),
+        'alternatives': [for (final a in alternatives) a.toJson()],
+        'quantity': quantity,
+        'condition': condition,
+        'language': language,
+        'foil': foil,
+        if (buyPrice != null) 'buyPrice': buyPrice,
+        'versionOpen': versionOpen,
+        'addedAt': addedAt.toIso8601String(),
+      };
 }
 
-/// Liste der in dieser Sitzung übernommenen Karten mit Gesamtwert.
-/// Sie liegt nur im Arbeitsspeicher, die Bibliothek folgt in Schritt 3.
-/// Gemerkt wird dauerhaft nur, welche Version der Nutzer zu einem Druck
-/// gewählt hat.
+/// Die Kartenbibliothek. Sie liegt dauerhaft in der Datenbank auf dem Gerät.
+/// Preise werden beim Laden aus der aktuellen Cardmarket-Preisdatei ergänzt.
 class ScanSession extends ChangeNotifier {
-  ScanSession([this._db]);
+  ScanSession([this._db, this._cm]) {
+    _load();
+  }
 
   final AppDb? _db;
+  final CardmarketData? _cm;
   final List<SessionEntry> _entries = [];
 
   List<SessionEntry> get entries => List.unmodifiable(_entries);
@@ -34,15 +78,95 @@ class ScanSession extends ChangeNotifier {
   int get count => _entries.fold(0, (sum, e) => sum + e.quantity);
 
   /// Summe der Trendpreise. Karten ohne Preis zählen nicht mit.
-  double get total => _entries.fold(0, (sum, e) => sum + (e.card.price?.value ?? 0) * e.quantity);
-  int get withoutPrice => _entries.where((e) => e.card.price?.value == null).fold(0, (s, e) => s + e.quantity);
+  double get total => valueOf(_entries);
+  int get withoutPrice => _entries.where((e) => e.unitValue == null).fold(0, (s, e) => s + e.quantity);
   int get openVersions => _entries.where((e) => e.versionOpen).length;
 
-  static bool _same(CardCandidate a, CardCandidate b) {
+  static double valueOf(Iterable<SessionEntry> entries) =>
+      entries.fold(0, (sum, e) => sum + (e.unitValue ?? 0) * e.quantity);
+
+  CardCandidate _priced(CardCandidate c) {
+    final id = c.cardmarketId;
+    if (id == null || _cm == null) return c;
+    final price = _cm.price(c.game, id);
+    return price == null ? c : c.copyWith(price: price);
+  }
+
+  void _load() {
+    final db = _db;
+    if (db == null) return;
+    _entries.clear();
+    for (final r in db.db.select('SELECT * FROM library ORDER BY id DESC')) {
+      try {
+        _entries.add(SessionEntry(
+          _priced(CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>)),
+          id: r['id'] as int,
+          quantity: r['quantity'] as int,
+          alternatives: [
+            for (final a in jsonDecode(r['alternatives_json'] as String) as List)
+              _priced(CardCandidate.fromJson(a as Map<String, dynamic>)),
+          ],
+          versionOpen: r['version_open'] == 1,
+          condition: r['condition'] as String,
+          language: r['language'] as String,
+          foil: r['foil'] == 1,
+          buyPrice: (r['buy_price'] as num?)?.toDouble(),
+          addedAt: DateTime.tryParse(r['added_at'] as String? ?? ''),
+        ));
+      } catch (_) {
+        // Ein unlesbarer Eintrag soll die Bibliothek nicht blockieren.
+      }
+    }
+  }
+
+  /// Nach neuen Preisen: Werte neu einlesen.
+  void reload() {
+    _load();
+    notifyListeners();
+  }
+
+  void _save(SessionEntry e) {
+    final db = _db;
+    if (db == null) return;
+    final values = [
+      jsonEncode(e.card.toJson()),
+      jsonEncode([for (final a in e.alternatives) a.toJson()]),
+      e.quantity,
+      e.condition,
+      e.language,
+      e.foil ? 1 : 0,
+      e.buyPrice,
+      e.versionOpen ? 1 : 0,
+    ];
+    if (e.id == null) {
+      db.db.execute(
+        'INSERT INTO library (card_json, alternatives_json, quantity, condition, language, foil, buy_price, '
+        'version_open, added_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        [...values, e.addedAt.toIso8601String()],
+      );
+      e.id = db.db.lastInsertRowId;
+    } else {
+      db.db.execute(
+        'UPDATE library SET card_json = ?, alternatives_json = ?, quantity = ?, condition = ?, language = ?, '
+        'foil = ?, buy_price = ?, version_open = ? WHERE id = ?',
+        [...values, e.id],
+      );
+    }
+  }
+
+  void _delete(SessionEntry e) {
+    if (e.id != null) _db?.db.execute('DELETE FROM library WHERE id = ?', [e.id]);
+    _entries.remove(e);
+  }
+
+  static bool _sameCard(CardCandidate a, CardCandidate b) {
     if (a.game != b.game) return false;
     if (a.cardmarketId != null || b.cardmarketId != null) return a.cardmarketId == b.cardmarketId;
     return a.name == b.name && a.setName == b.setName && a.collectorNumber == b.collectorNumber;
   }
+
+  static bool _sameCopy(SessionEntry a, SessionEntry b) =>
+      a.condition == b.condition && a.language == b.language && a.foil == b.foil;
 
   static String _key(List<CardCandidate> cands) {
     final first = cands.first;
@@ -61,30 +185,61 @@ class ScanSession extends ChangeNotifier {
     return null;
   }
 
-  /// Übernimmt eine Karte. Liegt dieselbe Version schon in der Liste, steigt
-  /// ihre Stückzahl.
-  SessionEntry add(CardCandidate card, {List<CardCandidate> alternatives = const [], bool versionOpen = false}) {
+  /// Übernimmt eine Karte. Liegt dieselbe Version mit gleichen Angaben schon
+  /// in der Bibliothek, steigt ihre Stückzahl.
+  SessionEntry add(
+    CardCandidate card, {
+    List<CardCandidate> alternatives = const [],
+    bool versionOpen = false,
+    int quantity = 1,
+    String? language,
+  }) {
+    final lang = language ?? (card.printedName != null ? 'DE' : 'EN');
     for (final e in _entries) {
-      if (_same(e.card, card)) {
-        e.quantity++;
+      if (_sameCard(e.card, card) && e.condition == 'NM' && e.language == lang && !e.foil) {
+        e.quantity += quantity;
         _entries
           ..remove(e)
           ..insert(0, e);
+        _save(e);
         notifyListeners();
         return e;
       }
     }
-    final entry = SessionEntry(card, alternatives: alternatives, versionOpen: versionOpen && alternatives.length > 1);
+    final entry = SessionEntry(
+      card,
+      quantity: quantity,
+      alternatives: alternatives,
+      versionOpen: versionOpen && alternatives.length > 1,
+      language: lang,
+    );
     _entries.insert(0, entry);
+    _save(entry);
     notifyListeners();
     return entry;
   }
 
   void setQuantity(SessionEntry entry, int quantity) {
     if (quantity <= 0) {
-      _entries.remove(entry);
+      _delete(entry);
     } else {
       entry.quantity = quantity;
+      _save(entry);
+    }
+    notifyListeners();
+  }
+
+  /// Speichert geänderte Angaben (Zustand, Sprache, Foil, Einkaufspreis).
+  void update(SessionEntry entry) {
+    final twin = _entries
+        .where((e) => !identical(e, entry) && _sameCard(e.card, entry.card) && _sameCopy(e, entry))
+        .firstOrNull;
+    if (twin != null) {
+      twin.quantity += entry.quantity;
+      _save(twin);
+      _delete(entry);
+    } else {
+      _save(entry);
     }
     notifyListeners();
   }
@@ -96,23 +251,118 @@ class ScanSession extends ChangeNotifier {
       _db?.setMeta(_key(entry.alternatives), '${card.cardmarketId}');
     }
     entry.versionOpen = false;
-    final other = _entries.where((e) => !identical(e, entry) && _same(e.card, card)).firstOrNull;
+    final other = _entries
+        .where((e) => !identical(e, entry) && _sameCard(e.card, card) && _sameCopy(e, entry))
+        .firstOrNull;
     if (other != null) {
       other.quantity += entry.quantity;
-      _entries.remove(entry);
+      _save(other);
+      _delete(entry);
     } else {
       entry.card = card;
+      _save(entry);
     }
     notifyListeners();
   }
 
   void remove(SessionEntry entry) {
-    _entries.remove(entry);
+    _delete(entry);
     notifyListeners();
   }
 
   void clear() {
+    _db?.db.execute('DELETE FROM library');
     _entries.clear();
     notifyListeners();
+  }
+
+  // --- Sicherung ----------------------------------------------------------
+
+  /// Vollständige Sicherung der Bibliothek als JSON-Text.
+  String exportBackup() => const JsonEncoder.withIndent(' ').convert({
+        'format': 'tcg-collector-bibliothek',
+        'version': 1,
+        'exportedAt': DateTime.now().toIso8601String(),
+        'entries': [for (final e in _entries.reversed) e.toJson()],
+      });
+
+  /// Liest eine Sicherung ein. Mit [replace] ersetzt sie die Bibliothek,
+  /// sonst kommen die Einträge dazu. Gibt die Zahl der Einträge zurück.
+  int importBackup(String text, {required bool replace}) {
+    final data = jsonDecode(text);
+    if (data is! Map<String, dynamic> || data['format'] != 'tcg-collector-bibliothek' || data['entries'] is! List) {
+      throw const FormatException('Das ist keine Sicherungsdatei dieser App.');
+    }
+    final parsed = <SessionEntry>[];
+    for (final raw in (data['entries'] as List).cast<Map<String, dynamic>>()) {
+      parsed.add(SessionEntry(
+        _priced(CardCandidate.fromJson(raw['card'] as Map<String, dynamic>)),
+        quantity: (raw['quantity'] as int? ?? 1).clamp(1, 9999),
+        alternatives: [
+          for (final a in (raw['alternatives'] as List? ?? const []))
+            _priced(CardCandidate.fromJson(a as Map<String, dynamic>)),
+        ],
+        versionOpen: raw['versionOpen'] == true,
+        condition: cardConditions.contains(raw['condition']) ? raw['condition'] as String : 'NM',
+        language: raw['language'] as String? ?? 'EN',
+        foil: raw['foil'] == true,
+        buyPrice: (raw['buyPrice'] as num?)?.toDouble(),
+        addedAt: DateTime.tryParse(raw['addedAt'] as String? ?? ''),
+      ));
+    }
+    final db = _db?.db;
+    db?.execute('BEGIN');
+    try {
+      if (replace) {
+        db?.execute('DELETE FROM library');
+        _entries.clear();
+      }
+      for (final e in parsed) {
+        _entries.insert(0, e);
+        _save(e);
+      }
+      db?.execute('COMMIT');
+    } catch (_) {
+      db?.execute('ROLLBACK');
+      _load();
+      rethrow;
+    }
+    notifyListeners();
+    return parsed.length;
+  }
+
+  // --- Text ---------------------------------------------------------------
+
+  /// Kartenliste als Klartext, eine Karte pro Zeile mit Anzahl und
+  /// englischem Namen. [style]: 'name', 'code' (mit Set-Kürzel) oder
+  /// 'cardmarket' (mit Set-Namen, wie die Decklisten-Funktion ihn erwartet).
+  static String asText(Iterable<SessionEntry> entries, {String style = 'name'}) {
+    final lines = <String, int>{};
+    for (final e in entries) {
+      final c = e.card;
+      final line = switch (style) {
+        'code' when c.setCode != null => '${c.name} (${c.game == Game.magic ? c.setCode : c.setCode!.split('-').first})',
+        'cardmarket' when c.setName.isNotEmpty => '${c.name} (${c.setName})',
+        _ => c.name,
+      };
+      lines[line] = (lines[line] ?? 0) + e.quantity;
+    }
+    return [for (final l in lines.entries) '${l.value} ${l.key}'].join('\n');
+  }
+
+  /// Zerlegt eine Textliste in (Anzahl, Name). Zeilen wie "4 Name",
+  /// "4x Name" oder "Name"; ein Zusatz in Klammern am Ende wird abgetrennt.
+  static List<(int, String)> parseText(String text) {
+    final out = <(int, String)>[];
+    for (final raw in const LineSplitter().convert(text)) {
+      final line = raw.trim();
+      if (line.isEmpty || line.startsWith('//') || line.startsWith('#')) continue;
+      final m = RegExp(r'^(?:(\d{1,3})\s*[xX]?\s+)?(.+?)(?:\s*\([^()]*\))?$').firstMatch(line);
+      if (m == null) continue;
+      final name = m.group(2)!.trim();
+      if (name.isEmpty) continue;
+      out.add((int.tryParse(m.group(1) ?? '') ?? 1, name));
+    }
+    return out;
   }
 }

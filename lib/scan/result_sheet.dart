@@ -12,6 +12,8 @@ class CandidateTile extends StatelessWidget {
     this.onTap,
     this.onOpenCardmarket,
     this.trailing,
+    this.subtitle,
+    this.foil = false,
   });
 
   final CardCandidate card;
@@ -19,6 +21,12 @@ class CandidateTile extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onOpenCardmarket;
   final Widget? trailing;
+
+  /// Zusatzzeile, in der Bibliothek die Angaben zum Exemplar.
+  final String? subtitle;
+
+  /// Zeigt als Hauptpreis den Foil-Trend.
+  final bool foil;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +61,7 @@ class CandidateTile extends StatelessWidget {
                     if (card.printedName != null && card.printedName != card.name)
                       Text(card.name, style: theme.textTheme.bodySmall),
                     Text(details, style: theme.textTheme.bodySmall),
+                    if (subtitle != null && subtitle!.isNotEmpty) Text(subtitle!, style: theme.textTheme.bodySmall),
                     if (card.note != null)
                       Text(card.note!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
                     const SizedBox(height: 4),
@@ -60,7 +69,9 @@ class CandidateTile extends StatelessWidget {
                       card.cardmarketId == null
                           ? 'kein Cardmarket-Produkt'
                           : [
-                              'Trend ${formatEuro(price?.value)}',
+                              foil && price?.foilValue != null
+                                  ? 'Foil-Trend ${formatEuro(price!.foilValue)}'
+                                  : 'Trend ${formatEuro(price?.value)}',
                               if (price?.low != null) 'ab ${formatEuro(price!.low)}',
                               if (price?.foilValue != null) 'Foil ${formatEuro(price!.foilValue)}',
                             ].join(' · '),

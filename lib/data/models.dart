@@ -67,6 +67,35 @@ class CardCandidate {
   final String? releasedAt;
   final String? note;
 
+  /// Für die Bibliothek und die Sicherungsdatei. Preise werden nicht
+  /// gespeichert, sie kommen täglich neu aus der Preisdatei.
+  Map<String, dynamic> toJson() => {
+        'game': game.name,
+        'name': name,
+        if (printedName != null) 'printedName': printedName,
+        'setName': setName,
+        if (setCode != null) 'setCode': setCode,
+        if (collectorNumber != null) 'collectorNumber': collectorNumber,
+        if (variant != null) 'variant': variant,
+        if (cardmarketId != null) 'cardmarketId': cardmarketId,
+        if (imageUrl != null) 'imageUrl': imageUrl,
+        if (releasedAt != null) 'releasedAt': releasedAt,
+      };
+
+  factory CardCandidate.fromJson(Map<String, dynamic> j, {PriceInfo? price}) => CardCandidate(
+        game: j['game'] == 'yugioh' ? Game.yugioh : Game.magic,
+        name: j['name'] as String? ?? '',
+        printedName: j['printedName'] as String?,
+        setName: j['setName'] as String? ?? '',
+        setCode: j['setCode'] as String?,
+        collectorNumber: j['collectorNumber'] as String?,
+        variant: j['variant'] as String?,
+        cardmarketId: j['cardmarketId'] as int?,
+        imageUrl: j['imageUrl'] as String?,
+        releasedAt: j['releasedAt'] as String?,
+        price: price,
+      );
+
   CardCandidate copyWith({PriceInfo? price, String? note, String? variant}) => CardCandidate(
         game: game,
         name: name,
