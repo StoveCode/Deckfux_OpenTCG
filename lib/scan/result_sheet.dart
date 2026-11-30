@@ -105,6 +105,7 @@ class ResultSheet extends StatefulWidget {
     required this.readout,
     required this.onOpenCardmarket,
     required this.onManualSearch,
+    this.initialIndex,
   });
 
   final ScanResult result;
@@ -113,6 +114,9 @@ class ResultSheet extends StatefulWidget {
   final String readout;
   final void Function(CardCandidate card)? onOpenCardmarket;
   final VoidCallback? onManualSearch;
+
+  /// Vorausgewählter Treffer, zum Beispiel die zuletzt gewählte Version.
+  final int? initialIndex;
 
   @override
   State<ResultSheet> createState() => _ResultSheetState();
@@ -124,7 +128,11 @@ class _ResultSheetState extends State<ResultSheet> {
   @override
   void initState() {
     super.initState();
-    if (widget.result.candidates.length == 1) _selected = 0;
+    if (widget.result.candidates.length == 1) {
+      _selected = 0;
+    } else if (widget.initialIndex != null && widget.initialIndex! < widget.result.candidates.length) {
+      _selected = widget.initialIndex;
+    }
   }
 
   @override

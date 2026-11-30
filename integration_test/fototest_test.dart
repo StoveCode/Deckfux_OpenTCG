@@ -118,6 +118,7 @@ void main() {
             'ergebnis': result.confidence.name,
             'treffer': result.candidates.length,
             'produkte': ids.take(6).toList(),
+            'versionen': [for (final c in result.candidates.take(4)) '${c.variant} ${c.price?.value}'],
             'karte_ok': cOk,
             'preis': result.best?.price?.value,
             'abrufe': result.requests,
