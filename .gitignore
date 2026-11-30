@@ -49,3 +49,6 @@ app.*.map.json
 
 # Gebaute Installationsdateien
 /dist/
+
+# Signatur-Team dieses Rechners
+/ios/Flutter/Signing.xcconfig

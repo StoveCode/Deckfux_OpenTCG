@@ -4,3 +4,6 @@
 // Xcode 27: lipo prueft nur noch eine Architektur je Aufruf, Flutter 3.38 uebergibt fuer den Simulator zwei.
 // Der Simulator auf Apple-Silicon-Macs braucht nur arm64.
 EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
+
+// Team für die Signatur, pro Rechner in einer eigenen Datei ausserhalb des Repositorys.
+#include? "Signing.xcconfig"
