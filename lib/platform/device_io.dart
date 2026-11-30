@@ -106,8 +106,10 @@ Future<int> importYgo(
   String schema,
   Stream<List<int>> body,
   void Function(int bytes) onBytes,
+  void Function() onImporting,
 ) async {
   final tmp = await _toFile(dbPath, 'ygo_all.json', body, onBytes);
+  onImporting();
   try {
     return await _ygoInBackground(dbPath, schema, tmp.path);
   } finally {

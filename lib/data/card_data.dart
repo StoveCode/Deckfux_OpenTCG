@@ -198,7 +198,14 @@ class CardData extends ChangeNotifier {
       Uri.parse('https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes'),
       'Yu-Gi-Oh-Karten',
     );
-    final cards = await device.importYgo(_db.path, _db.db, AppDb.schema, body, _progress('Yu-Gi-Oh-Karten', total));
+    final cards = await device.importYgo(
+      _db.path,
+      _db.db,
+      AppDb.schema,
+      body,
+      _progress('Yu-Gi-Oh-Karten', total),
+      () => _say('Lese Yu-Gi-Oh-Karten ein …'),
+    );
     _db.setMeta('cards_yugioh_n', '$cards');
     _db.setMeta('cards_yugioh_version', version);
     _db.setMeta('cards_yugioh_at', DateTime.now().toIso8601String());

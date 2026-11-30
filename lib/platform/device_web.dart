@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -48,21 +49,32 @@ Future<String?> importCardmarket(
   int game,
   void Function(int bytes) onBytes,
 ) async {
+  // Erst ganz laden, dann in einem Zug einlesen: Die App hat im Browser nur
+  // eine Datenbankverbindung, und eine offene Transaktion darf keine Pause
+  // überdauern, in der andere Teile der App schreiben.
+  final bytes = await _drain(body, onBytes);
   final importer = CardmarketImporter(db, file, game);
-  var got = 0;
+  final String? created;
   try {
-    await for (final chunk in body) {
-      importer.add(chunk);
-      got += chunk.length;
-      onBytes(got);
-    }
-    final created = importer.finish();
-    await persistDatabase();
-    return created;
+    importer.add(bytes);
+    created = importer.finish();
   } catch (_) {
     importer.abort();
     rethrow;
   }
+  await persistDatabase();
+  return created;
+}
+
+Future<Uint8List> _drain(Stream<List<int>> body, void Function(int bytes) onBytes) async {
+  final buffer = BytesBuilder(copy: false);
+  var got = 0;
+  await for (final chunk in body) {
+    buffer.add(chunk);
+    got += chunk.length;
+    onBytes(got);
+  }
+  return buffer.takeBytes();
 }
 
 Future<int> importYgo(
@@ -71,22 +83,21 @@ Future<int> importYgo(
   String schema,
   Stream<List<int>> body,
   void Function(int bytes) onBytes,
+  void Function() onImporting,
 ) async {
+  final bytes = await _drain(body, onBytes);
+  onImporting();
   final importer = YgoImporter(db);
-  var got = 0;
+  final int n;
   try {
-    await for (final chunk in body) {
-      importer.add(chunk);
-      got += chunk.length;
-      onBytes(got);
-    }
-    final n = importer.finish();
-    await persistDatabase();
-    return n;
+    importer.add(bytes);
+    n = importer.finish();
   } catch (_) {
     importer.abort();
     rethrow;
   }
+  await persistDatabase();
+  return n;
 }
 
 Future<(int, int, Duration, Duration)> importMagicBulk(
@@ -117,6 +128,15 @@ Widget cardImageWidget(String url, double width, double height, Widget placehold
   // Der Browser hält Bilder selbst im Zwischenspeicher.
   return ClipRRect(
     borderRadius: BorderRadius.circular(4),
-    child: Image.network(url, width: width, height: height, fit: BoxFit.cover, errorBuilder: (_, _, _) => placeholder),
+    child: Image.network(
+      url,
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      // YGOPRODeck erlaubt keinen Bildabruf per Skript (kein CORS): Das Bild
+      // wird deshalb als gewöhnliches Bildelement der Seite angezeigt.
+      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+      errorBuilder: (_, _, _) => placeholder,
+    ),
   );
 }

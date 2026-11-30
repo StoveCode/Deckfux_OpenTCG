@@ -46,3 +46,7 @@ Danach läuft die App unter http://localhost:8080. Der Container liefert nur
 Dateien aus und reicht die Cardmarket-Dateien unter `/cardmarket/` durch, weil
 Cardmarket Abrufe aus dem Browser nicht erlaubt. `web/sqlite3.wasm` stammt aus
 dem Release `sqlite3-3.5.2` von sqlite3.dart und muss zur Paketversion passen.
+
+Bekannte Grenze: Die Web-Fassung immer nur in einem Browser-Tab öffnen. Zwei Tabs
+schreiben unabhängig in denselben Browser-Speicher und können die Daten
+beschädigen. Vorher eine Sicherung exportieren.

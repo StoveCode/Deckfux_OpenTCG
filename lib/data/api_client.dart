@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
@@ -20,8 +21,10 @@ class ApiClient {
   final http.Client _client;
 
   /// Scryfall verlangt eine Kennung der Anwendung mit Version.
+  /// Im Browser darf die Kennung nicht gesetzt werden: YGOPRODeck lehnt die
+  /// Vorabfrage sonst ab, und der Browser nennt sich ohnehin selbst.
   static const Map<String, String> headers = {
-    'User-Agent': 'TCGCollector/0.1',
+    if (!kIsWeb) 'User-Agent': 'TCGCollector/0.1',
     'Accept': 'application/json',
   };
 

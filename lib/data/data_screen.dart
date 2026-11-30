@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../scan/frame_reading.dart';
+import '../platform/device.dart' as device;
 import 'card_lookup.dart';
 import 'cardmarket_data.dart';
 
@@ -59,7 +60,7 @@ class _DataScreenState extends State<DataScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text('Kartendaten auf dem Handy', style: theme.textTheme.titleMedium),
+              Text(device.onWeb ? 'Kartendaten im Browser' : 'Kartendaten auf dem Handy', style: theme.textTheme.titleMedium),
               const Text(
                 'Mit geladenen Kartendaten erkennt der Scan Karten deutlich schneller und fast ohne Netz. '
                 'Du wählst pro Spiel. Neues holt die App danach von selbst, höchstens einmal am Tag.',
@@ -74,7 +75,10 @@ class _DataScreenState extends State<DataScreen> {
                       children: [
                         Text(g.label, style: theme.textTheme.titleSmall),
                         Text(
-                          cards.loaded(g)
+                          !cards.supported(g)
+                              ? 'Im Browser nicht verfügbar (die Datei ist entpackt über 600 MB groß). '
+                                  'Magic-Karten werden hier online gesucht.'
+                              : cards.loaded(g)
                               ? '${cards.count(g)} ${g == Game.magic ? 'Drucke' : 'Karten'}, geladen am ${_date(cards.loadedAt(g))}'
                               : g == Game.magic
                                   ? 'Nicht geladen. Download rund 81 MB, am besten im WLAN.'
@@ -85,7 +89,7 @@ class _DataScreenState extends State<DataScreen> {
                           spacing: 8,
                           children: [
                             if (!cards.supported(g))
-                              const Text('Im Browser nicht verfügbar. Magic-Karten werden hier online gesucht.')
+                              const SizedBox.shrink()
                             else if (!cards.loaded(g))
                               FilledButton(
                                 onPressed: cards.busy ? null : () => _run(() => cards.download(g), 'Download'),
