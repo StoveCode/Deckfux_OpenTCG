@@ -71,14 +71,28 @@ class TextRecognitionService {
 
   /// Liest eine Bilddatei. Die EXIF-Drehung wird berücksichtigt.
   Future<OcrFrame> processFile(String path) async {
-    final text = await _recognizer.processImage(InputImage.fromFilePath(path));
     final bytes = await File(path).readAsBytes();
     final codec = await ui.instantiateImageCodec(bytes);
     final frame = await codec.getNextFrame();
     final size = ui.Size(frame.image.width.toDouble(), frame.image.height.toDouble());
+    var source = path;
+    File? upright;
+    if (Platform.isIOS) {
+      // Unter iOS liefert ML Kit bei gedrehten JPEGs (EXIF) die Koordinaten im
+      // ungedrehten Bild. Deshalb wird das Bild erst aufrecht gespeichert.
+      final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+      upright = File('$path.aufrecht.png');
+      await upright.writeAsBytes(png!.buffer.asUint8List(), flush: true);
+      source = upright.path;
+    }
     frame.image.dispose();
     codec.dispose();
-    return OcrFrame(_lines(text), size);
+    try {
+      final text = await _recognizer.processImage(InputImage.fromFilePath(source));
+      return OcrFrame(_lines(text), size);
+    } finally {
+      if (upright != null && await upright.exists()) await upright.delete();
+    }
   }
 
   static List<RawLine> _lines(RecognizedText text) => [

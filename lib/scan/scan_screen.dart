@@ -145,7 +145,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       setState(() {
         _cameraError = e.code.contains('AccessDenied')
             ? 'Die App braucht die Kamera, um Karten zu lesen. Bitte erlaube den Zugriff in den Einstellungen.'
-            : 'Die Kamera ließ sich nicht starten (${e.code}).';
+            : e.code == 'NoCamera'
+                ? 'Dieses Gerät hat keine Kamera. Im iOS-Simulator ist das normal, die Suche von Hand geht trotzdem.'
+                : 'Die Kamera ließ sich nicht starten (${e.code}).';
       });
     } finally {
       _starting = false;

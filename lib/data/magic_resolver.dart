@@ -212,6 +212,33 @@ class MagicResolver {
       found = await _cardByName(n.value, collector?.number, steps);
       if (found != null) break;
     }
+    if (found == null && collector?.total != null) {
+      // Titel nicht auffindbar: über Nummer, Gesamtzahl und Jahr suchen.
+      // Ohne Namen ist das nie sicher, der Nutzer prüft.
+      final sizes = await _sizes();
+      final sets = [for (final e in sizes.entries) if (e.value == collector!.total) e.key];
+      if (sets.isNotEmpty && sets.length <= 25) {
+        var hits = (await _searchAll(
+          'cn:${collector!.number} (${sets.map((c) => 'e:$c').join(' or ')}) lang:en game:paper',
+          maxPages: 1,
+        ))
+            .where((h) => h['collector_number'] == collector.number)
+            .toList();
+        final year = s.copyrightYear;
+        if (year != null) {
+          final byYear = hits.where((h) => (h['released_at'] as String? ?? '').startsWith('$year')).toList();
+          if (byYear.isNotEmpty) hits = byYear;
+        }
+        if (hits.isNotEmpty) {
+          steps.add('Ohne Titel über Nummer ${collector.printed} gefunden: ${hits.length} Karten');
+          return done(
+            Confidence.unsicher,
+            [for (final h in hits.take(12)) _candidate(h)],
+            'Der Titel war nicht lesbar. Diese Karten tragen die Nummer ${collector.printed}. Bitte prüfen.',
+          );
+        }
+      }
+    }
     if (found == null) {
       return done(
         Confidence.nichtGefunden,
