@@ -262,37 +262,19 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Version, mit der eine Karte in der Automatik vorbelegt wird: die zuletzt
-  /// gewählte, sonst die günstigste. Die günstigste ist bei Yu-Gi-Oh in aller
-  /// Regel die häufigste Seltenheit.
-  (CardCandidate, bool) _defaultVersion(List<CardCandidate> cands) {
-    final known = widget.session.remembered(cands);
-    if (known != null) return (known, false);
-    CardCandidate? cheapest;
-    for (final c in cands) {
-      final v = c.price?.value;
-      if (v != null && (cheapest == null || v < cheapest.price!.value!)) cheapest = c;
-    }
-    return (cheapest ?? cands.first, cands.length > 1);
-  }
-
   Future<void> _present(ScanResult result, String readout, {bool ask = false}) async {
     final session = widget.session;
-    if (!ask && result.confidence == Confidence.sicher && result.best != null) {
+    if (!ask && _auto && result.confidence == Confidence.sicher && result.best != null) {
       // Sicher erkannt: Die Karte wird ohne Rückfrage übernommen.
       HapticFeedback.mediumImpact();
       final entry = session.add(result.best!);
       setState(() => _lastAdded = entry);
       return;
     }
-    if (!ask && _auto && result.confidence == Confidence.auswahl && result.candidates.isNotEmpty) {
-      // Karte steht fest, nur die Version ist offen: vorbelegen und weiter.
-      final (card, open) = _defaultVersion(result.candidates);
-      HapticFeedback.mediumImpact();
-      final entry = session.add(card, alternatives: result.candidates, versionOpen: open);
-      setState(() => _lastAdded = entry);
-      return;
-    }
+    // Ist die Version offen, wird immer gefragt: Set und Seltenheit stehen
+    // zur Auswahl, die zuletzt gewählte Version ist vorbelegt.
+    final known = session.remembered(result.candidates);
+    final initial = known == null ? null : result.candidates.indexOf(known);
     var manual = false;
     final picked = await showModalBottomSheet<CardCandidate>(
       context: context,
@@ -302,6 +284,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       builder: (context) => ResultSheet(
         result: result,
         readout: readout,
+        initialIndex: initial,
         onOpenCardmarket: (card) {
           Navigator.of(context).pop();
           widget.cardmarket.open(CardmarketUrls.product(card.game, card.cardmarketId!));
@@ -458,8 +441,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ..showSnackBar(SnackBar(
                   duration: const Duration(seconds: 3),
                   content: Text(_auto
-                      ? 'Automatik an: Karten werden sofort übernommen. Ist die Version offen, nimmt die App die zuletzt gewählte oder die günstigste.'
-                      : 'Automatik aus: Bei offener Version fragt die App nach.'),
+                      ? 'Automatik an: Sicher erkannte Karten werden sofort übernommen. Ist Set oder Seltenheit offen, fragt die App.'
+                      : 'Automatik aus: Die App fragt bei jeder Karte nach.'),
                 ));
             },
           ),

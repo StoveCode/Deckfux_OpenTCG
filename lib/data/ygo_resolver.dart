@@ -291,19 +291,29 @@ class YgoResolver {
         ));
         continue;
       }
-      for (var i = 0; i < products.length; i++) {
+      // Welche Produktnummer welche Seltenheit ist, verrät keine Quelle.
+      // Gibt es so viele Produkte wie Seltenheiten, werden sie nach Preis
+      // zugeordnet (die seltenere Version ist die teurere) und als
+      // Schätzung gekennzeichnet. Der Nutzer wählt.
+      final priced = [for (final id in products) (id, _cm.price(Game.yugioh, id))]
+        ..sort((a, b) => _sortValue(a.$2).compareTo(_sortValue(b.$2)));
+      final ranked = rarities.where((r) => _rarityRank(r) >= 0).toList()
+        ..sort((a, b) => _rarityRank(a).compareTo(_rarityRank(b)));
+      final paired = products.length > 1 && ranked.length == products.length && rarities.length == products.length;
+      for (var i = 0; i < priced.length; i++) {
         cands.add(CardCandidate(
           game: Game.yugioh,
           name: name,
           printedName: printed,
           setName: setName,
           setCode: setCode,
-          // Welche Produktnummer welche Seltenheit ist, verrät keine Quelle.
-          variant: products.length == 1
+          variant: priced.length == 1
               ? rarities.join(' / ')
-              : 'Version ${i + 1} von ${products.length} (${rarities.join(', ')})',
-          cardmarketId: products[i],
-          price: _cm.price(Game.yugioh, products[i]),
+              : paired
+                  ? '${ranked[i]} (geschätzt)'
+                  : 'Version ${i + 1} von ${priced.length} (${rarities.join(', ')})',
+          cardmarketId: priced[i].$1,
+          price: priced[i].$2,
           imageUrl: image,
           note: ok ? null : 'Zuordnung des Sets unsicher',
         ));
@@ -359,6 +369,18 @@ class YgoResolver {
   }
 
   Future<void> warmUp() => _dates();
+
+  /// Übliche Reihenfolge der Seltenheiten von häufig nach selten.
+  static const _rarityOrder = [
+    'Common', 'Short Print', 'Rare', 'Super Rare', 'Ultra Rare', 'Secret Rare', 'Ultimate Rare', 'Gold Rare',
+    'Premium Gold Rare', 'Prismatic Secret Rare', "Collector's Rare", 'Platinum Secret Rare',
+    'Quarter Century Secret Rare', 'Ghost Rare', 'Starlight Rare', 'Grand Master Rare',
+  ];
+
+  static int _rarityRank(String rarity) => _rarityOrder.indexOf(rarity);
+
+  /// Sortierwert eines Preises: Trend, sonst der niedrigste Preis, sonst ganz hinten.
+  static double _sortValue(PriceInfo? p) => p?.value ?? ((p?.low ?? 0) > 0 ? p!.low! : double.maxFinite);
 
   Future<Map<String, String?>> _dates() async {
     if (_setDates != null) return _setDates!;
