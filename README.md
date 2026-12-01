@@ -44,21 +44,25 @@ Immer eine Auswahl bleiben:
 - Karten in anderen Sprachen als Deutsch und Englisch, wenn der Titel nicht
   gegenzuprüfen ist.
 
-## Daten in der App
+## Datenquellen
 
-`assets/daten/ygo_de_yugipedia.json` enthält die deutschen Yu-Gi-Oh-Namen, die
-bei YGOPRODeck fehlen (Quelle Yugipedia, CC BY-SA, nur Seiten mit Medium TCG).
-Neu erzeugen (rund 300 Abfragen bei Yugipedia, etwa sechs Minuten):
+Alle Daten lädt die App selbst und hält sie aktuell (Bibliothek, Daten). Es
+gibt keine fest eingebauten Listen.
 
-    python3 -I tool/ygo_de_sammeln.py roh.json
-    python3 -I tool/ygo_de_liste.py roh.json assets/daten/ygo_de_yugipedia.json
+| Was | Quelle | Aktualisierung |
+| --- | --- | --- |
+| Preise und Katalog | Cardmarket, öffentliche Dateien | täglich |
+| Magic, englisch, mit Bildern | Scryfall, Gesamtabzug `default_cards` | täglich: neue und gewachsene Sets |
+| Magic, deutsche Namen und Bilder der deutschen Drucke | Scryfall, Gesamtabzug `all_cards`, danach je Set | mit jedem neuen oder gewachsenen Set |
+| Yu-Gi-Oh, englisch, mit Bildern | YGOPRODeck | bei neuer Datenfassung |
+| Yu-Gi-Oh, deutsche Namen und deutsche Drucke mit Seltenheit | DawnbrandBots/yaml-yugi (`cards.json`) | bei neuen Karten, sonst wöchentlich, auf Knopfdruck jederzeit |
+| Yu-Gi-Oh, deutsche Namen von Spielmarken und einzelnen Karten | mycard/ygopro-database (`locales/de-DE/cards.cdb`) | wie oben |
 
-Die App selbst fragt Yugipedia nur noch nach Karten, die neuer sind als die
-Liste, und nur über den Kartencode. Spielmarken und Karten, bei denen
-YGOPRODeck eine andere Nummer führt als Yugipedia, kommen allein über die
-Liste zu ihrem deutschen Namen. Karten, die beim Stand der Liste noch keinen
-deutschen Namen hatten, gelten als gefragt: Ihr Name kommt später mit den
-Daten von YGOPRODeck oder beim Scannen der Karte.
+Geladen wird eine Datei nur, wenn sie sich geändert hat (ETag). Stand der
+Messung am 01.12.2026: 13.548 von 14.709 Yu-Gi-Oh-Karten haben einen deutschen
+Namen, 30.555 Magic-Karten ebenso, zu 49.920 deutschen Magic-Drucken gibt es
+ein Bild der deutschen Karte. Deutsche Bilder für Yu-Gi-Oh bietet keine der
+Quellen. Yugipedia wird nicht abgerufen: Die Seite sperrt automatische Abrufe.
 
 ## Prüfen
 
