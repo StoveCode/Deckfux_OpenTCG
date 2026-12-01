@@ -78,6 +78,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   double _zoom = 1;
   double _maxZoom = 1;
 
+  /// Wann zuletzt etwas von einer Karte gelesen wurde.
+  DateTime? _lastReadAt;
+
   /// Für die Karte im Rahmen wurde schon einmal nachgeschärft.
   bool _refocused = false;
 
@@ -365,7 +368,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (_autoZoom) _adjustZoom([...frame.lines, ...fineLines], frameInImage);
     if (reading.isEmpty) {
       _emptyFrames++;
-      if (_emptyFrames >= 4) {
+      // Die Karte ist weg: nach vier leeren Bildern, oder nach zweien, wenn
+      // seit dem letzten Lesen schon 400 ms vergangen sind. Mit der
+      // hochauflösenden Kamera dauern vier Bilder zu lange.
+      final idle = _lastReadAt == null ? Duration.zero : DateTime.now().difference(_lastReadAt!);
+      if (_emptyFrames >= 4 || (_emptyFrames >= 2 && idle > const Duration(milliseconds: 400))) {
         // Die Karte ist aus dem Rahmen: Die nächste darf dieselbe sein.
         _aggregator.reset();
         _suppressed = null;
@@ -373,6 +380,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       }
     } else {
       _emptyFrames = 0;
+      _lastReadAt = DateTime.now();
       // Eine neue Karte liegt im Rahmen: einmal auf ihre Mitte scharfstellen
       // und belichten, statt auf den Hintergrund.
       if (_firstReadingAt == null) {
@@ -398,7 +406,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     setState(() => _snapshot = snapshot);
 
     if (_gate.ready(snapshot) && !_sameCard(snapshot, _suppressed)) {
-      await _lookup(snapshot, frame, frameInImage);
+      await _lookup(snapshot, frame, frameInImage, [...frame.lines, ...fineLines]);
     }
   }
 
@@ -425,7 +433,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _ocrMsTotal = 0;
   }
 
-  Future<void> _lookup(ScanSnapshot snapshot, OcrFrame frame, Rect frameInImage) async {
+  /// [lines] sind alle Textzeilen des Bildes, aus beiden Lesedurchgängen:
+  /// Aus ihnen bestimmt der Bildvergleich, wo die Karte wirklich liegt.
+  Future<void> _lookup(ScanSnapshot snapshot, OcrFrame frame, Rect frameInImage, List<RawLine> lines) async {
     _pauseDepth++;
     try {
       setState(() => _status = 'Suche Karte …');
@@ -451,7 +461,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (luma != null && result.candidates.length > 1 && result.confidence != Confidence.nichtGefunden) {
         if (mounted) setState(() => _status = 'Vergleiche Bilder …');
         try {
-          ranking = await _art.rank(luma, frameInImage, result.candidates);
+          ranking = await _art.rank(luma, frameInImage, result.candidates, lines: lines);
         } catch (_) {
           ranking = null;
         }
@@ -462,7 +472,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         if (mounted) setState(() => _status = 'Prüfe Bild …');
         double? score;
         try {
-          score = await _art.scoreOne(luma, frameInImage, result.best!);
+          score = await _art.scoreOne(luma, frameInImage, result.best!, lines: lines);
         } catch (_) {
           score = null;
         }

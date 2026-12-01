@@ -141,6 +141,45 @@ void main() {
   });
 
   group('Abstimmung über mehrere Bilder', () {
+    test('Neue Karte: Die Nummer der vorigen Karte geht nicht auf sie über', () {
+      final a = ScanAggregator();
+      var t = DateTime(2026, 12, 1, 23, 25);
+      const old = FrameReading(
+        game: Game.magic,
+        name: 'Gieriger Schiffbrüchiger',
+        collector: CollectorInfo('45', 277),
+      );
+      for (var i = 0; i < 5; i++) {
+        a.add(old, at: t = t.add(const Duration(milliseconds: 200)));
+      }
+      expect(a.snapshot().collector?.value, const CollectorInfo('45', 277));
+      // Die nächste Karte liegt gleich darauf im Rahmen, ihre Nummer ist noch
+      // nicht gelesen.
+      const next = FrameReading(game: Game.magic, name: 'Echo der Identität');
+      a.add(next, at: t = t.add(const Duration(milliseconds: 200)));
+      a.add(next, at: t = t.add(const Duration(milliseconds: 200)));
+      final s = a.snapshot();
+      expect(s.bestName, 'Echo der Identität');
+      expect(s.collector, isNull, reason: 'die 45/277 gehörte zur vorigen Karte');
+      expect(s.frames, 2);
+    });
+
+    test('Alte Bilder stimmen nach fünf Sekunden nicht mehr mit', () {
+      final a = ScanAggregator();
+      var t = DateTime(2026, 12, 1, 23, 25);
+      const withNumber = FrameReading(game: Game.magic, name: 'Wald', collector: CollectorInfo('325'));
+      for (var i = 0; i < 3; i++) {
+        a.add(withNumber, at: t = t.add(const Duration(milliseconds: 100)));
+      }
+      expect(a.snapshot().collector?.value, const CollectorInfo('325'));
+      // Danach wird sechs Sekunden lang nur noch der Titel gelesen.
+      for (var i = 0; i < 6; i++) {
+        a.add(const FrameReading(game: Game.magic, name: 'Wald'), at: t = t.add(const Duration(seconds: 1)));
+      }
+      expect(a.snapshot().collector, isNull);
+      expect(a.snapshot().bestName, 'Wald');
+    });
+
     test('ein Lesefehler wird überstimmt', () {
       final a = ScanAggregator();
       FrameReading f(String number) => FrameReading(

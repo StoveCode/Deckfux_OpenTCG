@@ -77,6 +77,8 @@ void main() {
     for (final (foto, rect, name, kennung, products) in cases) {
       if (only.isNotEmpty && !only.contains(foto)) continue;
       n++;
+      // Ohne lokale Kartendaten fragt jeder Scan Scryfall: nicht drängeln.
+      if (!const bool.fromEnvironment('LOKAL')) await Future<void>.delayed(const Duration(milliseconds: 1200));
       final res = await http.get(Uri.parse('$base/$foto.jpg'));
       expect(res.statusCode, 200, reason: 'Foto $foto nicht erreichbar');
       final file = File(p.join(dir.path, '$foto.jpg'));
@@ -125,11 +127,11 @@ void main() {
       if (frame.luma != null && result.candidates.length == 1 && result.best?.imageUrl != null) {
         // Gemessen wird immer, auch wo die App nicht prüft: Die Werte zeigen,
         // wie die Schwellen zu echten Fotos liegen.
-        einzelbild = await art.scoreOne(frame.luma!, inImage, result.best!);
+        einzelbild = await art.scoreOne(frame.luma!, inImage, result.best!, lines: allLines);
         if (ArtDecision.wantsSingle(result)) result = ArtDecision.single(result, einzelbild);
       }
       if (frame.luma != null && result.candidates.length > 1) {
-        final ranked = await art.rank(frame.luma!, inImage, result.candidates);
+        final ranked = await art.rank(frame.luma!, inImage, result.candidates, lines: allLines);
         if (ranked != null) {
           result = ArtDecision.ranked(result, ranked, listLimit: MagicResolver.maxCandidates);
           final group = ranked.order.take(ranked.sameArt).toList();
@@ -141,6 +143,45 @@ void main() {
               'andere ${ranked.order.skip(ranked.sameArt).take(3).map((r) => '${r.card.setCode} ${r.score?.toStringAsFixed(2)}').join(', ')} | '
               'eindeutig=${ranked.unique} ohneRückfrage=${ranked.decisive}';
         }
+      }
+      // Messlauf LAGE=true: Wie gut hält der Bildvergleich, wenn die Karte
+      // nicht genau im Rahmen liegt? Der Rahmen wird absichtlich verschoben
+      // und verkleinert oder vergrößert, wie beim Scannen aus der Hand.
+      Map<String, Object?>? lage;
+      if (const bool.fromEnvironment('LAGE') && frame.luma != null) {
+        final right = result.candidates.where((c) => products.contains(c.cardmarketId) && c.imageUrl != null).toList();
+        final wrong = result.candidates.where((c) => !products.contains(c.cardmarketId) && c.imageUrl != null).toList();
+        Rect moved(double scale, double dx, double dy) => Rect.fromCenter(
+              center: inImage.center + Offset(dx * inImage.width, dy * inImage.height),
+              width: inImage.width / scale,
+              height: inImage.height / scale,
+            );
+        // Maßstab: so groß erscheint die Karte im Rahmen. Verschiebung als
+        // Anteil der Rahmengröße.
+        const cases = [(1.0, 0.0, 0.0), (0.85, 0.0, 0.0), (1.15, 0.0, 0.0), (0.9, 0.06, 0.05), (1.1, -0.06, 0.04), (0.8, 0.0, 0.08), (1.2, 0.05, -0.05), (1.0, 0.1, 0.0), (1.0, 0.0, -0.1)];
+        final alt = <String>[], neu = <String>[], falsch = <String>[], orte = <String>[];
+        if (right.isNotEmpty) {
+          for (final (sc, dx, dy) in cases) {
+            final f = moved(sc, dx, dy);
+            final o = await art.scoreOne(frame.luma!, f, right.first);
+            final located = AutoZoom.locate(allLines, f);
+            final n = await art.scoreOne(frame.luma!, f, right.first, lines: allLines);
+            alt.add(o?.toStringAsFixed(2) ?? '-');
+            neu.add(n?.toStringAsFixed(2) ?? '-');
+            if (located != null) {
+              orte.add('${((located.left - inImage.left) / inImage.width).toStringAsFixed(2)}/${((located.top - inImage.top) / inImage.height).toStringAsFixed(2)}/${(located.height / inImage.height).toStringAsFixed(2)}');
+            } else {
+              orte.add('-');
+            }
+            var worst = -1.0;
+            for (final w in wrong.take(6)) {
+              final v = await art.scoreOne(frame.luma!, f, w, lines: allLines);
+              if (v != null && v > worst) worst = v;
+            }
+            falsch.add(wrong.isEmpty ? '-' : worst.toStringAsFixed(2));
+          }
+        }
+        lage = {'alt': alt.join(' '), 'neu': neu.join(' '), 'falsch_neu': falsch.join(' '), 'ort': orte.join(' ')};
       }
       final readId = [
         if (reading.collector != null) reading.collector!.printed,
@@ -190,6 +231,7 @@ void main() {
                     LocalNames(appDb).germanMagicImage(result.best!.setCode, result.best!.collectorNumber),
             'schritte': result.steps,
             'bildvergleich': bild,
+            'lage': ?lage,
           })}');
       if (verbose) {
         for (final l in lines) {

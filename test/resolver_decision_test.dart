@@ -171,6 +171,51 @@ void main() {
       expect(r.confidence, Confidence.sicher);
     });
 
+    test('Titel mit verwechseltem I und l wird gefunden, als wäre er richtig gelesen', () async {
+      // Die Texterkennung liest "Llanowar" gern als "LIanowar" oder "Ilanowar".
+      db.setMeta('cards_magic_at', DateTime(2026, 12, 1).toIso8601String());
+      final r = await lookup.resolve(oldMagic('WaII of Omens', year: 2010));
+      expect(r.candidates.map((c) => c.name).toSet(), {'Wall of Omens'});
+      expect(r.steps.join('; '), contains('Lesefehler ausgeglichen'));
+      // Deutsch genauso: "Llanowar-Lehmsprecherin" als "LIanowar-Lehmsprecherin".
+      final de = await lookup.resolve(oldMagic('LIanowar-Lehmsprecherin'));
+      expect(de.candidates.single.name, 'Llanowar Loamspeaker');
+      expect(de.candidates.single.language, 'DE');
+      expect(calls, isEmpty, reason: 'das geht ohne Netz');
+    });
+
+    test('Titel mit anderem Lesefehler: ähnlich gefunden, die App fragt nach', () async {
+      db.setMeta('cards_magic_at', DateTime(2026, 12, 1).toIso8601String());
+      final r = await lookup.resolve(oldMagic('Hazezan Tamar'));
+      expect(r.candidates.single.name, 'Hazezon Tamar');
+      expect(r.confidence, isNot(Confidence.sicher));
+      expect(r.steps.join('; '), contains('ähnlich gefunden'));
+    });
+
+    test('Titel gelesen, aber unbekannt, mit fremder Nummer: Die Meldung nennt den Titel', () async {
+      answers['q:cn:1 (e:dmu) lang:en game:paper'] = {
+        'data': [
+          {'id': 'aa01', 'oracle_id': 'o-Karn, Living Legacy', 'name': 'Karn, Living Legacy', 'set': 'dmu', 'set_name': 'Set dmu', 'collector_number': '1', 'released_at': '2022-09-09', 'lang': 'en'},
+        ],
+      };
+      answers['/sets'] = {
+        'data': [
+          {'code': 'dmu', 'printed_size': 281, 'card_count': 281, 'set_type': 'expansion'},
+        ],
+      };
+      final snap = ScanSnapshot(
+        frames: 3,
+        game: Game.magic,
+        names: [Voted('Ganz anderer Kartentitel', 3)],
+        collector: Voted(const CollectorInfo('1', 281), 3),
+      );
+      final r = await lookup.resolve(snap);
+      expect(r.confidence, Confidence.unsicher);
+      expect(r.candidates.single.name, 'Karn, Living Legacy');
+      expect(r.summary, contains('Zum gelesenen Titel „Ganz anderer Kartentitel“ kennt die App keine Karte'));
+      expect(r.summary, isNot(contains('nicht lesbar')));
+    });
+
     test('deutsche Karte ohne deutschen Namen in den Daten: Rückfrage, das Motiv darf bestätigen', () async {
       final r = await lookup.resolve(magic('Karn, lebendes Vermächtnis', '1', lang: 'DE'));
       expect(r.confidence, Confidence.auswahl);

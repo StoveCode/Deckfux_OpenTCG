@@ -207,6 +207,69 @@ class MagicResolver {
     };
   }
 
+  List<(String, String, Object?)>? _nameIndex;
+  String? _nameIndexStamp;
+
+  /// Zeichen, die die Texterkennung in Kartentiteln verwechselt, auf eines
+  /// gebracht: I, l, 1 und der senkrechte Strich; O und 0.
+  static String _fold(String norm) => norm.replaceAll(RegExp('[l1|]'), 'i').replaceAll('0', 'o');
+
+  /// Alle Namen der lokalen Daten, englisch und deutsch, für die Suche nach
+  /// Titeln mit Lesefehlern: (Vergleichsform, verwechslungsfreie Form, Karte).
+  List<(String, String, Object?)> _allNames() {
+    final stamp = '${_db.meta('cards_magic_at')}|${_db.meta('names_de_magic_at')}|'
+        '${_db.db.select('SELECT COUNT(*) AS n FROM mtg_names').first['n']}';
+    if (_nameIndex != null && _nameIndexStamp == stamp) return _nameIndex!;
+    _nameIndexStamp = stamp;
+    return _nameIndex = [
+      for (final r in _db.db.select(
+        'SELECT DISTINCT name_norm, oracle_id FROM mtg_prints WHERE oracle_id IS NOT NULL '
+        'UNION SELECT name_norm, oracle_id FROM mtg_names',
+      ))
+        (r['name_norm'] as String, _fold(r['name_norm'] as String), r['oracle_id']),
+    ];
+  }
+
+  /// Karte, deren Name dem gelesenen Titel bis auf Lesefehler gleicht, aus
+  /// den lokalen Daten. Rückgabe: (Karte, sicher).
+  ///
+  /// Sicher heißt: Die Namen unterscheiden sich nur in Zeichen, die die
+  /// Texterkennung verwechselt (I und l, O und 0), und genau eine Karte heißt
+  /// so. Sonst zählt ein Name mit ein bis drei abweichenden Zeichen als
+  /// ähnlich, wenn er damit eindeutig ist; dann fragt die App nach.
+  (Map<String, dynamic>, bool)? _localNear(String name, [String? number]) {
+    final norm = normName(name);
+    if (norm.length < 5) return null;
+    final folded = _fold(norm);
+    final same = <Object?, String>{};
+    for (final (cand, candFolded, oracle) in _allNames()) {
+      if (candFolded == folded) same[oracle] = cand;
+    }
+    if (same.length == 1) {
+      final card = _localCard(same.values.first, number);
+      if (card != null) return (card, true);
+    }
+    if (same.length > 1 || norm.length < 6) return null;
+    final limit = norm.length <= 12 ? 1 : (norm.length <= 24 ? 2 : 3);
+    var best = limit + 1;
+    final hits = <Object?, String>{};
+    for (final (cand, _, oracle) in _allNames()) {
+      if ((cand.length - norm.length).abs() > limit) continue;
+      final d = editDistance(norm, cand, max: limit);
+      if (d < best) {
+        best = d;
+        hits
+          ..clear()
+          ..[oracle] = cand;
+      } else if (d == best && d <= limit) {
+        hits[oracle] = cand;
+      }
+    }
+    if (best > limit || hits.length != 1) return null;
+    final card = _localCard(hits.values.first, number);
+    return card == null ? null : (card, false);
+  }
+
   /// Gedruckter Name eines nicht englischen Drucks, so wie Scryfall ihn führt.
   static String? _printedName(Map<String, dynamic> card) {
     if (card['lang'] == null || card['lang'] == 'en') return null;
@@ -264,6 +327,16 @@ class MagicResolver {
         }
         steps.add('Name lokal gefunden: ${local['name']}');
         return (local, true);
+      }
+      // Kein Name passt genau: Lesefehler ausgleichen. Die Texterkennung
+      // verwechselt vor allem großes I und kleines l ("ldentität").
+      final near = _localNear(name, number);
+      if (near != null) {
+        final (card, sure) = near;
+        steps.add(sure
+            ? 'Name lokal gefunden, Lesefehler ausgeglichen: ${card['name']}'
+            : 'Name lokal ähnlich gefunden: ${card['name']}');
+        return (card, sure);
       }
     }
     // 1. Exakter Name in allen Sprachen. Fehlende Umlaute, Bindestriche und
@@ -518,7 +591,10 @@ class MagicResolver {
           return done(
             Confidence.unsicher,
             [for (final h in hits.take(12)) _candidate(h)],
-            'Der Titel war nicht lesbar. Diese Karten tragen die Nummer ${collector.printed}. Bitte prüfen.',
+            ocrName == null
+                ? 'Der Titel war nicht lesbar. Diese Karten tragen die Nummer ${collector.printed}. Bitte prüfen.'
+                : 'Zum gelesenen Titel „$ocrName“ kennt die App keine Karte. Diese Karten tragen die Nummer '
+                    '${collector.printed}. Passt keine, bitte von Hand suchen.',
           );
         }
       }

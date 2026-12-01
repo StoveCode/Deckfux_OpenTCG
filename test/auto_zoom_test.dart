@@ -51,6 +51,40 @@ void main() {
     expect(AutoZoom.measure(beside, frame), isNull);
   });
 
+  test('Lage der Karte aus dem Text, auch wenn sie nicht im Rahmen liegt', () {
+    // Die Karte ist 85 % so groß wie der Rahmen und liegt etwas tiefer.
+    final lines = card(frame, 0.85, centerY: 0.55);
+    final r = AutoZoom.locate(lines, frame)!;
+    final h = frame.height * 0.85, w = frame.width * 0.85;
+    expect(r.height, closeTo(h, h * 0.02));
+    expect(r.top, closeTo(frame.top + frame.height * 0.55 - h / 2, h * 0.02));
+    expect(r.left, closeTo(frame.center.dx - w / 2, w * 0.02));
+    // Ohne Fußzeile gibt es keine verlässliche Lage.
+    expect(AutoZoom.locate(card(frame, 1, foot: false), frame), isNull);
+  });
+
+  test('Lage: Eine einzelne Zeile weiter rechts oder links verschiebt den Rand nicht', () {
+    final base = card(frame, 1);
+    // Yu-Gi-Oh druckt das Attribut oben rechts über dem Namen.
+    final attribute = RawLine('FINSTERNIS', Rect.fromLTWH(frame.left + frame.width * 0.78, frame.top + frame.height * 0.045, 120, 14));
+    // Eine einzelne Kennung ganz links unten.
+    final code = RawLine('25784595', Rect.fromLTWH(frame.left + frame.width * 0.03, frame.top + frame.height * 0.93, 90, 12));
+    final r = AutoZoom.locate([attribute, ...base, code], frame)!;
+    expect(r.left, closeTo(frame.left, frame.width * 0.02));
+    expect(r.width, closeTo(frame.width, frame.width * 0.06));
+  });
+
+  test('Lage: Unglaubwürdig große Karten zählen nicht', () {
+    // Text einer Nachbarkarte weit unterhalb täuscht eine riesige Karte vor.
+    final lines = [
+      ...card(frame, 0.8, centerY: 0.45, foot: false),
+      RawLine('™ & © 1993-2010 Wizards of the Coast LLC 53/248',
+          Rect.fromLTWH(frame.left + 80, frame.bottom + frame.height * 0.14, 500, 14)),
+    ];
+    final r = AutoZoom.locate(lines, frame);
+    expect(r == null || r.height <= frame.height * 1.35, isTrue);
+  });
+
   test('Der Zoom bleibt, solange die Karte den Rahmen ungefähr füllt', () {
     for (final f in [0.88, 0.95, 1.0, 1.08]) {
       expect(AutoZoom.next(2.5, CardFill(f, anchored: true), min: 2.2, max: 3.5), isNull, reason: '$f');

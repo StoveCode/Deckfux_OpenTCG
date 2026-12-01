@@ -46,16 +46,7 @@ class AutoZoom {
   static CardFill? measure(Iterable<RawLine> lines, Rect frameInImage) {
     final fh = frameInImage.height, fw = frameInImage.width;
     if (fh <= 0 || fw <= 0) return null;
-    // Nur Text aus der Spalte des Rahmens, mit Zugabe nach oben und unten:
-    // Eine zu nah gehaltene Karte ragt über den Rahmen hinaus.
-    final near = [
-      for (final l in lines)
-        if (l.box.center.dx > frameInImage.left - fw * 0.1 &&
-            l.box.center.dx < frameInImage.right + fw * 0.1 &&
-            l.box.center.dy > frameInImage.top - fh * 0.35 &&
-            l.box.center.dy < frameInImage.bottom + fh * 0.35)
-          l,
-    ]..sort((a, b) => a.box.center.dy.compareTo(b.box.center.dy));
+    final near = _near(lines, frameInImage);
     if (near.length < 3) return null;
     final top = near.first, bottom = near.last;
     final span = bottom.box.center.dy - top.box.center.dy;
@@ -69,6 +60,68 @@ class AutoZoom {
     if (anchored && (center - frameInImage.center.dy).abs() > fh * 0.15) return null;
     return CardFill(height / fh, anchored: anchored);
   }
+
+  /// Wo die Karte im Bild liegt, aus Titelzeile und Fußzeile gerechnet. Null,
+  /// wenn nicht beide erkannt sind. Der Bildvergleich setzt hier an statt am
+  /// Rahmen: Niemand hält die Karte genau in den Rahmen.
+  ///
+  /// Die Höhe kommt aus dem Abstand der beiden Zeilen, die Breite aus dem
+  /// Kartenformat, der linke Rand aus dem Anfang der Titelzeile.
+  static Rect? locate(Iterable<RawLine> lines, Rect frameInImage) {
+    final fh = frameInImage.height, fw = frameInImage.width;
+    if (fh <= 0 || fw <= 0) return null;
+    final near = _near(lines, frameInImage);
+    if (near.length < 3) return null;
+    final top = near.first, bottom = near.last;
+    if (!_letters.hasMatch(top.text) || !_foot.hasMatch(bottom.text)) return null;
+    final height = (bottom.box.center.dy - top.box.center.dy) / (_footAt - _titleAt);
+    // Sind Titel und Fußzeile beide im Bild, ist die Karte höchstens gut ein
+    // Drittel größer als der Rahmen. Mehr heißt: Eine der Zeilen gehört zu
+    // etwas anderem im Bild.
+    if (height < fh * 0.6 || height > fh * 1.35) return null;
+    final width = height * FrameMapper.cardAspect;
+    // Der linke Rand: Titel, Typzeile und Kartentext beginnen alle auf einer
+    // Linie. Gesucht ist die am weitesten links liegende Stelle, an der
+    // mindestens zwei längere Zeilen beginnen. Eine einzelne Zeile weiter
+    // links (Kennung, Nachbarkarte) zählt nicht.
+    final lefts = [
+      for (final l in near)
+        if (l.text.trim().length >= 6) l.box.left,
+    ]..sort();
+    double? left;
+    for (var i = 0; i + 1 < lefts.length; i++) {
+      if (lefts[i + 1] - lefts[i] <= width * 0.03) {
+        left = lefts[i];
+        break;
+      }
+    }
+    left ??= top.box.left;
+    return Rect.fromLTWH(
+      left - titleLeftAt * width,
+      top.box.center.dy - _titleAt * height,
+      width,
+      height,
+    );
+  }
+
+  /// Zeilen aus der Spalte des Rahmens, von oben nach unten. Die Zugabe
+  /// entspricht dem, was die Vorschau um den Rahmen herum zeigt: Eine zu nah
+  /// gehaltene Karte ragt so weit über den Rahmen hinaus, mehr ist nicht im
+  /// Bild.
+  static List<RawLine> _near(Iterable<RawLine> lines, Rect frame) {
+    final fh = frame.height, fw = frame.width;
+    return [
+      for (final l in lines)
+        if (l.box.center.dx > frame.left - fw * 0.1 &&
+            l.box.center.dx < frame.right + fw * 0.1 &&
+            l.box.center.dy > frame.top - fh * 0.16 &&
+            l.box.center.dy < frame.bottom + fh * 0.16)
+          l,
+    ]..sort((a, b) => a.box.center.dy.compareTo(b.box.center.dy));
+  }
+
+  /// Die Titelzeile beginnt bei diesem Anteil der Kartenbreite.
+  static const double titleLeftAt = 0.085;
 
   /// Der neue Zoom, oder null, wenn der jetzige passt. Näher heran geht es
   /// nur mit sicherer Messung ([CardFill.anchored]), weiter weg schon, wenn

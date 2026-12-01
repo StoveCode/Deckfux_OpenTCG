@@ -79,7 +79,7 @@ class ScanSnapshot {
 /// Sammelt die Ergebnisse mehrerer Kamerabilder und stimmt ab. Ein einzelnes
 /// Bild reicht nicht: Im Fototest wurde zum Beispiel 119 statt 169 gelesen.
 class ScanAggregator {
-  ScanAggregator({this.window = 14, this.minVotes = 3});
+  ScanAggregator({this.window = 14, this.minVotes = 3, this.maxAge = const Duration(seconds: 5)});
 
   /// Zahl der Bilder, die in die Abstimmung eingehen.
   final int window;
@@ -88,7 +88,15 @@ class ScanAggregator {
   /// übereinstimmen. Ein einmal gelesener Wert kann ein Lesefehler sein und
   /// darf nie zu einer Übernahme ohne Rückfrage führen.
   final int minVotes;
+
+  /// Ältere Bilder stimmen nicht mehr mit. Die Grenze liegt knapp über der
+  /// längsten Wartezeit auf eine Kennung ([LookupGate.extended]): Eine früh
+  /// einmal gelesene Nummer zählt so noch mit, wenn sie kurz vor Ablauf
+  /// bestätigt wird. Mit der hochauflösenden Kamera dauert ein Bild länger;
+  /// ohne Grenze reichte das Fenster dann viele Sekunden zurück.
+  final Duration maxAge;
   final Queue<FrameReading> _frames = Queue<FrameReading>();
+  final Queue<DateTime> _times = Queue<DateTime>();
 
   int get length => _frames.length;
 
@@ -109,7 +117,14 @@ class ScanAggregator {
       // Sonst erbte sie die Wartezeit der vorigen Karte.
       if (_clockName != null && nameSimilarity(name, _clockName!) < 0.5) {
         _otherName++;
-        if (_otherName >= 3) {
+        if (_otherName >= 2) {
+          // Zweimal in Folge ein ganz anderer Titel: Das ist eine andere
+          // Karte. Was von der vorigen gelesen wurde, zählt nicht mehr mit,
+          // sonst trüge die neue Karte die Nummer der alten.
+          while (_frames.length > _otherName - 1) {
+            _frames.removeFirst();
+            _times.removeFirst();
+          }
           _firstNameAt = now;
           _firstIdentifierAt = null;
           _clockName = name;
@@ -128,13 +143,16 @@ class ScanAggregator {
       _firstIdentifierAt ??= now;
     }
     _frames.addLast(reading);
-    while (_frames.length > window) {
+    _times.addLast(now);
+    while (_frames.length > window || now.difference(_times.first) > maxAge) {
       _frames.removeFirst();
+      _times.removeFirst();
     }
   }
 
   void reset() {
     _frames.clear();
+    _times.clear();
     _firstNameAt = null;
     _firstIdentifierAt = null;
     _lastAt = null;

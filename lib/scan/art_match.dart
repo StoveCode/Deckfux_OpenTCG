@@ -177,11 +177,16 @@ class ArtCompare {
 
   /// Vergleichsbilder für leicht verschobene und verkleinerte Lagen der
   /// Karte: Niemand hält die Karte genau in den Rahmen.
-  static List<(GrayThumb, GrayThumb)> cameraVariants(FrameLuma image, Rect frame, Game game) {
+  ///
+  /// Mit [wide] wird in einem größeren Bereich gesucht: Karte zwischen 86 und
+  /// 115 % der angenommenen Größe und bis zu 6 % daneben.
+  static List<(GrayThumb, GrayThumb)> cameraVariants(FrameLuma image, Rect frame, Game game, {bool wide = false}) {
     final out = <(GrayThumb, GrayThumb)>[];
-    for (final scale in const [1.0, 0.92]) {
-      for (final dx in const [-0.04, 0.0, 0.04]) {
-        for (final dy in const [-0.04, 0.0, 0.04]) {
+    final scales = wide ? const [1.0, 0.93, 1.07, 0.86, 1.15] : const [1.0, 0.92];
+    final shifts = wide ? const [0.0, -0.03, 0.03, -0.06, 0.06] : const [-0.04, 0.0, 0.04];
+    for (final scale in scales) {
+      for (final dx in shifts) {
+        for (final dy in shifts) {
           final w = frame.width * scale, h = frame.height * scale;
           final cx = frame.center.dx + dx * frame.width, cy = frame.center.dy + dy * frame.height;
           out.add(thumbs(image, Rect.fromCenter(center: Offset(cx, cy), width: w, height: h), game));

@@ -4,6 +4,9 @@ import 'dart:ui' as ui;
 import '../core/cached_image.dart';
 import '../data/models.dart';
 import 'art_match.dart';
+import 'auto_zoom.dart';
+import 'frame_mapper.dart';
+import 'frame_reading.dart';
 
 /// Ergebnis des Bildvergleichs für einen Treffer.
 class ArtScore {
@@ -59,11 +62,15 @@ class ArtMatcher {
   static const double strong = 0.65;
 
   /// Unter dieser Übereinstimmung gilt das Motiv im Bild nicht als das des
-  /// Treffers. An den 16 Testfotos lag das richtige Motiv zwischen 0,63 und
-  /// 0,93, ein anderes zwischen 0,12 und 0,26. Die Schwelle liegt bewusst
-  /// hoch: Eine Rückfrage zu viel kostet einen Fingertipp, eine falsch
-  /// übernommene Version fällt erst später auf.
-  static const double mismatch = confident;
+  /// Treffers. Gemessen an den Testfotos mit absichtlich verschobenem und
+  /// zu groß oder zu klein gehaltenem Rahmen (wie beim Scannen aus der
+  /// Hand): Das richtige Motiv einer Magic-Karte liegt zwischen 0,71 und
+  /// 0,93, ein anderes zwischen 0,12 und 0,15.
+  ///
+  /// Bis 0.9.6 lag die Schwelle bei 0,45 und der Vergleich setzte am Rahmen
+  /// an. Lag die Karte nicht genau darin, fiel das richtige Motiv auf 0,25
+  /// bis 0,5 und wurde als fremd gemeldet.
+  static const double mismatch = 0.30;
 
   /// Treffer innerhalb dieses Abstands zum besten gelten als dasselbe Motiv.
   static const double sameArtMargin = 0.10;
@@ -107,17 +114,42 @@ class ArtMatcher {
   /// Übereinstimmung der Karte im Rechteck [cardInImage] des Kamerabildes mit
   /// der Abbildung eines einzelnen Treffers, zwischen -1 und 1. Null ohne
   /// Vergleichsbild (kein Netz, Zeit abgelaufen, Treffer ohne Abbildung).
+  ///
+  /// Mit [lines] (alle Textzeilen des Bildes) wird die Lage der Karte aus
+  /// ihrem Text bestimmt und der Vergleich dort angesetzt, in einem größeren
+  /// Suchbereich. Ohne sie gilt [cardInImage], der Rahmen.
   Future<double?> scoreOne(
     FrameLuma camera,
     ui.Rect cardInImage,
     CardCandidate card, {
+    Iterable<RawLine>? lines,
     Duration timeout = const Duration(milliseconds: 1500),
   }) async {
     final url = card.imageUrl;
     if (url == null) return null;
     final reference = await _reference(url, card).timeout(timeout, onTimeout: () => null);
     if (reference == null) return null;
-    return ArtCompare.score(ArtCompare.cameraVariants(camera, cardInImage, card.game), reference);
+    return ArtCompare.score(_variants(camera, cardInImage, card.game, lines), reference);
+  }
+
+  /// Vergleichsbilder der Karte im Kamerabild. Mit den Textzeilen des Bildes
+  /// rund um die daraus bestimmte Lage der Karte, sonst rund um den Rahmen.
+  static List<(GrayThumb, GrayThumb)> _variants(
+    FrameLuma camera,
+    ui.Rect frame,
+    Game game,
+    Iterable<RawLine>? lines,
+  ) {
+    if (lines == null) return ArtCompare.cameraVariants(camera, frame, game);
+    final located = AutoZoom.locate(lines, frame);
+    if (located == null) return ArtCompare.cameraVariants(camera, frame, game, wide: true);
+    // Die Lage aus dem Text ist meist genauer als der Rahmen, kann aber
+    // danebenliegen, wenn fremder Text im Bild ist. Darum zählt beides, die
+    // beste Übereinstimmung gewinnt.
+    return [
+      ...ArtCompare.cameraVariants(camera, located, game, wide: true),
+      ...ArtCompare.cameraVariants(camera, frame, game),
+    ];
   }
 
   /// Vergleicht die Karte im Rechteck [cardInImage] des Kamerabildes mit den
@@ -127,13 +159,14 @@ class ArtMatcher {
     FrameLuma camera,
     ui.Rect cardInImage,
     List<CardCandidate> candidates, {
+    Iterable<RawLine>? lines,
     Duration timeout = const Duration(seconds: 4),
   }) async {
     if (candidates.length < 2) return null;
     final urls = {for (final c in candidates) if (c.imageUrl != null) c.imageUrl!};
     if (urls.length < 2 || urls.length > maxImages) return null;
 
-    final variants = ArtCompare.cameraVariants(camera, cardInImage, candidates.first.game);
+    final variants = _variants(camera, cardInImage, candidates.first.game, lines);
     final byUrl = <String, CardCandidate>{
       for (final c in candidates)
         if (c.imageUrl != null) c.imageUrl!: c,
