@@ -1,3 +1,4 @@
+import '../core/app_theme.dart';
 import '../core/empty_state.dart';
 import '../core/text_norm.dart';
 import 'package:flutter/material.dart';
@@ -183,7 +184,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             children: [
               SegmentedButton<Game>(
                 showSelectedIcon: false,
-                segments: [for (final g in Game.values) ButtonSegment(value: g, label: Text(g.label))],
+                segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
                 selected: {game},
                 onSelectionChanged: (s) => setLocal(() => game = s.first),
               ),
@@ -485,6 +486,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
+                    // Vorn, damit die Sortierung auch bei vielen Filtern im Bild bleibt.
+                    if (widget.settings != null)
+                      PopupMenuButton<String>(
+                        tooltip: 'Sortieren: ${AppSettings.librarySorts[_sort]}',
+                        initialValue: _sort,
+                        onSelected: (v) => widget.settings!.librarySort = v,
+                        itemBuilder: (context) => [
+                          for (final s in AppSettings.librarySorts.entries)
+                            CheckedPopupMenuItem(value: s.key, checked: s.key == _sort, child: Text(s.value)),
+                        ],
+                        child: const Padding(
+                          padding: EdgeInsets.fromLTRB(4, 8, 12, 8),
+                          child: Icon(Icons.sort),
+                        ),
+                      ),
                     for (final g in <Game?>[null, ...Game.values])
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
@@ -507,30 +523,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           for (final s in sets) DropdownMenuItem<String?>(value: s, child: Text(s)),
                         ],
                         onChanged: (v) => setState(() => _set = v),
-                      ),
-                    if (widget.settings != null)
-                      PopupMenuButton<String>(
-                        tooltip: 'Sortieren',
-                        initialValue: _sort,
-                        onSelected: (v) => widget.settings!.librarySort = v,
-                        itemBuilder: (context) => [
-                          for (final s in AppSettings.librarySorts.entries)
-                            PopupMenuItem(value: s.key, child: Text(s.value)),
-                        ],
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.sort, size: 18),
-                              const SizedBox(width: 6),
-                              Text(
-                                AppSettings.librarySorts[_sort]!,
-                                style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
                   ],
                 ),

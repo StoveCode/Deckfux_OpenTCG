@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_theme.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../data/models.dart';
@@ -209,8 +210,8 @@ class _SalesScreenState extends State<SalesScreen> {
                   child: SegmentedButton<bool>(
                     showSelectedIcon: false,
                     segments: const [
-                      ButtonSegment(value: false, label: Text('Verkauf')),
-                      ButtonSegment(value: true, label: Text('Einkauf')),
+                      ButtonSegment(value: false, label: SegmentLabel('Verkauf')),
+                      ButtonSegment(value: true, label: SegmentLabel('Einkauf')),
                     ],
                     selected: {_buying},
                     onSelectionChanged: (v) => setState(() {

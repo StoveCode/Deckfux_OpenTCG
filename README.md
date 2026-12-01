@@ -11,8 +11,8 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
   Set und Seltenheit da. Deutsche und englische Karten.
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
-  jeder Karte, als Liste oder als Album. Kopieren als Text in drei Formaten,
-  Kartenliste als Text einfügen.
+  jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
+  Wert. Kopieren als Text in drei Formaten, Kartenliste als Text einfügen.
 - **Decks:** Karten suchen mit Bild, Set, Seltenheit und Preis, Version
   festlegen oder offen lassen, Abgleich mit der Bibliothek, fehlende Karten
   als Text kopieren oder zum Kauf vormerken.
@@ -110,6 +110,12 @@ Quellen. Yugipedia wird nicht abgerufen: Die Seite sperrt automatische Abrufe.
 
     flutter analyze
     flutter test
+
+Rundgang durch alle Bildschirme mit Beispielkarten, ohne Netz und ohne
+Kamera, zum Ansehen auf einem Gerät oder im iOS-Simulator (der Test wartet
+an jeder Station, Bildschirmfotos macht man von außen):
+
+    flutter test integration_test/rundgang_test.dart -d <gerät>
 
 Fototest mit ML Kit auf Gerät oder Emulator (Fotos liegen in den
 Projektdateien, lokal unter `fototest/fotos/`):

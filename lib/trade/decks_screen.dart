@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_theme.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/cached_image.dart';
@@ -86,7 +87,7 @@ class DecksScreen extends StatelessWidget {
               children: [
                 SegmentedButton<Game>(
                   showSelectedIcon: false,
-                  segments: [for (final g in Game.values) ButtonSegment(value: g, label: Text(g.label))],
+                  segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
                   selected: {game},
                   onSelectionChanged: (s) => setLocal(() => game = s.first),
                 ),

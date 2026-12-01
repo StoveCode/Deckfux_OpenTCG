@@ -160,9 +160,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: SegmentedButton<ThemeMode>(
                     showSelectedIcon: false,
                     segments: const [
-                      ButtonSegment(value: ThemeMode.system, label: Text('Wie das Gerät')),
-                      ButtonSegment(value: ThemeMode.light, label: Text('Hell')),
-                      ButtonSegment(value: ThemeMode.dark, label: Text('Dunkel')),
+                      ButtonSegment(value: ThemeMode.system, label: SegmentLabel('Wie das Gerät')),
+                      ButtonSegment(value: ThemeMode.light, label: SegmentLabel('Hell')),
+                      ButtonSegment(value: ThemeMode.dark, label: SegmentLabel('Dunkel')),
                     ],
                     selected: {widget.settings.themeMode},
                     onSelectionChanged: (s) => widget.settings.themeMode = s.first,

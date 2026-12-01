@@ -10,11 +10,25 @@ const appTagline = 'Scanner und Sammlung für MTG & YGO';
 
 /// Version, wie sie in den Einstellungen steht. Ein Test hält sie mit der
 /// pubspec.yaml gleich.
-const appVersion = '0.9.2';
+const appVersion = '0.9.3';
 
 /// Schrift für Überschriften, Kartennamen und Beträge: eine Serifenbetonte,
 /// wie auf Karteikarten. Fließtext bleibt in der Schrift des Systems.
 const slabFont = 'ZillaSlab';
+
+/// Beschriftung eines Segments, die nie umbricht. Wird es eng (schmales
+/// Handy, breitere Schrift des Systems), schrumpft sie, statt in zwei Zeilen
+/// zu fallen.
+class SegmentLabel extends StatelessWidget {
+  const SegmentLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, softWrap: false));
+  }
+}
 
 /// Das Aussehen der App. Grund ist der Filz eines Spieltischs, die Schrift
 /// hat die Farbe von warmem Papier, Beträge stehen in Gold. Dazu kommt die

@@ -125,7 +125,7 @@ void main() {
     settings.librarySort = 'wert';
     await tester.pump();
     expect(order(), ['Adler', 'Zebra', 'Mücke']);
-    expect(find.text('Wertvollste zuerst'), findsOneWidget);
+    expect(find.byTooltip('Sortieren: Wertvollste zuerst'), findsOneWidget);
 
     // Album: Kartenbilder statt Zeilen, Stückzahl auf dem Bild.
     await tester.tap(find.byTooltip('Als Album zeigen'));

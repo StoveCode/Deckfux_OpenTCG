@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../core/app_theme.dart';
 import '../scan/frame_reading.dart';
 
 /// Adressen der Cardmarket-Webseite. Die App liest und steuert dort nichts,
@@ -185,7 +186,7 @@ class _CardmarketTabState extends State<CardmarketTab> {
                 SegmentedButton<Game>(
                   showSelectedIcon: false,
                   segments: [
-                    for (final g in Game.values) ButtonSegment(value: g, label: Text(g.label)),
+                    for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label)),
                   ],
                   selected: {_game},
                   onSelectionChanged: (s) => setState(() => _game = s.first),

@@ -470,7 +470,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             children: [
               SegmentedButton<Game>(
                 showSelectedIcon: false,
-                segments: [for (final g in Game.values) ButtonSegment(value: g, label: Text(g.label))],
+                segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
                 selected: {game},
                 onSelectionChanged: (s) => setLocal(() => game = s.first),
               ),
@@ -641,9 +641,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 visualDensity: VisualDensity.compact,
               ),
               segments: const [
-                ButtonSegment(value: null, label: Text('Auto')),
-                ButtonSegment(value: Game.magic, label: Text('Magic')),
-                ButtonSegment(value: Game.yugioh, label: Text('Yu-Gi-Oh')),
+                ButtonSegment(value: null, label: SegmentLabel('Auto')),
+                ButtonSegment(value: Game.magic, label: SegmentLabel('Magic')),
+                ButtonSegment(value: Game.yugioh, label: SegmentLabel('Yu-Gi-Oh')),
               ],
               selected: {_forced},
               onSelectionChanged: (s) => setState(() {
