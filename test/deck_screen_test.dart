@@ -135,8 +135,8 @@ void main() {
 
   /// Kleines Handy. Die Startseite steht für die App mit ihren Tabs, die
   /// Seite unter Test liegt wie in der App darüber.
-  Future<void> open(WidgetTester tester, Widget page) async {
-    tester.view.physicalSize = const Size(320, 568);
+  Future<void> open(WidgetTester tester, Widget page, {Size size = const Size(320, 568)}) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
@@ -400,7 +400,10 @@ void main() {
     library.add(_dingirsu(2), quantity: 2);
     final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
     lookup.candidates = [_dingirsu(1), _dingirsu(2), _bone];
-    await open(tester, searchScreen(deck));
+    // Die Testschrift ist viel breiter als die echte und bricht jede Zeile
+    // mehrfach um. Hoch genug, damit trotzdem alle drei Zeilen der
+    // Versionswahl aufgebaut werden.
+    await open(tester, searchScreen(deck), size: const Size(320, 900));
 
     expect(find.textContaining('Tippe mindestens zwei Buchstaben.'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'abendst');

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/cached_image.dart';
+import '../core/foil.dart';
 import '../data/models.dart';
 
 /// Zeile für einen Treffer: Bild, Name, Version und Preis.
@@ -40,11 +41,15 @@ class CandidateTile extends StatelessWidget {
         card.setCode!,
       if (card.variant != null) card.variant!,
     ].join(' · ');
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+      side: selected ? BorderSide(color: theme.colorScheme.primary, width: 1.5) : BorderSide.none,
+    );
     return Material(
-      color: selected ? theme.colorScheme.secondaryContainer : Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
+      color: selected ? theme.colorScheme.primaryContainer : Colors.transparent,
+      shape: shape,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        customBorder: shape,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(8),
@@ -58,26 +63,43 @@ class CandidateTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Beide Namen: erst der in der Sprache der Karte, dann der andere.
-                    Text(card.displayName, style: theme.textTheme.titleSmall),
+                    Row(
+                      children: [
+                        Flexible(child: Text(card.displayName, style: theme.textTheme.titleSmall)),
+                        if (foil) const Padding(padding: EdgeInsets.only(left: 6), child: FoilTag()),
+                      ],
+                    ),
                     if (card.otherName != null) Text(card.otherName!, style: theme.textTheme.bodySmall),
                     Text(details, style: theme.textTheme.bodySmall),
                     if (subtitle != null && subtitle!.isNotEmpty) Text(subtitle!, style: theme.textTheme.bodySmall),
                     if (card.note != null)
                       Text(card.note!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
                     const SizedBox(height: 4),
-                    Text(
-                      card.cardmarketId == null
-                          ? 'kein Cardmarket-Produkt'
-                          : [
-                              foil && price?.foilValue != null
+                    // Der Hauptpreis steht in Gold und in der Schrift der
+                    // Überschriften, die Nebenpreise klein daneben.
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          card.cardmarketId == null
+                              ? 'kein Cardmarket-Produkt'
+                              : foil && price?.foilValue != null
                                   ? 'Foil-Trend ${formatEuro(price!.foilValue)}'
                                   : price?.value == null
                                       ? 'kein Preis'
                                       : 'Trend ${formatEuro(price!.value)}',
+                          style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.tertiary),
+                        ),
+                        if (card.cardmarketId != null && (price?.low != null || price?.foilValue != null))
+                          Text(
+                            [
                               if (price?.low != null) 'ab ${formatEuro(price!.low)}',
                               if (price?.foilValue != null) 'Foil ${formatEuro(price!.foilValue)}',
                             ].join(' · '),
-                      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                      ],
                     ),
                   ],
                 ),
@@ -142,9 +164,9 @@ class _ResultSheetState extends State<ResultSheet> {
     final theme = Theme.of(context);
     final r = widget.result;
     final (label, color) = switch (r.confidence) {
-      Confidence.sicher => ('Sicher erkannt', Colors.green),
+      Confidence.sicher => ('Sicher erkannt', theme.colorScheme.primary),
       Confidence.auswahl => ('Bitte Version wählen', theme.colorScheme.primary),
-      Confidence.unsicher => ('Unsicher, bitte prüfen', Colors.orange),
+      Confidence.unsicher => ('Unsicher, bitte prüfen', theme.colorScheme.tertiary),
       Confidence.nichtGefunden => ('Nicht gefunden', theme.colorScheme.error),
     };
     return SafeArea(

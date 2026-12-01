@@ -7,7 +7,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Die Kamera liest Kartennamen und Kartennummern, um Karten zu erkennen.</string>
 	<key>CFBundleDisplayName</key>
-	<string>TCG Collector</string>
+	<string>Deckfux</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

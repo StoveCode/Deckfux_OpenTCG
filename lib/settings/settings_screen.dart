@@ -1,27 +1,118 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../core/app_settings.dart';
+import '../core/app_theme.dart';
+import '../data/card_lookup.dart';
+import '../data/cardmarket_data.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_log.dart';
-import 'card_lookup.dart';
-import 'cardmarket_data.dart';
+import '../scan/scan_session.dart';
+import '../trade/trade_store.dart';
 
-/// Stand der Daten auf dem Gerät: Preise von Cardmarket und, wenn der Nutzer
-/// es möchte, die Kartendaten pro Spiel.
-class DataScreen extends StatefulWidget {
-  const DataScreen({super.key, required this.lookup});
+/// Einstellungen: Darstellung, die Daten auf dem Gerät (Kartendaten pro Spiel
+/// und Preise von Cardmarket), die Sicherung und das Scan-Protokoll.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({
+    super.key,
+    required this.lookup,
+    required this.session,
+    required this.trade,
+    required this.settings,
+  });
 
   final CardLookup lookup;
+  final ScanSession session;
+  final TradeStore trade;
+  final AppSettings settings;
 
   @override
-  State<DataScreen> createState() => _DataScreenState();
+  State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _DataScreenState extends State<DataScreen> {
+/// Überschrift eines Abschnitts.
+class _Section extends StatelessWidget {
+  const _Section(this.title, {this.first = false});
+
+  final String title;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: first ? 0 : 28, bottom: 6),
+      child: Text(title, style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.primary)),
+    );
+  }
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
   String? _error;
   bool _pricesBusy = false;
 
   CardmarketData get _cm => widget.lookup.cardmarket;
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _exportBackup() async {
+    try {
+      final dir = await getTemporaryDirectory();
+      final day = DateTime.now().toIso8601String().substring(0, 10);
+      final file = File(p.join(dir.path, 'deckfux-sicherung-$day.json'));
+      // Die Sicherung enthält die Bibliothek, die Decks und den Handel.
+      await file.writeAsString(widget.session.exportBackup(extra: widget.trade.exportBackup()), flush: true);
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')]));
+    } catch (e) {
+      _toast('Die Sicherung ließ sich nicht erstellen: $e');
+    }
+  }
+
+  Future<void> _importBackup() async {
+    try {
+      final picked = await FilePicker.pickFiles(type: FileType.any);
+      final path = picked.isEmpty ? null : picked.first.path;
+      if (path == null || !mounted) return;
+      final text = await File(path).readAsString();
+      if (!mounted) return;
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Sicherung einlesen'),
+          content: const Text(
+            'Soll die Sicherung Bibliothek, Decks und Handel ersetzen oder soll ihr Inhalt dazukommen?',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Dazu')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Ersetzen')),
+          ],
+        ),
+      );
+      if (replace == null) return;
+      final n = widget.session.importBackup(text, replace: replace);
+      final (decks, trades) = widget.trade.importBackup(text, replace: replace);
+      final parts = [
+        '$n ${n == 1 ? 'Eintrag' : 'Einträge'} der Bibliothek',
+        if (decks > 0) '$decks ${decks == 1 ? 'Deck' : 'Decks'}',
+        if (trades > 0) '$trades ${trades == 1 ? 'Eintrag' : 'Einträge'} im Handel',
+      ];
+      _toast('${parts.join(', ')} eingelesen.');
+    } catch (e) {
+      _toast('Die Datei ließ sich nicht einlesen: ${e is FormatException ? e.message : e}');
+    }
+  }
 
   Future<void> _run(Future<void> Function() job, String what) async {
     setState(() => _error = null);
@@ -53,7 +144,7 @@ class _DataScreenState extends State<DataScreen> {
     final theme = Theme.of(context);
     final cards = widget.lookup.cards;
     return Scaffold(
-      appBar: AppBar(title: const Text('Daten')),
+      appBar: AppBar(title: const Text('Einstellungen')),
       body: ListenableBuilder(
         listenable: cards,
         builder: (context, _) {
@@ -61,7 +152,28 @@ class _DataScreenState extends State<DataScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text('Kartendaten auf dem Handy', style: theme.textTheme.titleMedium),
+              const _Section('Darstellung', first: true),
+              ListenableBuilder(
+                listenable: widget.settings,
+                builder: (context, _) => SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<ThemeMode>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: ThemeMode.system, label: Text('Wie das Gerät')),
+                      ButtonSegment(value: ThemeMode.light, label: Text('Hell')),
+                      ButtonSegment(value: ThemeMode.dark, label: Text('Dunkel')),
+                    ],
+                    selected: {widget.settings.themeMode},
+                    onSelectionChanged: (s) => widget.settings.themeMode = s.first,
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('Der Scan bleibt immer dunkel, damit die Karte im Bild gut zu sehen ist.'),
+              ),
+              const _Section('Kartendaten auf dem Handy'),
               const Text(
                 'Mit geladenen Kartendaten erkennt der Scan Karten schneller und ohne Netz. '
                 'Du wählst pro Spiel die Sprachen: Englisch ist die Grundlage mit allen Karten und Versionen, '
@@ -185,8 +297,7 @@ class _DataScreenState extends State<DataScreen> {
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
-              const Divider(height: 32),
-              Text('Cardmarket-Preise', style: theme.textTheme.titleMedium),
+              const _Section('Cardmarket-Preise'),
               const Text(
                 'Die Preise kommen einmal täglich als Datei von Cardmarket. Als Preis gilt der Trend. '
                 'Die App lädt sie beim Start von selbst.',
@@ -210,8 +321,27 @@ class _DataScreenState extends State<DataScreen> {
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
                 ),
-              const Divider(height: 32),
-              Text('Scan-Protokoll', style: theme.textTheme.titleMedium),
+              const _Section('Sicherung'),
+              const Text(
+                'Bibliothek, Decks und Handel in einer Datei. Zum Aufheben, oder um auf ein anderes Handy umzuziehen.',
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.ios_share, size: 18),
+                    label: const Text('Sicherung exportieren'),
+                    onPressed: _exportBackup,
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.file_open_outlined, size: 18),
+                    label: const Text('Sicherung einlesen'),
+                    onPressed: _importBackup,
+                  ),
+                ],
+              ),
+              const _Section('Scan-Protokoll'),
               const Text(
                 'Die letzten Scans mit Lesezeit, Suchzeit und dem Weg der Zuordnung. '
                 'Wenn ein Scan langsam oder falsch war: kopieren und weitergeben. '
@@ -260,12 +390,28 @@ class _DataScreenState extends State<DataScreen> {
                   );
                 },
               ),
-              const Divider(height: 32),
-              Text('Quellen', style: theme.textTheme.titleMedium),
+              const _Section('Über die App'),
+              Row(
+                children: [
+                  Image.asset('assets/fuchs.png', width: 56, height: 56, excludeFromSemantics: true),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(appName, style: theme.textTheme.headlineSmall),
+                        Text('$appTagline · Version $appVersion', style: theme.textTheme.bodySmall),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               const Text(
                 'Preise und Katalog: Cardmarket (öffentliche Dateien). Magic-Kartendaten und Bilder: Scryfall. '
                 'Yu-Gi-Oh-Kartendaten und Bilder: YGOPRODeck. Deutsche Yu-Gi-Oh-Namen und Drucke: '
-                'DawnbrandBots/yaml-yugi. Diese App ist ein privates Projekt und steht in '
+                'DawnbrandBots/yaml-yugi. Schrift der Überschriften: Zilla Slab (SIL Open Font License). '
+                'Diese App ist ein privates Projekt und steht in '
                 'keiner Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
               ),
             ],

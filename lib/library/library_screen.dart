@@ -1,16 +1,13 @@
+import '../core/empty_state.dart';
 import '../core/text_norm.dart';
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
+import '../core/app_settings.dart';
+import '../core/cached_image.dart';
+import '../core/foil.dart';
 import '../data/card_lookup.dart';
-import '../data/data_screen.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
@@ -72,6 +69,36 @@ Future<SessionEntry?> chooseVersion(BuildContext context, ScanSession session, S
   return picked == null ? null : session.chooseVersion(entry, picked);
 }
 
+/// Wählt für eine Zeile einer Textliste die Karte aus einem Suchergebnis.
+/// Eine Textliste nennt keine Version: Es gilt die zuletzt gewählte
+/// ([remembered]), sonst die günstigste, deren Zuordnung zu Cardmarket
+/// feststeht. Null heißt: nicht gefunden.
+///
+/// Ein unsicheres Ergebnis zählt nur, wenn der Name genau stimmt. Unsicher
+/// ist dann bloß die Zuordnung einzelner Sets, wie bei Karten mit sehr
+/// vielen Drucken (Dark Magician, Monster Reborn). Stimmt der Name nur
+/// ähnlich, kann es eine andere Karte sein.
+CardCandidate? pickForTextImport(ScanResult r, String name, CardCandidate? remembered) {
+  if (r.candidates.isEmpty || r.confidence == Confidence.nichtGefunden) return null;
+  if (r.confidence == Confidence.unsicher) {
+    final wanted = normName(name);
+    final exact = r.candidates
+        .any((c) => [c.name, c.germanName, c.printedName].any((n) => n != null && normName(n) == wanted));
+    if (!exact) return null;
+  }
+  if (remembered != null) return remembered;
+  CardCandidate? cheapest(Iterable<CardCandidate> from) {
+    CardCandidate? best;
+    for (final c in from) {
+      final v = c.price?.value;
+      if (v != null && (best?.price?.value == null || v < best!.price!.value!)) best = c;
+    }
+    return best;
+  }
+
+  return cheapest(r.candidates.where((c) => c.note == null)) ?? cheapest(r.candidates) ?? r.candidates.first;
+}
+
 /// Die Kartenbibliothek: alle übernommenen Karten mit Stückzahl, Angaben zum
 /// Exemplar, Einzelwert und Gesamtwert. Dazu Kopieren, Import und Sicherung.
 class LibraryScreen extends StatefulWidget {
@@ -81,12 +108,16 @@ class LibraryScreen extends StatefulWidget {
     required this.cardmarket,
     required this.lookup,
     required this.trade,
+    this.settings,
+    this.onOpenSettings,
   });
 
   final ScanSession session;
   final CardmarketNavigator cardmarket;
   final CardLookup lookup;
   final TradeStore trade;
+  final AppSettings? settings;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -123,54 +154,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (list.isEmpty) return _toast('Es gibt nichts zu kopieren.');
     await Clipboard.setData(ClipboardData(text: ScanSession.asText(list, style: style)));
     _toast('${list.length} Einträge kopiert.');
-  }
-
-  Future<void> _exportBackup() async {
-    try {
-      final dir = await getTemporaryDirectory();
-      final day = DateTime.now().toIso8601String().substring(0, 10);
-      final file = File(p.join(dir.path, 'tcg-collector-sicherung-$day.json'));
-      // Die Sicherung enthält die Bibliothek, die Decks und den Handel.
-      await file.writeAsString(_lib.exportBackup(extra: widget.trade.exportBackup()), flush: true);
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')]));
-    } catch (e) {
-      _toast('Die Sicherung ließ sich nicht erstellen: $e');
-    }
-  }
-
-  Future<void> _importBackup() async {
-    try {
-      final picked = await FilePicker.pickFiles(type: FileType.any);
-      final path = picked.isEmpty ? null : picked.first.path;
-      if (path == null || !mounted) return;
-      final text = await File(path).readAsString();
-      if (!mounted) return;
-      final replace = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Sicherung einlesen'),
-          content: const Text(
-            'Soll die Sicherung Bibliothek, Decks und Handel ersetzen oder soll ihr Inhalt dazukommen?',
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Dazu')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Ersetzen')),
-          ],
-        ),
-      );
-      if (replace == null) return;
-      final n = _lib.importBackup(text, replace: replace);
-      final (decks, trades) = widget.trade.importBackup(text, replace: replace);
-      final parts = [
-        '$n ${n == 1 ? 'Eintrag' : 'Einträge'} der Bibliothek',
-        if (decks > 0) '$decks ${decks == 1 ? 'Deck' : 'Decks'}',
-        if (trades > 0) '$trades ${trades == 1 ? 'Eintrag' : 'Einträge'} im Handel',
-      ];
-      _toast('${parts.join(', ')} eingelesen.');
-    } catch (e) {
-      _toast('Die Datei ließ sich nicht einlesen: ${e is FormatException ? e.message : e}');
-    }
   }
 
   Future<void> _importText() async {
@@ -220,20 +203,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (mounted) setState(() => _busy = 'Suche ${i + 1} von ${lines.length}: $name');
       try {
         final r = await widget.lookup.searchByName(game, name);
-        if (r.candidates.isEmpty || r.confidence == Confidence.nichtGefunden || r.confidence == Confidence.unsicher) {
+        final card = pickForTextImport(r, name, _lib.remembered(r.candidates));
+        if (card == null) {
           missing.add(name);
           continue;
         }
-        // Eine Textliste nennt keine Version: zuletzt gewählte, sonst günstigste.
-        var card = _lib.remembered(r.candidates);
-        if (card == null) {
-          for (final c in r.candidates) {
-            final v = c.price?.value;
-            if (v != null && (card?.price?.value == null || v < card!.price!.value!)) card = c;
-          }
-        }
-        _lib.add(card ?? r.candidates.first,
-            alternatives: r.candidates, versionOpen: r.candidates.length > 1, quantity: qty, language: 'EN');
+        _lib.add(card, alternatives: r.candidates, versionOpen: r.candidates.length > 1, quantity: qty, language: 'EN');
         found++;
       } catch (_) {
         missing.add(name);
@@ -394,8 +369,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ListenableBuilder(
-      listenable: _lib,
+      listenable: Listenable.merge([_lib, ?widget.settings]),
       builder: (context, _) {
+        final album = widget.settings?.album ?? false;
         final sets = <String>{
           for (final e in _lib.entries)
             if (_game == null || e.card.game == _game) e.card.setName,
@@ -409,21 +385,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
           appBar: AppBar(
             title: const Text('Bibliothek'),
             actions: [
-              IconButton(
-                tooltip: 'Daten und Preise',
-                icon: const Icon(Icons.storage),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => DataScreen(lookup: widget.lookup)),
-                ),
-              ),
               IconButton(tooltip: 'Kopieren', icon: const Icon(Icons.copy), onPressed: () => _copy('name')),
+              if (widget.settings != null)
+                IconButton(
+                  tooltip: album ? 'Als Liste zeigen' : 'Als Album zeigen',
+                  icon: Icon(album ? Icons.view_agenda_outlined : Icons.grid_view),
+                  onPressed: () => widget.settings!.album = !album,
+                ),
+              if (widget.onOpenSettings != null)
+                IconButton(
+                  tooltip: 'Einstellungen',
+                  icon: const Icon(Icons.settings_outlined),
+                  onPressed: widget.onOpenSettings,
+                ),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
                   'code' => _copy('code'),
                   'cardmarket' => _copy('cardmarket'),
                   'text' => _importText(),
-                  'export' => _exportBackup(),
-                  'import' => _importBackup(),
                   'reload' => _lib.reload(),
                   _ => _clear(),
                 },
@@ -432,8 +411,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   PopupMenuItem(value: 'cardmarket', child: Text('Kopieren im Cardmarket-Format')),
                   PopupMenuItem(value: 'text', child: Text('Kartenliste einfügen')),
                   PopupMenuDivider(),
-                  PopupMenuItem(value: 'export', child: Text('Sicherung exportieren')),
-                  PopupMenuItem(value: 'import', child: Text('Sicherung einlesen')),
                   PopupMenuItem(value: 'reload', child: Text('Preise neu einlesen')),
                   PopupMenuDivider(),
                   PopupMenuItem(value: 'clear', child: Text('Bibliothek leeren')),
@@ -443,21 +420,52 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           body: Column(
             children: [
+              // Der Wert steht oben und groß: Er ist das, was man von seiner
+              // Sammlung als Erstes wissen will.
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
-                      child: TextField(
-                        decoration: const InputDecoration(
-                          hintText: 'Name suchen',
-                          prefixIcon: Icon(Icons.search),
-                          isDense: true,
-                        ),
-                        onChanged: (v) => setState(() => _query = normName(v)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _game == null && _set == null && _query.isEmpty ? 'Wert der Sammlung' : 'Wert der Auswahl',
+                            style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: FoilText(formatEuro(ScanSession.valueOf(list)), style: theme.textTheme.displaySmall),
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('$qty ${qty == 1 ? 'Karte' : 'Karten'}', style: theme.textTheme.titleSmall),
+                        if (paid > 0) Text('bezahlt ${formatEuro(paid)}', style: theme.textTheme.bodySmall),
+                        if (list.any((e) => e.unitValue == null))
+                          Text('teils ohne Preis', style: theme.textTheme.bodySmall),
+                        const SizedBox(height: 6),
+                      ],
+                    ),
                   ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Name suchen, deutsch oder englisch',
+                    prefixIcon: Icon(Icons.search),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => _query = normName(v)),
                 ),
               ),
               SingleChildScrollView(
@@ -479,6 +487,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         value: _set,
                         hint: const Text('Alle Sets'),
                         underline: const SizedBox.shrink(),
+                        isDense: true,
+                        borderRadius: BorderRadius.circular(14),
+                        style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
                         items: [
                           const DropdownMenuItem<String?>(value: null, child: Text('Alle Sets')),
                           for (final s in sets) DropdownMenuItem<String?>(value: s, child: Text(s)),
@@ -501,15 +512,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               Expanded(
                 child: list.isEmpty
-                    ? Center(
-                        child: Text(_lib.entries.isEmpty
-                            ? 'Noch keine Karte in der Bibliothek.\nScanne Karten oder füge eine Liste ein.'
-                            : 'Kein Eintrag passt zum Filter.', textAlign: TextAlign.center),
-                      )
-                    : ListView.separated(
+                    ? EmptyState(_lib.entries.isEmpty
+                        ? 'Noch keine Karte in der Bibliothek.\nScanne Karten oder füge eine Liste ein.'
+                        : 'Kein Eintrag passt zum Filter.')
+                    : album
+                        ? _Album(entries: list, onTap: _edit)
+                        : ListView.separated(
                         padding: const EdgeInsets.all(8),
                         itemCount: list.length,
-                        separatorBuilder: (_, _) => const Divider(height: 4),
+                        separatorBuilder: (_, _) => const SizedBox(height: 2),
                         itemBuilder: (context, i) {
                           final e = list[i];
                           return CandidateTile(
@@ -530,20 +541,95 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ],
           ),
-          bottomNavigationBar: Material(
-            color: theme.colorScheme.surfaceContainer,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Text(
-                [
-                  '$qty ${qty == 1 ? 'Karte' : 'Karten'} · Wert ${formatEuro(ScanSession.valueOf(list))}',
-                  if (paid > 0) 'bezahlt ${formatEuro(paid)}',
-                  if (list.any((e) => e.unitValue == null)) 'teils ohne Preis',
-                ].join(' · '),
-                style: theme.textTheme.titleSmall,
-              ),
-            ),
+        );
+      },
+    );
+  }
+}
+
+/// Die Bibliothek als Album: drei Karten nebeneinander, wie in einer
+/// Sammelmappe. Stückzahl, Foil und offene Version stehen auf dem Bild.
+class _Album extends StatelessWidget {
+  const _Album({required this.entries, required this.onTap});
+
+  final List<SessionEntry> entries;
+  final void Function(SessionEntry entry) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const columns = 3;
+        const gap = 10.0;
+        final width = (constraints.maxWidth - 24 - gap * (columns - 1)) / columns;
+        return GridView.builder(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            crossAxisSpacing: gap,
+            mainAxisSpacing: 12,
+            mainAxisExtent: width * 88 / 63 + 26,
           ),
+          itemCount: entries.length,
+          itemBuilder: (context, i) {
+            final e = entries[i];
+            return InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => onTap(e),
+              child: Column(
+                children: [
+                  Stack(
+                    children: [
+                      CardImage(url: e.shown.imageUrl, width: width, label: e.shown.displayName),
+                      if (e.quantity > 1)
+                        Positioned(
+                          top: 5,
+                          right: 5,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.inverseSurface,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                              child: Text(
+                                '${e.quantity}×',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                  color: theme.colorScheme.onInverseSurface,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (e.foil) const Positioned(left: 5, bottom: 5, child: FoilTag()),
+                      if (e.versionOpen)
+                        Positioned(
+                          right: 5,
+                          bottom: 5,
+                          child: Tooltip(
+                            message: 'Version ungeprüft',
+                            child: CircleAvatar(
+                              radius: 10,
+                              backgroundColor: theme.colorScheme.tertiaryContainer,
+                              child: Icon(Icons.question_mark, size: 13, color: theme.colorScheme.onTertiaryContainer),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    formatEuro(e.unitValue),
+                    maxLines: 1,
+                    style: theme.textTheme.titleSmall?.copyWith(fontSize: 15, color: theme.colorScheme.tertiary),
+                  ),
+                ],
+              ),
+            );
+          },
         );
       },
     );

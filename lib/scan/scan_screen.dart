@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
+import '../core/app_theme.dart';
+import '../core/foil.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
 import '../data/magic_resolver.dart';
@@ -39,6 +41,7 @@ class ScanScreen extends StatefulWidget {
     required this.cardmarket,
     required this.ocr,
     required this.onShowList,
+    this.onOpenSettings,
   });
 
   /// Nur der sichtbare Tab hält die Kamera offen.
@@ -48,6 +51,7 @@ class ScanScreen extends StatefulWidget {
   final CardmarketNavigator cardmarket;
   final TextRecognitionService ocr;
   final VoidCallback onShowList;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<ScanScreen> createState() => _ScanScreenState();
@@ -585,16 +589,21 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _toolbar(theme),
-            Expanded(child: _preview()),
-            _footer(theme),
-          ],
+    // Der Scan ist immer dunkel, wie eine Kamera, auch wenn die App sonst
+    // hell eingestellt ist. Rückfragen, die von hier aufgehen, ziehen mit.
+    final theme = AppTheme.dark;
+    return Theme(
+      data: theme,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _toolbar(theme),
+              Expanded(child: _preview()),
+              _footer(theme),
+            ],
+          ),
         ),
       ),
     );
@@ -610,7 +619,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               showSelectedIcon: false,
               style: SegmentedButton.styleFrom(
                 foregroundColor: Colors.white70,
-                selectedForegroundColor: theme.colorScheme.onSecondaryContainer,
+                selectedForegroundColor: theme.colorScheme.onPrimaryContainer,
+                selectedBackgroundColor: theme.colorScheme.primaryContainer,
+                side: const BorderSide(color: Colors.white24),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                visualDensity: VisualDensity.compact,
               ),
               segments: const [
                 ButtonSegment(value: null, label: Text('Auto')),
@@ -627,7 +640,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           ),
           IconButton(
             tooltip: 'Automatik',
-            color: _auto ? Colors.greenAccent : Colors.white54,
+            visualDensity: VisualDensity.compact,
+            color: _auto ? theme.colorScheme.primary : Colors.white54,
             icon: Icon(_auto ? Icons.bolt : Icons.bolt_outlined),
             onPressed: () {
               setState(() => _auto = !_auto);
@@ -643,16 +657,26 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           ),
           IconButton(
             tooltip: 'Licht',
+            visualDensity: VisualDensity.compact,
             color: Colors.white,
             icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
             onPressed: _camera == null ? null : _toggleTorch,
           ),
           IconButton(
             tooltip: 'Von Hand suchen',
+            visualDensity: VisualDensity.compact,
             color: Colors.white,
             icon: const Icon(Icons.search),
             onPressed: _status != null ? null : () => _manualSearch(),
           ),
+          if (widget.onOpenSettings != null)
+            IconButton(
+              tooltip: 'Einstellungen',
+              visualDensity: VisualDensity.compact,
+              color: Colors.white,
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: widget.onOpenSettings,
+            ),
         ],
       ),
     );
@@ -719,7 +743,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                         duration: const Duration(milliseconds: 500),
                         builder: (context, alpha, _) => DecoratedBox(
                           decoration: BoxDecoration(
-                            color: Colors.greenAccent.withValues(alpha: alpha),
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [for (final c in Foil.bright) c.withValues(alpha: alpha)],
+                            ),
                             borderRadius: BorderRadius.circular(frame.width * 0.045),
                           ),
                         ),
@@ -817,7 +845,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   if (last.alternatives.length > 1)
                     IconButton(
                       tooltip: last.versionOpen ? 'Version prüfen' : 'Version ändern',
-                      color: last.versionOpen ? Colors.orange : null,
+                      color: last.versionOpen ? theme.colorScheme.tertiary : null,
                       icon: Icon(last.versionOpen ? Icons.help_outline : Icons.swap_horiz),
                       onPressed: () async {
                         _pauseDepth++;
@@ -868,7 +896,8 @@ class AddedBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final card = entry.shown;
-    const white = TextStyle(color: Colors.white);
+    final theme = Theme.of(context);
+    final paper = TextStyle(color: theme.colorScheme.onSurface);
     final details = [
       if (card.setCode != null && card.collectorNumber != null)
         '${card.setCode} ${card.collectorNumber}'
@@ -879,10 +908,8 @@ class AddedBanner extends StatelessWidget {
       if ((card.variant ?? '').isNotEmpty) card.variant!,
       formatEuro(entry.unitValue),
     ].join(' · ');
-    return Material(
-      color: const Color(0xFF1B5E20),
-      elevation: 6,
-      borderRadius: BorderRadius.circular(12),
+    // Die Folienkante sagt: sicher erkannt und übernommen.
+    return FoilBorder(
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Row(
@@ -898,22 +925,22 @@ class AddedBanner extends StatelessWidget {
                     entry.quantity > 1 ? 'Hinzugefügt · jetzt ${entry.quantity}×' : 'Hinzugefügt',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: white.copyWith(fontSize: 12),
+                    style: paper.copyWith(fontSize: 12, color: theme.colorScheme.primary, fontWeight: FontWeight.w700),
                   ),
                   Text(
                     card.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: white.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
+                    style: theme.textTheme.titleSmall?.copyWith(fontSize: 17, color: theme.colorScheme.onSurface),
                   ),
                   if (card.otherName != null)
-                    Text(card.otherName!, maxLines: 1, overflow: TextOverflow.ellipsis, style: white.copyWith(fontSize: 12)),
-                  Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: white.copyWith(fontSize: 13)),
+                    Text(card.otherName!, maxLines: 1, overflow: TextOverflow.ellipsis, style: paper.copyWith(fontSize: 12)),
+                  Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: paper.copyWith(fontSize: 13)),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            const Icon(Icons.check_circle, color: Colors.white, size: 32),
+            Icon(Icons.check_circle, color: theme.colorScheme.primary, size: 32),
           ],
         ),
       ),
@@ -938,13 +965,46 @@ class _FramePainter extends CustomPainter {
       ..addRRect(card)
       ..fillType = PathFillType.evenOdd;
     canvas.drawPath(outside, Paint()..color = Colors.black.withValues(alpha: 0.55));
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    if (added) {
+      // Übernommen: der ganze Rahmen in der Folienkante.
+      line
+        ..strokeWidth = 6
+        ..shader = const SweepGradient(colors: [...Foil.bright, Color(0xFF6FE3C1)]).createShader(frame);
+      canvas.drawRRect(card, line);
+      return;
+    }
+    // Sonst ein feiner Rahmen und kräftige Ecken: papierweiß, solange die
+    // Kamera sucht, jadegrün, sobald sie eine Karte liest.
+    final color = detected ? const Color(0xFF6FE3C1) : const Color(0xFFEDE9DF);
     canvas.drawRRect(
       card,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = added ? 6 : 3
-        ..color = added || detected ? Colors.greenAccent : Colors.white,
+      line
+        ..strokeWidth = 1.5
+        ..color = color.withValues(alpha: 0.45),
     );
+    final r = frame.width * 0.045;
+    final arm = frame.width * 0.13;
+    line
+      ..strokeWidth = 4
+      ..color = color;
+    for (final (corner, dx, dy) in [
+      (frame.topLeft, 1.0, 1.0),
+      (frame.topRight, -1.0, 1.0),
+      (frame.bottomRight, -1.0, -1.0),
+      (frame.bottomLeft, 1.0, -1.0),
+    ]) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(corner.dx, corner.dy + dy * arm)
+          ..lineTo(corner.dx, corner.dy + dy * r)
+          ..quadraticBezierTo(corner.dx, corner.dy, corner.dx + dx * r, corner.dy)
+          ..lineTo(corner.dx + dx * arm, corner.dy),
+        line,
+      );
+    }
   }
 
   @override

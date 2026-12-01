@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/cached_image.dart';
 import '../data/card_lookup.dart';
@@ -54,6 +55,7 @@ class DecksScreen extends StatelessWidget {
     required this.lookup,
     required this.session,
     required this.cardmarket,
+    this.onOpenSettings,
   });
 
   final TradeStore store;
@@ -62,6 +64,7 @@ class DecksScreen extends StatelessWidget {
   /// Die Bibliothek, für den Abgleich mit dem Besitz.
   final ScanSession session;
   final CardmarketNavigator cardmarket;
+  final VoidCallback? onOpenSettings;
 
   Future<void> _open(BuildContext context, Deck deck) => Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) =>
@@ -124,47 +127,122 @@ class DecksScreen extends StatelessWidget {
       builder: (context, _) {
         final decks = store.decks;
         return Scaffold(
-          appBar: AppBar(title: const Text('Decks')),
+          appBar: AppBar(
+            title: const Text('Decks'),
+            actions: [
+              if (onOpenSettings != null)
+                IconButton(
+                  tooltip: 'Einstellungen',
+                  icon: const Icon(Icons.settings_outlined),
+                  onPressed: onOpenSettings,
+                ),
+            ],
+          ),
           floatingActionButton: FloatingActionButton.extended(
             onPressed: () => _create(context),
             icon: const Icon(Icons.add),
             label: const Text('Deck'),
           ),
           body: decks.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'Noch kein Deck. Lege eins an und suche die Karten mit Bild, Set und Seltenheit oder füge '
-                      'eine Deckliste als Text ein. Die App zeigt dann, was du besitzt und was die fehlenden '
-                      'Karten kosten.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
+              ? const EmptyState(
+                  'Noch kein Deck. Lege eins an und suche die Karten mit Bild, Set und Seltenheit oder füge '
+                  'eine Deckliste als Text ein. Die App zeigt dann, was du besitzt und was die fehlenden '
+                  'Karten kosten.',
                 )
               : ListView(
-                  padding: const EdgeInsets.only(bottom: 88),
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 88),
                   children: [
-                    for (final d in decks)
-                      Builder(builder: (context) {
-                        final lines = store.lines(d);
-                        final cards = lines.fold<int>(0, (s, l) => s + l.quantity);
-                        final missing = lines.fold<int>(0, (s, l) => s + l.missing);
-                        return ListTile(
-                          title: Text(d.name),
-                          subtitle: Text(
-                            '${d.game.label} · $cards Karten · Wert ${formatEuro(TradeStore.value(lines))}\n'
-                            '${missing == 0 ? 'Alles vorhanden' : '$missing fehlen · ${formatEuro(TradeStore.missingCost(lines))}'}',
-                          ),
-                          isThreeLine: true,
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => _open(context, d),
-                        );
-                      }),
+                    for (final d in decks) _DeckCard(deck: d, lines: store.lines(d), onTap: () => _open(context, d)),
                   ],
                 ),
         );
       },
+    );
+  }
+}
+
+/// Ein Deck in der Übersicht: die ersten Karten als Fächer, Name, Wert und
+/// ob etwas fehlt.
+class _DeckCard extends StatelessWidget {
+  const _DeckCard({required this.deck, required this.lines, required this.onTap});
+
+  final Deck deck;
+  final List<DeckLine> lines;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final cards = lines.fold<int>(0, (s, l) => s + l.quantity);
+    final missing = lines.fold<int>(0, (s, l) => s + l.missing);
+    final images = [
+      for (final l in lines)
+        if ((l.card?.imageUrl ?? l.imageUrl) != null) (l.card?.imageUrl ?? l.imageUrl)!,
+    ].take(3).toList();
+    const width = 46.0;
+    const step = 20.0;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              SizedBox(
+                width: width + step * 2,
+                height: width * 88 / 63,
+                child: Stack(
+                  children: [
+                    if (images.isEmpty) const Positioned(left: step, child: CardImage(url: null, width: width)),
+                    for (var i = images.length - 1; i >= 0; i--)
+                      Positioned(
+                        left: step * (i + (3 - images.length) / 2),
+                        child: CardImage(url: images[i], width: width),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(deck.name, style: theme.textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(
+                      '${deck.game.label} · $cards ${cards == 1 ? 'Karte' : 'Karten'} · '
+                      'Wert ${formatEuro(TradeStore.value(lines))}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 6),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: missing == 0 ? scheme.primaryContainer : scheme.tertiaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        child: Text(
+                          missing == 0
+                              ? 'Alles vorhanden'
+                              : '$missing fehlen · ${formatEuro(TradeStore.missingCost(lines))}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: missing == 0 ? scheme.onPrimaryContainer : scheme.onTertiaryContainer,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -41,22 +41,41 @@ class CardImageStore {
 }
 
 class CardImage extends StatelessWidget {
-  const CardImage({super.key, required this.url, this.width = 56});
+  const CardImage({super.key, required this.url, this.width = 56, this.label});
 
   final String? url;
   final double width;
 
+  /// Name der Karte. Steht im Platzhalter, wenn es kein Bild gibt und die
+  /// Fläche groß genug ist, etwa im Album.
+  final String? label;
+
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final height = width * 88 / 63;
+    // Karten haben auf 63 mm Breite rund 3 mm Eckenradius.
+    final radius = BorderRadius.circular(width * 0.05);
+    final edge = BoxDecoration(
+      borderRadius: radius,
+      border: Border.all(color: scheme.outlineVariant, width: 0.8),
+    );
     final placeholder = Container(
       width: width,
       height: height,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: const Icon(Icons.style_outlined, size: 20),
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: radius),
+      foregroundDecoration: edge,
+      alignment: Alignment.center,
+      child: label != null && width >= 90
+          ? Text(
+              label!,
+              textAlign: TextAlign.center,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 13, color: scheme.onSurfaceVariant),
+            )
+          : Icon(Icons.style_outlined, size: 20, color: scheme.onSurfaceVariant),
     );
     if (url == null) return placeholder;
     return FutureBuilder<File?>(
@@ -68,9 +87,14 @@ class CardImage extends StatelessWidget {
       builder: (context, snap) {
         final file = snap.data;
         if (file == null) return placeholder;
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: Image.file(file, width: width, height: height, fit: BoxFit.cover),
+        return Container(
+          width: width,
+          height: height,
+          foregroundDecoration: edge,
+          child: ClipRRect(
+            borderRadius: radius,
+            child: Image.file(file, width: width, height: height, fit: BoxFit.cover),
+          ),
         );
       },
     );

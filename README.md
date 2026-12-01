@@ -1,18 +1,18 @@
-# TCG Collector
+# Deckfux
 
-Flutter-App für iOS und Android: Magic- und Yu-Gi-Oh-Karten mit der Kamera
+Scanner und Sammlung für MTG & YGO. Flutter-App für iOS und Android: Magic- und Yu-Gi-Oh-Karten mit der Kamera
 erkennen, sammeln, bewerten, Decks bauen, kaufen und verkaufen. Ohne eigenen
 Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 
 ## Was die App kann
 
 - **Scan:** Karte in den Rahmen halten. Ist sie sicher erkannt, liegt sie
-  sofort in der Bibliothek (grüne Rückmeldung), sonst steht die Auswahl mit
+  sofort in der Bibliothek (Rahmen und Meldung in der Folienkante), sonst steht die Auswahl mit
   Set und Seltenheit da. Deutsche und englische Karten.
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
-  jeder Karte. Kopieren als Text in drei Formaten, Sicherung als Datei
-  (Bibliothek, Decks und Handel).
+  jeder Karte, als Liste oder als Album. Kopieren als Text in drei Formaten,
+  Kartenliste als Text einfügen.
 - **Decks:** Karten suchen mit Bild, Set, Seltenheit und Preis, Version
   festlegen oder offen lassen, Abgleich mit der Bibliothek, fehlende Karten
   als Text kopieren oder zum Kauf vormerken.
@@ -21,8 +21,9 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
   App kauft und verkauft nicht selbst, der Status wird von Hand gepflegt.
 - **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
   Produktseite, zur Suche und zu den Wants.
-- **Daten:** Kartendaten und Preise je Spiel und Sprache laden und aus der
-  App heraus aktuell halten.
+- **Einstellungen** (Zahnrad oben rechts): Darstellung hell, dunkel oder wie
+  das Gerät, Kartendaten und Preise je Spiel und Sprache laden und aktuell
+  halten, Sicherung als Datei (Bibliothek, Decks und Handel), Scan-Protokoll.
 
 ## Aufbau
 
@@ -33,7 +34,27 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 - `lib/library/` Bibliothek
 - `lib/trade/` Decks, Verkauf und Einkauf
 - `lib/cardmarket/` eingebettete Cardmarket-Seite
-- `assets_src/` Vorlagen des App-Symbols
+- `lib/settings/` Einstellungen
+- `lib/core/` Aussehen (`app_theme.dart`, `foil.dart`), Kartenbild, Einstellungen
+- `assets_src/` Quellen von App-Symbol und Startbild
+
+## Aussehen, Name und Symbol
+
+Farben, Schrift und Formen stehen in `lib/core/app_theme.dart`: Grund in
+Filzgrün und Papierweiß, Beträge in Gold, Überschriften und Kartennamen in
+Zilla Slab (`assets/fonts`, SIL Open Font License). Die Folienkante aus
+`lib/core/foil.dart` steht nur dort, wo die App sicher ist oder wo es um den
+Wert geht. Der Scan ist immer dunkel.
+
+Der Name steht an drei Stellen: `appName` in `lib/core/app_theme.dart`,
+`android:label` in `android/app/src/main/AndroidManifest.xml` und
+`CFBundleDisplayName` in `ios/Runner/Info.plist`. Die Kennungen der App
+(Android `com.stovecode.tcg_collector`, iOS `com.stovecode.tcgCollector`)
+bleiben, sonst gingen die Daten auf dem Gerät verloren.
+
+Der Fuchs entsteht aus `assets_src/fuchs.py` (schreibt die SVG-Dateien),
+`sh assets_src/build_icons.sh` baut daraus alle Größen für iOS und Android
+und das Bild für leere Listen (`assets/fuchs.png`).
 
 ## Wann der Scan ohne Rückfrage übernimmt
 

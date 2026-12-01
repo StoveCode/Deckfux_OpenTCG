@@ -52,3 +52,4 @@ app.*.map.json
 
 # Signatur-Team dieses Rechners
 /ios/Flutter/Signing.xcconfig
+assets_src/vorschau.png

@@ -85,7 +85,8 @@ void bibliothekTests() {
     s.importBackup(backup(2), replace: true);
     final neu = {for (final e in s.entries) e.card.name: e.card.printedName};
     expect(neu['Borderland Ranger'], 'Grenzlandwaldlaufer');
-    expect(jsonDecode(s.exportBackup())['version'], 2);
+    // Version 3: Decks und Handel gehören zur Sicherung.
+    expect(jsonDecode(s.exportBackup())['version'], 3);
   });
 
   test('Textliste lesen und schreiben', () {

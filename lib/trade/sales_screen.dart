@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../data/models.dart';
 import '../scan/result_sheet.dart';
@@ -12,10 +13,11 @@ import 'trade_store.dart';
 /// eingestellt wird auf Cardmarket selbst, der Status wird hier von Hand
 /// gepflegt.
 class SalesScreen extends StatefulWidget {
-  const SalesScreen({super.key, required this.store, required this.cardmarket});
+  const SalesScreen({super.key, required this.store, required this.cardmarket, this.onOpenSettings});
 
   final TradeStore store;
   final CardmarketNavigator cardmarket;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<SalesScreen> createState() => _SalesScreenState();
@@ -239,6 +241,12 @@ class _SalesScreenState extends State<SalesScreen> {
                             .showSnackBar(SnackBar(content: Text('${lines.length} Einträge kopiert.')));
                       },
               ),
+              if (widget.onOpenSettings != null)
+                IconButton(
+                  tooltip: 'Einstellungen',
+                  icon: const Icon(Icons.settings_outlined),
+                  onPressed: widget.onOpenSettings,
+                ),
             ],
           ),
           body: Column(
@@ -267,20 +275,14 @@ class _SalesScreenState extends State<SalesScreen> {
               ),
               Expanded(
                 child: list.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            all.isNotEmpty
-                                ? 'Kein Eintrag mit diesem Status.'
-                                : _buying
-                                    ? 'Noch nichts vorgemerkt. Öffne ein Deck und wähle im Menü '
-                                        '„Fehlende zum Kauf vormerken“ oder tippe auf eine Zeile.'
-                                    : 'Noch nichts vorgemerkt. Tippe in der Bibliothek auf eine Karte und '
-                                        'wähle „Zum Verkauf vormerken“.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
+                    ? EmptyState(
+                        all.isNotEmpty
+                            ? 'Kein Eintrag mit diesem Status.'
+                            : _buying
+                                ? 'Noch nichts vorgemerkt. Öffne ein Deck und wähle im Menü '
+                                    '„Fehlende zum Kauf vormerken“ oder tippe auf eine Zeile.'
+                                : 'Noch nichts vorgemerkt. Tippe in der Bibliothek auf eine Karte und '
+                                    'wähle „Zum Verkauf vormerken“.',
                       )
                     : ListView.separated(
                         padding: const EdgeInsets.all(8),

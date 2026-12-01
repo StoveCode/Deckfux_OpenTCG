@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'cardmarket/cardmarket_tab.dart';
+import 'core/app_settings.dart';
+import 'core/app_theme.dart';
+import 'core/foil.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
 import 'scan/scan_screen.dart';
@@ -10,6 +13,7 @@ import 'trade/sales_screen.dart';
 import 'trade/trade_store.dart';
 import 'scan/scan_session.dart';
 import 'library/library_screen.dart';
+import 'settings/settings_screen.dart';
 import 'scan/text_recognition_service.dart';
 
 Future<void> main() async {
@@ -20,31 +24,39 @@ Future<void> main() async {
   runApp(TcgCollectorApp(db: db));
 }
 
-class TcgCollectorApp extends StatelessWidget {
+class TcgCollectorApp extends StatefulWidget {
   const TcgCollectorApp({super.key, required this.db});
 
   final AppDb db;
 
   @override
+  State<TcgCollectorApp> createState() => _TcgCollectorAppState();
+}
+
+class _TcgCollectorAppState extends State<TcgCollectorApp> {
+  late final AppSettings _settings = AppSettings(widget.db);
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'TCG Collector',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF1F5FA8), useMaterial3: true),
-      darkTheme: ThemeData(
-        colorSchemeSeed: const Color(0xFF1F5FA8),
-        brightness: Brightness.dark,
-        useMaterial3: true,
+    return ListenableBuilder(
+      listenable: _settings,
+      builder: (context, _) => MaterialApp(
+        title: appName,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: _settings.themeMode,
+        home: HomeShell(db: widget.db, settings: _settings),
       ),
-      home: HomeShell(db: db),
     );
   }
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.db});
+  const HomeShell({super.key, required this.db, required this.settings});
 
   final AppDb db;
+  final AppSettings settings;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -73,6 +85,19 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(
+          lookup: _lookup,
+          session: _session,
+          trade: _trade,
+          settings: widget.settings,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -94,23 +119,67 @@ class _HomeShellState extends State<HomeShell> {
             cardmarket: _cardmarket,
             ocr: _ocr,
             onShowList: () => setState(() => _tab = 1),
+            onOpenSettings: _openSettings,
           ),
-          LibraryScreen(session: _session, cardmarket: _cardmarket, lookup: _lookup, trade: _trade),
-          DecksScreen(store: _trade, lookup: _lookup, session: _session, cardmarket: _cardmarket),
-          SalesScreen(store: _trade, cardmarket: _cardmarket),
+          LibraryScreen(
+            session: _session,
+            cardmarket: _cardmarket,
+            lookup: _lookup,
+            trade: _trade,
+            settings: widget.settings,
+            onOpenSettings: _openSettings,
+          ),
+          DecksScreen(
+            store: _trade,
+            lookup: _lookup,
+            session: _session,
+            cardmarket: _cardmarket,
+            onOpenSettings: _openSettings,
+          ),
+          SalesScreen(store: _trade, cardmarket: _cardmarket, onOpenSettings: _openSettings),
           CardmarketTab(navigator: _cardmarket),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.center_focus_strong), label: 'Scan'),
-          NavigationDestination(icon: Icon(Icons.collections_bookmark_outlined), label: 'Bibliothek'),
-          NavigationDestination(icon: Icon(Icons.layers_outlined), label: 'Decks'),
-          NavigationDestination(icon: Icon(Icons.sell_outlined), label: 'Handel'),
-          NavigationDestination(icon: Icon(Icons.storefront), label: 'Cardmarket'),
-        ],
+      // Der Scan ist immer dunkel, wie eine Kamera. Die Leiste zieht dort mit.
+      bottomNavigationBar: Theme(
+        data: _tab == 0 ? AppTheme.dark : Theme.of(context),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const FoilLine(),
+            NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: (i) => setState(() => _tab = i),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.center_focus_weak),
+                  selectedIcon: Icon(Icons.center_focus_strong),
+                  label: 'Scan',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.collections_bookmark_outlined),
+                  selectedIcon: Icon(Icons.collections_bookmark),
+                  label: 'Bibliothek',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.layers_outlined),
+                  selectedIcon: Icon(Icons.layers),
+                  label: 'Decks',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.sell_outlined),
+                  selectedIcon: Icon(Icons.sell),
+                  label: 'Handel',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.storefront_outlined),
+                  selectedIcon: Icon(Icons.storefront),
+                  label: 'Cardmarket',
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     ),
     );
