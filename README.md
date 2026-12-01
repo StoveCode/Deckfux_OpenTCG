@@ -8,7 +8,9 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 
 - **Scan:** Karte in den Rahmen halten. Ist sie sicher erkannt, liegt sie
   sofort in der Bibliothek (Rahmen und Meldung in der Folienkante), sonst steht die Auswahl mit
-  Set und Seltenheit da. Deutsche und englische Karten.
+  Set und Seltenheit da. Deutsche und englische Karten. Der Zoom stellt sich
+  selbst so ein, dass die Karte den Rahmen füllt, und die Kamera stellt von
+  selbst auf die Karte scharf.
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
@@ -88,6 +90,30 @@ Immer eine Auswahl bleiben:
   geschätzt.
 - Karten in anderen Sprachen als Deutsch und Englisch, wenn der Titel nicht
   gegenzuprüfen ist.
+
+## Wie der Scan die kleine Schrift liest
+
+Sammlernummer, Druckcode und Kartencode sind auf der Karte unter einem
+Millimeter hoch. Die Texterkennung (ML Kit) braucht dafür mindestens 16
+Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
+
+- Die Kamera läuft auf dem iPhone mit doppelter Auflösung (4K, 20 Bilder
+  pro Sekunde; Schalter „Kleine Schrift genauer lesen“ in den
+  Einstellungen). Der erste Lesedurchgang bekommt das Bild halbiert und
+  bleibt so schnell wie vorher (`TextRecognitionService.halveBgra`).
+- Ein zweiter Durchgang liest den unteren Teil der Karte als Ausschnitt in
+  voller Auflösung (`lib/scan/fine_print.dart`). Was er liest, geht dem
+  ersten Durchgang vor.
+- Bei einer neuen Karte stellt die App auf ihre Mitte scharf, und einmal
+  auf den unteren Rand, wenn die kleine Schrift nach 1,5 s noch fehlt.
+- Der automatische Zoom (`lib/scan/auto_zoom.dart`) misst die Größe der
+  Karte am Abstand von Titelzeile (7 % der Kartenhöhe) und Fußzeile (95 %)
+  und stellt nach, bis die Karte den Rahmen füllt. Auf dem iPhone bleibt er
+  zwischen 2,2- und 3,5-fach: Darunter wäre die Karte für die Hauptkamera
+  zu nah zum Scharfstellen, darüber rechnet die Kamera nur noch hoch.
+
+Der Fototest misst beides: `kennung_gelesen` und je Foto `fuellung` (Soll
+1,0, weil die Lage der Karte im Foto bekannt ist).
 
 ## Datenquellen
 
