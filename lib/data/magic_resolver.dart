@@ -5,6 +5,7 @@ import '../scan/frame_reading.dart';
 import '../scan/scan_aggregator.dart';
 import 'api_client.dart';
 import 'app_db.dart';
+import 'card_data.dart' show MagicGermanBatch;
 import 'cardmarket_data.dart';
 import 'local_names.dart';
 import 'models.dart';
@@ -65,7 +66,39 @@ class MagicResolver {
   /// Sprachen, die die Bibliothek kennt, nach dem Kürzel auf der Karte.
   static const Map<String, String> _languages = {
     'EN': 'EN', 'DE': 'DE', 'FR': 'FR', 'IT': 'IT', 'ES': 'ES', 'SP': 'ES', 'PT': 'PT', 'JA': 'JP', 'JP': 'JP',
+    'KO': 'KR', 'KR': 'KR',
   };
+
+  static const String _twinsUnknownText =
+      'Ob es diese Karte mit gleicher Nummer auch als Prerelease- oder Promo-Pack-Fassung gibt, ließ sich ohne '
+      'Netz nicht prüfen. Bitte bestätigen.';
+
+  /// Können die Daten auf dem Gerät wissen, ob es zu diesem Druck Fassungen
+  /// mit gleicher Nummer gibt? Prerelease-Karten gibt es eine Woche vor dem
+  /// Set, und ein neues Set kommt erst mit der nächsten Aktualisierung aufs
+  /// Gerät. Verlass ist auf die Daten erst, wenn der Druck beim letzten Abruf
+  /// schon zwei Monate alt war.
+  bool _localKnowsTwins(Map<String, dynamic> print) {
+    final checked = DateTime.tryParse(_db.meta('cards_magic_checked') ?? _db.meta('cards_magic_at') ?? '');
+    final released = DateTime.tryParse(print['released_at'] as String? ?? '');
+    return checked != null && released != null && checked.difference(released).inDays >= 60;
+  }
+
+  /// Andere Fassungen mit derselben gedruckten Nummer wie [print]: aus den
+  /// Daten auf dem Gerät, wenn die es wissen können, sonst von Scryfall.
+  /// Null heißt: Es ließ sich nicht feststellen (kein Netz).
+  Future<List<Map<String, dynamic>>?> _sameNumberVersions(Map<String, dynamic> print, {required bool local}) async {
+    if (local && _localKnowsTwins(print)) return _twins(_localPrints(print['oracle_id']), print);
+    try {
+      return _twins(
+        await _searchAll('oracleid:${print['oracle_id']} lang:en game:paper ${_twinQuery(print['set'])}', maxPages: 1),
+        print,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
 
   Uri _search(String q, {String unique = 'prints'}) => Uri.parse('$_base/cards/search').replace(
         queryParameters: {'q': q, 'unique': unique, 'order': 'released', 'dir': 'asc'},
@@ -183,11 +216,15 @@ class MagicResolver {
     return first is String ? first : null;
   }
 
+  /// Gedruckter Name eines deutschen Drucks. Drucke in anderen Sprachen
+  /// haben hier keinen: Die Spalte `printed` gilt überall als deutscher Name.
+  static String? _germanPrinted(Map<String, dynamic> card) => card['lang'] == 'de' ? _printedName(card) : null;
+
   void _remember(String scanned, Map<String, dynamic> card) {
     final oracle = card['oracle_id'];
     if (oracle == null) return;
     _db.db.execute('INSERT OR REPLACE INTO mtg_names (name_norm, oracle_id, name, printed) VALUES (?,?,?,?)',
-        [normName(scanned), oracle, card['name'], _printedName(card)]);
+        [normName(scanned), oracle, card['name'], _germanPrinted(card)]);
   }
 
   /// Alle gedruckten englischen Drucke einer Karte aus den lokalen Daten.
@@ -347,18 +384,24 @@ class MagicResolver {
         );
         if (rows.isNotEmpty) card = _row(rows.first);
       }
+      final fromLocal = card != null;
       card ??= await _api.getJson(
         Uri.parse('$_base/cards/${s.setCode!.toLowerCase()}/${Uri.encodeComponent(collector.number)}'),
       ) as Map<String, dynamic>?;
       if (card != null) {
         steps.add('Über Set ${s.setCode} und Nummer ${collector.number} gefunden');
         final english = ocrName != null && _names(card).any((n) => nameSimilarity(ocrName, n) >= 0.8);
+        final names = LocalNames(_db);
+        // Das Sprachkürzel auf der Karte entscheidet. Ein deutscher Name
+        // zählt nur, wenn die Karte nicht ausdrücklich eine andere Sprache trägt.
+        final read = (s.langCode ?? '').toUpperCase();
+        final mayBeGerman = read.isEmpty || read == 'DE';
         // Deutscher Titel: Kennen die Daten den deutschen Namen der Karte,
         // bestätigt er sie genauso wie der englische.
-        final names = LocalNames(_db);
-        final read = (s.langCode ?? '').toUpperCase();
-        var germanNames = english ? const <String>[] : names.allGerman(Game.magic, card['name'] as String);
-        if (!english && germanNames.isEmpty && ocrName != null && (read.isEmpty || read == 'DE')) {
+        var germanNames = english || !mayBeGerman
+            ? const <String>[]
+            : names.allGerman(Game.magic, card['name'] as String);
+        if (!english && mayBeGerman && germanNames.isEmpty && ocrName != null) {
           // Die Daten auf dem Gerät kennen keinen deutschen Namen (Sprachdaten
           // nicht geladen oder Karte zu neu): Scryfall nennt ihn zu genau
           // diesem Druck. Er wird gemerkt, beim nächsten Mal geht es ohne Netz.
@@ -366,9 +409,11 @@ class MagicResolver {
             final de = await _api.getJson(
               Uri.parse('$_base/cards/${s.setCode!.toLowerCase()}/${Uri.encodeComponent(collector.number)}/de'),
             ) as Map<String, dynamic>?;
-            final printedDe = de == null ? null : _printedName(de);
+            final printedDe = de == null ? null : _germanPrinted(de);
             if (de != null && printedDe != null && de['oracle_id'] == card['oracle_id']) {
               _remember(printedDe, de);
+              // Auch das Bild des deutschen Drucks merken.
+              (MagicGermanBatch()..add(de)).writeTo(_db.db);
               germanNames = [printedDe];
               steps.add('Deutscher Name von Scryfall: $printedDe');
             }
@@ -385,7 +430,6 @@ class MagicResolver {
             }
           }
         }
-        // Sprache: das Kürzel auf der Karte, sonst aus dem Titel geschlossen.
         // Der Name kommt aus den Daten, nie aus dem gelesenen Text. Einen
         // deutschen Namen bekommt nur eine deutsche Karte.
         final language = germanRead != null ? 'DE' : _languages[read] ?? (read.isEmpty && !english ? 'DE' : 'EN');
@@ -393,26 +437,22 @@ class MagicResolver {
             ? germanRead ?? germanNames.firstOrNull ?? names.german(Game.magic, card['name'] as String)
             : null;
         final cand = _candidate(card, printed: printed, language: language);
-        if (english || germanRead != null) {
-          if (germanRead != null) steps.add('Deutscher Name aus den Daten passt: $germanRead');
-          // Fassungen mit derselben Nummer kann die Kamera nicht unterscheiden.
-          // The List und die Mystery Booster gibt es nur englisch.
-          final twins = _twins(
-            _local
-                ? _localPrints(card['oracle_id'])
-                : await _searchAll(
-                    'oracleid:${card['oracle_id']} lang:en game:paper ${_twinQuery(card['set'])}',
-                    maxPages: 1,
-                  ),
-            card,
-          ).where((t) => english || _isPromoTwin(t, card!)).toList();
-          if (twins.isNotEmpty) {
-            return done(
-              Confidence.auswahl,
-              [cand, for (final t in twins) _candidate(t, printed: printed, language: language)],
-              _twinText,
-            );
-          }
+        if (germanRead != null) steps.add('Deutscher Name aus den Daten passt: $germanRead');
+
+        // Fassungen mit derselben Nummer kann die Kamera nicht unterscheiden:
+        // Prerelease und Promo-Pack in jeder Sprache, The List und die
+        // Mystery Booster nur englisch. Sie stehen immer mit zur Wahl, gleich
+        // ob der Titel bestätigt ist.
+        final same = await _sameNumberVersions(card, local: fromLocal);
+        final twins = same?.where((t) => language == 'EN' || _isPromoTwin(t, card!)).toList();
+        final versions = [cand, for (final t in twins ?? const []) _candidate(t, printed: printed, language: language)];
+        if (twins == null) steps.add('Fassungen mit gleicher Nummer: nicht prüfbar');
+        // Ein gelesenes Sprachkürzel, das die Bibliothek nicht kennt (RU, ZHS …).
+        final strangeLanguage = read.isNotEmpty && _languages[read] == null;
+
+        if ((english || germanRead != null) && !strangeLanguage) {
+          if (twins == null) return done(Confidence.auswahl, versions, _twinsUnknownText);
+          if (twins.isNotEmpty) return done(Confidence.auswahl, versions, _twinText);
           return done(
             Confidence.sicher,
             [cand],
@@ -426,15 +466,26 @@ class MagicResolver {
         // wurde aber etwas anderes: Das ist ein Widerspruch wie beim
         // englischen Titel.
         final contradicted = lang == 'DE' && germanNames.isNotEmpty;
-        if (lang != 'EN' && ocrName != null && !contradicted) {
-          final result = done(Confidence.auswahl, [cand], 'Über Set und Nummer gefunden. Bitte den Namen kurz prüfen.');
+        if (english || (lang != 'EN' && ocrName != null && !contradicted)) {
+          final result = done(
+            Confidence.auswahl,
+            versions,
+            twins == null
+                ? _twinsUnknownText
+                : twins.isNotEmpty
+                    ? _twinText
+                    : strangeLanguage
+                        ? 'Über Set und Nummer gefunden. Die Sprache $read kennt die Bibliothek nicht, bitte prüfen.'
+                        : 'Über Set und Nummer gefunden. Bitte den Namen kurz prüfen.',
+          );
           // Deutsche Karte ohne deutsche Namen in den Daten: Set und Nummer
           // legen die Version fest, nur der Titel ist offen. Dann zählt ein
           // passendes Motiv im Bild als zweiter Beleg. Bei anderen Sprachen
-          // bleibt es bei der Rückfrage.
-          return lang == 'DE' ? result.awaitingSecondProof() : result;
+          // und wenn weitere Fassungen in Frage kommen, bleibt es bei der
+          // Rückfrage.
+          return lang == 'DE' && twins != null && twins.isEmpty ? result.awaitingSecondProof() : result;
         }
-        return done(Confidence.unsicher, [cand], 'Über Set und Nummer gefunden, der Titel passt nicht dazu.');
+        return done(Confidence.unsicher, versions, 'Über Set und Nummer gefunden, der Titel passt nicht dazu.');
       }
       steps.add('Set ${s.setCode} mit Nummer ${collector.number} gibt es bei Scryfall nicht');
     }
@@ -480,7 +531,7 @@ class MagicResolver {
       );
     }
     final (card, exact) = found;
-    return _prints(card, exact, collector, s.copyrightYear, ocrName, steps, done);
+    return _prints(card, exact, collector, s.copyrightYear, ocrName, steps, done, readLang: s.langCode);
   }
 
   Future<ScanResult> _prints(
@@ -492,14 +543,27 @@ class MagicResolver {
     List<String> steps,
     ScanResult Function(Confidence, List<CardCandidate>, String) done, {
     int limit = maxCandidates,
+    String? readLang,
   }) async {
     final oracle = card['oracle_id'] ?? (card['card_faces'] as List?)?.first['oracle_id'];
     final english = card['name'] as String;
-    // Der angezeigte Name kommt aus den Daten, nie aus dem gelesenen Text.
-    final printed = _printedName(card);
     // Auf der Karte steht bei doppelseitigen Karten nur eine Seite des Namens.
     final readsEnglish = ocrName == null || _names(card).any((n) => nameSimilarity(ocrName, n) >= 0.8);
-    final language = printed != null || !readsEnglish ? 'DE' : 'EN';
+    // Sprache der Karte: das gelesene Kürzel, sonst die Sprache des Drucks,
+    // über dessen Namen die Karte gefunden wurde (auch Französisch oder
+    // Italienisch), sonst Deutsch bei einem Titel, der nicht der englische ist.
+    final read = (readLang ?? '').toUpperCase();
+    final language = _languages[read] ??
+        _languages[(card['lang'] as String? ?? '').toUpperCase()] ??
+        (readsEnglish ? 'EN' : 'DE');
+    // Der angezeigte Name kommt aus den Daten, nie aus dem gelesenen Text.
+    // Einen deutschen Namen bekommt nur eine deutsche Karte.
+    final printed = language == 'DE' ? _germanPrinted(card) ?? LocalNames(_db).german(Game.magic, english) : null;
+    // Ohne Rückfrage geht es nur, wenn die Sprache feststeht: Deutsch und
+    // Englisch erkennt die App am Titel, jede andere Sprache nur am gelesenen
+    // Kürzel, und das muss eines sein, das die Bibliothek kennt.
+    final languageCertain =
+        _languages[read] != null || (read.isEmpty && (language == 'DE' || language == 'EN'));
     final base = 'oracleid:$oracle lang:en game:paper';
 
     var numberMatched = false;
@@ -535,9 +599,23 @@ class MagicResolver {
       if (year != null) {
         prints = await _searchAll('$base year=$year');
         if (prints.isNotEmpty) {
-          narrowedByYear = true;
-          // Nachdrucke mit derselben Zeile sind später erschienen.
-          pool = [...prints, ...await _searchAll('$base (e:plst or e:mb1 or e:mb2 or e:fmb1)', maxPages: 1)];
+          // Hat das Jahr überhaupt etwas aussortiert? Eine Karte mit nur
+          // einem Druck bleibt eine Karte mit nur einem Druck.
+          final firstPage = await _searchAll(base, maxPages: 1);
+          final inYear = {for (final p in prints) p['id']};
+          narrowedByYear = firstPage.any((p) => !inYear.contains(p['id']));
+          pool = [...prints, ...firstPage.where((p) => !inYear.contains(p['id']))];
+          if (firstPage.length >= 175) {
+            // Mehr Drucke als eine Seite: Fassungen mit derselben Zeile
+            // gezielt holen. Nachdrucke und manche Promos erschienen später.
+            final promoSets = {for (final p in prints) 'e:p${p['set']}'}.take(8);
+            final known = {for (final p in pool) p['id']};
+            pool.addAll((await _searchAll(
+              '$base (${['e:plst', 'e:mb1', 'e:mb2', 'e:fmb1', ...promoSets].join(' or ')})',
+              maxPages: 1,
+            ))
+                .where((p) => !known.contains(p['id'])));
+          }
         }
       }
       if (prints.isEmpty) {
@@ -592,13 +670,34 @@ class MagicResolver {
       }
     }
 
-    if (cands.length == 1 && exactName && identified) {
+    // Wie [addTwins], für genau einen übrig gebliebenen Druck und geprüft:
+    // Können die Daten auf dem Gerät es nicht wissen (neues Set), fragt die
+    // App bei Scryfall nach. Gibt false zurück, wenn es sich nicht
+    // feststellen ließ.
+    Future<bool> addTwinsChecked() async {
       addTwins();
+      if (local.isEmpty || _localKnowsTwins(prints.first)) return true;
+      final more = await _sameNumberVersions(prints.first, local: false);
+      if (more == null) return false;
+      pool = [...pool, ...more];
+      addTwins();
+      return true;
+    }
+
+    if (cands.length == 1 && exactName && identified) {
+      if (!await addTwinsChecked()) return done(Confidence.auswahl, cands, _twinsUnknownText);
       if (cands.length > 1) return done(Confidence.auswahl, cands, _twinText);
+      if (!languageCertain) {
+        return done(
+          Confidence.auswahl,
+          cands,
+          'Name und Nummer passen zu genau einem Druck. Die Sprache der Karte steht nicht fest, bitte prüfen.',
+        );
+      }
       return done(Confidence.sicher, cands, 'Name, Nummer und Gesamtzahl passen zu genau einem Druck.');
     }
     if (cands.length == 1 && exactName && collector == null && prints.length == 1) {
-      addTwins();
+      if (!await addTwinsChecked()) return done(Confidence.auswahl, cands, _twinsUnknownText);
       if (cands.length > 1) return done(Confidence.auswahl, cands, _twinText);
       if (narrowedByYear) {
         // Die Karte hat mehrere Drucke, nur das gelesene Jahr spricht für
@@ -613,7 +712,7 @@ class MagicResolver {
       // Der einzige Druck der Karte, und ein gelesenes Jahr widerspricht ihm
       // nicht: Dann zählt ein passendes Motiv im Bild als zweiter Beleg.
       final yearFits = year == null || (prints.first['released_at'] as String? ?? '').startsWith('$year');
-      return yearFits ? result.awaitingSecondProof() : result;
+      return yearFits && languageCertain ? result.awaitingSecondProof() : result;
     }
     if (!exactName) {
       return done(Confidence.unsicher, cands, 'Der Titel wurde nur ähnlich gefunden. Bitte prüfen.');
@@ -697,6 +796,11 @@ class MagicResolver {
       if (eur != null || foil != null) price = PriceInfo(trend: eur, trendFoil: foil, source: 'Scryfall');
     }
     final images = (p['image_uris'] ?? ((p['card_faces'] as List?)?.first as Map?)?['image_uris']) as Map?;
+    // Eine deutsche Karte zeigt das Bild des deutschen Drucks, wenn Scryfall
+    // eines hat. Sonst das englische: gleiches Motiv, englischer Text.
+    final germanImage = language == 'DE'
+        ? LocalNames(_db).germanMagicImage(p['set'] as String?, p['collector_number'] as String?)
+        : null;
     return CardCandidate(
       game: Game.magic,
       name: p['name'] as String,
@@ -710,7 +814,7 @@ class MagicResolver {
       variant: _variant(p),
       cardmarketId: id,
       price: price,
-      imageUrl: images?['small'] as String? ?? _imageUrl(p['id'] as String?),
+      imageUrl: germanImage ?? images?['small'] as String? ?? _imageUrl(p['id'] as String?),
       releasedAt: p['released_at'] as String?,
     );
   }

@@ -35,33 +35,40 @@ void main() {
       );
       watch = Stopwatch()..start();
       await cards.downloadGerman(Game.yugioh);
-      say(
-        'Yu-Gi-Oh Deutsch: ${cards.germanCount(Game.yugioh)} Karten mit deutschem Namen in '
-        '${watch.elapsed.inSeconds} s, noch offen ${cards.germanYgoOpen}',
-      );
-      expect(cards.germanCount(Game.yugioh), greaterThan(12500));
-      expect(cards.germanYgoOpen, 0);
-      // Die meisten Namen von Yugipedia bringt die App mit: Der Download darf
-      // nicht mehr minutenlang nachfragen. Namen mit HTML-Zeichenfolgen
-      // (früher bei den Maliss-Karten) darf es nicht geben.
       final db = lookup.db.db;
+      final bySource = {
+        for (final r in db.select('SELECT source, COUNT(DISTINCT id) AS n FROM ygo_names GROUP BY source'))
+          r['source']: r['n'],
+      };
+      final allCards = db.select('SELECT COUNT(*) AS n FROM ygo_cards').first['n'] as int;
+      say(
+        'Yu-Gi-Oh Deutsch: ${cards.germanCount(Game.yugioh)} von $allCards Karten mit deutschem Namen in '
+        '${watch.elapsed.inSeconds} s, je Quelle $bySource',
+      );
+      // Zwei laufend gepflegte Quellen: die mycard-Datei und YGOPRODeck.
+      expect(cards.germanCount(Game.yugioh), greaterThan(13000));
+      expect(bySource['mycard'], greaterThan(12000));
+      expect(bySource.keys.toSet().difference({'mycard', 'ygoprodeck'}), isEmpty);
+      expect(watch.elapsed.inSeconds, lessThan(120));
       final entities = db.select("SELECT COUNT(*) AS n FROM ygo_names WHERE name LIKE '%&%;%'").first['n'];
-      final maliss = db.select("SELECT name FROM ygo_names WHERE name LIKE '%LICE%' ORDER BY name LIMIT 3");
-      say('  Namen mit HTML-Zeichenfolgen: $entities, Beispiele Maliss: ${[for (final r in maliss) r['name']]}');
+      say('  Namen mit HTML-Zeichenfolgen: $entities');
       expect(entities, 0);
-      // Bei diesen Karten führt YGOPRODeck eine andere Nummer als Yugipedia,
-      // der Name kommt nur über die Liste. Der Drache darf nicht den Namen
-      // aus einem alten Videospiel tragen ("Weißer Drache").
+      // Dunkler Magier steht in den Quellen unter der Nummer eines anderen
+      // Motivs. Der Drache darf nicht den Namen aus einem alten Videospiel
+      // tragen ("Weißer Drache"). Der heutige Name steht vorn.
       final names = LocalNames(lookup.db);
       final probe = {
-        for (final n in const ['Dark Magician', 'Red-Eyes Black Dragon', 'Blue-Eyes White Dragon'])
+        for (final n in const ['Dark Magician', 'Red-Eyes Black Dragon', 'Blue-Eyes White Dragon', 'Grappler'])
           n: names.allGerman(Game.yugioh, n),
       };
       say('  $probe');
-      expect(probe['Dark Magician'], ['Dunkler Magier']);
-      expect(probe['Red-Eyes Black Dragon'], ['Rotäugiger schwarzer Drache']);
-      expect(probe['Blue-Eyes White Dragon'], ['Blauäugiger w. Drache']);
-      expect(watch.elapsed.inSeconds, lessThan(120), reason: 'Die mitgelieferte Liste erspart die Abfragen');
+      expect(probe['Dark Magician']!.first, 'Dunkler Magier');
+      expect(probe['Red-Eyes Black Dragon']!.first, 'Rotäugiger schwarzer Drache');
+      expect(probe['Blue-Eyes White Dragon']!.first, 'Blauäugiger w. Drache');
+      // Ein zweiter Lauf lädt die mycard-Datei nicht noch einmal: Sie hat sich nicht geändert.
+      watch = Stopwatch()..start();
+      await cards.refreshGerman();
+      say('  Aktualisieren ohne Änderung: ${watch.elapsed.inSeconds} s, ${cards.germanCount(Game.yugioh)} Karten');
       for (final (read, expected) in const [
         ('LUSTIGES FINSTERES KANINCHEN', 'Funny Dark Rabbit'),
         ('PERFEKTRON-HYDRALAUFWERK-DRACHE', 'Perfectron Hydradrive Dragon'),
@@ -88,6 +95,19 @@ void main() {
       );
       expect(cards.loaded(Game.magic), isTrue);
       expect(cards.germanCount(Game.magic), greaterThan(20000));
+      // Bilder der deutschen Drucke: Eine deutsche Karte zeigt ihr eigenes Bild.
+      final mauer = (await lookup.searchByName(Game.magic, 'Mauer der Omen')).candidates;
+      final withGerman = [for (final c in mauer) if (LocalNames(lookup.db).germanMagicImage(c.setCode, c.collectorNumber) != null) c];
+      say('  deutsche Bilder: ${cards.magicGermanImages} Drucke; Mauer der Omen: ${withGerman.length} von ${mauer.length} '
+          'Versionen mit deutschem Bild, z. B. ${withGerman.firstOrNull?.setCode} ${withGerman.firstOrNull?.imageUrl}');
+      expect(cards.magicGermanImages, greaterThan(15000));
+      expect(cards.magicGermanImagesMissing, isFalse);
+      expect(withGerman, isNotEmpty);
+      expect(withGerman.first.imageUrl, LocalNames(lookup.db).germanMagicImage(withGerman.first.setCode, withGerman.first.collectorNumber));
+      // Aktualisieren: Nach dem frischen Download ist kein Set neu zu laden.
+      watch = Stopwatch()..start();
+      await cards.refreshNow(Game.magic);
+      say('  Aktualisieren nach frischem Download: ${watch.elapsed.inSeconds} s, ${cards.count(Game.magic)} Drucke');
       for (final (read, expected) in const [
         ('Mauer der Omen', 'Wall of Omens'),
         ('Goldnacht-Erlöserin', 'Goldnight Redeemer'),

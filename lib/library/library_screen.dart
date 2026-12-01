@@ -48,7 +48,10 @@ class QuantityStepper extends StatelessWidget {
 }
 
 /// Lässt den Nutzer die Version eines Eintrags wechseln.
-Future<void> chooseVersion(BuildContext context, ScanSession session, SessionEntry entry) async {
+/// Lässt die Version eines Eintrags wählen. Gibt den Eintrag zurück, in dem
+/// die Karte danach liegt (bei gleicher Version in einem anderen Eintrag ist
+/// das jener), oder null, wenn nichts gewählt wurde.
+Future<SessionEntry?> chooseVersion(BuildContext context, ScanSession session, SessionEntry entry) async {
   final picked = await showModalBottomSheet<CardCandidate>(
     context: context,
     isScrollControlled: true,
@@ -66,7 +69,7 @@ Future<void> chooseVersion(BuildContext context, ScanSession session, SessionEnt
       onManualSearch: null,
     ),
   );
-  if (picked != null) session.chooseVersion(entry, picked);
+  return picked == null ? null : session.chooseVersion(entry, picked);
 }
 
 /// Die Kartenbibliothek: alle übernommenen Karten mit Stückzahl, Angaben zum

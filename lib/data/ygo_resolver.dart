@@ -5,6 +5,7 @@ import '../scan/frame_reading.dart';
 import '../scan/scan_aggregator.dart';
 import 'api_client.dart';
 import 'app_db.dart';
+import 'card_data.dart' show ygoNameOrder;
 import 'cardmarket_data.dart';
 import 'models.dart';
 
@@ -155,44 +156,22 @@ class YgoResolver {
     return result;
   }
 
-  final Set<int> _noGermanName = {};
-
-  /// Deutscher Name einer Karte aus den Daten. Fehlt er dort (neue Karten),
-  /// wird er einmal bei Yugipedia über den Kartencode erfragt und gemerkt.
-  Future<String?> _germanName(int id) async {
-    final rows = _db.db.select('SELECT name FROM ygo_names WHERE id = ? LIMIT 1', [id]);
-    if (rows.isNotEmpty) return rows.first['name'] as String?;
-    if (_noGermanName.contains(id)) return null;
-    try {
-      final res = await _api.getJson(
-        Uri.parse('https://yugipedia.com/api.php').replace(queryParameters: {
-          'action': 'ask',
-          'format': 'json',
-          // Medium TCG: sonst kommen auch Seiten alter Videospiele mit
-          // abweichenden deutschen Namen.
-          'query': '[[Password::${id.toString().padLeft(8, '0')}]][[Medium::TCG]]|?German name|limit=3',
-        }),
-        nullOn400: true,
-      );
-      final results = res is Map ? (res['query'] is Map ? (res['query'] as Map)['results'] : null) : null;
-      if (results is Map) {
-        for (final entry in results.values) {
-          final names = entry is Map ? ((entry['printouts'] as Map?)?['German name'] as List?) : null;
-          final name = names == null || names.isEmpty ? null : decodeHtmlEntities(names.first.toString()).trim();
-          if (name == null || name.isEmpty) continue;
-          _db.db.execute(
-            "INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'yugipedia')",
-            [normYgoName(name), id, name],
-          );
-          return name;
-        }
+  /// Deutscher Name einer Karte aus den Daten auf dem Gerät. Hat die Karte
+  /// mehrere deutsche Namen (ältere Auflagen heißen teils anders), gilt der,
+  /// der auf der Karte steht: der dem gelesenen Titel [read] gleicht. Sonst
+  /// der heutige Name.
+  String? _germanName(int id, {String? read}) {
+    final names = [
+      for (final r in _db.db.select('SELECT name FROM ygo_names WHERE id = ? ORDER BY $ygoNameOrder', [id]))
+        r['name'] as String,
+    ];
+    if (names.isEmpty) return null;
+    if (read != null) {
+      for (final n in names) {
+        if (nameSimilarity(read, n) >= 0.85) return n;
       }
-    } catch (_) {
-      // Ohne Netz bleibt es beim englischen Namen.
-      return null;
     }
-    _noGermanName.add(id);
-    return null;
+    return names.first;
   }
 
   List<(String, int)>? _nameIndex;
@@ -248,45 +227,6 @@ class YgoResolver {
     return card == null ? null : (card, false);
   }
 
-  /// Deutscher Name bei Yugipedia. YGOPRODeck führt für neue Karten oft noch
-  /// keinen deutschen Namen. Yugipedia findet Namen nur in genauer
-  /// Schreibweise, deshalb werden übliche Schreibweisen probiert. Ein Treffer
-  /// wird gemerkt und kommt beim nächsten Mal aus den lokalen Daten.
-  Future<Map<String, dynamic>?> _yugipedia(String name, List<String> steps) async {
-    for (final variant in germanTitleVariants(name).take(3)) {
-      if (variant.contains('[') || variant.contains(']') || variant.contains('|')) continue;
-      final dynamic res;
-      try {
-        res = await _api.getJson(
-          Uri.parse('https://yugipedia.com/api.php').replace(queryParameters: {
-            'action': 'ask',
-            'format': 'json',
-            'query': '[[German name::$variant]][[Medium::TCG]]|?Password|limit=5',
-          }),
-          nullOn400: true,
-        );
-      } catch (_) {
-        return null;
-      }
-      final results = res is Map ? (res['query'] is Map ? (res['query'] as Map)['results'] : null) : null;
-      if (results is! Map) continue;
-      for (final entry in results.values) {
-        final passwords = entry is Map ? ((entry['printouts'] as Map?)?['Password'] as List?) : null;
-        final id = passwords == null || passwords.isEmpty ? null : int.tryParse(passwords.first.toString());
-        if (id == null) continue;
-        final card = (_local ? _localById(id) : null) ?? await _card({'id': '$id'});
-        if (card == null) continue;
-        steps.add('Deutscher Name bei Yugipedia gefunden: ${card['name']}');
-        _db.db.execute(
-          "INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'yugipedia')",
-          [normYgoName(variant), card['id'], variant],
-        );
-        return card;
-      }
-    }
-    return null;
-  }
-
   /// Karte über den Titel, deutsch oder englisch. Rückgabe: (Karte, exakt).
   Future<(Map<String, dynamic>, bool)?> _byName(String name, List<String> steps) async {
     if (_local) {
@@ -296,10 +236,6 @@ class YgoResolver {
         return local;
       }
     }
-    // Erst die genaue Abfrage bei Yugipedia, dann die unscharfe Suche: Viele
-    // neue Karten fehlen lokal und haben eine fast gleichnamige Schwesterkarte.
-    final wiki = await _yugipedia(name, steps);
-    if (wiki != null) return (wiki, true);
     if (_local) {
       final similar = _localByName(name, fuzzy: true);
       if (similar != null) {
@@ -378,10 +314,9 @@ class YgoResolver {
         : ocrName != null && nameSimilarity(ocrName, name) < 0.8
             ? 'DE'
             : 'EN';
-    final printed = language == 'DE' ? await _germanName(card['id'] as int) : null;
+    final printed = language == 'DE' ? _germanName(card['id'] as int, read: ocrName) : null;
     // Auch die englische Karte kennt ihren deutschen Namen aus den Daten.
-    final germanName = printed ??
-        _db.db.select('SELECT name FROM ygo_names WHERE id = ? LIMIT 1', [card['id']]).firstOrNull?['name'] as String?;
+    final germanName = printed ?? _germanName(card['id'] as int);
     final sets = ((card['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>();
     final image = ((card['card_images'] as List?)?.firstOrNull as Map?)?['image_url_small'] as String?;
     final metas = _db.db
@@ -541,7 +476,8 @@ class YgoResolver {
 
   /// Sprache der Karte nach dem Sprachteil des Druckcodes. Alte Karten
   /// tragen einen Buchstaben (G, F, I, S, P, E), neue zwei (DE, FR, IT, SP,
-  /// PT, EN). Ohne Sprachteil und bei unbekannten Kürzeln gilt Englisch.
+  /// PT, JP, KR, EN). Ohne Sprachteil und bei AE (asiatisches Englisch) gilt
+  /// Englisch.
   static String languageOfCode(String lang) {
     final l = lang.toUpperCase();
     if (l.startsWith('D') || l == 'G') return 'DE';
@@ -551,6 +487,7 @@ class YgoResolver {
       'SP' || 'S' || 'ES' => 'ES',
       'PT' || 'P' => 'PT',
       'JP' || 'JA' => 'JP',
+      'KR' => 'KR',
       _ => 'EN',
     };
   }

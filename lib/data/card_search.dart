@@ -112,7 +112,7 @@ class CardSearch {
             )
           : _db.db.select(
               'SELECT c.name_norm AS k, n.name AS german FROM ygo_cards c JOIN ygo_names n ON n.id = c.id '
-              'WHERE c.name_norm IN ($marks)',
+              "WHERE c.name_norm IN ($marks) ORDER BY CASE n.source WHEN 'mycard' THEN 0 ELSE 1 END",
               part,
             );
       for (final r in rows) {

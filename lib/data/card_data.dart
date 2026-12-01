@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
@@ -37,6 +36,14 @@ class CardData extends ChangeNotifier {
   bool loaded(Game g) => _db.meta('cards_${g.name}_at') != null;
   String? loadedAt(Game g) => _db.meta('cards_${g.name}_at');
   int count(Game g) => int.tryParse(_db.meta('cards_${g.name}_n') ?? '') ?? 0;
+
+  /// Deutsche Magic-Namen aus einer Fassung vor 0.8.0: Die Bilder der
+  /// deutschen Drucke fehlen, bis die deutschen Daten einmal neu geladen sind.
+  bool get magicGermanImagesMissing =>
+      germanLoaded(Game.magic) && _db.meta('names_de_magic_images') == null;
+
+  /// Zahl der deutschen Magic-Drucke, zu denen ein deutsches Bild bekannt ist.
+  int get magicGermanImages => _db.db.select('SELECT COUNT(*) AS n FROM mtg_prints_de').first['n'] as int;
 
   /// Magic-Daten aus einer Fassung vor 0.7.0: Die Seltenheit der Drucke fehlt,
   /// bis die Daten einmal neu geladen sind.
@@ -76,13 +83,17 @@ class CardData extends ChangeNotifier {
         } else {
           _db.db.execute('DELETE FROM ygo_cards; DELETE FROM ygo_ids; DELETE FROM ygo_prints; DELETE FROM ygo_names;');
           _db.db.execute('DELETE FROM ygo_name_checks');
-          _db.db.execute("DELETE FROM meta WHERE key IN ('cards_yugioh_de_n', 'names_de_yugioh_at', 'ygo_de_liste')");
+          _db.db.execute("DELETE FROM meta WHERE key IN ($_ygoGermanMeta)");
         }
         _db.setMeta('cards_${g.name}_at', null);
         _db.db.execute('DELETE FROM meta WHERE key = ?', ['cards_${g.name}_at']);
       });
 
   // --- Deutsche Namen als eigenes Paket -----------------------------------
+
+  /// Merker rund um die deutschen Yu-Gi-Oh-Namen, die mit ihnen verschwinden.
+  static const String _ygoGermanMeta =
+      "'cards_yugioh_de_n', 'names_de_yugioh_at', 'ygo_de_mycard_etag', 'ygo_de_mycard_at', 'ygo_de_liste'";
 
   /// Sind die deutschen Namen eines Spiels geladen?
   bool germanLoaded(Game g) =>
@@ -94,12 +105,6 @@ class CardData extends ChangeNotifier {
       ? _db.db.select('SELECT COUNT(DISTINCT oracle_id) AS n FROM mtg_names WHERE printed IS NOT NULL').first['n'] as int
       : _db.db.select('SELECT COUNT(DISTINCT id) AS n FROM ygo_names').first['n'] as int;
 
-  /// Yu-Gi-Oh-Karten, zu denen noch kein deutscher Name gesucht wurde.
-  int get germanYgoOpen => _db.db
-      .select('SELECT COUNT(*) AS n FROM ygo_cards c WHERE NOT EXISTS (SELECT 1 FROM ygo_names n WHERE n.id = c.id) '
-          'AND NOT EXISTS (SELECT 1 FROM ygo_name_checks k WHERE k.id = c.id)')
-      .first['n'] as int;
-
   /// Lädt die deutschen Namen eines Spiels. Fehlt die Grundlage (die Karten
   /// selbst, mit englischen Namen), wird sie zuerst geladen: Ein deutscher
   /// Name allein führt zu keiner Karte.
@@ -108,20 +113,22 @@ class CardData extends ChangeNotifier {
         if (g == Game.magic) {
           await _downloadMagicGerman();
         } else {
-          await _downloadYgoGerman();
-          await _fillYgoGermanFromYugipedia();
+          await _downloadYgoGerman(force: true);
         }
       });
 
-  /// Sucht bei Yugipedia die deutschen Namen der Karten, die noch keinen haben.
-  Future<void> completeGerman() => _exclusive(_fillYgoGermanFromYugipedia);
+  /// Holt neue deutsche Yu-Gi-Oh-Namen aus beiden Quellen. Die mycard-Datei
+  /// wird nur geladen, wenn sie sich geändert hat.
+  Future<void> refreshGerman() => _exclusive(() => _downloadYgoGerman(force: false));
 
   Future<void> removeGerman(Game g) => _exclusive(() async {
         if (g == Game.magic) {
           _db.db.execute('DELETE FROM mtg_names WHERE printed IS NOT NULL');
+          _db.db.execute('DELETE FROM mtg_names_ambiguous; DELETE FROM mtg_prints_de;');
+          _db.db.execute("DELETE FROM meta WHERE key = 'names_de_magic_images'");
         } else {
           _db.db.execute('DELETE FROM ygo_names; DELETE FROM ygo_name_checks;');
-          _db.db.execute("DELETE FROM meta WHERE key IN ('cards_yugioh_de_n', 'ygo_de_liste')");
+          _db.db.execute("DELETE FROM meta WHERE key IN ($_ygoGermanMeta)");
         }
         _db.db.execute('DELETE FROM meta WHERE key = ?', ['names_de_${g.name}_at']);
       });
@@ -145,102 +152,17 @@ class CardData extends ChangeNotifier {
       if (await file.exists()) await file.delete();
     }
     _db.setMeta('names_de_magic_at', DateTime.now().toIso8601String());
+    // Ab 0.8.0 kennt die App auch die Bilder der deutschen Drucke.
+    _db.setMeta('names_de_magic_images', '1');
   }
 
   static Future<int> _importMagicGerman(String dbPath, String filePath) =>
       Isolate.run(() => importScryfallGermanFile(dbPath, filePath));
 
-  /// Fragt Yugipedia nach den deutschen Namen aller Karten, die noch keinen
-  /// haben: je Abfrage 10 Kartencodes (mehr lehnt Yugipedia ab), höchstens
-  /// eine Abfrage pro Sekunde. Jede gefragte Karte wird vermerkt, damit ein
-  /// Abbruch nichts wiederholt.
-  Future<void> _fillYgoGermanFromYugipedia() async {
-    // Erst die mitgelieferte Liste: Sie deckt fast alle Karten ab, die bei
-    // YGOPRODeck fehlen. Yugipedia wird nur noch nach dem Rest gefragt.
-    _say('Spiele deutsche Yu-Gi-Oh-Namen ein …');
-    await _seedYgoGerman(force: true);
-    final open = [
-      for (final r in _db.db.select(
-        'SELECT c.id, c.name FROM ygo_cards c WHERE NOT EXISTS (SELECT 1 FROM ygo_names n WHERE n.id = c.id) '
-        'AND NOT EXISTS (SELECT 1 FROM ygo_name_checks k WHERE k.id = c.id) ORDER BY c.id',
-      ))
-        (r['id'] as int, r['name'] as String),
-    ];
-    const batch = 10;
-    var found = 0;
-    for (var i = 0; i < open.length; i += batch) {
-      final part = open.sublist(i, i + batch > open.length ? open.length : i + batch);
-      _say('Suche deutsche Namen neuer Yu-Gi-Oh-Karten … ${i * 100 ~/ open.length} % ($found gefunden)');
-      final res = await _api.getJson(
-        Uri.parse('https://yugipedia.com/api.php').replace(queryParameters: {
-          'action': 'ask',
-          'format': 'json',
-          // Medium TCG: Zu einem Kartencode führt Yugipedia auch Seiten alter
-          // Videospiele mit abweichenden deutschen Namen ("Weißer Drache").
-          'query': '[[Password::${part.map((e) => e.$1.toString().padLeft(8, '0')).join('||')}]]'
-              '[[German name::+]][[Medium::TCG]]|?Password|?German name|limit=500',
-        }),
-      );
-      // Eine abgelehnte Abfrage kommt mit Status 200 und einem Feld "error".
-      // Dann darf keine Karte als gefragt gelten.
-      if (res is! Map || res['error'] != null) {
-        throw ApiException(0, 'Yugipedia hat die Abfrage abgelehnt');
-      }
-      final results = res['query'] is Map ? (res['query'] as Map)['results'] : null;
-      final english = {for (final e in part) e.$1: e.$2};
-      _db.db.execute('BEGIN');
-      try {
-        if (results is Map) {
-          for (final entry in results.values) {
-            final out = entry is Map ? entry['printouts'] as Map? : null;
-            final id = int.tryParse(((out?['Password'] as List?)?.firstOrNull ?? '').toString());
-            final name = decodeHtmlEntities(((out?['German name'] as List?)?.firstOrNull ?? '').toString()).trim();
-            if (id == null || name.isEmpty || !english.containsKey(id)) continue;
-            // Heißt die Karte auf Deutsch wie auf Englisch, kennt die Suche sie schon.
-            if (normYgoName(name) == normYgoName(english[id]!)) continue;
-            _db.db.execute(
-              "INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'yugipedia')",
-              [normYgoName(name), id, name],
-            );
-            found++;
-          }
-        }
-        for (final e in part) {
-          _db.db.execute('INSERT OR IGNORE INTO ygo_name_checks (id) VALUES (?)', [e.$1]);
-        }
-        _db.db.execute('COMMIT');
-      } catch (_) {
-        if (!_db.db.autocommit) _db.db.execute('ROLLBACK');
-        rethrow;
-      }
-    }
-    _db.setMeta('cards_yugioh_de_n', '${germanCount(Game.yugioh)}');
-  }
-
-  /// Spielt die mitgelieferte Namensliste ein. Ohne [force] nur einmal je
-  /// Stand der Liste. Fehlt die Liste oder ist sie unlesbar, bleibt es bei
-  /// den Abfragen bei Yugipedia.
-  Future<void> _seedYgoGerman({bool force = false}) async {
-    if (!loaded(Game.yugioh)) return;
-    try {
-      final text = await rootBundle.loadString(ygoGermanListAsset);
-      final stand = (jsonDecode(text) as Map<String, dynamic>)['stand']?.toString() ?? '';
-      final applied = _db.meta('ygo_de_liste') == stand;
-      if (!force && applied) return;
-      // Aufgeräumt wird nur beim ersten Mal je Stand der Liste: Später
-      // gelernte Namen neuer Karten sollen bleiben.
-      seedYgoGermanNames(_db.db, text, cleanup: !applied);
-      _db.setMeta('ygo_de_liste', stand);
-      _db.setMeta('cards_yugioh_de_n', '${germanCount(Game.yugioh)}');
-    } catch (_) {
-      // Die Liste ist eine Abkürzung, kein Muss.
-    }
-  }
-
   /// Löscht Dateien, die ein abgebrochener Download hinterlassen hat (bis zu
   /// 408 MB), zum Beispiel nach einem Neustart des Handys mitten im Laden.
   Future<void> _removeLeftovers() async {
-    for (final name in const ['all_cards.jsonl.gz', 'default_cards.jsonl.gz', 'ygo_all.json', 'ygo_de.json']) {
+    for (final name in const ['all_cards.jsonl.gz', 'default_cards.jsonl.gz', 'ygo_all.json', 'ygo_de.json', _mycardFile]) {
       try {
         final file = File(p.join(p.dirname(_db.path), name));
         if (await file.exists()) await file.delete();
@@ -261,8 +183,14 @@ class CardData extends ChangeNotifier {
             _db.setMeta('cards_${g.name}_checked', DateTime.now().toIso8601String());
           } catch (_) {}
         }
-        // Nach einem App-Update: Namen aus der mitgelieferten Liste nachtragen.
-        if (germanLoaded(Game.yugioh)) await _seedYgoGerman();
+        // Nach dem Update von einer Fassung vor 0.8.0: Die deutschen
+        // Yu-Gi-Oh-Namen kommen jetzt aus der mycard-Datei. Sie wird einmal
+        // geholt, ohne auf die nächste Tagesprüfung zu warten.
+        if (germanLoaded(Game.yugioh) && _db.meta('ygo_de_mycard_etag') == null) {
+          try {
+            await _downloadYgoMycard(force: true);
+          } catch (_) {}
+        }
       });
 
   Future<void> refreshNow(Game g) => _exclusive(() async {
@@ -270,14 +198,32 @@ class CardData extends ChangeNotifier {
         _db.setMeta('cards_${g.name}_checked', DateTime.now().toIso8601String());
       });
 
-  Future<File> _fetch(Uri uri, String name, String label) async {
+  Future<File> _fetch(Uri uri, String name, String label) async => (await _fetchIfChanged(uri, name, label))!;
+
+  /// Lädt eine Datei in den Ordner der Datenbank. Mit [knownEtag] fragt der
+  /// Abruf nur nach einer geänderten Datei: Hat sie sich seit dieser Kennung
+  /// nicht geändert, kommt null zurück und nichts wird geladen. [onEtag]
+  /// bekommt die Kennung der geladenen Fassung.
+  Future<File?> _fetchIfChanged(
+    Uri uri,
+    String name,
+    String label, {
+    String? knownEtag,
+    void Function(String? etag)? onEtag,
+  }) async {
     final file = File(p.join(p.dirname(_db.path), name));
     final req = http.Request('GET', uri)..headers.addAll(ApiClient.headers);
+    if (knownEtag != null) req.headers['If-None-Match'] = knownEtag;
     final res = await _api.raw.send(req).timeout(const Duration(seconds: 60));
+    if (res.statusCode == 304 && knownEtag != null) {
+      await res.stream.drain<void>();
+      return null;
+    }
     if (res.statusCode != 200) {
       await res.stream.drain<void>();
       throw ApiException(res.statusCode, label);
     }
+    onEtag?.call(res.headers['etag']);
     final total = res.contentLength ?? 0;
     final sink = file.openWrite();
     // Ist der Speicher voll, meldet die Datei den Fehler erst später. Er wird
@@ -352,49 +298,76 @@ class CardData extends ChangeNotifier {
       Isolate.run(() => importScryfallFile(dbPath, filePath));
 
   /// Lädt nur Sets nach, die lokal noch fehlen.
+  /// Holt, was seit dem letzten Mal dazugekommen ist: neue Sets und Sets,
+  /// die gewachsen sind (Promos, Secret Lair und The List bekommen laufend
+  /// neue Karten). Wer Deutsch geladen hat, bekommt zu diesen Sets auch die
+  /// deutschen Namen und Bilder.
   Future<void> _updateMagic() async {
-    _say('Suche neue Magic-Sets …');
+    _say('Suche neue Magic-Karten …');
     final res = await _api.getJson(Uri.parse('https://api.scryfall.com/sets')) as Map<String, dynamic>?;
-    final have = {for (final r in _db.db.select('SELECT DISTINCT set_code FROM mtg_prints')) r['set_code']};
+    final local = {
+      for (final r in _db.db.select('SELECT set_code, COUNT(*) AS n FROM mtg_prints GROUP BY set_code'))
+        r['set_code'] as String?: r['n'] as int,
+    };
+    // Größe, mit der ein Set zuletzt geladen wurde: Zählt Scryfall einmal
+    // anders als die App, wird das Set trotzdem nicht jeden Tag neu geholt.
+    final seen = (jsonDecode(_db.meta('mtg_set_counts') ?? '{}') as Map<String, dynamic>).cast<String, int>();
     final today = DateTime.now().toIso8601String().substring(0, 10);
-    final missing = [
+    final due = [
       for (final s in ((res?['data'] as List?) ?? const []).cast<Map<String, dynamic>>())
-        if (!have.contains(s['code']) &&
-            s['digital'] != true &&
+        if (s['digital'] != true &&
             (s['card_count'] as int? ?? 0) > 0 &&
-            (s['released_at'] as String? ?? '9999').compareTo(today) <= 0)
+            (s['released_at'] as String? ?? '9999').compareTo(today) <= 0 &&
+            magicSetIsDue(s['card_count'] as int, local[s['code']], seen[s['code']]))
           s,
     ];
-    var added = 0;
-    for (final s in missing.take(40)) {
+    final german = germanLoaded(Game.magic);
+    var changed = false;
+    for (final s in due.take(40)) {
+      final code = s['code'] as String;
       _say('Lade Magic-Set ${s['name']} …');
-      Uri? url = Uri.parse('https://api.scryfall.com/cards/search').replace(queryParameters: {
-        'q': 'e:${s['code']} game:paper',
-        'unique': 'prints',
-        'include_extras': 'true',
-      });
       final stmt = prepareMagicInsert(_db.db);
       try {
-        while (url != null) {
-          final page = await _api.getJson(url) as Map<String, dynamic>?;
-          if (page == null) break;
+        await _searchPages('e:$code game:paper', (cards) {
           _db.db.execute('BEGIN');
-          for (final c in (page['data'] as List).cast<Map<String, dynamic>>()) {
+          for (final c in cards) {
             insertMagicCard(_db.db, stmt, c);
-            added++;
           }
           _db.db.execute('COMMIT');
-          url = page['has_more'] == true ? Uri.parse(page['next_page'] as String) : null;
-        }
+          changed = true;
+        });
       } finally {
         if (!_db.db.autocommit) _db.db.execute('ROLLBACK');
         stmt.close();
       }
+      if (german) {
+        final batch = MagicGermanBatch();
+        await _searchPages('e:$code lang:de game:paper', (cards) => cards.forEach(batch.add));
+        if (!batch.isEmpty) batch.writeTo(_db.db);
+      }
+      seen[code] = s['card_count'] as int;
+      _db.setMeta('mtg_set_counts', jsonEncode(seen));
     }
-    if (added > 0) _db.setMeta('cards_magic_n', '${count(Game.magic) + added}');
+    if (changed) {
+      _db.setMeta('cards_magic_n', '${_db.db.select('SELECT COUNT(*) AS n FROM mtg_prints').first['n']}');
+    }
   }
 
-  // --- Yu-Gi-Oh -----------------------------------------------------------
+  /// Geht die Seiten einer Scryfall-Suche durch. Eine Suche ohne Treffer
+  /// (zum Beispiel ein Set ohne deutsche Drucke) endet still.
+  Future<void> _searchPages(String query, void Function(List<Map<String, dynamic>> cards) onPage) async {
+    Uri? url = Uri.parse('https://api.scryfall.com/cards/search').replace(queryParameters: {
+      'q': query,
+      'unique': 'prints',
+      'include_extras': 'true',
+    });
+    while (url != null) {
+      final page = await _api.getJson(url) as Map<String, dynamic>?;
+      if (page == null) break;
+      onPage(((page['data'] as List?) ?? const []).cast<Map<String, dynamic>>());
+      url = page['has_more'] == true ? Uri.parse(page['next_page'] as String) : null;
+    }
+  }
 
   Future<String?> _ygoVersion() async {
     final v = await _api.getJson(Uri.parse('https://db.ygoprodeck.com/api/v7/checkDBVer.php'));
@@ -424,37 +397,73 @@ class CardData extends ChangeNotifier {
     // Wer Deutsch gewählt hat, bekommt mit neuen Karten auch neue deutsche Namen.
     if (germanLoaded(Game.yugioh)) {
       try {
-        await _downloadYgoGerman();
-        // Nur wenige neue Karten werden von selbst bei Yugipedia erfragt. Eine
-        // große Lücke schließt der Nutzer über „Vervollständigen“: Das sind
-        // hunderte Abfragen, die nicht ungefragt laufen sollen. Die
-        // mitgelieferte Liste kostet keinen Abruf und kommt vorher.
-        await _seedYgoGerman(force: true);
-        if (germanYgoOpen <= 50) await _fillYgoGermanFromYugipedia();
+        await _downloadYgoGerman(force: false);
       } catch (_) {
-        // Die deutschen Namen sind eine Zugabe: später über „Vervollständigen“.
+        // Die deutschen Namen sind eine Zugabe: Die nächste Prüfung holt sie nach.
       }
     }
   }
 
-  /// Deutsche Kartennamen von YGOPRODeck (rund 11.800 Karten, 3 MB). Neue
-  /// Karten fehlen dort oft noch; die sucht der Scan bei Bedarf einzeln.
-  Future<void> _downloadYgoGerman() async {
+  /// Datei mit den deutschen Yu-Gi-Oh-Texten aus dem Projekt
+  /// mycard/ygopro-database: eine SQLite-Datei (rund 11 MB), die laufend
+  /// gepflegt wird und fast alle erschienenen Karten kennt.
+  static const String ygoMycardUrl =
+      'https://raw.githubusercontent.com/mycard/ygopro-database/master/locales/de-DE/cards.cdb';
+  static const String _mycardFile = 'ygo_de_mycard.cdb';
+
+  /// Deutsche Yu-Gi-Oh-Namen aus zwei laufend gepflegten Quellen: der Datei
+  /// von mycard (Hauptquelle, ihr Name steht vorn) und dem deutschen Abzug
+  /// von YGOPRODeck (rund 3 MB, ältere Namen und einzelne Karten, die bei
+  /// mycard fehlen). Ohne [force] wird die mycard-Datei nur geladen, wenn sie
+  /// sich geändert hat.
+  Future<void> _downloadYgoGerman({required bool force}) async {
     final file = await _fetch(
       Uri.parse('https://db.ygoprodeck.com/api/v7/cardinfo.php?language=de'),
       'ygo_de.json',
       'deutsche Yu-Gi-Oh-Namen',
     );
     _say('Lese deutsche Yu-Gi-Oh-Namen ein …');
-    final int names;
     try {
-      names = await _importYgoGerman(_db.path, file.path);
+      await _importYgoGerman(_db.path, file.path);
     } finally {
       if (await file.exists()) await file.delete();
     }
-    _db.setMeta('cards_yugioh_de_n', '$names');
+    // Ab hier gilt Deutsch als geladen: Scheitert der zweite Abruf, holt ihn
+    // die nächste Prüfung nach.
+    _db.setMeta('cards_yugioh_de_n', '${germanCount(Game.yugioh)}');
+    await _downloadYgoMycard(force: force);
     _db.setMeta('names_de_yugioh_at', DateTime.now().toIso8601String());
   }
+
+  /// Lädt die mycard-Datei und liest ihre Namen ein. Ohne [force] nur, wenn
+  /// sie sich seit dem letzten Mal geändert hat. Gibt zurück, ob eingelesen
+  /// wurde.
+  Future<bool> _downloadYgoMycard({required bool force}) async {
+    String? etag;
+    final file = await _fetchIfChanged(
+      Uri.parse(ygoMycardUrl),
+      _mycardFile,
+      'deutsche Yu-Gi-Oh-Namen (mycard)',
+      knownEtag: force || (_db.meta('ygo_de_mycard_etag') ?? '').isEmpty ? null : _db.meta('ygo_de_mycard_etag'),
+      onEtag: (e) => etag = e,
+    );
+    if (file == null) return false;
+    _say('Lese deutsche Yu-Gi-Oh-Namen ein …');
+    try {
+      await _importYgoMycard(_db.path, file.path);
+    } finally {
+      if (await file.exists()) await file.delete();
+    }
+    // Ohne Kennung vom Server gilt die Fassung als unbekannt: Dann wird beim
+    // nächsten Mal wieder geladen.
+    _db.setMeta('ygo_de_mycard_etag', etag ?? '');
+    _db.setMeta('ygo_de_mycard_at', DateTime.now().toIso8601String());
+    _db.setMeta('cards_yugioh_de_n', '${germanCount(Game.yugioh)}');
+    return true;
+  }
+
+  static Future<int> _importYgoMycard(String dbPath, String filePath) =>
+      Isolate.run(() => importYgoMycardFile(dbPath, filePath));
 
   static Future<int> _importYgoGerman(String dbPath, String filePath) =>
       Isolate.run(() => importYgoGermanFile(dbPath, filePath));
@@ -468,106 +477,113 @@ class CardData extends ChangeNotifier {
   Future<void> _updateYgo() async {
     _say('Prüfe Yu-Gi-Oh-Daten …');
     final version = await _ygoVersion();
-    if (version != null && version == _db.meta('cards_yugioh_version')) return;
-    await _downloadYgo();
+    if (version == null || version != _db.meta('cards_yugioh_version')) {
+      // Neue Karten. Wer Deutsch geladen hat, bekommt dabei auch neue Namen.
+      await _downloadYgo();
+      return;
+    }
+    // Die Karten sind unverändert, die deutschen Namen können neuer sein.
+    if (germanLoaded(Game.yugioh)) await _downloadYgoMycard(force: false);
   }
 }
-
-/// Mitgelieferte Liste deutscher Yu-Gi-Oh-Namen von Yugipedia für die Karten,
-/// die bei YGOPRODeck keinen deutschen Namen haben.
-const String ygoGermanListAsset = 'assets/daten/ygo_de_yugipedia.json';
 
 /// Hängt deutsche Namen an die Nummer, unter der die Karte in `ygo_cards`
 /// steht. YGOPRODeck führt manche Karte im deutschen Abzug unter der Nummer
 /// eines anderen Motivs (Dunkler Magier: 46986414 statt 46986420). Unter der
 /// fremden Nummer fände die Anzeige den deutschen Namen nicht. `ygo_ids`
 /// kennt alle Nummern einer Karte.
-void normalizeYgoNameIds(Database db) {
-  for (final table in const ['ygo_names', 'ygo_name_checks']) {
-    db.execute(
-      'UPDATE OR IGNORE $table SET id = (SELECT i.id FROM ygo_ids i WHERE i.passcode = $table.id) '
-      'WHERE EXISTS (SELECT 1 FROM ygo_ids i WHERE i.passcode = $table.id AND i.id != $table.id)',
+void normalizeYgoNameIds(Database db) => db.execute(
+      'UPDATE ygo_names SET id = (SELECT i.id FROM ygo_ids i WHERE i.passcode = ygo_names.id) '
+      'WHERE EXISTS (SELECT 1 FROM ygo_ids i WHERE i.passcode = ygo_names.id AND i.id != ygo_names.id)',
     );
+
+/// Reihenfolge der deutschen Namen einer Karte: zuerst der aus der
+/// mycard-Datei (so heißt die Karte heute), dann ältere Namen von YGOPRODeck.
+const String ygoNameOrder = "CASE source WHEN 'mycard' THEN 0 WHEN 'ygoprodeck' THEN 1 ELSE 2 END";
+
+/// Liest die deutschen Namen aus der mycard-Datei [cdbPath], einer
+/// SQLite-Datei mit der Tabelle `texts` (Kartencode, Name, Kartentext).
+/// Gibt die Zahl der Karten mit deutschem Namen zurück.
+Future<int> importYgoMycardFile(String dbPath, String cdbPath) async {
+  final source = sqlite3.open(cdbPath, mode: OpenMode.readOnly);
+  final List<(int, String)> names;
+  try {
+    names = [
+      for (final r in source.select('SELECT id, name FROM texts'))
+        if (r['id'] is int && r['name'] is String) (r['id'] as int, r['name'] as String),
+    ];
+  } finally {
+    source.close();
+  }
+  final db = AppDb.openAt(dbPath);
+  try {
+    return writeYgoMycardNames(db, names);
+  } finally {
+    db.close();
   }
 }
 
-/// Spielt die Namensliste [listJson] ein. Sie hat zwei Felder: "namen"
-/// ordnet Kartencodes den deutschen Namen zu, "gefragt" nennt alle
-/// Kartencodes, nach denen Yugipedia gefragt wurde.
+/// Schreibt die deutschen Namen aus der mycard-Datei: je Eintrag Kartencode
+/// und Name. Der Kartencode kann der eines anderen Motivs derselben Karte
+/// sein, `ygo_ids` führt zur Karte. Heißt die Karte auf Deutsch wie auf
+/// Englisch, bekommt sie keinen Eintrag: Die Suche kennt sie schon.
 ///
-/// Führt die Liste einen Namen, gilt er: Ein früher bei Yugipedia geholter
-/// Name wird durch ihn ersetzt. Namen von YGOPRODeck bleiben unberührt. Jede
-/// gefragte Karte gilt danach als bei Yugipedia gefragt. Nebenbei werden
-/// gespeicherte Namen mit HTML-Zeichenfolgen bereinigt.
-///
-/// Mit [cleanup] verschwinden außerdem früher bei Yugipedia geholte Namen
-/// gefragter Karten, zu denen die Liste keinen Namen führt: Fassungen vor
-/// 0.7.0 haben dort Namen aus alten Videospielen erwischt. Das gehört nur in
-/// den ersten Lauf nach dem Update. Später kann ein solcher Name der echte
-/// einer Karte sein, die erst nach dem Stand der Liste auf Deutsch erschien.
-///
-/// Gibt die Zahl der geänderten Karten zurück.
-int seedYgoGermanNames(Database db, String listJson, {required bool cleanup}) {
-  final data = jsonDecode(listJson) as Map<String, dynamic>;
-  final names = <int, String>{};
-  for (final e in ((data['namen'] as Map<String, dynamic>?) ?? const {}).entries) {
-    final id = int.tryParse(e.key);
-    final name = decodeHtmlEntities(e.value.toString()).trim();
-    if (id != null && name.isNotEmpty) names[id] = name;
-  }
-  final asked = {...names.keys, for (final id in (data['gefragt'] as List?) ?? const []) if (id is int) id};
+/// Alles, was nicht von YGOPRODeck stammt, wird dabei ersetzt, auch Namen
+/// aus Fassungen vor 0.8.0 (Yugipedia). Namen von YGOPRODeck bleiben als
+/// zweiter Name stehen, wenn sie anders lauten (ältere Auflagen), und
+/// verschwinden, wenn sie dasselbe sagen. Gibt die Zahl der Karten mit
+/// deutschem Namen aus dieser Quelle zurück.
+int writeYgoMycardNames(Database db, Iterable<(int, String)> names) {
+  final cardOf = {
+    for (final r in db.select('SELECT passcode, id FROM ygo_ids')) r['passcode'] as int: r['id'] as int,
+  };
   final english = {
     for (final r in db.select('SELECT id, name FROM ygo_cards')) r['id'] as int: r['name'] as String,
   };
-  var changed = 0;
+  final rows = <(String, int, String)>[];
+  final seen = <String>{};
+  final named = <int>{};
+  for (final (code, raw) in names) {
+    final card = cardOf[code] ?? (english.containsKey(code) ? code : null);
+    final en = card == null ? null : english[card];
+    if (card == null || en == null) continue;
+    final name = decodeHtmlEntities(raw).trim();
+    final norm = normYgoName(name);
+    if (norm.isEmpty || norm == normYgoName(en)) continue;
+    if (!seen.add('$card|$norm')) continue;
+    rows.add((norm, card, name));
+    named.add(card);
+  }
+  // Eine leere oder fremde Datei darf die vorhandenen Namen nicht löschen.
+  if (rows.length < 1000 && english.length > 5000) {
+    throw const FormatException('Die mycard-Datei enthält zu wenige deutsche Namen.');
+  }
   db.execute('BEGIN IMMEDIATE');
   try {
-    normalizeYgoNameIds(db);
-    for (final r in db.select("SELECT rowid AS r, name FROM ygo_names WHERE name LIKE '%&%;%'")) {
-      final clean = decodeHtmlEntities(r['name'] as String).trim();
-      if (clean == r['name'] || clean.isEmpty) continue;
-      db.execute('UPDATE ygo_names SET name = ?, name_norm = ? WHERE rowid = ?', [clean, normYgoName(clean), r['r']]);
-    }
-    final fromWiki = <int, List<String>>{};
-    final fromOther = <int>{};
-    for (final r in db.select('SELECT id, name, source FROM ygo_names')) {
-      final id = r['id'] as int;
-      if (r['source'] == 'yugipedia') {
-        fromWiki.putIfAbsent(id, () => []).add(r['name'] as String);
-      } else {
-        fromOther.add(id);
-      }
-    }
-    final insert = db.prepare("INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'yugipedia')");
-    final delete = db.prepare("DELETE FROM ygo_names WHERE id = ? AND source = 'yugipedia'");
-    final check = db.prepare('INSERT OR IGNORE INTO ygo_name_checks (id) VALUES (?)');
+    db.execute("DELETE FROM ygo_names WHERE source != 'ygoprodeck'");
+    final insert = db.prepare("INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'mycard')");
     try {
-      for (final id in asked) {
-        final card = english[id];
-        if (card == null) continue;
-        check.execute([id]);
-        // Heißt die Karte auf Deutsch wie auf Englisch, kennt die Suche sie
-        // schon. Hat YGOPRODeck inzwischen einen Namen, gilt der.
-        var want = names[id];
-        if (want != null && (fromOther.contains(id) || normYgoName(want) == normYgoName(card))) want = null;
-        final have = fromWiki[id] ?? const <String>[];
-        if (want == null ? have.isEmpty || !cleanup : have.length == 1 && have.single == want) continue;
-        delete.execute([id]);
-        if (want != null) insert.execute([normYgoName(want), id, want]);
-        changed++;
+      for (final (norm, card, name) in rows) {
+        insert.execute([norm, card, name]);
       }
     } finally {
       insert.close();
-      delete.close();
-      check.close();
     }
+    _dropYgoDuplicates(db);
     db.execute('COMMIT');
   } catch (_) {
     if (!db.autocommit) db.execute('ROLLBACK');
     rethrow;
   }
-  return changed;
+  return named.length;
 }
+
+/// Namen von YGOPRODeck, die für dieselbe Karte dasselbe sagen wie die
+/// mycard-Datei, sind doppelt.
+void _dropYgoDuplicates(Database db) => db.execute(
+      "DELETE FROM ygo_names WHERE source = 'ygoprodeck' AND EXISTS (SELECT 1 FROM ygo_names m "
+      "WHERE m.source = 'mycard' AND m.id = ygo_names.id AND m.name_norm = ygo_names.name_norm)",
+    );
 
 PreparedStatement prepareMagicInsert(Database db) =>
     db.prepare('INSERT OR REPLACE INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
@@ -693,18 +709,14 @@ Future<int> importYgoGermanFile(String dbPath, String filePath) async {
   var n = 0;
   try {
     db.execute('BEGIN IMMEDIATE');
-    // Einzeln nachgeschlagene Namen (Yugipedia) bleiben erhalten.
+    // Die Namen aus der mycard-Datei bleiben erhalten.
     db.execute("DELETE FROM ygo_names WHERE source = 'ygoprodeck'");
     final stream = JsonObjectStream(onObject: (c) {
       final id = c['id'];
       final name = c['name'];
       if (id is! int || name is! String || name.isEmpty) return;
-      // Ohne Übersetzung steht dort der englische Name: den kennt die Suche
-      // schon. Nach dieser Karte muss auch Yugipedia nicht mehr gefragt werden.
-      if (name == c['name_en']) {
-        db.execute('INSERT OR IGNORE INTO ygo_name_checks (id) VALUES (?)', [id]);
-        return;
-      }
+      // Ohne Übersetzung steht dort der englische Name: den kennt die Suche schon.
+      if (name == c['name_en']) return;
       stmt.execute([normYgoName(name), id, name]);
       n++;
     });
@@ -713,6 +725,7 @@ Future<int> importYgoGermanFile(String dbPath, String filePath) async {
     }
     if (n == 0) throw const FormatException('Abzug ohne deutsche Namen');
     normalizeYgoNameIds(db);
+    _dropYgoDuplicates(db);
     db.execute('COMMIT');
   } catch (_) {
     if (!db.autocommit) db.execute('ROLLBACK');
@@ -724,30 +737,49 @@ Future<int> importYgoGermanFile(String dbPath, String filePath) async {
   return n;
 }
 
-/// Liest aus der Scryfall-Datei "All Cards" die deutschen Namen. Die Datei
-/// hat entpackt rund 3 GB und eine Karte pro Zeile. Sie wird Zeile für Zeile
-/// gelesen, und nur deutsche Zeilen werden ausgewertet. Geschrieben wird erst
-/// am Ende in einem kurzen Schritt, damit die Datenbank währenddessen für
-/// den Scan frei bleibt. Gibt die Zahl der deutschen Drucke zurück.
-Future<int> importScryfallGermanFile(String dbPath, String filePath) async {
-  // Suchname -> (Karte, englischer Name, gedruckter Name), in Dateireihenfolge.
-  final names = <String, (Object, String, String)>{};
+/// Ist ein Magic-Set neu zu laden? [scryfall] ist die Kartenzahl, die
+/// Scryfall heute nennt, [local] die Zahl der Drucke des Sets auf dem Gerät
+/// (null: Set unbekannt), [seen] die Kartenzahl beim letzten Laden.
+bool magicSetIsDue(int scryfall, int? local, int? seen) =>
+    local == null || (scryfall > local && scryfall > (seen ?? 0));
+
+/// Sammelt aus deutschen Scryfall-Karten die deutschen Namen und die Bilder
+/// der deutschen Drucke und schreibt sie in die Datenbank. Dieselbe
+/// Auswertung dient dem Gesamtabzug, dem Nachladen einzelner Sets und der
+/// einzelnen Karte, die der Scan nachschlägt.
+class MagicGermanBatch {
+  // Suchname -> (Karte, englischer Name, gedruckter Name), in Reihenfolge des Eingangs.
+  final Map<String, (Object, String, String)> _names = {};
+
   // Deutsche Namen, die zwei verschiedene Karten tragen (Vergeltung ist
   // Retribution und Reprisal). Sie bleiben draußen: Dann entscheidet beim
   // Scan die Suche im Netz über die Sammlernummer.
-  final ambiguous = <String>{};
-  var n = 0;
-  final lines =
-      File(filePath).openRead().transform(gzip.decoder).transform(utf8.decoder).transform(const LineSplitter());
-  await for (final line in lines) {
-    if (!line.contains('"lang":"de"') && !line.contains('"lang": "de"')) continue;
-    final c = jsonDecode(line.endsWith(',') ? line.substring(0, line.length - 1) : line) as Map<String, dynamic>;
-    if (c['lang'] != 'de') continue;
+  final Set<String> _ambiguous = {};
+
+  // (Set, Nummer) -> Kennung des deutschen Drucks, wenn Scryfall ein echtes
+  // Bild der deutschen Karte hat.
+  final Map<(String, String), String> _images = {};
+
+  /// Zahl der ausgewerteten deutschen Karten.
+  int cards = 0;
+
+  bool get isEmpty => _names.isEmpty && _images.isEmpty;
+
+  /// Kennungen des Bildstands, bei denen Scryfall die deutsche Karte selbst
+  /// zeigt und nicht nur einen Platzhalter.
+  static const Set<String> _realImage = {'highres_scan', 'lowres'};
+
+  void add(Map<String, dynamic> c) {
+    if (c['lang'] != 'de') return;
     final english = c['name'] as String? ?? '';
     final faces = (c['card_faces'] as List?)?.cast<Map<String, dynamic>>() ?? const <Map<String, dynamic>>[];
     final Object? oracle = c['oracle_id'] ?? faces.firstOrNull?['oracle_id'];
-    if (oracle == null || english.isEmpty) continue;
-    n++;
+    if (oracle == null || english.isEmpty) return;
+    cards++;
+    final set = c['set'], number = c['collector_number'], id = c['id'];
+    if (set is String && number is String && id is String && id.length > 2 && _realImage.contains(c['image_status'])) {
+      _images[(set, number)] = id;
+    }
     final printedNames = <String>{
       if (c['printed_name'] is String) c['printed_name'] as String,
       for (final f in faces)
@@ -757,41 +789,85 @@ Future<int> importScryfallGermanFile(String dbPath, String filePath) async {
       final norm = normName(printed);
       // Gleicher Name auf Deutsch und Englisch: Den kennt die Suche schon.
       if (norm.isEmpty || english.split(' // ').any((e) => normName(e) == norm)) continue;
-      final known = names[norm];
+      final known = _names[norm];
       if (known == null) {
-        names[norm] = (oracle, english, printed);
+        _names[norm] = (oracle, english, printed);
       } else if (known.$1 != oracle) {
-        ambiguous.add(norm);
+        _ambiguous.add(norm);
       }
     }
   }
-  if (names.isEmpty) throw const FormatException('Datei ohne deutsche Namen');
 
+  /// Schreibt Namen und Bilder. Ein früher beim Scannen gemerkter Name
+  /// derselben Karte bekommt den gedruckten Namen dazu. Gehört der Suchname
+  /// schon einer anderen Karte, bleibt er dort; ist er dort ein deutscher
+  /// Name, tragen ihn zwei Karten, und er wird für beide gestrichen. Mit
+  /// [complete] (Gesamtabzug) ersetzt die Liste der deutschen Bilder die
+  /// alte.
+  void writeTo(Database db, {bool complete = false}) {
+    final find = db.prepare('SELECT oracle_id, printed FROM mtg_names WHERE name_norm = ?');
+    final insert = db.prepare('INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES (?,?,?,?)');
+    final image = db.prepare('INSERT OR REPLACE INTO mtg_prints_de (set_code, collector_number, id) VALUES (?,?,?)');
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      final ambiguous = {
+        ..._ambiguous,
+        for (final r in db.select('SELECT name_norm FROM mtg_names_ambiguous')) r['name_norm'] as String,
+      };
+      for (final e in _names.entries) {
+        if (ambiguous.contains(e.key)) continue;
+        final (oracle, english, printed) = e.value;
+        final row = find.select([e.key]).firstOrNull;
+        if (row == null) {
+          insert.execute([e.key, oracle, english, printed]);
+        } else if (row['oracle_id'] == oracle) {
+          if (row['printed'] == null) {
+            db.execute('UPDATE mtg_names SET printed = ? WHERE name_norm = ?', [printed, e.key]);
+          }
+        } else if (row['printed'] != null) {
+          ambiguous.add(e.key);
+        }
+      }
+      for (final norm in ambiguous) {
+        db.execute('INSERT OR IGNORE INTO mtg_names_ambiguous (name_norm) VALUES (?)', [norm]);
+        db.execute('DELETE FROM mtg_names WHERE name_norm = ? AND printed IS NOT NULL', [norm]);
+      }
+      if (complete) db.execute('DELETE FROM mtg_prints_de');
+      for (final e in _images.entries) {
+        image.execute([e.key.$1, e.key.$2, e.value]);
+      }
+      db.execute('COMMIT');
+    } catch (_) {
+      if (!db.autocommit) db.execute('ROLLBACK');
+      rethrow;
+    } finally {
+      find.close();
+      insert.close();
+      image.close();
+    }
+  }
+}
+
+/// Liest aus der Scryfall-Datei "All Cards" die deutschen Namen. Die Datei
+/// hat entpackt rund 3 GB und eine Karte pro Zeile. Sie wird Zeile für Zeile
+/// gelesen, und nur deutsche Zeilen werden ausgewertet. Geschrieben wird erst
+/// am Ende in einem kurzen Schritt, damit die Datenbank währenddessen für
+/// den Scan frei bleibt. Gibt die Zahl der deutschen Drucke zurück.
+Future<int> importScryfallGermanFile(String dbPath, String filePath) async {
+  final batch = MagicGermanBatch();
+  final lines =
+      File(filePath).openRead().transform(gzip.decoder).transform(utf8.decoder).transform(const LineSplitter());
+  await for (final line in lines) {
+    if (!line.contains('"lang":"de"') && !line.contains('"lang": "de"')) continue;
+    batch.add(jsonDecode(line.endsWith(',') ? line.substring(0, line.length - 1) : line) as Map<String, dynamic>);
+  }
+  if (batch.isEmpty) throw const FormatException('Datei ohne deutsche Namen');
   final db = AppDb.openAt(dbPath);
-  // Ein früher beim Scannen gemerkter Name derselben Karte bekommt den
-  // gedruckten Namen dazu. Gehört der Suchname schon einer anderen Karte,
-  // bleibt er dort.
-  final stmt = db.prepare(
-    'INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES (?,?,?,?) '
-    'ON CONFLICT(name_norm) DO UPDATE SET printed = excluded.printed '
-    'WHERE mtg_names.oracle_id = excluded.oracle_id AND mtg_names.printed IS NULL',
-  );
-  db.execute('BEGIN IMMEDIATE');
   try {
-    for (final e in names.entries) {
-      if (ambiguous.contains(e.key)) continue;
-      stmt.execute([e.key, e.value.$1, e.value.$2, e.value.$3]);
-    }
-    for (final norm in ambiguous) {
-      db.execute('DELETE FROM mtg_names WHERE name_norm = ? AND printed IS NOT NULL', [norm]);
-    }
-    db.execute('COMMIT');
-  } catch (_) {
-    if (!db.autocommit) db.execute('ROLLBACK');
-    rethrow;
+    // Die Datei enthält alle deutschen Drucke: Was sie nicht nennt, gibt es nicht.
+    batch.writeTo(db, complete: true);
   } finally {
-    stmt.close();
     db.close();
   }
-  return n;
+  return batch.cards;
 }

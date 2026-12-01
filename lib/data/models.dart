@@ -124,7 +124,14 @@ class CardCandidate {
         price: price,
       );
 
-  CardCandidate copyWith({PriceInfo? price, String? note, String? variant, String? germanName}) => CardCandidate(
+  CardCandidate copyWith({
+    PriceInfo? price,
+    String? note,
+    String? variant,
+    String? germanName,
+    String? imageUrl,
+  }) =>
+      CardCandidate(
         game: game,
         name: name,
         printedName: printedName,
@@ -134,7 +141,7 @@ class CardCandidate {
         variant: variant ?? this.variant,
         cardmarketId: cardmarketId,
         price: price ?? this.price,
-        imageUrl: imageUrl,
+        imageUrl: imageUrl ?? this.imageUrl,
         releasedAt: releasedAt,
         note: note ?? this.note,
         language: language,

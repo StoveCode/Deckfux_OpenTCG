@@ -19,12 +19,16 @@ void main() {
   late AppDb db;
   late CardLookup lookup;
   final calls = <Uri>[];
-  // Antworten des Netzes im Test: Pfad der Adresse zu JSON. Alles andere gibt es nicht.
+  // Antworten des Netzes im Test: Pfad der Adresse zu JSON, bei der Suche
+  // "q:" plus Suchausdruck. Alles andere gibt es nicht.
   final answers = <String, Object>{};
+  // Kein Netz: Jeder Abruf scheitert.
+  var offline = false;
 
   setUp(() {
     calls.clear();
     answers.clear();
+    offline = false;
     final dir = Directory.systemTemp.createTempSync('tcg');
     db = AppDb.at('${dir.path}/t.sqlite');
     final now = DateTime.now().toIso8601String();
@@ -115,7 +119,8 @@ void main() {
       api: ApiClient(
         client: MockClient((req) async {
           calls.add(req.url);
-          final answer = answers[req.url.path];
+          if (offline) throw const SocketException('kein Netz');
+          final answer = answers[req.url.path] ?? answers['q:${req.url.queryParameters['q']}'];
           if (answer != null) {
             return http.Response.bytes(utf8.encode(jsonEncode(answer)), 200, headers: {'content-type': 'application/json'});
           }
@@ -311,6 +316,126 @@ void main() {
       expect((await lookup.resolve(oldMagic('Hazezon Tamar', year: 2026))).needsSecondProof, isFalse);
     });
 
+    group('Prerelease und Promo-Pack bei einem neuen Set', () {
+      // Das Set ist gestern erschienen: Die Daten auf dem Gerät können noch
+      // nicht wissen, ob es Promo-Fassungen gibt.
+      final yesterday = DateTime.now().subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+      const twinQuery = 'q:oracleid:o-New Wonder lang:en game:paper (e:plst or e:mb1 or e:mb2 or e:fmb1 or e:pnws)';
+      setUp(() {
+        db.db.execute(
+          'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          ['nw01', 'o-New Wonder', 'New Wonder', 'new wonder', 'en', 'nws', 'Neues Set', '5', yesterday, 401, 0, 1, 1.0, 2.0, 'rare'],
+        );
+      });
+
+      test('Scryfall kennt eine Prerelease-Fassung: Auswahl', () async {
+        answers[twinQuery] = {
+          'has_more': false,
+          'data': [
+            {
+              'id': 'nw02',
+              'oracle_id': 'o-New Wonder',
+              'name': 'New Wonder',
+              'set': 'pnws',
+              'set_name': 'Neues Set Promos',
+              'collector_number': '5s',
+              'cardmarket_id': 402,
+              'rarity': 'rare',
+              'released_at': yesterday,
+            },
+          ],
+        };
+        final r = await lookup.resolve(magic('New Wonder', '5', set: 'NWS'));
+        expect(r.confidence, Confidence.auswahl);
+        expect([for (final c in r.candidates) c.cardmarketId], [401, 402]);
+        expect(r.candidates.last.variant, 'Rare, Prerelease');
+      });
+
+      test('Scryfall kennt keine: sicher', () async {
+        final r = await lookup.resolve(magic('New Wonder', '5', set: 'NWS'));
+        expect(r.confidence, Confidence.sicher);
+        expect(calls, hasLength(1), reason: 'einmal nachgefragt');
+      });
+
+      test('kein Netz: Es lässt sich nicht prüfen, also Rückfrage statt sicher', () async {
+        offline = true;
+        final bySet = await lookup.resolve(magic('New Wonder', '5', set: 'NWS'));
+        expect(bySet.confidence, Confidence.auswahl);
+        expect(bySet.needsSecondProof, isFalse);
+        expect(bySet.summary, contains('ohne Netz'));
+        db.setMeta('sf_sets', jsonEncode({'nws': 300}));
+        db.setMeta('sf_sets_at', DateTime.now().toIso8601String());
+        final byName = await CardLookup(db, api: lookup.api).resolve(ScanSnapshot(
+          frames: 3,
+          game: Game.magic,
+          names: const [Voted('New Wonder', 3)],
+          collector: const Voted(CollectorInfo('5', 300), 3),
+        ));
+        expect(byName.confidence, Confidence.auswahl);
+        expect(byName.needsSecondProof, isFalse);
+      });
+
+      test('ein altes Set braucht keine Nachfrage', () async {
+        offline = true;
+        final r = await lookup.resolve(magic('Karn, Living Legacy', '1'));
+        expect(r.confidence, Confidence.sicher);
+        expect(calls, isEmpty);
+      });
+    });
+
+    test('deutsche Karte ohne deutschen Namen in den Daten: Promo-Fassungen stehen trotzdem zur Wahl', () async {
+      final r = await lookup.resolve(magic('Sheoldred, die Apokalypse', '107', lang: 'DE'));
+      expect(r.confidence, Confidence.auswahl);
+      expect([for (final c in r.candidates) c.cardmarketId], [301, 302, 303]);
+      expect(r.needsSecondProof, isFalse);
+      expect({for (final c in r.candidates) c.language}, {'DE'});
+    });
+
+    test('französische Karte über den Namen gefunden: Sprache Französisch, nie als deutsche Karte sicher', () async {
+      answers['q:!"Oratrice du limon de Llanowar" lang:any'] = {
+        'has_more': false,
+        'data': [
+          {
+            'object': 'card',
+            'id': 'fr01',
+            'oracle_id': 'o-Llanowar Loamspeaker',
+            'name': 'Llanowar Loamspeaker',
+            'lang': 'fr',
+            'printed_name': 'Oratrice du limon de Llanowar',
+            'set': 'dmu',
+            'collector_number': '170',
+          },
+        ],
+      };
+      final r = await lookup.resolve(ScanSnapshot(
+        frames: 3,
+        game: Game.magic,
+        names: const [Voted('Oratrice du limon de Llanowar', 3)],
+        collector: const Voted(CollectorInfo('170', 281), 3),
+      ));
+      expect(r.best!.cardmarketId, 103);
+      expect(r.best!.language, 'FR');
+      expect(r.best!.printedName, isNull);
+      expect(r.confidence, Confidence.auswahl, reason: 'die Sprache wurde nicht von der Karte gelesen');
+      // Der französische Name gilt danach nicht als deutscher Name der Karte.
+      expect(
+        db.db.select("SELECT printed FROM mtg_names WHERE name_norm = 'oratrice du limon de llanowar'").single['printed'],
+        isNull,
+      );
+      lookup.clearCache();
+      final again = await lookup.resolve(magic('Oratrice du limon de Llanowar', '170', lang: 'FR'));
+      expect(again.confidence, Confidence.auswahl);
+      expect(again.best!.language, 'FR');
+      expect(again.best!.printedName, isNull);
+    });
+
+    test('Sprachkürzel, das die Bibliothek nicht kennt: Rückfrage', () async {
+      final r = await lookup.resolve(magic('Karn, Living Legacy', '1', lang: 'RU'));
+      expect(r.confidence, Confidence.auswahl);
+      expect(r.summary, contains('RU'));
+      expect((await lookup.resolve(magic('Karn, Living Legacy', '1', lang: 'KO'))).best!.language, 'KR');
+    });
+
     test('ohne Netz und mit lokalen Daten kommt die Suche ohne Abruf aus', () async {
       await lookup.resolve(magic('Karn, Living Legacy', '1'));
       expect(calls, isEmpty);
@@ -386,6 +511,12 @@ void main() {
       final old = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'G', '017'), passcode: '91932350'));
       expect(old.best!.language, 'DE');
       expect(old.best!.printedName, 'Harpyie 1');
+    });
+
+    test('koreanische Karte bleibt koreanisch', () async {
+      final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'KR', '017'), passcode: '91932350'));
+      expect(r.best!.language, 'KR');
+      expect(r.best!.printedName, isNull);
     });
 
     test('mehrere Seltenheiten im Set bleiben immer eine Auswahl', () async {

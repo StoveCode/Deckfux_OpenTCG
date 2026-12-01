@@ -137,13 +137,21 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   void _onSession() {
     if (!mounted) return;
+    final entries = widget.session.entries;
+    // Nach dem Neuladen der Bibliothek (neue Preise) sind die Einträge neue
+    // Objekte: Derselbe Eintrag wird über seine Nummer wiedergefunden.
+    SessionEntry? live(SessionEntry? e) {
+      if (e == null || entries.contains(e)) return e;
+      return e.id == null ? null : entries.where((x) => x.id == e.id).firstOrNull;
+    }
+
     setState(() {
+      _lastAdded = live(_lastAdded);
+      final flash = live(_flash);
       // Die eben übernommene Karte wurde wieder gelöscht: Die Meldung
       // "Hinzugefügt" darf dann nicht stehen bleiben.
-      if (_flash != null && !widget.session.entries.contains(_flash)) {
-        _flashTimer?.cancel();
-        _flash = null;
-      }
+      if (_flash != null && flash == null) _flashTimer?.cancel();
+      _flash = flash;
     });
   }
 
@@ -814,7 +822,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       onPressed: () async {
                         _pauseDepth++;
                         try {
-                          await chooseVersion(context, session, last);
+                          final now = await chooseVersion(context, session, last);
+                          if (now != null && mounted) setState(() => _lastAdded = now);
                         } finally {
                           _pauseDepth--;
                         }

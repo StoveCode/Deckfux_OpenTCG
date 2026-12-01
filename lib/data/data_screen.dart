@@ -123,13 +123,18 @@ class _DataScreenState extends State<DataScreen> {
                           cards.germanLoaded(g)
                               ? '${cards.germanCount(g)} Karten mit deutschem Namen'
                                   '${cards.germanLoadedAt(g) == null ? '' : ', geladen am ${_date(cards.germanLoadedAt(g))}'}'
-                                  '${g == Game.yugioh && cards.germanYgoOpen > 0 ? '. Bei ${cards.germanYgoOpen} Karten ist der deutsche Name noch nicht gesucht.' : ''}'
                               : g == Game.magic
                                   ? 'Nicht geladen. Download rund 408 MB (die Datei enthält alle Sprachen), '
                                       'auf dem Handy bleiben rund 2 MB. Nur im WLAN.'
-                                  : 'Nicht geladen. Download rund 3 MB. Namen, die dort fehlen, bringt die App '
-                                      'mit. Nur ganz neue Karten fragt sie bei Yugipedia nach.',
+                                  : 'Nicht geladen. Download rund 14 MB aus zwei laufend gepflegten Quellen '
+                                      '(mycard und YGOPRODeck).',
                         ),
+                        if (g == Game.magic && cards.magicGermanImagesMissing)
+                          Text(
+                            'Diesen Daten fehlen noch die Bilder der deutschen Drucke. Für deutsche Kartenbilder '
+                            'bitte einmal neu laden (rund 408 MB, nur im WLAN). Neue Sets bringen sie von selbst mit.',
+                            style: TextStyle(color: theme.colorScheme.tertiary),
+                          ),
                         Wrap(
                           spacing: 8,
                           children: [
@@ -139,11 +144,15 @@ class _DataScreenState extends State<DataScreen> {
                                 child: const Text('Deutsch laden'),
                               )
                             else ...[
-                              if (g == Game.yugioh && cards.germanYgoOpen > 0)
+                              if (g == Game.yugioh)
                                 OutlinedButton(
-                                  onPressed:
-                                      cards.busy ? null : () => _run(cards.completeGerman, 'Vervollständigen'),
-                                  child: const Text('Vervollständigen'),
+                                  onPressed: cards.busy ? null : () => _run(cards.refreshGerman, 'Aktualisieren'),
+                                  child: const Text('Aktualisieren'),
+                                ),
+                              if (g == Game.magic && cards.magicGermanImagesMissing)
+                                FilledButton.tonal(
+                                  onPressed: cards.busy ? null : () => _run(() => cards.downloadGerman(g), 'Download'),
+                                  child: const Text('Neu laden'),
                                 ),
                               TextButton(
                                 onPressed: cards.busy ? null : () => _run(() => cards.removeGerman(g), 'Löschen'),
@@ -255,8 +264,8 @@ class _DataScreenState extends State<DataScreen> {
               Text('Quellen', style: theme.textTheme.titleMedium),
               const Text(
                 'Preise und Katalog: Cardmarket (öffentliche Dateien). Magic-Kartendaten und Bilder: Scryfall. '
-                'Yu-Gi-Oh-Kartendaten und Bilder: YGOPRODeck. Deutsche Namen neuer Yu-Gi-Oh-Karten: Yugipedia '
-                '(CC BY-SA). Diese App ist ein privates Projekt und steht in '
+                'Yu-Gi-Oh-Kartendaten und Bilder: YGOPRODeck. Deutsche Yu-Gi-Oh-Namen: mycard/ygopro-database '
+                'und YGOPRODeck. Diese App ist ein privates Projekt und steht in '
                 'keiner Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
               ),
             ],

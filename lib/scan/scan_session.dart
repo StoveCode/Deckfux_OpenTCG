@@ -11,7 +11,7 @@ import '../scan/frame_reading.dart';
 
 /// Zustände nach der Skala von Cardmarket.
 const List<String> cardConditions = ['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
-const List<String> cardLanguages = ['DE', 'EN', 'FR', 'IT', 'ES', 'PT', 'JP'];
+const List<String> cardLanguages = ['DE', 'EN', 'FR', 'IT', 'ES', 'PT', 'JP', 'KR'];
 
 /// Ein Eintrag der Bibliothek: eine Kartenversion mit Stückzahl und Angaben
 /// zum eigenen Exemplar.
@@ -107,6 +107,16 @@ class ScanSession extends ChangeNotifier {
     return german == null ? c : c.copyWith(germanName: german);
   }
 
+  /// Ein deutsches Magic-Exemplar zeigt das Bild des deutschen Drucks, wenn
+  /// die Daten eines kennen. Das gilt auch für Einträge, die mit dem
+  /// englischen Bild gespeichert wurden.
+  CardCandidate _pictured(CardCandidate c, String language) {
+    final db = _db;
+    if (db == null || c.game != Game.magic || language != 'DE') return c;
+    final image = LocalNames(db).germanMagicImage(c.setCode, c.collectorNumber);
+    return image == null || image == c.imageUrl ? c : c.copyWith(imageUrl: image);
+  }
+
   void _load() {
     final db = _db;
     if (db == null) return;
@@ -114,7 +124,10 @@ class ScanSession extends ChangeNotifier {
     for (final r in db.db.select('SELECT * FROM library ORDER BY id DESC')) {
       try {
         _entries.add(SessionEntry(
-          _named(_priced(CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>))),
+          _pictured(
+            _named(_priced(CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>))),
+            r['language'] as String,
+          ),
           id: r['id'] as int,
           quantity: r['quantity'] as int,
           alternatives: [
@@ -261,6 +274,7 @@ class ScanSession extends ChangeNotifier {
         // eben gescannten Karte.
         if (e.card.printedName == null && card.printedName != null) e.card = e.card.withPrintedName(card.printedName);
         if (e.card.germanName == null && card.germanName != null) e.card = e.card.copyWith(germanName: card.germanName);
+        e.card = _pictured(e.card, e.language);
         e.quantity += quantity;
         _entries
           ..remove(e)
