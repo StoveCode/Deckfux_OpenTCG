@@ -17,7 +17,15 @@ void main() {
     final r = FinePrint.regionInImage(frame, const Size(1080, 1920));
     expect(r.left, 73); // 100 - 3 % von 900
     expect(r.right, 1027);
-    expect(r.top, (200 + 0.66 * 1260).floorToDouble());
+    expect(r.top, (200 + 0.60 * 1260).floorToDouble());
+    // Der Druckcode einer Yu-Gi-Oh-Karte (rechts unter dem Bild) liegt im
+    // Ausschnitt, auch wenn die Karte nur zwei Drittel des Rahmens füllt.
+    for (final scale in [1.0, 0.8, 0.67]) {
+      final cardTop = frame.center.dy - frame.height * scale / 2;
+      final codeY = cardTop + frame.height * scale * FinePrint.ygoSetCodeAt.dy;
+      expect(codeY, greaterThan(r.top), reason: 'Karte bei \${(scale * 100).round()} %');
+      expect(codeY, lessThan(r.bottom));
+    }
     expect(r.bottom, (200 + 1.04 * 1260).ceilToDouble());
     // Ragt der Rahmen über das Bild hinaus, endet der Ausschnitt am Bildrand.
     final cut = FinePrint.regionInImage(const Rect.fromLTWH(-50, 900, 1200, 1200), const Size(1080, 1920));

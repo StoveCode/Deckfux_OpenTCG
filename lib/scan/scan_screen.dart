@@ -391,14 +391,22 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _framesRead++;
       _ocrMsTotal += ocrMs;
       // Der Titel steht, aber die kleine Schrift fehlt nach anderthalb
-      // Sekunden noch: einmal gezielt auf den unteren Kartenrand scharfstellen.
+      // Sekunden noch: einmal gezielt dorthin scharfstellen, wo sie steht.
+      // Bei Magic ist das der untere Kartenrand, bei Yu-Gi-Oh der Druckcode
+      // rechts unter dem Bild.
+      final yugioh = (reading.game ?? _forced) == Game.yugioh;
+      final missing = yugioh
+          ? reading.ygoSetCode == null
+          : (reading.collector ?? reading.ygoSetCode ?? reading.passcode) == null;
       if (!_refocused &&
-          reading.name != null &&
-          (reading.collector ?? reading.ygoSetCode ?? reading.passcode) == null &&
+          (reading.name != null || yugioh) &&
+          missing &&
           DateTime.now().difference(_firstReadingAt!) > const Duration(milliseconds: 1500)) {
         _refocused = true;
         final f = FrameMapper.frameInView(_viewSize);
-        unawaited(_focusAt(Offset(f.center.dx, f.top + f.height * 0.9)));
+        unawaited(_focusAt(yugioh
+            ? Offset(f.left + f.width * FinePrint.ygoSetCodeAt.dx, f.top + f.height * FinePrint.ygoSetCodeAt.dy)
+            : Offset(f.center.dx, f.top + f.height * 0.9)));
       }
     }
     _aggregator.add(reading);

@@ -23,9 +23,15 @@ class FinePrint {
   const FinePrint._();
 
   /// Der Teil des Rahmens mit der kleinen Schrift, als Anteile des Rahmens:
-  /// vom Druckcode unter dem Bild (Yu-Gi-Oh) bis zur Unterkante, mit etwas
-  /// Zugabe, weil niemand die Karte genau in den Rahmen hält.
-  static const Rect part = Rect.fromLTRB(-0.03, 0.66, 1.03, 1.04);
+  /// vom Druckcode rechts unter dem Bild (Yu-Gi-Oh, bei 73 % der Kartenhöhe)
+  /// bis zur Unterkante, mit Zugabe, weil niemand die Karte genau in den
+  /// Rahmen hält: Auch bei einer Karte, die nur zwei Drittel des Rahmens
+  /// füllt, liegt der Druckcode noch im Ausschnitt.
+  static const Rect part = Rect.fromLTRB(-0.03, 0.60, 1.03, 1.04);
+
+  /// Wo der Druckcode einer Yu-Gi-Oh-Karte steht, als Anteile der Karte:
+  /// rechts unter dem Bild.
+  static const Offset ygoSetCodeAt = Offset(0.74, 0.735);
 
   /// Der Ausschnitt in Bildpunkten des aufrechten Bildes, auf das Bild
   /// begrenzt und auf ganze Punkte gerundet.
