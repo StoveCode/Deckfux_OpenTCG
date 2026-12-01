@@ -19,9 +19,12 @@ void main() {
   late AppDb db;
   late CardLookup lookup;
   final calls = <Uri>[];
+  // Antworten des Netzes im Test: Pfad der Adresse zu JSON. Alles andere gibt es nicht.
+  final answers = <String, Object>{};
 
   setUp(() {
     calls.clear();
+    answers.clear();
     final dir = Directory.systemTemp.createTempSync('tcg');
     db = AppDb.at('${dir.path}/t.sqlite');
     final now = DateTime.now().toIso8601String();
@@ -112,6 +115,10 @@ void main() {
       api: ApiClient(
         client: MockClient((req) async {
           calls.add(req.url);
+          final answer = answers[req.url.path];
+          if (answer != null) {
+            return http.Response.bytes(utf8.encode(jsonEncode(answer)), 200, headers: {'content-type': 'application/json'});
+          }
           return http.Response('{"error":"kein Netz im Test"}', 404);
         }),
       ),
@@ -164,6 +171,40 @@ void main() {
       expect(r.confidence, Confidence.auswahl);
       expect(r.candidates, hasLength(1));
       expect(r.needsSecondProof, isTrue);
+    });
+
+    test('deutscher Name fehlt in den Daten: Scryfall nennt ihn zu genau diesem Druck, dann sicher mit deutschem Namen', () async {
+      answers['/cards/dmu/1/de'] = {
+        'object': 'card',
+        'oracle_id': 'o-Karn, Living Legacy',
+        'name': 'Karn, Living Legacy',
+        'lang': 'de',
+        'printed_name': 'Karn, lebendes Vermächtnis',
+        'set': 'dmu',
+        'collector_number': '1',
+      };
+      final r = await lookup.resolve(magic('Karn, lebendes Vermächtnis', '1', lang: 'DE'));
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.cardmarketId, 101);
+      expect(r.best!.printedName, 'Karn, lebendes Vermächtnis');
+      expect(r.best!.language, 'DE');
+      // Gemerkt: Der zweite Scan kommt ohne Abruf aus.
+      calls.clear();
+      lookup.clearCache();
+      final again = await lookup.resolve(magic('Karn, lebendes Vermächtnis', '1', lang: 'DE'));
+      expect(again.confidence, Confidence.sicher);
+      expect(calls, isEmpty);
+    });
+
+    test('jeder Treffer kennt den deutschen Namen aus den Daten, auch die englische Karte', () async {
+      final r = await lookup.resolve(magic('Llanowar Loamspeaker', '170'));
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.language, 'EN');
+      expect(r.best!.displayName, 'Llanowar Loamspeaker');
+      expect(r.best!.otherName, 'Llanowar-Lehmsprecherin');
+      final ygoCard = await lookup.resolve(ygo('MIND WIPE', code: const YgoSetCode('RDS', 'EN', '042')));
+      expect(ygoCard.best!.displayName, 'Mind Wipe');
+      expect(ygoCard.best!.otherName, 'Gedankenlöschung');
     });
 
     test('deutscher Name bekannt, gelesen wurde ein anderer Titel: unsicher', () async {

@@ -98,6 +98,7 @@ CREATE INDEX IF NOT EXISTS mtg_prints_name ON mtg_prints (name_norm);
 CREATE INDEX IF NOT EXISTS mtg_prints_oracle ON mtg_prints (oracle_id);
 CREATE INDEX IF NOT EXISTS mtg_prints_set ON mtg_prints (set_code, collector_number);
 CREATE TABLE IF NOT EXISTS mtg_names (name_norm TEXT PRIMARY KEY, oracle_id TEXT NOT NULL, name TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS mtg_names_name ON mtg_names (name);
 CREATE TABLE IF NOT EXISTS ygo_cards (id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_norm TEXT NOT NULL, json TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ygo_cards_name ON ygo_cards (name_norm);
 CREATE TABLE IF NOT EXISTS ygo_ids (passcode INTEGER PRIMARY KEY, id INTEGER NOT NULL);

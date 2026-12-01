@@ -1,3 +1,4 @@
+import '../core/text_norm.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -60,7 +61,7 @@ Future<void> chooseVersion(BuildContext context, ScanSession session, SessionEnt
         candidates: entry.alternatives,
         summary: 'Welche Version ist es? Die Wahl gilt künftig für diesen Druck.',
       ),
-      readout: entry.card.printedName ?? entry.card.name,
+      readout: entry.shown.displayName,
       onOpenCardmarket: null,
       onManualSearch: null,
     ),
@@ -101,8 +102,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
           if ((_game == null || e.card.game == _game) &&
               (_set == null || e.card.setName == _set) &&
               (_query.isEmpty ||
-                  e.card.name.toLowerCase().contains(_query) ||
-                  (e.card.printedName ?? '').toLowerCase().contains(_query)))
+                  // Deutsch oder englisch, Umlaute und Großschreibung egal.
+                  [e.card.name, e.card.printedName, e.card.germanName]
+                      .any((n) => n != null && normName(n).contains(_query))))
             e,
       ];
 
@@ -276,7 +278,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CandidateTile(card: e.card, trailing: QuantityStepper(session: _lib, entry: e)),
+                  CandidateTile(card: e.shown, trailing: QuantityStepper(session: _lib, entry: e)),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -440,7 +442,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           prefixIcon: Icon(Icons.search),
                           isDense: true,
                         ),
-                        onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                        onChanged: (v) => setState(() => _query = normName(v)),
                       ),
                     ),
                   ],
@@ -499,7 +501,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         itemBuilder: (context, i) {
                           final e = list[i];
                           return CandidateTile(
-                            card: e.card,
+                            card: e.shown,
                             onTap: () => _edit(e),
                             subtitle: [
                               e.condition,

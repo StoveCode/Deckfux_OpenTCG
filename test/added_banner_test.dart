@@ -27,10 +27,12 @@ void main() {
         collectorNumber: '170',
         variant: 'Rare',
         price: PriceInfo(trend: 1.2),
-      )),
+      ), language: 'DE'),
     );
     expect(find.text('Hinzugefügt'), findsOneWidget);
+    // Deutsche Karte: deutscher Name groß, der englische darunter.
     expect(find.text('Llanowar-Lehmsprecherin'), findsOneWidget);
+    expect(find.text('Llanowar Loamspeaker'), findsOneWidget);
     expect(find.text('DMU 170 · Rare · 1,20 €'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

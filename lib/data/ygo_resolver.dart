@@ -379,6 +379,9 @@ class YgoResolver {
             ? 'DE'
             : 'EN';
     final printed = language == 'DE' ? await _germanName(card['id'] as int) : null;
+    // Auch die englische Karte kennt ihren deutschen Namen aus den Daten.
+    final germanName = printed ??
+        _db.db.select('SELECT name FROM ygo_names WHERE id = ? LIMIT 1', [card['id']]).firstOrNull?['name'] as String?;
     final sets = ((card['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>();
     final image = ((card['card_images'] as List?)?.firstOrNull as Map?)?['image_url_small'] as String?;
     final metas = _db.db
@@ -455,6 +458,7 @@ class YgoResolver {
           game: Game.yugioh,
           name: name,
           printedName: printed,
+          germanName: germanName,
           language: language,
           setName: setName,
           setCode: setCode,
@@ -478,6 +482,7 @@ class YgoResolver {
           game: Game.yugioh,
           name: name,
           printedName: printed,
+          germanName: germanName,
           language: language,
           setName: setName,
           setCode: setCode,

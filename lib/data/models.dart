@@ -45,6 +45,7 @@ class CardCandidate {
     this.releasedAt,
     this.note,
     this.language,
+    this.germanName,
   });
 
   final Game game;
@@ -70,6 +71,27 @@ class CardCandidate {
 
   /// Sprache der gescannten Karte (DE oder EN), falls erkannt.
   final String? language;
+
+  /// Deutscher Name der Karte aus den Daten, gleich in welcher Sprache das
+  /// Exemplar ist. Er wird nicht gespeichert, sondern beim Laden ergänzt:
+  /// So zeigt die App zu jeder Karte beide Namen und findet sie unter beiden.
+  final String? germanName;
+
+  /// Name in der Sprache der Karte: deutsch bei einer deutschen Karte, deren
+  /// Name bekannt ist, sonst englisch.
+  String get displayName => printedName ?? name;
+
+  /// Der Name in der anderen Sprache, falls bekannt und verschieden.
+  String? get otherName {
+    if (printedName != null) return printedName == name ? null : name;
+    return germanName == null || germanName == name ? null : germanName;
+  }
+
+  /// Dieselbe Karte, benannt für ein Exemplar in der Sprache [language]:
+  /// Ein deutsches Exemplar zeigt den deutschen Namen zuerst, jedes andere
+  /// den englischen.
+  CardCandidate named(String language) =>
+      language == 'DE' ? withPrintedName(printedName ?? germanName) : withPrintedName(null);
 
   /// Für die Bibliothek und die Sicherungsdatei. Preise werden nicht
   /// gespeichert, sie kommen täglich neu aus der Preisdatei.
@@ -102,7 +124,7 @@ class CardCandidate {
         price: price,
       );
 
-  CardCandidate copyWith({PriceInfo? price, String? note, String? variant}) => CardCandidate(
+  CardCandidate copyWith({PriceInfo? price, String? note, String? variant, String? germanName}) => CardCandidate(
         game: game,
         name: name,
         printedName: printedName,
@@ -116,6 +138,7 @@ class CardCandidate {
         releasedAt: releasedAt,
         note: note ?? this.note,
         language: language,
+        germanName: germanName ?? this.germanName,
       );
 
   /// Dieselbe Karte mit dem Namen aus den Daten. [printed] darf null sein:
@@ -134,6 +157,7 @@ class CardCandidate {
         releasedAt: releasedAt,
         note: note,
         language: language,
+        germanName: germanName,
       );
 }
 

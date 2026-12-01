@@ -46,6 +46,10 @@ class SessionEntry {
   double? buyPrice;
   final DateTime addedAt;
 
+  /// Die Karte, benannt in der Sprache dieses Exemplars: Ein deutsches
+  /// Exemplar zeigt den deutschen Namen zuerst, ein englisches den englischen.
+  CardCandidate get shown => card.named(language);
+
   /// Aktueller Wert eines Exemplars: Trend, bei Foil der Foil-Trend.
   double? get unitValue => foil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
 
@@ -94,6 +98,15 @@ class ScanSession extends ChangeNotifier {
     return price == null ? c : c.copyWith(price: price);
   }
 
+  /// Ergänzt den deutschen Namen aus den Daten, damit jede Karte unter beiden
+  /// Namen gezeigt und gefunden wird.
+  CardCandidate _named(CardCandidate c) {
+    final db = _db;
+    if (db == null || c.germanName != null) return c;
+    final german = c.printedName ?? LocalNames(db).german(c.game, c.name);
+    return german == null ? c : c.copyWith(germanName: german);
+  }
+
   void _load() {
     final db = _db;
     if (db == null) return;
@@ -101,7 +114,7 @@ class ScanSession extends ChangeNotifier {
     for (final r in db.db.select('SELECT * FROM library ORDER BY id DESC')) {
       try {
         _entries.add(SessionEntry(
-          _priced(CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>)),
+          _named(_priced(CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>))),
           id: r['id'] as int,
           quantity: r['quantity'] as int,
           alternatives: [
@@ -143,7 +156,16 @@ class ScanSession extends ChangeNotifier {
     if (strict) db.setMeta('namen_bereinigt', '1');
     for (final e in _entries) {
       final stored = e.card.printedName;
-      if (stored == null) continue;
+      if (stored == null) {
+        // Deutsches Exemplar ohne gespeicherten deutschen Namen (aus alten
+        // Fassungen, oder die deutschen Daten kamen später): nachtragen.
+        final german = e.language == 'DE' ? names.german(e.card.game, e.card.name) : null;
+        if (german != null) {
+          e.card = e.card.withPrintedName(german);
+          _save(e);
+        }
+        continue;
+      }
       if (names.knows(e.card.game, e.card.name, stored)) continue;
       final fromData = names.german(e.card.game, e.card.name);
       if (fromData == null && !strict) continue;
@@ -227,8 +249,18 @@ class ScanSession extends ChangeNotifier {
   }) {
     if (card.price == null) card = _priced(card);
     final lang = language ?? card.language ?? (card.printedName != null ? 'DE' : 'EN');
+    card = _named(card);
+    // Deutsche Karte, deutscher Eintrag: Kennen die Daten den deutschen
+    // Namen, steht er am Eintrag, auch wenn der Scan ihn nicht mitbrachte.
+    if (lang == 'DE' && card.printedName == null && card.germanName != null) {
+      card = card.withPrintedName(card.germanName);
+    }
     for (final e in _entries) {
       if (sameCard(e.card, card) && e.condition == 'NM' && e.language == lang && !e.foil) {
+        // Ein älterer Eintrag ohne deutschen Namen übernimmt ihn von der
+        // eben gescannten Karte.
+        if (e.card.printedName == null && card.printedName != null) e.card = e.card.withPrintedName(card.printedName);
+        if (e.card.germanName == null && card.germanName != null) e.card = e.card.copyWith(germanName: card.germanName);
         e.quantity += quantity;
         _entries
           ..remove(e)

@@ -356,7 +356,26 @@ class MagicResolver {
         // Deutscher Titel: Kennen die Daten den deutschen Namen der Karte,
         // bestätigt er sie genauso wie der englische.
         final names = LocalNames(_db);
-        final germanNames = english ? const <String>[] : names.allGerman(Game.magic, card['name'] as String);
+        final read = (s.langCode ?? '').toUpperCase();
+        var germanNames = english ? const <String>[] : names.allGerman(Game.magic, card['name'] as String);
+        if (!english && germanNames.isEmpty && ocrName != null && (read.isEmpty || read == 'DE')) {
+          // Die Daten auf dem Gerät kennen keinen deutschen Namen (Sprachdaten
+          // nicht geladen oder Karte zu neu): Scryfall nennt ihn zu genau
+          // diesem Druck. Er wird gemerkt, beim nächsten Mal geht es ohne Netz.
+          try {
+            final de = await _api.getJson(
+              Uri.parse('$_base/cards/${s.setCode!.toLowerCase()}/${Uri.encodeComponent(collector.number)}/de'),
+            ) as Map<String, dynamic>?;
+            final printedDe = de == null ? null : _printedName(de);
+            if (de != null && printedDe != null && de['oracle_id'] == card['oracle_id']) {
+              _remember(printedDe, de);
+              germanNames = [printedDe];
+              steps.add('Deutscher Name von Scryfall: $printedDe');
+            }
+          } catch (_) {
+            // Ohne Netz bleibt es bei der Rückfrage.
+          }
+        }
         String? germanRead;
         if (ocrName != null) {
           for (final n in germanNames) {
@@ -369,9 +388,10 @@ class MagicResolver {
         // Sprache: das Kürzel auf der Karte, sonst aus dem Titel geschlossen.
         // Der Name kommt aus den Daten, nie aus dem gelesenen Text. Einen
         // deutschen Namen bekommt nur eine deutsche Karte.
-        final read = (s.langCode ?? '').toUpperCase();
         final language = germanRead != null ? 'DE' : _languages[read] ?? (read.isEmpty && !english ? 'DE' : 'EN');
-        final printed = language == 'DE' ? germanRead ?? names.german(Game.magic, card['name'] as String) : null;
+        final printed = language == 'DE'
+            ? germanRead ?? germanNames.firstOrNull ?? names.german(Game.magic, card['name'] as String)
+            : null;
         final cand = _candidate(card, printed: printed, language: language);
         if (english || germanRead != null) {
           if (germanRead != null) steps.add('Deutscher Name aus den Daten passt: $germanRead');
@@ -681,6 +701,8 @@ class MagicResolver {
       game: Game.magic,
       name: p['name'] as String,
       printedName: printed,
+      // Auch die englische Karte kennt ihren deutschen Namen aus den Daten.
+      germanName: printed ?? LocalNames(_db).german(Game.magic, p['name'] as String),
       language: language,
       setName: p['set_name'] as String? ?? '',
       setCode: (p['set'] as String?)?.toUpperCase(),

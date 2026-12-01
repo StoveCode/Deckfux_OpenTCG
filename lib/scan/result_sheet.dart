@@ -57,9 +57,9 @@ class CandidateTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(card.printedName ?? card.name, style: theme.textTheme.titleSmall),
-                    if (card.printedName != null && card.printedName != card.name)
-                      Text(card.name, style: theme.textTheme.bodySmall),
+                    // Beide Namen: erst der in der Sprache der Karte, dann der andere.
+                    Text(card.displayName, style: theme.textTheme.titleSmall),
+                    if (card.otherName != null) Text(card.otherName!, style: theme.textTheme.bodySmall),
                     Text(details, style: theme.textTheme.bodySmall),
                     if (subtitle != null && subtitle!.isNotEmpty) Text(subtitle!, style: theme.textTheme.bodySmall),
                     if (card.note != null)

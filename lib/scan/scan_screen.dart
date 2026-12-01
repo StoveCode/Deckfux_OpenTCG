@@ -788,7 +788,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          last.card.printedName ?? last.card.name,
+                          [last.shown.displayName, ?last.shown.otherName].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall,
@@ -858,7 +858,7 @@ class AddedBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final card = entry.card;
+    final card = entry.shown;
     const white = TextStyle(color: Colors.white);
     final details = [
       if (card.setCode != null && card.collectorNumber != null)
@@ -892,11 +892,13 @@ class AddedBanner extends StatelessWidget {
                     style: white.copyWith(fontSize: 12),
                   ),
                   Text(
-                    card.printedName ?? card.name,
+                    card.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: white.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
+                  if (card.otherName != null)
+                    Text(card.otherName!, maxLines: 1, overflow: TextOverflow.ellipsis, style: white.copyWith(fontSize: 12)),
                   Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: white.copyWith(fontSize: 13)),
                 ],
               ),
