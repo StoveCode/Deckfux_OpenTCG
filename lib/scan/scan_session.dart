@@ -359,13 +359,16 @@ class ScanSession extends ChangeNotifier {
 
   // --- Sicherung ----------------------------------------------------------
 
-  /// Vollständige Sicherung der Bibliothek als JSON-Text.
-  String exportBackup() => const JsonEncoder.withIndent(' ').convert({
+  /// Vollständige Sicherung der Bibliothek als JSON-Text. [extra] nimmt
+  /// weitere Teile der App mit auf, zum Beispiel Decks und Handel.
+  String exportBackup({Map<String, dynamic> extra = const {}}) => const JsonEncoder.withIndent(' ').convert({
         'format': 'tcg-collector-bibliothek',
-        // Ab Version 2 stammen die Namen in der Sicherung aus den Daten.
-        'version': 2,
+        // Ab Version 2 stammen die Namen in der Sicherung aus den Daten, ab
+        // Version 3 gehören Decks und Handel dazu.
+        'version': 3,
         'exportedAt': DateTime.now().toIso8601String(),
         'entries': [for (final e in _entries.reversed) e.toJson()],
+        ...extra,
       });
 
   /// Liest eine Sicherung ein. Mit [replace] ersetzt sie die Bibliothek,

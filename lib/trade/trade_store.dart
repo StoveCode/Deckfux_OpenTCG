@@ -458,6 +458,116 @@ class TradeStore extends ChangeNotifier {
     ];
   }
 
+  // --- Sicherung ----------------------------------------------------------
+
+  /// Decks und Handel für die Sicherungsdatei der Bibliothek.
+  Map<String, dynamic> exportBackup() => {
+        'decks': [
+          for (final d in decks.reversed)
+            {
+              'game': d.game.name,
+              'name': d.name,
+              'entries': [
+                for (final r in _db.db.select(
+                  'SELECT name, quantity, version_key, card_json, image_url FROM deck_entries WHERE deck_id = ? ORDER BY id',
+                  [d.id],
+                ))
+                  {
+                    'name': r['name'],
+                    'quantity': r['quantity'],
+                    'versionKey': r['version_key'],
+                    if (r['card_json'] != null) 'card': jsonDecode(r['card_json'] as String),
+                    if (r['image_url'] != null) 'imageUrl': r['image_url'],
+                  },
+              ],
+            },
+        ],
+        'trades': [
+          for (final r in _db.db.select('SELECT * FROM sales ORDER BY id'))
+            {
+              'kind': r['kind'],
+              'card': jsonDecode(r['card_json'] as String),
+              'quantity': r['quantity'],
+              if (r['price'] != null) 'price': r['price'],
+              'status': r['status'],
+              if (r['buyer'] != null) 'buyer': r['buyer'],
+              if (r['note'] != null) 'note': r['note'],
+              'createdAt': r['created_at'],
+              'updatedAt': r['updated_at'],
+            },
+        ],
+      };
+
+  /// Liest Decks und Handel aus einer Sicherung. Mit [replace] ersetzen sie
+  /// die vorhandenen, sonst kommen sie dazu. Sicherungen aus Fassungen vor
+  /// 0.9.0 enthalten beides nicht, dann bleibt alles, wie es ist. Gibt die
+  /// Zahl der Decks und der Handelseinträge zurück.
+  (int, int) importBackup(String text, {required bool replace}) {
+    final data = jsonDecode(text);
+    if (data is! Map<String, dynamic>) return (0, 0);
+    final decks = data['decks'] is List ? (data['decks'] as List).whereType<Map<String, dynamic>>().toList() : null;
+    final trades = data['trades'] is List ? (data['trades'] as List).whereType<Map<String, dynamic>>().toList() : null;
+    if (decks == null && trades == null) return (0, 0);
+    final db = _db.db;
+    final now = DateTime.now().toIso8601String();
+    db.execute('BEGIN');
+    try {
+      if (decks != null) {
+        if (replace) db.execute('DELETE FROM deck_entries; DELETE FROM decks;');
+        for (final d in decks) {
+          db.execute('INSERT INTO decks (game, name, created_at) VALUES (?,?,?)',
+              [d['game'] == 'yugioh' ? 'yugioh' : 'magic', d['name']?.toString() ?? 'Deck', now]);
+          final id = db.lastInsertRowId;
+          for (final e in ((d['entries'] as List?) ?? const []).whereType<Map<String, dynamic>>()) {
+            final name = e['name']?.toString() ?? '';
+            if (name.isEmpty) continue;
+            db.execute(
+              'INSERT OR IGNORE INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url) '
+              'VALUES (?,?,?,?,?,?)',
+              [
+                id,
+                name,
+                ((e['quantity'] as num?) ?? 1).toInt().clamp(1, 9999),
+                e['versionKey']?.toString() ?? '',
+                e['card'] is Map ? jsonEncode(e['card']) : null,
+                e['imageUrl']?.toString(),
+              ],
+            );
+          }
+        }
+      }
+      if (trades != null) {
+        if (replace) db.execute('DELETE FROM sales');
+        for (final t in trades) {
+          if (t['card'] is! Map) continue;
+          final purchase = t['kind'] == 'einkauf';
+          final known = (purchase ? purchaseStatuses : saleStatuses).any((s) => s.$1 == t['status']);
+          db.execute(
+            'INSERT INTO sales (card_json, quantity, price, status, buyer, note, created_at, updated_at, kind) '
+            'VALUES (?,?,?,?,?,?,?,?,?)',
+            [
+              jsonEncode(t['card']),
+              ((t['quantity'] as num?) ?? 1).toInt().clamp(1, 9999),
+              (t['price'] as num?)?.toDouble(),
+              known ? t['status'] : 'vorgemerkt',
+              t['buyer']?.toString(),
+              t['note']?.toString(),
+              t['createdAt']?.toString() ?? now,
+              t['updatedAt']?.toString() ?? now,
+              purchase ? 'einkauf' : 'verkauf',
+            ],
+          );
+        }
+      }
+      db.execute('COMMIT');
+    } catch (_) {
+      if (!db.autocommit) db.execute('ROLLBACK');
+      rethrow;
+    }
+    notifyListeners();
+    return (decks?.length ?? 0, trades?.length ?? 0);
+  }
+
   // --- Verkauf ------------------------------------------------------------
 
   List<Sale> get sales => _trades('verkauf');

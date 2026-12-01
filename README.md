@@ -1,18 +1,39 @@
 # TCG Collector
 
-Flutter-App für Android und iOS: Magic- und Yu-Gi-Oh-Karten mit der Kamera
-erkennen und mit dem Cardmarket-Preis abgleichen. Ohne eigenen Server, ohne
-kostenpflichtige Dienste.
+Flutter-App für iOS und Android: Magic- und Yu-Gi-Oh-Karten mit der Kamera
+erkennen, sammeln, bewerten, Decks bauen, kaufen und verkaufen. Ohne eigenen
+Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 
-Stand: Schritt 1B (Machbarkeit auf dem Gerät).
+## Was die App kann
+
+- **Scan:** Karte in den Rahmen halten. Ist sie sicher erkannt, liegt sie
+  sofort in der Bibliothek (grüne Rückmeldung), sonst steht die Auswahl mit
+  Set und Seltenheit da. Deutsche und englische Karten.
+- **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
+  je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
+  jeder Karte. Kopieren als Text in drei Formaten, Sicherung als Datei
+  (Bibliothek, Decks und Handel).
+- **Decks:** Karten suchen mit Bild, Set, Seltenheit und Preis, Version
+  festlegen oder offen lassen, Abgleich mit der Bibliothek, fehlende Karten
+  als Text kopieren oder zum Kauf vormerken.
+- **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
+  angekommen) und Einkauf (vorgemerkt, bestellt, unterwegs, angekommen). Die
+  App kauft und verkauft nicht selbst, der Status wird von Hand gepflegt.
+- **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
+  Produktseite, zur Suche und zu den Wants.
+- **Daten:** Kartendaten und Preise je Spiel und Sprache laden und aus der
+  App heraus aktuell halten.
 
 ## Aufbau
 
-- `lib/scan/` Kamera mit Kartenrahmen, Texterkennung (ML Kit), Auswertung der
-  Zeilen, Abstimmung über mehrere Bilder
-- `lib/data/` Zuordnung zur Karte (Scryfall, YGOPRODeck), Cardmarket-Dateien
-  in SQLite, Messung des Magic-Imports
+- `lib/scan/` Kamera mit Kartenrahmen, Texterkennung (ML Kit), Abstimmung
+  über mehrere Bilder, Bildabgleich, Bibliothek (`scan_session.dart`)
+- `lib/data/` Zuordnung zur Karte (`magic_resolver.dart`, `ygo_resolver.dart`),
+  Kartendaten und Preise in SQLite, Kartensuche für den Deckbau
+- `lib/library/` Bibliothek
+- `lib/trade/` Decks, Verkauf und Einkauf
 - `lib/cardmarket/` eingebettete Cardmarket-Seite
+- `assets_src/` Vorlagen des App-Symbols
 
 ## Wann der Scan ohne Rückfrage übernimmt
 

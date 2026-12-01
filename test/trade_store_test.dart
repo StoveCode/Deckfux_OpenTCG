@@ -500,4 +500,57 @@ void main() {
       expect(library.count, 3);
     });
   });
+
+  group('Sicherung', () {
+    (AppDb, ScanSession, TradeStore) fresh() {
+      final other = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
+      final cm = CardmarketData(other, ApiClient());
+      final lib = ScanSession(other, cm);
+      return (other, lib, TradeStore(other, cm, lib));
+    }
+
+    String backup() {
+      final deck = store.createDeck(Game.yugioh, 'Drachen', [(2, 'Unbekannte Karte')]);
+      store.addCard(deck, 'Bone Archfiend', version: bone(), quantity: 3);
+      final entry = library.add(bone(), quantity: 2);
+      store.offer(entry);
+      store.planPurchase(bone(), quantity: 1, price: 0.5);
+      store.setStatus(store.purchases.single, 'bestellt');
+      return library.exportBackup(extra: store.exportBackup());
+    }
+
+    test('Decks und Handel reisen mit der Bibliothek', () {
+      final text = backup();
+      final (_, lib2, store2) = fresh();
+      expect(lib2.importBackup(text, replace: true), 1);
+      expect(store2.importBackup(text, replace: true), (1, 2));
+      final deck = store2.decks.single;
+      expect((deck.name, deck.game), ('Drachen', Game.yugioh));
+      final lines = store2.lines(deck);
+      expect({for (final l in lines) '${l.quantity} ${l.name} ${l.isAnyVersion ? 'beliebig' : l.card!.setCode}'},
+          {'2 Unbekannte Karte beliebig', '3 Bone Archfiend MAMS-EN077'});
+      expect(store2.sales.single.status, 'vorgemerkt');
+      expect(store2.purchases.single.status, 'bestellt');
+      expect(store2.purchases.single.price, 0.5);
+    });
+
+    test('dazu statt ersetzen: Vorhandenes bleibt', () {
+      final text = backup();
+      expect(store.importBackup(text, replace: false), (1, 2));
+      expect(store.decks, hasLength(2));
+      expect(store.sales, hasLength(2));
+      expect(store.purchases, hasLength(2));
+      expect(store.importBackup(text, replace: true), (1, 2));
+      expect(store.decks, hasLength(1));
+      expect(store.sales.length + store.purchases.length, 2);
+    });
+
+    test('eine alte Sicherung ohne Decks lässt Decks und Handel unberührt', () {
+      backup();
+      const old = '{"format":"tcg-collector-bibliothek","version":2,"entries":[]}';
+      expect(store.importBackup(old, replace: true), (0, 0));
+      expect(store.decks, hasLength(1));
+      expect(store.sales, hasLength(1));
+    });
+  });
 }

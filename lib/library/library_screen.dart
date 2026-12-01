@@ -130,7 +130,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       final dir = await getTemporaryDirectory();
       final day = DateTime.now().toIso8601String().substring(0, 10);
       final file = File(p.join(dir.path, 'tcg-collector-sicherung-$day.json'));
-      await file.writeAsString(_lib.exportBackup(), flush: true);
+      // Die Sicherung enthält die Bibliothek, die Decks und den Handel.
+      await file.writeAsString(_lib.exportBackup(extra: widget.trade.exportBackup()), flush: true);
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')]));
     } catch (e) {
       _toast('Die Sicherung ließ sich nicht erstellen: $e');
@@ -148,7 +149,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Sicherung einlesen'),
-          content: const Text('Soll die Sicherung die Bibliothek ersetzen oder sollen die Karten dazukommen?'),
+          content: const Text(
+            'Soll die Sicherung Bibliothek, Decks und Handel ersetzen oder soll ihr Inhalt dazukommen?',
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Dazu')),
@@ -158,7 +161,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
       if (replace == null) return;
       final n = _lib.importBackup(text, replace: replace);
-      _toast('$n Einträge eingelesen.');
+      final (decks, trades) = widget.trade.importBackup(text, replace: replace);
+      final parts = [
+        '$n ${n == 1 ? 'Eintrag' : 'Einträge'} der Bibliothek',
+        if (decks > 0) '$decks ${decks == 1 ? 'Deck' : 'Decks'}',
+        if (trades > 0) '$trades ${trades == 1 ? 'Eintrag' : 'Einträge'} im Handel',
+      ];
+      _toast('${parts.join(', ')} eingelesen.');
     } catch (e) {
       _toast('Die Datei ließ sich nicht einlesen: ${e is FormatException ? e.message : e}');
     }
