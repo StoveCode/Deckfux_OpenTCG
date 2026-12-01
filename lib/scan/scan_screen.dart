@@ -16,6 +16,7 @@ import '../core/cached_image.dart';
 import '../data/models.dart';
 import 'art_decision.dart';
 import 'art_matcher.dart';
+import 'auto_zoom.dart';
 import 'fine_print.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
@@ -85,6 +86,25 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   static const List<double> _zoomSteps = [1, 1.5, 2, 2.5, 3];
   static const String _zoomKey = 'scan_zoom';
+  static const String _zoomModeKey = 'scan_zoom_mode';
+
+  /// Der Zoom stellt sich selbst so ein, dass die Karte den Rahmen füllt.
+  bool _autoZoom = true;
+  DateTime _zoomChangedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Wie oft in Folge die Messung in dieselbe Richtung zeigte: positiv
+  /// heißt näher heran, negativ weiter weg.
+  int _zoomTrend = 0;
+
+  /// Hinweis, wenn der automatische Zoom am Anschlag ist.
+  String? _distanceHint;
+
+  /// Ausgangswert und Grenzen des automatischen Zooms. Die Hauptkamera des
+  /// iPhones stellt erst ab etwa 20 cm scharf: Unter 2,2-fach wäre die Karte
+  /// dafür zu nah. Über 3,5-fach rechnet die Kamera das Bild nur noch hoch.
+  static double get _autoBase => Platform.isIOS ? 2.5 : 1.0;
+  double get _autoMin => (Platform.isIOS ? 2.2 : 1.0).clamp(1.0, _maxZoom);
+  double get _autoMax => (Platform.isIOS ? 3.5 : 3.0).clamp(1.0, _maxZoom);
   DateTime _lastDiag = DateTime.fromMillisecondsSinceEpoch(0);
   Game? _forced;
   final ScanAggregator _aggregator = ScanAggregator();
@@ -235,8 +255,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       try {
         maxZoom = await controller.getMaxZoomLevel();
         final saved = double.tryParse(widget.lookup.db.meta(_zoomKey) ?? '');
-        // Auf dem iPhone ist 2,5-fach der Ausgangswert, siehe [_zoom].
-        zoom = (saved ?? (Platform.isIOS ? 2.5 : 1.0)).clamp(1.0, maxZoom);
+        _autoZoom = widget.lookup.db.meta(_zoomModeKey) != 'fest';
+        // Auf dem iPhone ist 2,5-fach der Ausgangswert, siehe [_autoBase].
+        zoom = (_autoZoom ? _autoBase : (saved ?? _autoBase)).clamp(1.0, maxZoom);
         if (zoom > 1) await controller.setZoomLevel(zoom);
       } catch (_) {
         zoom = 1;
@@ -312,12 +333,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     // Ausschnitt in voller Auflösung.
     final luma = frame.luma;
     var fineMs = 0;
+    var fineLines = const <RawLine>[];
     if (luma != null && FinePrint.wanted(reading, inFrame.length)) {
       final fineWatch = Stopwatch()..start();
       try {
         final region = FinePrint.regionInImage(frameInImage, frame.imageSize);
         final fine = await widget.ocr.readFinePrint(luma, region);
         if (!mounted || _paused) return;
+        fineLines = fine;
         reading = FinePrint.read(
           inFrame,
           FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), frameInImage, margin: 0.06),
@@ -339,6 +362,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
 
     ocrMs += fineMs;
+    if (_autoZoom) _adjustZoom([...frame.lines, ...fineLines], frameInImage);
     if (reading.isEmpty) {
       _emptyFrames++;
       if (_emptyFrames >= 4) {
@@ -616,20 +640,69 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     return parts.isEmpty ? 'noch nichts' : parts.join(' · ');
   }
 
+  /// Der Zoom-Knopf: Auto, dann die festen Stufen, dann wieder Auto.
   Future<void> _cycleZoom() async {
     final controller = _camera;
     if (controller == null) return;
     final steps = _zoomSteps.where((z) => z <= _maxZoom + 0.01).toList();
     if (steps.length < 2) return;
-    final next = steps[(steps.indexWhere((z) => (z - _zoom).abs() < 0.01) + 1) % steps.length];
+    final at = _autoZoom ? -1 : steps.indexWhere((z) => (z - _zoom).abs() < 0.01);
+    final auto = !_autoZoom && at == steps.length - 1;
+    final next = auto ? _autoBase.clamp(1.0, _maxZoom) : steps[at + 1];
     try {
       await controller.setZoomLevel(next);
-      widget.lookup.db.setMeta(_zoomKey, '$next');
+      widget.lookup.db.setMeta(_zoomModeKey, auto ? 'auto' : 'fest');
+      if (!auto) widget.lookup.db.setMeta(_zoomKey, '$next');
       _aggregator.reset();
-      if (mounted) setState(() => _zoom = next);
+      if (mounted) {
+        setState(() {
+          _autoZoom = auto;
+          _zoom = next;
+          _zoomTrend = 0;
+          _distanceHint = null;
+        });
+      }
     } catch (_) {
       // Die Kamera bleibt beim bisherigen Zoom.
     }
+  }
+
+  /// Automatischer Zoom: stellt nach, wenn die Karte den Rahmen deutlich
+  /// nicht füllt oder über ihn hinausragt. Erst zwei gleiche Messungen in
+  /// Folge zählen, und nach einem Schritt ruht der Zoom kurz, bis die Kamera
+  /// scharfgestellt hat.
+  void _adjustZoom(List<RawLine> lines, Rect frameInImage) {
+    final controller = _camera;
+    if (controller == null || _maxZoom < 1.4) return;
+    final now = DateTime.now();
+    if (now.difference(_zoomChangedAt) < const Duration(milliseconds: 700)) return;
+    final fill = AutoZoom.measure(lines, frameInImage);
+    String? hint;
+    double? next;
+    if (fill != null) {
+      next = AutoZoom.next(_zoom, fill, min: _autoMin, max: _autoMax);
+      // Ragt die Karte über den Rahmen hinaus (Titel oder Fußzeile fehlen im
+      // Bild) und der Zoom ist schon am Anschlag, hilft nur mehr Abstand.
+      if (next == null && !fill.anchored && fill.fill >= 1.10 && _zoom <= _autoMin + 0.01) {
+        hint = 'Die Karte ist zu nah. Bitte etwas weiter weg halten, dann wird sie scharf.';
+      } else if (next == null && fill.anchored && fill.fill <= 0.75 && _zoom >= _autoMax - 0.01) {
+        hint = 'Bitte etwas näher an die Karte.';
+      }
+    }
+    if (hint != _distanceHint && mounted) setState(() => _distanceHint = hint);
+    if (next == null) {
+      _zoomTrend = 0;
+      return;
+    }
+    final direction = next > _zoom ? 1 : -1;
+    _zoomTrend = _zoomTrend.sign == direction ? _zoomTrend + direction : direction;
+    if (_zoomTrend.abs() < 2) return;
+    _zoomTrend = 0;
+    _zoomChangedAt = now;
+    final target = next;
+    controller.setZoomLevel(target).then((_) {
+      if (mounted) setState(() => _zoom = target);
+    }).catchError((Object _) {});
   }
 
   /// Stellt auf die angetippte Stelle scharf.
@@ -850,7 +923,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             Positioned(
               key: const ValueKey('meldung'),
               left: 8,
-              right: _maxZoom > 1.4 ? 68 : 8,
+              right: _maxZoom > 1.4 ? (_autoZoom ? 108 : 68) : 8,
               top: 8,
               child: IgnorePointer(
                 child: AnimatedSwitcher(
@@ -872,7 +945,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
                   onPressed: _cycleZoom,
-                  child: Text(_zoomLabel(_zoom)),
+                  child: Text(_autoZoom ? 'Auto ${_zoomLabel(_zoom)}' : _zoomLabel(_zoom)),
                 ),
               ),
             Positioned(
@@ -885,7 +958,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 builder: (context, loading, _) => Text(
                   loading ??
                       _status ??
-                      '${_zoom > 1.2 ? 'Karte aus etwa ${(_zoom * 10).round()} cm in den Rahmen bringen' : 'Karte in den Rahmen legen'}. '
+                      _distanceHint ??
+                      '${_autoZoom ? 'Karte in den Rahmen halten, der Zoom stellt sich selbst ein' : _zoom > 1.2 ? 'Karte aus etwa ${(_zoom * 10).round()} cm in den Rahmen bringen' : 'Karte in den Rahmen legen'}. '
                           'Gelesen: ${_readout(_snapshot)}${_waitingForNumber ? ' · warte auf Nummer oder Code, bitte ruhig halten' : ''}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 4)]),

@@ -19,6 +19,7 @@ import 'package:tcg_collector/data/magic_resolver.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/art_decision.dart';
 import 'package:tcg_collector/scan/art_matcher.dart';
+import 'package:tcg_collector/scan/auto_zoom.dart';
 import 'package:tcg_collector/scan/fine_print.dart';
 import 'package:tcg_collector/scan/frame_mapper.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
@@ -91,11 +92,13 @@ void main() {
       // Durchgang, zum Vergleich.
       var reading = SignalParser.parse(lines);
       var feinMs = 0;
+      var allLines = frame.lines;
       if (const String.fromEnvironment('FEIN') != 'aus' && frame.luma != null && FinePrint.wanted(reading, lines.length)) {
         final fineWatch = Stopwatch()..start();
         final region = FinePrint.regionInImage(inImage, frame.imageSize);
         final fine = await ocr.readFinePrint(frame.luma!, region);
         feinMs = fineWatch.elapsedMilliseconds;
+        allLines = [...frame.lines, ...fine];
         reading = FinePrint.read(
           lines,
           FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), inImage, margin: 0.06),
@@ -163,6 +166,9 @@ void main() {
             'name': reading.name,
             'name_ok': nOk,
             'fein_ms': feinMs,
+            // Automatischer Zoom: Die Karte füllt hier ihren Rahmen genau,
+            // der gemessene Wert sollte also nahe 1 liegen.
+            'fuellung': AutoZoom.measure(allLines, inImage)?.toString(),
             'kennung': readId,
             'kennung_ok': iOk,
             'jahr': reading.copyrightYear,
