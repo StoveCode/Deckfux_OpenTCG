@@ -74,17 +74,42 @@ const List<(String, String)> saleStatuses = [
   ('angekommen', 'Angekommen'),
 ];
 
-String saleStatusLabel(String s) => saleStatuses.firstWhere((e) => e.$1 == s, orElse: () => (s, s)).$2;
+/// Stationen eines Einkaufs. Auch sie werden von Hand gepflegt.
+const List<(String, String)> purchaseStatuses = [
+  ('vorgemerkt', 'Vorgemerkt'),
+  ('bestellt', 'Bestellt'),
+  ('unterwegs', 'Unterwegs'),
+  ('angekommen', 'Angekommen'),
+];
 
+String saleStatusLabel(String s) =>
+    [...saleStatuses, ...purchaseStatuses].firstWhere((e) => e.$1 == s, orElse: () => (s, s)).$2;
+
+/// Ein Verkauf oder ein Einkauf: Karte, Stückzahl, Preis und Station.
 class Sale {
-  Sale(this.id, this.card, this.quantity, this.price, this.status, this.buyer, this.note, this.updatedAt);
+  Sale(
+    this.id,
+    this.card,
+    this.quantity,
+    this.price,
+    this.status,
+    this.buyer,
+    this.note,
+    this.updatedAt, {
+    this.isPurchase = false,
+  });
   final int id;
   final CardCandidate card;
   int quantity;
 
-  /// Verkaufspreis pro Stück in Euro.
+  /// Einkauf statt Verkauf.
+  final bool isPurchase;
+
+  /// Preis pro Stück in Euro.
   double? price;
   String status;
+
+  /// Die Gegenseite: beim Verkauf der Käufer, beim Einkauf der Verkäufer.
   String? buyer;
   String? note;
   DateTime updatedAt;
@@ -435,8 +460,13 @@ class TradeStore extends ChangeNotifier {
 
   // --- Verkauf ------------------------------------------------------------
 
-  List<Sale> get sales => [
-        for (final r in _db.db.select('SELECT * FROM sales ORDER BY updated_at DESC'))
+  List<Sale> get sales => _trades('verkauf');
+
+  /// Einkäufe: was vorgemerkt, bestellt, unterwegs oder angekommen ist.
+  List<Sale> get purchases => _trades('einkauf');
+
+  List<Sale> _trades(String kind) => [
+        for (final r in _db.db.select('SELECT * FROM sales WHERE kind = ? ORDER BY updated_at DESC', [kind]))
           Sale(
             r['id'] as int,
             _priced(CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>)),
@@ -446,8 +476,43 @@ class TradeStore extends ChangeNotifier {
             r['buyer'] as String?,
             r['note'] as String?,
             DateTime.tryParse(r['updated_at'] as String? ?? '') ?? DateTime.now(),
+            isPurchase: kind == 'einkauf',
           ),
       ];
+
+  /// Merkt eine Karte zum Kauf vor. Ist dieselbe Karte schon vorgemerkt,
+  /// gilt die größere Stückzahl: Wer im Deck zweimal tippt, bestellt nicht
+  /// doppelt. [card] darf eine Karte ohne festgelegte Version sein (nur
+  /// Spiel und Name).
+  void planPurchase(CardCandidate card, {int quantity = 1, double? price}) {
+    if (quantity <= 0) return;
+    final now = DateTime.now().toIso8601String();
+    for (final p in purchases) {
+      if (p.status != 'vorgemerkt' || !_samePurchase(p.card, card)) continue;
+      if (quantity > p.quantity) {
+        _db.db.execute('UPDATE sales SET quantity = ?, updated_at = ? WHERE id = ?', [quantity, now, p.id]);
+        notifyListeners();
+      }
+      return;
+    }
+    _db.db.execute(
+      "INSERT INTO sales (card_json, quantity, price, status, created_at, updated_at, kind) VALUES (?,?,?,?,?,?,'einkauf')",
+      [jsonEncode(card.toJson()), quantity, price ?? _priced(card).price?.value, 'vorgemerkt', now, now],
+    );
+    notifyListeners();
+  }
+
+  static bool _samePurchase(CardCandidate a, CardCandidate b) {
+    if (a.game != b.game) return false;
+    final fixedA = a.cardmarketId != null || a.setName.isNotEmpty;
+    final fixedB = b.cardmarketId != null || b.setName.isNotEmpty;
+    if (fixedA != fixedB) return false;
+    return fixedA ? ScanSession.sameCard(a, b) : normName(a.name) == normName(b.name);
+  }
+
+  /// Hat der Einkauf eine festgelegte Version? Nur dann kann er beim
+  /// Ankommen in die Bibliothek gehen.
+  static bool hasVersion(Sale s) => s.card.cardmarketId != null || s.card.setName.isNotEmpty;
 
   CardCandidate _priced(CardCandidate c) {
     final id = c.cardmarketId;
@@ -475,8 +540,21 @@ class TradeStore extends ChangeNotifier {
   }
 
   /// Setzt den Status. Beim Schritt von "vorgemerkt" zu "verkauft" verlässt
-  /// die Karte die Bibliothek.
-  void setStatus(Sale s, String status) {
+  /// die Karte die Bibliothek. Ein Einkauf, der ankommt, geht mit
+  /// [toLibrary] in die Bibliothek, mit seinem Preis als Einkaufspreis.
+  void setStatus(Sale s, String status, {bool toLibrary = false}) {
+    if (s.isPurchase) {
+      if (toLibrary && status == 'angekommen' && s.status != 'angekommen' && hasVersion(s)) {
+        final entry = _library.add(s.card, quantity: s.quantity);
+        if (s.price != null && entry.buyPrice == null) {
+          entry.buyPrice = s.price;
+          _library.update(entry);
+        }
+      }
+      s.status = status;
+      updateSale(s);
+      return;
+    }
     if (s.status == 'vorgemerkt' && status != 'vorgemerkt') {
       var left = s.quantity;
       for (final e in _library.entries.toList()) {

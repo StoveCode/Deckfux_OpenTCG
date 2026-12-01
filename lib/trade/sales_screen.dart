@@ -6,9 +6,11 @@ import '../data/models.dart';
 import '../scan/result_sheet.dart';
 import 'trade_store.dart';
 
-/// Verkaufsliste (vorgemerkte Karten mit Preisvorschlag) und Verkaufsprotokoll
-/// (verkauft, zu verschicken, verschickt, angekommen). Eingestellt wird auf
-/// Cardmarket selbst, der Status wird hier von Hand gepflegt.
+/// Handel in zwei Listen. Verkauf: vorgemerkte Karten mit Preisvorschlag und
+/// das Protokoll (verkauft, zu verschicken, verschickt, angekommen). Einkauf:
+/// was vorgemerkt, bestellt, unterwegs oder angekommen ist. Gekauft und
+/// eingestellt wird auf Cardmarket selbst, der Status wird hier von Hand
+/// gepflegt.
 class SalesScreen extends StatefulWidget {
   const SalesScreen({super.key, required this.store, required this.cardmarket});
 
@@ -21,6 +23,50 @@ class SalesScreen extends StatefulWidget {
 
 class _SalesScreenState extends State<SalesScreen> {
   String? _filter = 'vorgemerkt';
+
+  /// Zeigt die Liste der Einkäufe statt der Verkäufe.
+  bool _buying = false;
+
+  List<(String, String)> get _statuses => _buying ? purchaseStatuses : saleStatuses;
+
+  /// Setzt den Status. Kommt ein Einkauf an, fragt die App, ob die Karten in
+  /// die Bibliothek sollen: Wer die Lieferung ohnehin scannt, hätte sie sonst
+  /// doppelt.
+  Future<void> _setStatus(Sale s, String status) async {
+    if (!s.isPurchase || status != 'angekommen' || s.status == 'angekommen') {
+      widget.store.setStatus(s, status);
+      return;
+    }
+    if (!TradeStore.hasVersion(s)) {
+      widget.store.setStatus(s, status);
+      _toast('Angekommen. Die Version stand nicht fest: Scanne die Karte, dann landet die richtige in der Bibliothek.');
+      return;
+    }
+    final add = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('In die Bibliothek übernehmen?'),
+        content: Text(
+          '${s.quantity} × ${s.card.name} mit ${formatEuro(s.price)} als Einkaufspreis. '
+          'Wenn du die Lieferung lieber scannst, wähle Nein, sonst sind die Karten doppelt.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Nein, ich scanne')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Übernehmen')),
+        ],
+      ),
+    );
+    if (add == null) return;
+    widget.store.setStatus(s, status, toLibrary: add);
+    if (add) _toast('${s.quantity} × ${s.card.name} liegt jetzt in der Bibliothek.');
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
 
   Future<void> _edit(Sale s) async {
     final price = TextEditingController(text: s.price?.toStringAsFixed(2).replaceAll('.', ',') ?? '');
@@ -42,9 +88,12 @@ class _SalesScreenState extends State<SalesScreen> {
                 DropdownButtonFormField<String>(
                   initialValue: s.status,
                   decoration: const InputDecoration(labelText: 'Status'),
-                  items: [for (final (v, l) in saleStatuses) DropdownMenuItem(value: v, child: Text(l))],
-                  onChanged: (v) {
-                    if (v != null) widget.store.setStatus(s, v);
+                  items: [
+                    for (final (v, l) in s.isPurchase ? purchaseStatuses : saleStatuses)
+                      DropdownMenuItem(value: v, child: Text(l)),
+                  ],
+                  onChanged: (v) async {
+                    if (v != null) await _setStatus(s, v);
                     setLocal(() {});
                   },
                 ),
@@ -89,7 +138,7 @@ class _SalesScreenState extends State<SalesScreen> {
                 ),
                 TextField(
                   controller: buyer,
-                  decoration: const InputDecoration(labelText: 'Käufer'),
+                  decoration: InputDecoration(labelText: s.isPurchase ? 'Verkäufer' : 'Käufer'),
                   onChanged: (v) {
                     s.buyer = v.trim().isEmpty ? null : v.trim();
                     widget.store.updateSale(s);
@@ -107,13 +156,16 @@ class _SalesScreenState extends State<SalesScreen> {
                 Wrap(
                   spacing: 8,
                   children: [
-                    if (s.card.cardmarketId != null)
+                    if (s.card.cardmarketId != null || s.isPurchase)
                       OutlinedButton.icon(
                         icon: const Icon(Icons.open_in_new, size: 18),
-                        label: const Text('Auf Cardmarket einstellen'),
+                        label: Text(s.isPurchase ? 'Auf Cardmarket kaufen' : 'Auf Cardmarket einstellen'),
                         onPressed: () {
                           Navigator.pop(context);
-                          widget.cardmarket.open(CardmarketUrls.product(s.card.game, s.card.cardmarketId!));
+                          // Ohne festgelegte Version führt der Weg über die Suche nach dem Namen.
+                          widget.cardmarket.open(s.card.cardmarketId != null
+                              ? CardmarketUrls.product(s.card.game, s.card.cardmarketId!)
+                              : CardmarketUrls.search(s.card.game, s.card.name));
                         },
                       ),
                     TextButton.icon(
@@ -140,12 +192,33 @@ class _SalesScreenState extends State<SalesScreen> {
     return ListenableBuilder(
       listenable: widget.store,
       builder: (context, _) {
-        final all = widget.store.sales;
+        final all = _buying ? widget.store.purchases : widget.store.sales;
         final list = [for (final s in all) if (_filter == null || s.status == _filter) s];
         int n(String st) => all.where((s) => s.status == st).length;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Verkauf'),
+            title: const Text('Handel'),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(48),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('Verkauf')),
+                      ButtonSegment(value: true, label: Text('Einkauf')),
+                    ],
+                    selected: {_buying},
+                    onSelectionChanged: (v) => setState(() {
+                      _buying = v.first;
+                      _filter = 'vorgemerkt';
+                    }),
+                  ),
+                ),
+              ),
+            ),
             actions: [
               IconButton(
                 tooltip: 'Liste kopieren',
@@ -175,7 +248,7 @@ class _SalesScreenState extends State<SalesScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
-                    for (final (v, l) in saleStatuses)
+                    for (final (v, l) in _statuses)
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
@@ -198,9 +271,13 @@ class _SalesScreenState extends State<SalesScreen> {
                         child: Padding(
                           padding: const EdgeInsets.all(24),
                           child: Text(
-                            all.isEmpty
-                                ? 'Noch nichts vorgemerkt. Tippe in der Bibliothek auf eine Karte und wähle „Zum Verkauf vormerken“.'
-                                : 'Kein Eintrag mit diesem Status.',
+                            all.isNotEmpty
+                                ? 'Kein Eintrag mit diesem Status.'
+                                : _buying
+                                    ? 'Noch nichts vorgemerkt. Öffne ein Deck und wähle im Menü '
+                                        '„Fehlende zum Kauf vormerken“ oder tippe auf eine Zeile.'
+                                    : 'Noch nichts vorgemerkt. Tippe in der Bibliothek auf eine Karte und '
+                                        'wähle „Zum Verkauf vormerken“.',
                             textAlign: TextAlign.center,
                           ),
                         ),
@@ -222,9 +299,9 @@ class _SalesScreenState extends State<SalesScreen> {
                             trailing: PopupMenuButton<String>(
                               tooltip: 'Status ändern',
                               icon: const Icon(Icons.local_shipping_outlined),
-                              onSelected: (v) => widget.store.setStatus(s, v),
+                              onSelected: (v) => _setStatus(s, v),
                               itemBuilder: (context) => [
-                                for (final (v, l) in saleStatuses) PopupMenuItem(value: v, child: Text(l)),
+                                for (final (v, l) in _statuses) PopupMenuItem(value: v, child: Text(l)),
                               ],
                             ),
                           );

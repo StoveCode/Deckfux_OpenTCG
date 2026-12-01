@@ -108,7 +108,7 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(icon: Icon(Icons.center_focus_strong), label: 'Scan'),
           NavigationDestination(icon: Icon(Icons.collections_bookmark_outlined), label: 'Bibliothek'),
           NavigationDestination(icon: Icon(Icons.layers_outlined), label: 'Decks'),
-          NavigationDestination(icon: Icon(Icons.sell_outlined), label: 'Verkauf'),
+          NavigationDestination(icon: Icon(Icons.sell_outlined), label: 'Handel'),
           NavigationDestination(icon: Icon(Icons.storefront), label: 'Cardmarket'),
         ],
       ),

@@ -32,6 +32,8 @@ class AppDb {
       // Seltenheit eines Magic-Drucks (common, uncommon, rare, mythic). Sie
       // steht immer am Ende, die Einlese-Befehle zählen die Spalten ab.
       'ALTER TABLE mtg_prints ADD COLUMN rarity TEXT',
+      // Verkauf oder Einkauf. Einträge aus Fassungen vor 0.9.0 sind Verkäufe.
+      "ALTER TABLE sales ADD COLUMN kind TEXT NOT NULL DEFAULT 'verkauf'",
     ]) {
       try {
         db.execute(column);

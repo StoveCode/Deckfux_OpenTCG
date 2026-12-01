@@ -436,4 +436,68 @@ void main() {
     expect(again.entries.single.quantity, 2);
     expect(again.total, closeTo(0.18, 1e-9));
   });
+
+  group('Einkauf', () {
+    const anyVersion = CardCandidate(game: Game.yugioh, name: 'Bone Archfiend', setName: '');
+
+    test('vormerken: dieselbe Karte nicht doppelt, die größere Stückzahl gilt', () {
+      store.planPurchase(bone(), quantity: 2);
+      store.planPurchase(bone(), quantity: 1);
+      expect(store.purchases.single.quantity, 2);
+      store.planPurchase(bone(), quantity: 3);
+      expect(store.purchases.single.quantity, 3);
+      // Ohne festgelegte Version ist es ein eigener Eintrag.
+      store.planPurchase(anyVersion, quantity: 1);
+      store.planPurchase(anyVersion, quantity: 1);
+      expect(store.purchases, hasLength(2));
+      expect(store.purchases.every((p) => p.isPurchase && p.status == 'vorgemerkt'), isTrue);
+      // Der Preisvorschlag ist der Trend der Version.
+      expect(store.purchases.firstWhere(TradeStore.hasVersion).price, 0.09);
+    });
+
+    test('Einkäufe und Verkäufe stehen in getrennten Listen', () {
+      final entry = library.add(bone());
+      store.offer(entry);
+      store.planPurchase(bone(), quantity: 2);
+      expect(store.sales, hasLength(1));
+      expect(store.sales.single.isPurchase, isFalse);
+      expect(store.purchases, hasLength(1));
+    });
+
+    test('angekommen: auf Wunsch in die Bibliothek, mit dem Preis als Einkaufspreis', () {
+      store.planPurchase(bone(), quantity: 2, price: 0.5);
+      final p = store.purchases.single;
+      store.setStatus(p, 'bestellt');
+      store.setStatus(p, 'unterwegs');
+      expect(library.count, 0);
+      store.setStatus(p, 'angekommen', toLibrary: true);
+      expect(library.count, 2);
+      expect(library.entries.single.buyPrice, 0.5);
+      expect(store.purchases.single.status, 'angekommen');
+      // Ein zweites Mal "angekommen" legt nichts doppelt an.
+      store.setStatus(store.purchases.single, 'angekommen', toLibrary: true);
+      expect(library.count, 2);
+    });
+
+    test('angekommen ohne Übernahme: Die Bibliothek bleibt, wie sie ist', () {
+      store.planPurchase(bone(), quantity: 2);
+      store.setStatus(store.purchases.single, 'angekommen');
+      expect(library.count, 0);
+    });
+
+    test('ohne festgelegte Version geht nichts in die Bibliothek', () {
+      store.planPurchase(anyVersion, quantity: 1);
+      expect(TradeStore.hasVersion(store.purchases.single), isFalse);
+      store.setStatus(store.purchases.single, 'angekommen', toLibrary: true);
+      expect(library.count, 0);
+      expect(store.purchases.single.status, 'angekommen');
+    });
+
+    test('ein Einkauf nimmt nichts aus der Bibliothek', () {
+      library.add(bone(), quantity: 3);
+      store.planPurchase(bone(), quantity: 1);
+      store.setStatus(store.purchases.single, 'bestellt');
+      expect(library.count, 3);
+    });
+  });
 }

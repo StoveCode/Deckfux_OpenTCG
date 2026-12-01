@@ -262,8 +262,27 @@ class _DeckScreenState extends State<DeckScreen> {
         ),
       ));
 
-  /// Was mit einer Zeile geht: Version wählen, bei Cardmarket ansehen, Name
-  /// kopieren.
+  /// Merkt die fehlenden Exemplare der Zeilen zum Kauf vor: mit der
+  /// festgelegten Version, sonst nur mit dem Namen. Sie stehen danach unter
+  /// Handel, Einkauf.
+  void _planPurchase(List<DeckLine> lines) {
+    var cards = 0;
+    for (final l in lines) {
+      if (l.missing <= 0) continue;
+      _store.planPurchase(
+        l.card ?? CardCandidate(game: _deck.game, name: l.name, setName: '', imageUrl: _imageOf(l)),
+        quantity: l.missing,
+        price: l.unitPrice,
+      );
+      cards += l.missing;
+    }
+    _toast(cards == 0
+        ? 'Es fehlt nichts.'
+        : '$cards ${cards == 1 ? 'Karte' : 'Karten'} zum Kauf vorgemerkt. Du findest sie unter Handel, Einkauf.');
+  }
+
+  /// Was mit einer Zeile geht: Version wählen, bei Cardmarket ansehen, zum
+  /// Kauf vormerken, Name kopieren.
   Future<void> _lineSheet(DeckLine line) async {
     final id = line.card?.cardmarketId;
     await showModalBottomSheet<void>(
@@ -296,6 +315,15 @@ class _DeckScreenState extends State<DeckScreen> {
                   id != null ? CardmarketUrls.product(_deck.game, id) : CardmarketUrls.search(_deck.game, line.name),
                 ),
               ),
+              if (line.missing > 0)
+                ListTile(
+                  leading: const Icon(Icons.add_shopping_cart),
+                  title: Text('${line.missing} zum Kauf vormerken'),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    _planPurchase([line]);
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.copy),
                 title: const Text('Name kopieren'),
@@ -454,6 +482,7 @@ class _DeckScreenState extends State<DeckScreen> {
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
                   'paste' => _paste(),
+                  'buy' => _planPurchase(lines),
                   'copy' => _copyList(lines),
                   'rename' => _rename(),
                   _ => _delete(),
@@ -461,6 +490,7 @@ class _DeckScreenState extends State<DeckScreen> {
                 itemBuilder: (context) => const [
                   PopupMenuItem(value: 'paste', child: Text('Liste einfügen')),
                   PopupMenuItem(value: 'copy', child: Text('Deckliste kopieren')),
+                  PopupMenuItem(value: 'buy', child: Text('Fehlende zum Kauf vormerken')),
                   PopupMenuItem(value: 'rename', child: Text('Umbenennen')),
                   PopupMenuDivider(),
                   PopupMenuItem(value: 'delete', child: Text('Deck löschen')),
