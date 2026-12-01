@@ -54,6 +54,29 @@ String normYgoName(String s) {
 }
 
 /// Editierabstand (Levenshtein) mit optionaler Obergrenze.
+final RegExp _entity = RegExp(r'&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z]{2,6});');
+const Map<String, String> _namedEntities = {'amp': '&', 'quot': '"', 'apos': "'", 'lt': '<', 'gt': '>', 'nbsp': ' '};
+
+/// Macht aus HTML-Zeichenfolgen wieder Text: "&amp;#80;" wird zu "P",
+/// "&amp;" zu "&". Yugipedia liefert manche Namen doppelt verpackt, darum
+/// mehrere Durchgänge. Unbekannte Folgen bleiben stehen.
+String decodeHtmlEntities(String s) {
+  var text = s;
+  for (var pass = 0; pass < 3 && text.contains('&'); pass++) {
+    final next = text.replaceAllMapped(_entity, (m) {
+      final body = m.group(1)!;
+      if (!body.startsWith('#')) return _namedEntities[body] ?? m.group(0)!;
+      final hex = body[1] == 'x' || body[1] == 'X';
+      final code = int.tryParse(body.substring(hex ? 2 : 1), radix: hex ? 16 : 10);
+      final valid = code != null && code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF);
+      return valid ? String.fromCharCode(code) : m.group(0)!;
+    });
+    if (next == text) break;
+    text = next;
+  }
+  return text;
+}
+
 int editDistance(String a, String b, {int? max}) {
   if (a == b) return 0;
   if (a.isEmpty) return b.length;

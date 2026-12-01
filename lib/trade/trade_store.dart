@@ -16,19 +16,52 @@ class Deck {
   String name;
 }
 
-/// Eine Zeile eines Decks mit Besitz und Preis.
+/// Eine Zeile eines Decks mit Besitz und Preis. Eine Karte kann in einem Deck
+/// mehrfach stehen: einmal ohne festgelegte Version und einmal je Version.
 class DeckLine {
-  const DeckLine(this.name, this.quantity, this.owned, this.unitPrice);
+  const DeckLine({
+    required this.id,
+    required this.name,
+    required this.quantity,
+    this.card,
+    this.imageUrl,
+    this.ownedExact = 0,
+    this.ownedOther = 0,
+    this.owned = 0,
+    this.unitPrice,
+  });
+
+  final int id;
+
+  /// Englischer Kartenname, so führt ihn Cardmarket.
   final String name;
   final int quantity;
 
-  /// Exemplare dieser Karte in der Bibliothek, gleich in welcher Version.
+  /// Die festgelegte Version mit dem aktuellen Preis. Null heißt: Jede
+  /// Version der Karte ist recht.
+  final CardCandidate? card;
+
+  /// Vorschaubild für Zeilen ohne festgelegte Version.
+  final String? imageUrl;
+
+  /// Exemplare genau dieser Version in der Bibliothek.
+  final int ownedExact;
+
+  /// Exemplare derselben Karte in anderen Versionen. Nur zur Auskunft, sie
+  /// decken eine festgelegte Version nicht.
+  final int ownedOther;
+
+  /// Exemplare, die für diese Zeile zählen: bei festgelegter Version nur
+  /// diese Version, sonst alle Exemplare der Karte, die keine festgelegte
+  /// Version des Decks schon braucht.
   final int owned;
 
-  /// Günstigster Trendpreis über alle Versionen der Karte.
+  /// Festgelegte Version: ihr Trendpreis. Sonst der günstigste Trendpreis
+  /// über alle Versionen der Karte.
   final double? unitPrice;
 
   int get missing => quantity > owned ? quantity - owned : 0;
+  bool get isAnyVersion => card == null;
 }
 
 /// Stationen eines Verkaufs. Die App kann Bestellungen bei Cardmarket nicht
@@ -71,9 +104,25 @@ class TradeStore extends ChangeNotifier {
 
   // --- Decks --------------------------------------------------------------
 
+  /// Vergleichsform eines Kartennamens innerhalb eines Spiels.
+  static String nameKey(Game game, String name) => game == Game.magic ? normName(name) : normYgoName(name);
+
+  /// Schlüssel einer Version innerhalb eines Decks. Leer heißt: beliebige
+  /// Version. Ohne Cardmarket-Produkt zählt, was auch der Abgleich mit der
+  /// Bibliothek vergleicht ([ScanSession.sameCard]): Set und Nummer. Die
+  /// Seltenheit gehört nicht dazu, ihr Text ändert sich mit neuen
+  /// Kartendaten, und derselbe Druck stünde dann zweimal im Deck.
+  static String versionKey(CardCandidate? card) {
+    if (card == null) return '';
+    if (card.cardmarketId != null) return 'cm:${card.cardmarketId}';
+    return 'v:${card.setName}|${card.collectorNumber ?? ''}';
+  }
+
+  static Game _game(Object? stored) => stored == 'yugioh' ? Game.yugioh : Game.magic;
+
   List<Deck> get decks => [
         for (final r in _db.db.select('SELECT * FROM decks ORDER BY id DESC'))
-          Deck(r['id'] as int, r['game'] == 'yugioh' ? Game.yugioh : Game.magic, r['name'] as String),
+          Deck(r['id'] as int, _game(r['game']), r['name'] as String),
       ];
 
   Deck createDeck(Game game, String name, List<(int, String)> cards) {
@@ -85,22 +134,112 @@ class TradeStore extends ChangeNotifier {
     return deck;
   }
 
+  /// Fügt eine Textliste ein. Eine Textliste nennt keine Version.
   void addCards(Deck deck, List<(int, String)> cards, {bool notify = true}) {
     for (final (qty, name) in cards) {
-      _db.db.execute(
-        'INSERT INTO deck_cards (deck_id, name, quantity) VALUES (?,?,?) '
-        'ON CONFLICT(deck_id, name) DO UPDATE SET quantity = quantity + excluded.quantity',
-        [deck.id, _canonical(deck.game, name), qty],
-      );
+      _add(deck, _canonical(deck.game, name), qty);
     }
     if (notify) notifyListeners();
   }
 
-  void setCardQuantity(Deck deck, String name, int quantity) {
+  /// Fügt eine Karte aus der Suche hinzu. Ohne [version] ist jede Version
+  /// recht, [imageUrl] ist dann das Vorschaubild. Steht die Karte in dieser
+  /// Version schon im Deck, steigt die Stückzahl, und die Zeile übernimmt
+  /// die Angaben der neu gewählten Version, etwa eine inzwischen bekannte
+  /// Seltenheit.
+  void addCard(Deck deck, String name, {CardCandidate? version, String? imageUrl, int quantity = 1}) {
+    _add(deck, name.trim(), quantity, version: version, imageUrl: imageUrl);
+    notifyListeners();
+  }
+
+  void _add(Deck deck, String name, int quantity, {CardCandidate? version, String? imageUrl}) {
+    if (quantity <= 0 || name.isEmpty) return;
+    _db.db.execute(
+      'INSERT INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url) VALUES (?,?,?,?,?,?) '
+      'ON CONFLICT(deck_id, name, version_key) DO UPDATE SET quantity = quantity + excluded.quantity, '
+      'card_json = COALESCE(excluded.card_json, card_json), image_url = COALESCE(image_url, excluded.image_url)',
+      [
+        deck.id,
+        _spelling(deck.id, deck.game, name),
+        quantity,
+        versionKey(version),
+        version == null ? null : jsonEncode(version.toJson()),
+        version == null ? imageUrl : null,
+      ],
+    );
+  }
+
+  /// Steht die Karte schon im Deck, gilt deren Schreibweise. So führt ein
+  /// Deck dieselbe Karte nie unter zwei Schreibweisen.
+  String _spelling(int deckId, Game game, String name) {
+    final key = nameKey(game, name);
+    if (key.isEmpty) return name;
+    for (final r in _db.db.select('SELECT DISTINCT name FROM deck_entries WHERE deck_id = ?', [deckId])) {
+      final known = r['name'] as String;
+      if (nameKey(game, known) == key) return known;
+    }
+    return name;
+  }
+
+  /// Setzt die Stückzahl einer Zeile. Null oder weniger löscht die Zeile.
+  void setLineQuantity(DeckLine line, int quantity) {
     if (quantity <= 0) {
-      _db.db.execute('DELETE FROM deck_cards WHERE deck_id = ? AND name = ?', [deck.id, name]);
+      _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [line.id]);
     } else {
-      _db.db.execute('UPDATE deck_cards SET quantity = ? WHERE deck_id = ? AND name = ?', [quantity, deck.id, name]);
+      _db.db.execute('UPDATE deck_entries SET quantity = ? WHERE id = ?', [quantity, line.id]);
+    }
+    notifyListeners();
+  }
+
+  /// Legt die Version einer Zeile fest, mit null gilt wieder jede Version.
+  /// Steht die Karte in der gewählten Version schon im Deck, gehen beide
+  /// Zeilen in einer auf. [name] ist der englische Name der Karte, falls die
+  /// Zeile bisher anders heißt, etwa deutsch aus einer eingefügten Liste. Die
+  /// Zeile bekommt dann diesen Namen.
+  void setLineVersion(DeckLine line, CardCandidate? version, {String? name}) {
+    final rows = _db.db.select(
+      'SELECT e.*, d.game FROM deck_entries e JOIN decks d ON d.id = e.deck_id WHERE e.id = ?',
+      [line.id],
+    );
+    if (rows.isEmpty) return;
+    final row = rows.first;
+    final key = versionKey(version);
+    final english = name?.trim() ?? '';
+    // Derselbe Name in anderer Schreibweise ändert nichts an der Zeile.
+    final target = english.isEmpty
+        ? row['name'] as String
+        : _spelling(row['deck_id'] as int, _game(row['game']), english);
+    if (row['version_key'] == key && row['name'] == target) return;
+    // Das Bild der bisherigen Version bleibt als Vorschau erhalten.
+    final image = _version(row)?.imageUrl ?? row['image_url'] as String?;
+    final twin = _db.db.select(
+      'SELECT id FROM deck_entries WHERE deck_id = ? AND name = ? AND version_key = ? AND id <> ?',
+      [row['deck_id'], target, key, line.id],
+    );
+    _db.db.execute('BEGIN');
+    try {
+      if (twin.isNotEmpty) {
+        _db.db.execute(
+          'UPDATE deck_entries SET quantity = quantity + ?, image_url = COALESCE(image_url, ?) WHERE id = ?',
+          [row['quantity'], version == null ? image : null, twin.first['id']],
+        );
+        _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [line.id]);
+      } else {
+        _db.db.execute(
+          'UPDATE deck_entries SET name = ?, version_key = ?, card_json = ?, image_url = ? WHERE id = ?',
+          [
+            target,
+            key,
+            version == null ? null : jsonEncode(version.toJson()),
+            version == null ? image : null,
+            line.id,
+          ],
+        );
+      }
+      _db.db.execute('COMMIT');
+    } catch (_) {
+      if (!_db.db.autocommit) _db.db.execute('ROLLBACK');
+      rethrow;
     }
     notifyListeners();
   }
@@ -112,13 +251,17 @@ class TradeStore extends ChangeNotifier {
   }
 
   void deleteDeck(Deck deck) {
+    _db.db.execute('DELETE FROM deck_entries WHERE deck_id = ?', [deck.id]);
+    // Zeilen aus Fassungen vor 0.7.0, falls sie noch nicht umgezogen sind.
     _db.db.execute('DELETE FROM deck_cards WHERE deck_id = ?', [deck.id]);
     _db.db.execute('DELETE FROM decks WHERE id = ?', [deck.id]);
     notifyListeners();
   }
 
   /// Englischer Name in der Schreibweise der Daten, falls die Karte bekannt
-  /// ist. Ein deutscher Magic-Name wird übersetzt, wenn er schon gescannt wurde.
+  /// ist. Ein deutscher Name wird übersetzt, wenn die Daten ihn kennen: bei
+  /// Magic aus den deutschen Namen oder einem früheren Scan, bei Yu-Gi-Oh aus
+  /// den deutschen Namen.
   String _canonical(Game game, String name) {
     final norm = game == Game.magic ? normName(name) : normYgoName(name);
     if (game == Game.magic) {
@@ -134,6 +277,12 @@ class TradeStore extends ChangeNotifier {
         [norm, norm],
       );
       if (r.isNotEmpty) return r.first['name'] as String;
+      // Ein deutscher Name zählt nur, wenn er genau eine Karte meint.
+      final german = _db.db.select(
+        'SELECT DISTINCT c.name FROM ygo_names n JOIN ygo_cards c ON c.id = n.id WHERE n.name_norm = ? LIMIT 2',
+        [norm],
+      );
+      if (german.length == 1) return german.first['name'] as String;
     }
     return name.trim();
   }
@@ -159,31 +308,125 @@ class TradeStore extends ChangeNotifier {
 
   bool get magicPricesNeedData => _db.meta('cards_magic_at') == null;
 
+  /// Die festgelegte Version einer gespeicherten Zeile mit aktuellem Preis.
+  CardCandidate? _version(Map<String, dynamic> row) {
+    final json = row['card_json'] as String?;
+    if (json == null) return null;
+    try {
+      return _priced(CardCandidate.fromJson(jsonDecode(json) as Map<String, dynamic>));
+    } catch (_) {
+      // Eine unlesbare Version gilt als nicht festgelegt.
+      return null;
+    }
+  }
+
+  /// Die Zeilen eines Decks, abgeglichen mit der Bibliothek. Je Kartenname:
+  /// Erst nehmen sich die festgelegten Versionen ihre Exemplare, die Zeile
+  /// ohne festgelegte Version bekommt, was von der Karte übrig bleibt. Jedes
+  /// Exemplar der Bibliothek deckt dabei höchstens eine Zeile.
   List<DeckLine> lines(Deck deck) {
-    final owned = <String, int>{};
+    final library = <String, List<SessionEntry>>{};
+    // Was von jedem Eintrag der Bibliothek noch keine Zeile braucht.
+    final left = <SessionEntry, int>{};
     for (final e in _library.entries) {
       if (e.card.game != deck.game) continue;
-      final k = normName(e.card.name);
-      owned[k] = (owned[k] ?? 0) + e.quantity;
+      (library[nameKey(deck.game, e.card.name)] ??= []).add(e);
+      left[e] = e.quantity;
     }
-    return [
-      for (final r in _db.db.select('SELECT name, quantity FROM deck_cards WHERE deck_id = ? ORDER BY name', [deck.id]))
-        DeckLine(
-          r['name'] as String,
-          r['quantity'] as int,
-          owned[normName(r['name'] as String)] ?? 0,
-          cheapest(deck.game, r['name'] as String),
-        ),
-    ];
+    List<SessionEntry> owned(String key) => library[key] ?? const <SessionEntry>[];
+
+    final rows = _db.db.select(
+      "SELECT * FROM deck_entries WHERE deck_id = ? ORDER BY name COLLATE NOCASE, version_key <> '', id",
+      [deck.id],
+    );
+    final versions = <int, CardCandidate>{};
+    final exact = <int, int>{};
+    for (final r in rows) {
+      final card = _version(r);
+      if (card == null) continue;
+      final id = r['id'] as int;
+      var need = r['quantity'] as int;
+      // Exemplare genau dieser Version, die noch frei sind. Die Zeile nimmt
+      // sich davon, was sie braucht. Stünde derselbe Druck in einer zweiten
+      // Zeile, bekäme die nur noch den Rest.
+      var have = 0;
+      for (final e in owned(nameKey(deck.game, r['name'] as String))) {
+        if (!ScanSession.sameCard(e.card, card)) continue;
+        final free = left[e]!;
+        final take = free < need ? free : need;
+        have += free;
+        left[e] = free - take;
+        need -= take;
+      }
+      versions[id] = card;
+      exact[id] = have;
+    }
+    final rest = <String, int>{};
+    final out = <DeckLine>[];
+    for (final r in rows) {
+      final id = r['id'] as int;
+      final name = r['name'] as String;
+      final quantity = r['quantity'] as int;
+      final key = nameKey(deck.game, name);
+      final card = versions[id];
+      if (card != null) {
+        final have = exact[id]!;
+        out.add(DeckLine(
+          id: id,
+          name: name,
+          quantity: quantity,
+          card: card,
+          ownedExact: have,
+          ownedOther: owned(key)
+              .where((e) => !ScanSession.sameCard(e.card, card))
+              .fold(0, (sum, e) => sum + e.quantity),
+          owned: have,
+          unitPrice: card.price?.value,
+        ));
+      } else {
+        // Was die festgelegten Versionen übrig lassen, teilen sich die Zeilen
+        // ohne festgelegte Version.
+        final free = rest[key] ?? owned(key).fold<int>(0, (sum, e) => sum + left[e]!);
+        rest[key] = free > quantity ? free - quantity : 0;
+        out.add(DeckLine(
+          id: id,
+          name: name,
+          quantity: quantity,
+          imageUrl: r['image_url'] as String?,
+          owned: free,
+          unitPrice: cheapest(deck.game, name),
+        ));
+      }
+    }
+    return out;
   }
 
   static double value(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.quantity);
   static double missingCost(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.missing);
 
+  /// Textzeilen "Anzahl Name". Mit [withSet] nennt eine Zeile mit
+  /// festgelegter Version ihr Set in Klammern, so wie Cardmarket es bei
+  /// Decklisten und Wants annimmt. Gleiche Zeilen werden zusammengezählt.
+  static List<String> _textRows(Iterable<DeckLine> lines, int Function(DeckLine) count, bool withSet) {
+    final rows = <String, int>{};
+    for (final l in lines) {
+      final n = count(l);
+      if (n <= 0) continue;
+      final set = withSet ? l.card?.setName ?? '' : '';
+      final text = set.isEmpty ? l.name : '${l.name} ($set)';
+      rows[text] = (rows[text] ?? 0) + n;
+    }
+    return [for (final r in rows.entries) '${r.value} ${r.key}'];
+  }
+
+  /// Die Deckliste als Text, eine Karte pro Zeile.
+  static String deckText(Iterable<DeckLine> lines, {bool withSet = false}) =>
+      _textRows(lines, (l) => l.quantity, withSet).join('\n');
+
   /// Fehlende Karten als Text, in Blöcken zu höchstens 150 Zeilen: So viele
   /// Einträge nimmt eine Wantslist bei Cardmarket.
-  static List<String> missingBlocks(Iterable<DeckLine> lines, {int size = 150}) {
-    final rows = [for (final l in lines) if (l.missing > 0) '${l.missing} ${l.name}'];
+  static List<String> missingBlocks(Iterable<DeckLine> lines, {int size = 150, bool withSet = false}) {
+    final rows = _textRows(lines, (l) => l.missing, withSet);
     return [
       for (var i = 0; i < rows.length; i += size)
         rows.sublist(i, i + size > rows.length ? rows.length : i + size).join('\n'),

@@ -168,7 +168,9 @@ class YgoResolver {
         Uri.parse('https://yugipedia.com/api.php').replace(queryParameters: {
           'action': 'ask',
           'format': 'json',
-          'query': '[[Password::${id.toString().padLeft(8, '0')}]]|?German name|limit=3',
+          // Medium TCG: sonst kommen auch Seiten alter Videospiele mit
+          // abweichenden deutschen Namen.
+          'query': '[[Password::${id.toString().padLeft(8, '0')}]][[Medium::TCG]]|?German name|limit=3',
         }),
         nullOn400: true,
       );
@@ -176,7 +178,7 @@ class YgoResolver {
       if (results is Map) {
         for (final entry in results.values) {
           final names = entry is Map ? ((entry['printouts'] as Map?)?['German name'] as List?) : null;
-          final name = names == null || names.isEmpty ? null : names.first.toString();
+          final name = names == null || names.isEmpty ? null : decodeHtmlEntities(names.first.toString()).trim();
           if (name == null || name.isEmpty) continue;
           _db.db.execute(
             "INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'yugipedia')",
@@ -259,7 +261,7 @@ class YgoResolver {
           Uri.parse('https://yugipedia.com/api.php').replace(queryParameters: {
             'action': 'ask',
             'format': 'json',
-            'query': '[[German name::$variant]]|?Password|limit=5',
+            'query': '[[German name::$variant]][[Medium::TCG]]|?Password|limit=5',
           }),
           nullOn400: true,
         );
@@ -331,7 +333,11 @@ class YgoResolver {
     return null;
   }
 
-  Future<ScanResult> searchByName(String name) async {
+  /// Sucht eine Karte über den Namen und liefert ihre Versionen. Der Scan
+  /// geht höchstens 60 Sets durch, der Deckbau hebt die Grenze mit
+  /// [maxSets] an. Das gilt nur mit den Kartendaten auf dem Gerät: Ohne sie
+  /// kostet jedes Set Abrufe, dann bleibt es bei 6 Sets.
+  Future<ScanResult> searchByName(String name, {int? maxSets}) async {
     final before = _api.requests;
     final steps = <String>[];
     ScanResult done(Confidence c, List<CardCandidate> cands, String summary) => ScanResult(
@@ -345,7 +351,7 @@ class YgoResolver {
     await _cm.ensure(Game.yugioh);
     final hit = await _byName(name, steps);
     if (hit == null) return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
-    final result = await _forCard(hit.$1, null, name, false, steps, done);
+    final result = await _forCard(hit.$1, null, name, false, steps, done, setLimit: maxSets);
     if (!hit.$2 && result.candidates.isNotEmpty) {
       // Nur ein ähnlicher Titel: Das kann eine Schwesterkarte sein.
       return done(Confidence.unsicher, result.candidates, 'Der Titel wurde nur ähnlich gefunden. Ist das die Karte?');
@@ -359,8 +365,9 @@ class YgoResolver {
     String? ocrName,
     bool bothIdentifiers,
     List<String> steps,
-    ScanResult Function(Confidence, List<CardCandidate>, String) done,
-  ) async {
+    ScanResult Function(Confidence, List<CardCandidate>, String) done, {
+    int? setLimit,
+  }) async {
     final name = card['name'] as String;
     // Deutsche Karte? Dann kommt der deutsche Name aus den Daten, nie aus
     // dem gelesenen Text.
@@ -422,7 +429,7 @@ class YgoResolver {
     final cands = <CardCandidate>[];
     var uncertain = false;
     // Mit lokalen Daten kostet ein Set keinen Abruf, dann kommen alle in Frage.
-    final maxSets = _local ? 60 : 6;
+    final maxSets = _local ? (setLimit ?? 60) : 6;
     for (final setName in setNames.take(maxSets)) {
       final ofSet = entries.where((e) => e['set_name'] == setName).toList();
       final rarities = {for (final e in ofSet) e['set_rarity'] as String? ?? ''}..remove('');
@@ -497,10 +504,15 @@ class YgoResolver {
             : 'Karte erkannt, die Zuordnung zum Cardmarket-Produkt ist unsicher. Bitte prüfen.',
       );
     }
-    if (cands.length == 1 && bothIdentifiers && !fuzzyCode && !ambiguousSet) {
+    // Genau ein Produkt, und das Set ist wörtlich gelesen (nicht gedeutet).
+    final single = cands.length == 1 && !fuzzyCode && !ambiguousSet;
+    if (single && bothIdentifiers) {
       return done(Confidence.sicher, cands, 'Kartencode und Druckcode passen zu genau einem Produkt.');
     }
-    return done(
+    if (single && codeMatched && _nameConfirms(ocrName, card, code!, steps)) {
+      return done(Confidence.sicher, cands, 'Druckcode und Name passen zu genau einem Produkt.');
+    }
+    final result = done(
       Confidence.auswahl,
       cands,
       !codeMatched
@@ -509,6 +521,46 @@ class YgoResolver {
               ? 'Über eine Kennung gefunden. Bitte kurz bestätigen.'
               : 'Karte und Set stehen fest. Cardmarket führt ${cands.length} Versionen, bitte die Seltenheit wählen.',
     );
+    // Eine Kennung trägt den Treffer, Set und Produkt stehen fest: Ein
+    // passendes Motiv im Bild zählt als zweiter Beleg für die Karte. Bei
+    // gedeutetem Druckcode gilt das nicht, das Motiv sagt nichts über das Set.
+    return single ? result.awaitingSecondProof() : result;
+  }
+
+  /// Bestätigt der gelesene Titel die Karte, die der Druckcode [code] nennt?
+  ///
+  /// Der Titel muss dem Namen aus den Daten (englisch oder deutsch) wörtlich
+  /// gleichen. Kleine Lesefehler sind nur erlaubt, wenn keine andere Karte
+  /// desselben Sets ähnlich heißt: Bei "Harpie Lady 1" und "Harpie Lady 2"
+  /// fiele ein falsch gelesener Druckcode sonst nicht auf. Ohne die Daten auf
+  /// dem Gerät lässt sich das nicht prüfen, dann zählt nur der gleiche Name.
+  bool _nameConfirms(String? read, Map<String, dynamic> card, YgoSetCode code, List<String> steps) {
+    if (read == null) return false;
+    final id = card['id'] as int;
+    final want = normYgoName(read);
+    if (want.isEmpty) return false;
+    final own = [
+      card['name'] as String,
+      for (final r in _db.db.select('SELECT name FROM ygo_names WHERE id = ?', [id])) r['name'] as String,
+    ];
+    if (own.any((n) => normYgoName(n) == want)) {
+      steps.add('Titel gleicht dem Namen aus den Daten');
+      return true;
+    }
+    if (!_local || !own.any((n) => nameSimilarity(read, n) >= 0.85)) return false;
+    final others = _db.db.select(
+      'SELECT c.name AS n FROM ygo_prints p JOIN ygo_cards c ON c.id = p.id WHERE p.set_code LIKE ? AND p.id != ? '
+      'UNION SELECT g.name AS n FROM ygo_prints p JOIN ygo_names g ON g.id = p.id WHERE p.set_code LIKE ? AND p.id != ?',
+      ['${code.prefix}-%', id, '${code.prefix}-%', id],
+    );
+    for (final r in others) {
+      if (nameSimilarity(read, r['n'] as String) >= 0.8) {
+        steps.add('Titel nur ähnlich gelesen, und „${r['n']}“ im selben Set heißt ähnlich');
+        return false;
+      }
+    }
+    steps.add('Titel ähnlich gelesen, keine andere Karte des Sets heißt so');
+    return true;
   }
 
   /// Einträge, deren Code dem gelesenen am nächsten kommt (höchstens zwei

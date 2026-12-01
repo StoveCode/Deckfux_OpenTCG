@@ -159,6 +159,7 @@ class ScanResult {
     required this.summary,
     this.steps = const [],
     this.requests = 0,
+    this.needsSecondProof = false,
   });
 
   final Game game;
@@ -174,5 +175,25 @@ class ScanResult {
   /// Zahl der Netzabrufe für diesen Scan.
   final int requests;
 
+  /// Nur bei [Confidence.auswahl] mit genau einem Treffer: Version und Set
+  /// stehen fest, es fehlt aber ein zweiter, unabhängiger Beleg für die Karte
+  /// (etwa weil der Titel nicht gegenzuprüfen war). Passt das Motiv im
+  /// Kamerabild deutlich zur Abbildung, darf der Scan das als diesen Beleg
+  /// werten. Ist dagegen das Set selbst unsicher, bleibt das Feld false: Das
+  /// Motiv sagt nichts über das Set.
+  final bool needsSecondProof;
+
   CardCandidate? get best => candidates.isEmpty ? null : candidates.first;
+
+  /// Dasselbe Ergebnis mit dem Vermerk, dass ein passendes Motiv als zweiter
+  /// Beleg zählt. Siehe [needsSecondProof].
+  ScanResult awaitingSecondProof() => ScanResult(
+        game: game,
+        confidence: confidence,
+        candidates: candidates,
+        summary: summary,
+        steps: steps,
+        requests: requests,
+        needsSecondProof: confidence == Confidence.auswahl && candidates.length == 1,
+      );
 }

@@ -60,6 +60,10 @@ class CardImage extends StatelessWidget {
     );
     if (url == null) return placeholder;
     return FutureBuilder<File?>(
+      // Der Schlüssel sorgt bei einer neuen Adresse für einen frischen
+      // Zustand. Sonst stünde das Bild der vorigen Karte da, bis das neue
+      // geladen ist, etwa wenn in einer Liste eine Zeile nachrückt.
+      key: ValueKey(url),
       future: CardImageStore.instance.get(url!),
       builder: (context, snap) {
         final file = snap.data;

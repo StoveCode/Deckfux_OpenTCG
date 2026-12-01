@@ -188,7 +188,9 @@ class ScanSession extends ChangeNotifier {
     _entries.remove(e);
   }
 
-  static bool _sameCard(CardCandidate a, CardCandidate b) {
+  /// Dieselbe Version: gleiches Cardmarket-Produkt, ohne Produktnummer
+  /// gleicher Name, gleiches Set und gleiche Nummer.
+  static bool sameCard(CardCandidate a, CardCandidate b) {
     if (a.game != b.game) return false;
     if (a.cardmarketId != null || b.cardmarketId != null) return a.cardmarketId == b.cardmarketId;
     return a.name == b.name && a.setName == b.setName && a.collectorNumber == b.collectorNumber;
@@ -226,7 +228,7 @@ class ScanSession extends ChangeNotifier {
     if (card.price == null) card = _priced(card);
     final lang = language ?? card.language ?? (card.printedName != null ? 'DE' : 'EN');
     for (final e in _entries) {
-      if (_sameCard(e.card, card) && e.condition == 'NM' && e.language == lang && !e.foil) {
+      if (sameCard(e.card, card) && e.condition == 'NM' && e.language == lang && !e.foil) {
         e.quantity += quantity;
         _entries
           ..remove(e)
@@ -262,7 +264,7 @@ class ScanSession extends ChangeNotifier {
   /// Speichert geänderte Angaben (Zustand, Sprache, Foil, Einkaufspreis).
   void update(SessionEntry entry) {
     final twin = _entries
-        .where((e) => !identical(e, entry) && _sameCard(e.card, entry.card) && _sameCopy(e, entry))
+        .where((e) => !identical(e, entry) && sameCard(e.card, entry.card) && _sameCopy(e, entry))
         .firstOrNull;
     if (twin != null) {
       twin.quantity += entry.quantity;
@@ -282,7 +284,7 @@ class ScanSession extends ChangeNotifier {
     }
     entry.versionOpen = false;
     final other = _entries
-        .where((e) => !identical(e, entry) && _sameCard(e.card, card) && _sameCopy(e, entry))
+        .where((e) => !identical(e, entry) && sameCard(e.card, card) && _sameCopy(e, entry))
         .firstOrNull;
     if (other != null) {
       other.quantity += entry.quantity;

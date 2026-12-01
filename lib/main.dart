@@ -96,7 +96,7 @@ class _HomeShellState extends State<HomeShell> {
             onShowList: () => setState(() => _tab = 1),
           ),
           LibraryScreen(session: _session, cardmarket: _cardmarket, lookup: _lookup, trade: _trade),
-          DecksScreen(store: _trade),
+          DecksScreen(store: _trade, lookup: _lookup, session: _session, cardmarket: _cardmarket),
           SalesScreen(store: _trade, cardmarket: _cardmarket),
           CardmarketTab(navigator: _cardmarket),
         ],

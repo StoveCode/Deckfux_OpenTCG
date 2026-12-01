@@ -85,6 +85,10 @@ class CardLookup {
     }
   }
 
-  Future<ScanResult> searchByName(Game game, String name) =>
-      game == Game.magic ? magic.searchByName(name) : yugioh.searchByName(name);
+  /// Versionen einer Karte über den Namen. [maxVersions] hebt die Grenzen an,
+  /// die für den Scan gelten: 40 Versionen bei Magic, 60 Sets bei Yu-Gi-Oh.
+  Future<ScanResult> searchByName(Game game, String name, {int? maxVersions}) =>
+      game == Game.magic
+          ? magic.searchByName(name, maxVersions: maxVersions)
+          : yugioh.searchByName(name, maxSets: maxVersions);
 }

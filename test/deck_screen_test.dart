@@ -1,0 +1,827 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
+import 'package:tcg_collector/core/text_norm.dart';
+import 'package:tcg_collector/data/app_db.dart';
+import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/data/card_search.dart';
+import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/scan_session.dart';
+import 'package:tcg_collector/trade/deck_search_screen.dart';
+import 'package:tcg_collector/trade/decks_screen.dart';
+import 'package:tcg_collector/trade/trade_store.dart';
+
+/// Liefert feste Versionen statt im Netz zu suchen.
+class _FakeLookup extends CardLookup {
+  _FakeLookup(super.db);
+
+  List<CardCandidate> candidates = const [];
+  bool fail = false;
+
+  /// Antworten je gesuchtem Namen. Fehlt der Name, gilt [candidates].
+  final Map<String, List<CardCandidate>> byName = {};
+
+  /// Hält die Antwort auf einen Namen zurück, bis der Test sie freigibt.
+  final Map<String, Completer<void>> hold = {};
+
+  /// Die gesuchten Namen in der Reihenfolge der Abrufe.
+  final List<String> asked = [];
+
+  @override
+  Future<ScanResult> searchByName(Game game, String name, {int? maxVersions}) async {
+    asked.add(name);
+    await hold[name]?.future;
+    if (fail) throw Exception('kein Netz');
+    return ScanResult(
+      game: game,
+      confidence: Confidence.auswahl,
+      candidates: byName[name] ?? candidates,
+      summary: '',
+    );
+  }
+}
+
+const _dingirsuName = 'Dingirsu, the Orcust of the Evening Star';
+const _dingirsuGerman = 'Dingirsu, der Orcust des Abendsterns';
+const _estimateHint = 'Welche Seltenheit zu welchem Cardmarket-Produkt gehört, ist bei dieser Karte geschätzt. '
+    'Bitte auf der Produktseite prüfen.';
+
+/// Dingirsu als Cardmarket-Produkt 1 (teuer) oder 2 (günstig).
+CardCandidate _dingirsu(int id) => CardCandidate(
+      game: Game.yugioh,
+      name: _dingirsuName,
+      setName: id == 1 ? 'Magnificent Maestros' : 'Duel Overload',
+      setCode: id == 1 ? 'MAMS-EN036' : 'DUOV-EN075',
+      variant: id == 1 ? 'Ultra Rare (geschätzt)' : 'Common (geschätzt)',
+      cardmarketId: id,
+      price: PriceInfo(trend: id == 1 ? 4.29 : 0.06),
+      imageUrl: 'https://images.ygoprodeck.com/images/cards_small/100.jpg',
+    );
+
+const _bone = CardCandidate(
+  game: Game.yugioh,
+  name: 'Bone Archfiend',
+  setName: 'Magnificent Maestros',
+  setCode: 'MAMS-EN077',
+  variant: 'Common',
+  cardmarketId: 3,
+  price: PriceInfo(trend: 0.09),
+);
+
+void main() {
+  late Directory dir;
+  late AppDb db;
+  late _FakeLookup lookup;
+  late ScanSession library;
+  late TradeStore store;
+  late CardmarketNavigator cardmarket;
+  late int tabShown;
+
+  void ygoCard(int id, String name, {String? german, List<String> sets = const []}) {
+    db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [
+      id,
+      name,
+      normYgoName(name),
+      jsonEncode({
+        'id': id,
+        'name': name,
+        'card_sets': [
+          for (final s in sets) {'set_name': s, 'set_code': 'TST-EN001', 'set_rarity': 'Common'},
+        ],
+        'card_images': [
+          {'image_url_small': 'https://images.ygoprodeck.com/images/cards_small/$id.jpg'},
+        ],
+      }),
+    ]);
+    if (german != null) {
+      db.db.execute(
+        "INSERT INTO ygo_names (name_norm, id, name, source) VALUES (?,?,?,'ygoprodeck')",
+        [normYgoName(german), id, german],
+      );
+    }
+  }
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('deck');
+    db = AppDb.at('${dir.path}/t.sqlite');
+    for (final (id, name, meta) in [(1, _dingirsuName, 10), (2, _dingirsuName, 10), (3, 'Bone Archfiend', 11)]) {
+      db.db.execute(
+        'INSERT INTO products VALUES (?,3,?,?,?,6680,?)',
+        [id, name, normYgoName(name), meta, '2020-01-01'],
+      );
+    }
+    db.db.execute('INSERT INTO prices (id_product, game, trend) VALUES (1,3,4.29),(2,3,0.06),(3,3,0.09)');
+    // Yu-Gi-Oh liegt auf dem Gerät, Magic nicht.
+    ygoCard(100, _dingirsuName, german: _dingirsuGerman);
+    ygoCard(101, 'Bone Archfiend');
+    db.setMeta('cards_yugioh_at', '2026-01-01T00:00:00');
+    lookup = _FakeLookup(db);
+    library = ScanSession(db, lookup.cardmarket);
+    store = TradeStore(db, lookup.cardmarket, library);
+    tabShown = 0;
+    cardmarket = CardmarketNavigator()..onShowTab = () => tabShown++;
+  });
+
+  tearDown(() {
+    db.db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  /// Kleines Handy. Die Startseite steht für die App mit ihren Tabs, die
+  /// Seite unter Test liegt wie in der App darüber.
+  Future<void> open(WidgetTester tester, Widget page) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)),
+              child: const Text('Startseite'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Startseite'));
+    await tester.pumpAndSettle();
+  }
+
+  /// Ein Deck mit einer festgelegten Version und einer Karte in beliebiger
+  /// Version. Die Bibliothek hält von Dingirsu eine passende und zwei andere.
+  Deck seededDeck() {
+    library.add(_dingirsu(1));
+    library.add(_dingirsu(2), quantity: 2);
+    library.add(_bone);
+    final deck = store.createDeck(Game.yugioh, 'Orcust', [(3, 'bone archfiend')]);
+    store.addCard(deck, _dingirsuName, version: _dingirsu(1), quantity: 3);
+    return deck;
+  }
+
+  Widget deckScreen(Deck deck) =>
+      DeckScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket, deck: deck);
+
+  Widget searchScreen(Deck deck) => DeckSearchScreen(
+        store: store,
+        search: CardSearch(db, lookup),
+        session: library,
+        cardmarket: cardmarket,
+        deck: deck,
+      );
+
+  /// Fängt ab, was die App in die Zwischenablage legt.
+  List<String> clipboard(WidgetTester tester) {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add((call.arguments as Map)['text'] as String);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    return copied;
+  }
+
+  testWidgets('Deck: Zeilen zeigen Version, Besitz und Preis, Plus und Minus ändern die Anzahl', (tester) async {
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck));
+
+    expect(find.text('Orcust'), findsOneWidget);
+    expect(find.text('3 Bone Archfiend'), findsOneWidget);
+    expect(find.text('Beliebige Version'), findsOneWidget);
+    expect(find.text('besitzt 1, fehlen 2'), findsOneWidget);
+    expect(find.text('ab 0,09 €'), findsOneWidget);
+
+    expect(find.text('3 $_dingirsuName'), findsOneWidget);
+    expect(find.text(_dingirsuGerman), findsOneWidget);
+    expect(find.text('Magnificent Maestros · MAMS-EN036 · Ultra Rare (geschätzt)'), findsOneWidget);
+    expect(find.text('besitzt 1 in dieser Version, 2 in anderen Versionen, fehlen 2'), findsOneWidget);
+    expect(find.text('Trend 4,29 €'), findsOneWidget);
+
+    expect(find.text('6 Karten · Deckwert 13,14 €'), findsOneWidget);
+    expect(find.textContaining('4 fehlen'), findsOneWidget);
+    expect(find.text('Fehlende kopieren'), findsOneWidget);
+    expect(find.text('Wants öffnen'), findsOneWidget);
+    expect(find.text('Karte suchen'), findsOneWidget);
+
+    // Plus bei der ersten Zeile, Minus bei der zweiten.
+    await tester.tap(find.byTooltip('Eine mehr').first);
+    await tester.pump();
+    expect(find.text('4 Bone Archfiend'), findsOneWidget);
+    expect(find.text('besitzt 1, fehlen 3'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eine weniger').last);
+    await tester.pump();
+    expect(find.text('2 $_dingirsuName'), findsOneWidget);
+    expect(find.text('besitzt 1 in dieser Version, 2 in anderen Versionen, fehlen 1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eine weniger').last);
+    await tester.pump();
+    expect(find.text('vorhanden'), findsOneWidget);
+    // Unter eins verschwindet die Zeile.
+    await tester.tap(find.byTooltip('Eine weniger').last);
+    await tester.pump();
+    expect(find.textContaining(_dingirsuName), findsNothing);
+    expect(store.lines(deck).single.quantity, 4);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: leeres Deck führt zur Suche', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Leer', const []);
+    await open(tester, deckScreen(deck));
+    expect(find.textContaining('Das Deck ist leer.'), findsOneWidget);
+    await tester.tap(find.text('Karte suchen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckSearchScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Zeile antippen zeigt Cardmarket im Tab und schließt die Seiten darüber', (tester) async {
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck));
+
+    await tester.tap(find.text('3 $_dingirsuName'));
+    await tester.pumpAndSettle();
+    expect(find.text('Version wählen'), findsOneWidget);
+    expect(find.text('Name kopieren'), findsOneWidget);
+    await tester.tap(find.text('Auf Cardmarket ansehen'));
+    await tester.pumpAndSettle();
+    // Festgelegte Version: genau ihr Produkt.
+    expect(cardmarket.takePending(), CardmarketUrls.product(Game.yugioh, 1));
+    expect(tabShown, 1);
+    expect(find.byType(DeckScreen), findsNothing);
+    expect(find.text('Startseite'), findsOneWidget);
+
+    // Beliebige Version: die Suche nach dem Namen.
+    await tester.tap(find.text('Startseite'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3 Bone Archfiend'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Auf Cardmarket ansehen'));
+    await tester.pumpAndSettle();
+    expect(
+      cardmarket.takePending().toString(),
+      'https://www.cardmarket.com/de/YuGiOh/Products/Search?searchString=Bone+Archfiend',
+    );
+    expect(find.byType(DeckScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Name kopieren und Version wählen', (tester) async {
+    final copied = clipboard(tester);
+    final deck = seededDeck();
+    lookup.candidates = [_bone, _dingirsu(1)];
+    await open(tester, deckScreen(deck));
+
+    await tester.tap(find.text('3 Bone Archfiend'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Name kopieren'));
+    await tester.pumpAndSettle();
+    expect(copied, ['Bone Archfiend']);
+
+    await tester.tap(find.text('3 Bone Archfiend'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Version wählen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckVersionPicker), findsOneWidget);
+    expect(find.text('Im Deck: 3'), findsOneWidget);
+    expect(find.text('Tippe auf die Version, die im Deck stehen soll.'), findsOneWidget);
+    // Nur Versionen dieser Karte, ohne Schätzung auch ohne Hinweis.
+    expect(find.text('Magnificent Maestros · MAMS-EN077 · Common'), findsOneWidget);
+    expect(find.textContaining('MAMS-EN036'), findsNothing);
+    expect(find.text(_estimateHint), findsNothing);
+    expect(find.text('besitzt 1'), findsOneWidget);
+    // Im Wahlmodus gibt es kein Hinzufügen.
+    expect(find.byTooltip('Zum Deck hinzufügen'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Magnificent Maestros · MAMS-EN077 · Common'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckVersionPicker), findsNothing);
+    expect(find.text('Magnificent Maestros · MAMS-EN077 · Common'), findsOneWidget);
+    expect(find.text('besitzt 1 in dieser Version, fehlen 2'), findsOneWidget);
+    expect(find.text('Trend 0,09 €'), findsOneWidget);
+    final line = store.lines(deck).firstWhere((l) => l.name == 'Bone Archfiend');
+    expect(line.card!.cardmarketId, 3);
+    expect(line.quantity, 3);
+    // Die Meldung vom Kopieren läuft noch aus.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Fehlende kopieren fragt nach dem Set, Wants öffnet den Cardmarket-Tab', (tester) async {
+    final copied = clipboard(tester);
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck));
+
+    await tester.tap(find.text('Fehlende kopieren'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nur Namen'), findsOneWidget);
+    // Der Text nennt nur das Set. Die Rückfrage verspricht darum keine genaue Version.
+    expect(find.textContaining('Cardmarket sucht die Karte dann in diesem Set.'), findsOneWidget);
+    expect(find.textContaining('Seltenheit und Sonderversion bitte dort prüfen.'), findsOneWidget);
+    expect(find.textContaining('genau diese Version'), findsNothing);
+    await tester.tap(find.text('Mit Set'));
+    await tester.pumpAndSettle();
+    expect(copied.single, '2 Bone Archfiend\n2 $_dingirsuName (Magnificent Maestros)');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Fehlende kopieren'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nur Namen'));
+    await tester.pumpAndSettle();
+    expect(copied.last, '2 Bone Archfiend\n2 $_dingirsuName');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('Liste einfügen'), findsOneWidget);
+    expect(find.text('Umbenennen'), findsOneWidget);
+    expect(find.text('Deck löschen'), findsOneWidget);
+    await tester.tap(find.text('Deckliste kopieren'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mit Set'));
+    await tester.pumpAndSettle();
+    expect(copied.last, '3 Bone Archfiend\n3 $_dingirsuName (Magnificent Maestros)');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Wants öffnen'));
+    await tester.pumpAndSettle();
+    expect(cardmarket.takePending(), CardmarketUrls.wants(Game.yugioh));
+    expect(tabShown, 1);
+    expect(find.byType(DeckScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: umbenennen und nach Rückfrage löschen', (tester) async {
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck));
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Umbenennen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Abendstern');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.text('Abendstern'), findsOneWidget);
+    expect(store.decks.single.name, 'Abendstern');
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deck löschen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deck löschen?'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(store.decks.length, 1);
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deck löschen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Löschen'));
+    await tester.pumpAndSettle();
+    expect(store.decks, isEmpty);
+    expect(find.byType(DeckScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Suche: Vorschläge beim Tippen, Version mit Bild, Set und Seltenheit hinzufügen', (tester) async {
+    library.add(_dingirsu(1));
+    library.add(_dingirsu(2), quantity: 2);
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    lookup.candidates = [_dingirsu(1), _dingirsu(2), _bone];
+    await open(tester, searchScreen(deck));
+
+    expect(find.textContaining('Tippe mindestens zwei Buchstaben.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'abendst');
+    // Die Suche wartet kurz, ob weiter getippt wird.
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text(_dingirsuName), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text(_dingirsuName), findsOneWidget);
+    expect(find.text(_dingirsuGerman), findsOneWidget);
+    expect(find.text('besitzt 3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.enterText(find.byType(TextField), 'gibt es nicht');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Kein Vorschlag zu „gibt es nicht“.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'ding');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text(_dingirsuName));
+    await tester.pumpAndSettle();
+
+    // Die Versionen: Titel, Bestand, Schätzhinweis, je Version Set und Seltenheit.
+    expect(find.byType(DeckVersionPicker), findsOneWidget);
+    expect(find.text('Noch nicht im Deck'), findsOneWidget);
+    expect(find.text(_estimateHint), findsOneWidget);
+    expect(find.text('Beliebige Version'), findsOneWidget);
+    expect(find.text('besitzt 3 insgesamt'), findsOneWidget);
+    expect(find.text('ab 0,06 €'), findsOneWidget);
+    expect(find.text('Magnificent Maestros · MAMS-EN036 · Ultra Rare (geschätzt)'), findsOneWidget);
+    expect(find.text('Trend 4,29 €'), findsOneWidget);
+    expect(find.text('besitzt 1'), findsOneWidget);
+    expect(find.textContaining('MAMS-EN077'), findsNothing);
+    // Hinzufügen gibt es für die beliebige Version und für jede der beiden Versionen.
+    expect(find.byTooltip('Zum Deck hinzufügen'), findsNWidgets(3));
+    expect(tester.takeException(), isNull);
+
+    // Die erste Version kommt ins Deck und zeigt danach ihre Stückzahl.
+    await tester.tap(find.byTooltip('Zum Deck hinzufügen').at(1));
+    await tester.pump();
+    expect(find.text('$_dingirsuName hinzugefügt, Magnificent Maestros.'), findsOneWidget);
+    expect(find.text('Im Deck: 1'), findsOneWidget);
+    expect(find.byTooltip('Eine weniger'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eine mehr'));
+    await tester.pump();
+    expect(find.text('Im Deck: 2'), findsOneWidget);
+    // Dazu ein Exemplar in beliebiger Version.
+    await tester.tap(find.byTooltip('Zum Deck hinzufügen').first);
+    await tester.pump();
+    expect(find.text('$_dingirsuName hinzugefügt, beliebige Version.'), findsOneWidget);
+    expect(find.text('Im Deck: 3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final lines = store.lines(deck);
+    final fixed = lines.firstWhere((l) => !l.isAnyVersion);
+    expect(fixed.card!.cardmarketId, 1);
+    expect(fixed.card!.variant, 'Ultra Rare (geschätzt)');
+    expect(fixed.quantity, 2);
+    final any = lines.firstWhere((l) => l.isAnyVersion);
+    expect(any.quantity, 1);
+    expect(any.imageUrl, 'https://images.ygoprodeck.com/images/cards_small/100.jpg');
+
+    // Zurück: Die Suche ist noch offen, für die nächste Karte.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckSearchScreen), findsOneWidget);
+    expect(find.byType(DeckVersionPicker), findsNothing);
+    // Das Feld ist wieder bereit, Tippen ersetzt den alten Text.
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(field.controller!.selection, const TextSelection(baseOffset: 0, extentOffset: 4));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Suche: Cardmarket aus der Versionswahl schließt Suche und Deck', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    lookup.candidates = [_dingirsu(1), _dingirsu(2)];
+    await open(tester, searchScreen(deck));
+    await tester.enterText(find.byType(TextField), 'ding');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text(_dingirsuName));
+    await tester.pumpAndSettle();
+    // Die zweite Version liegt auf dem kleinen Bildschirm weiter unten.
+    await tester.ensureVisible(find.byTooltip('Auf Cardmarket ansehen').at(2));
+    await tester.pumpAndSettle();
+    final input = tester.testTextInput.log..clear();
+    await tester.tap(find.byTooltip('Auf Cardmarket ansehen').at(2));
+    // Die Suche schließt gerade. Sie holt weder den Fokus noch die Tastatur.
+    expect([for (final call in input) call.method], isNot(contains('TextInput.show')));
+    expect([for (final call in input) call.method], isNot(contains('TextInput.setClient')));
+    await tester.pumpAndSettle();
+    expect([for (final call in input) call.method], isNot(contains('TextInput.show')));
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(cardmarket.takePending(), CardmarketUrls.product(Game.yugioh, 2));
+    expect(tabShown, 1);
+    expect(find.text('Startseite'), findsOneWidget);
+    expect(find.byType(DeckSearchScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Suche: Eine neue Eingabe beginnt wieder oben bei den besten Treffern', (tester) async {
+    for (var i = 0; i < 40; i++) {
+      ygoCard(500 + i, 'Dragon ${'$i'.padLeft(2, '0')}');
+    }
+    final deck = store.createDeck(Game.yugioh, 'Drachen', const []);
+    await open(tester, searchScreen(deck));
+    final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable));
+
+    await tester.enterText(find.byType(TextField), 'dra');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Dragon 00'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pump();
+    expect(tester.state<ScrollableState>(list).position.pixels, greaterThan(500));
+    expect(find.text('Dragon 00'), findsNothing);
+
+    // Wer genauer tippt, sieht wieder die besten Treffer zuerst.
+    await tester.enterText(find.byType(TextField), 'drag');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.state<ScrollableState>(list).position.pixels, 0);
+    expect(find.text('Dragon 00'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Suche ohne Kartendaten: Hinweis, Suchtaste, Fehlschlag mit neuem Versuch', (tester) async {
+    final deck = store.createDeck(Game.magic, 'Mauern', const []);
+    const wall = CardCandidate(
+      game: Game.magic,
+      name: 'Wall of Omens',
+      setName: 'Rise of the Eldrazi',
+      setCode: 'ROE',
+      collectorNumber: '53',
+      variant: 'Uncommon',
+      cardmarketId: 77,
+      releasedAt: '2010-04-23',
+    );
+    await open(tester, searchScreen(deck));
+    expect(find.textContaining('Vorschläge beim Tippen brauchen die Kartendaten für Magic.'), findsOneWidget);
+    expect(find.textContaining('in der Bibliothek unter Daten'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Ohne Netz: Meldung mit neuem Versuch.
+    lookup.fail = true;
+    await tester.enterText(find.byType(TextField), 'mauer der omen');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Die Suche ist fehlgeschlagen.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Der zweite Versuch findet die Karte und nennt ihren Namen.
+    lookup
+      ..fail = false
+      ..candidates = [wall];
+    await tester.tap(find.text('Erneut versuchen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckVersionPicker), findsOneWidget);
+    expect(find.text('Wall of Omens'), findsWidgets);
+    expect(find.text('Rise of the Eldrazi · ROE 53 · Uncommon'), findsOneWidget);
+    expect(find.text(_estimateHint), findsNothing);
+    await tester.tap(find.byTooltip('Zum Deck hinzufügen').last);
+    await tester.pump();
+    expect(store.lines(deck).single.card!.cardmarketId, 77);
+    expect(store.lines(deck).single.name, 'Wall of Omens');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Suche ohne Kartendaten: Das Ergebnis einer überholten Suche zählt nicht mehr', (tester) async {
+    final deck = store.createDeck(Game.magic, 'Grün', const []);
+    CardCandidate magic(String name, int id) => CardCandidate(
+          game: Game.magic,
+          name: name,
+          setName: 'Testset',
+          setCode: 'TST',
+          collectorNumber: '$id',
+          cardmarketId: id,
+        );
+    final first = Completer<void>();
+    final second = Completer<void>();
+    final third = Completer<void>();
+    lookup.byName.addAll({
+      'wall of omen': [magic('Wall of Omens', 71)],
+      'llanowar elves': [magic('Llanowar Elves', 72)],
+      'gibt es nicht': const [],
+    });
+    lookup.hold.addAll({'wall of omen': first, 'llanowar elves': second, 'gibt es nicht': third});
+    await open(tester, searchScreen(deck));
+
+    await tester.enterText(find.byType(TextField), 'wall of omen');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(find.text('Suche Karte …'), findsOneWidget);
+    // Dieselbe Suche noch einmal auszulösen fragt nicht doppelt.
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(lookup.asked, ['wall of omen']);
+
+    // Weitertippen beendet das Warten, die neue Suche startet sofort.
+    await tester.enterText(find.byType(TextField), 'llanowar elves');
+    await tester.pump();
+    expect(find.text('Suche Karte …'), findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(lookup.asked, ['wall of omen', 'llanowar elves']);
+    expect(find.text('Suche Karte …'), findsOneWidget);
+
+    // Die Antwort auf den alten Text kommt zu spät und öffnet nichts.
+    first.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(DeckVersionPicker), findsNothing);
+    expect(find.text('Suche Karte …'), findsOneWidget);
+
+    second.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckVersionPicker), findsOneWidget);
+    expect(find.text('Llanowar Elves'), findsWidgets);
+    expect(find.text('Wall of Omens'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckVersionPicker), findsNothing);
+
+    // Eingabe löschen während der Suche: Die Meldung zum alten Text bleibt aus.
+    await tester.enterText(find.byType(TextField), 'gibt es nicht');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(find.text('Suche Karte …'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eingabe löschen'));
+    await tester.pump();
+    expect(find.text('Suche Karte …'), findsNothing);
+    third.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('keinen Treffer'), findsNothing);
+    expect(find.textContaining('Vorschläge beim Tippen brauchen die Kartendaten für Magic.'), findsOneWidget);
+    expect(lookup.asked, ['wall of omen', 'llanowar elves', 'gibt es nicht']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Version wählen findet die Karte auch unter einem deutschen Namen der Zeile', (tester) async {
+    CardCandidate magic(String name, String german, int id) => CardCandidate(
+          game: Game.magic,
+          name: name,
+          printedName: german,
+          language: 'DE',
+          setName: 'Magic 2010',
+          setCode: 'M10',
+          collectorNumber: '$id',
+          variant: 'Common',
+          cardmarketId: id,
+        );
+    // Ohne Magic-Daten auf dem Gerät bleibt ein deutscher Name aus einer Liste, wie er ist.
+    final deck = store.createDeck(Game.magic, 'Rot', [(3, 'Blitzschlag'), (1, 'Schock')]);
+    expect([for (final l in store.lines(deck)) l.name], ['Blitzschlag', 'Schock']);
+    lookup.byName.addAll({
+      'Blitzschlag': [magic('Lightning Bolt', 'Blitzschlag', 146)],
+      'Schock': [magic('Shock', 'Schock', 155)],
+    });
+    await open(tester, deckScreen(deck));
+
+    await tester.tap(find.text('3 Blitzschlag'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Version wählen'));
+    await tester.pumpAndSettle();
+    // Die Seite nennt die gefundene Karte und sagt, was mit der Zeile geschieht.
+    expect(find.byType(DeckVersionPicker), findsOneWidget);
+    expect(find.text('Lightning Bolt'), findsWidgets);
+    expect(find.text('Im Deck: 3'), findsOneWidget);
+    expect(
+      find.text('Unter „Blitzschlag“ wurde die Karte „Lightning Bolt“ gefunden. Mit deiner Wahl bekommt die '
+          'Zeile diesen Namen.'),
+      findsOneWidget,
+    );
+    expect(find.text('Zu dieser Karte wurde keine Version gefunden.'), findsNothing);
+    expect(find.text('Magic 2010 · M10 146 · Common'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Magic 2010 · M10 146 · Common'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckVersionPicker), findsNothing);
+    expect(find.text('3 Lightning Bolt'), findsOneWidget);
+    expect(find.text('3 Blitzschlag'), findsNothing);
+    var line = store.lines(deck).firstWhere((l) => l.name == 'Lightning Bolt');
+    expect(line.card!.cardmarketId, 146);
+    expect(line.quantity, 3);
+
+    // Auch die Wahl "Beliebige Version" gibt der Zeile den Namen der Karte.
+    await tester.tap(find.text('1 Schock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Version wählen'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unter „Schock“ wurde die Karte „Shock“ gefunden.'), findsOneWidget);
+    await tester.tap(find.text('Beliebige Version'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 Shock'), findsOneWidget);
+    line = store.lines(deck).firstWhere((l) => l.name == 'Shock');
+    expect(line.isAnyVersion, isTrue);
+
+    // Heißt die Zeile schon wie die Karte, bleibt der Hinweis aus.
+    await tester.tap(find.text('3 Lightning Bolt'));
+    await tester.pumpAndSettle();
+    lookup.byName['Lightning Bolt'] = [magic('Lightning Bolt', 'Blitzschlag', 146)];
+    await tester.tap(find.text('Version wählen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Magic 2010 · M10 146 · Common'), findsOneWidget);
+    expect(find.textContaining('wurde die Karte'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Bei großer Schrift bleibt die Kartenliste neben der Fußleiste sichtbar', (tester) async {
+    final deck = seededDeck();
+    // Eine Karte ohne Preis: Dann stehen alle Texte der Fußleiste da.
+    store.addCard(deck, 'Unbekannte Karte');
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await open(tester, deckScreen(deck));
+
+    expect(find.textContaining('gewählte Versionen und sonst die günstigsten zusammen'), findsOneWidget);
+    expect(find.textContaining('1 Karte ohne Preis'), findsOneWidget);
+    // Die Texte der Leiste nehmen höchstens ein Drittel der Höhe, die Liste behält Platz für ihre Zeilen.
+    expect(tester.getSize(find.byType(ListView)).height, greaterThan(180));
+    final bar = find.ancestor(of: find.textContaining('1 Karte ohne Preis'), matching: find.byType(Scrollable));
+    expect(tester.getSize(bar).height, lessThanOrEqualTo(568 / 3));
+    // Was nicht hineinpasst, lässt sich blättern. Die Knöpfe bleiben darunter stehen.
+    expect(tester.state<ScrollableState>(bar).position.maxScrollExtent, greaterThan(0));
+    expect(find.text('Fehlende kopieren').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Eine mehr').first.hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Wants öffnen'));
+    await tester.pumpAndSettle();
+    expect(tabShown, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Versionen: Hinweis, wenn die Liste nicht alle Versionen der Karte zeigt', (tester) async {
+    Widget picker(Deck deck, String name, List<CardCandidate> versions) => DeckVersionPicker(
+          store: store,
+          search: CardSearch(db, lookup),
+          session: library,
+          cardmarket: cardmarket,
+          deck: deck,
+          name: name,
+          versions: versions,
+        );
+    final forests = [
+      for (var i = 0; i < CardSearch.maxVersions; i++)
+        CardCandidate(game: Game.magic, name: 'Forest', setName: 'Set $i', setCode: 'S$i', collectorNumber: '1'),
+    ];
+    final magicDeck = store.createDeck(Game.magic, 'Wald', const []);
+
+    // Ohne Magic-Daten auf dem Gerät liefert die Suche nur einen Teil.
+    await open(tester, picker(magicDeck, 'Forest', forests));
+    expect(find.textContaining('Die Liste zeigt die 250 neuesten'), findsNothing);
+    expect(find.textContaining('die Liste zeigt nur einen Teil. Mit den Kartendaten für Magic'), findsOneWidget);
+    expect(find.textContaining('Du lädst sie in der Bibliothek unter Daten.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Mit den Daten zeigt die Liste die neuesten.
+    db.setMeta('cards_magic_at', '2026-01-01T00:00:00');
+    await tester.tap(find.text('Startseite'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Die Liste zeigt die 250 neuesten, ältere findest du bei Cardmarket.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Versionen: Hinweis bei Yu-Gi-Oh, wenn die Karte in mehr Sets steckt', (tester) async {
+    ygoCard(555, 'Mystical Space Typhoon', sets: ['Erstes Set', 'Zweites Set', 'Drittes Set']);
+    CardCandidate ygo(String set) => CardCandidate(game: Game.yugioh, name: 'Mystical Space Typhoon', setName: set);
+    final deck = store.createDeck(Game.yugioh, 'Zauber', const []);
+    lookup.candidates = [ygo('Erstes Set'), ygo('Zweites Set')];
+    await open(
+      tester,
+      DeckVersionPicker(
+        store: store,
+        search: CardSearch(db, lookup),
+        session: library,
+        cardmarket: cardmarket,
+        deck: deck,
+        name: 'Mystical Space Typhoon',
+      ),
+    );
+    expect(find.textContaining('Diese Karte gibt es in mehr Sets, als die Liste zeigt.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Zeigt die Liste alle Sets, bleibt der Hinweis aus.
+    lookup.candidates = [ygo('Erstes Set'), ygo('Zweites Set'), ygo('Drittes Set')];
+    await tester.tap(find.text('Startseite'));
+    await tester.pumpAndSettle();
+    expect(find.text('Drittes Set'), findsOneWidget);
+    expect(find.textContaining('in mehr Sets'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Versionen: Fehlschlag beim Laden lässt sich wiederholen', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    lookup.fail = true;
+    await open(
+      tester,
+      DeckVersionPicker(
+        store: store,
+        search: CardSearch(db, lookup),
+        session: library,
+        cardmarket: cardmarket,
+        deck: deck,
+        name: _dingirsuName,
+      ),
+    );
+    expect(find.textContaining('Die Versionen ließen sich nicht laden.'), findsOneWidget);
+    // Ohne Versionen bleibt die beliebige Version wählbar.
+    expect(find.text('Beliebige Version'), findsOneWidget);
+    lookup
+      ..fail = false
+      ..candidates = [_dingirsu(1)];
+    await tester.tap(find.text('Erneut versuchen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Magnificent Maestros · MAMS-EN036 · Ultra Rare (geschätzt)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

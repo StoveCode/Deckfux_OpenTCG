@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/data/local_names.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 
 void main() {
@@ -40,6 +41,27 @@ void main() {
       );
       expect(cards.germanCount(Game.yugioh), greaterThan(12500));
       expect(cards.germanYgoOpen, 0);
+      // Die meisten Namen von Yugipedia bringt die App mit: Der Download darf
+      // nicht mehr minutenlang nachfragen. Namen mit HTML-Zeichenfolgen
+      // (früher bei den Maliss-Karten) darf es nicht geben.
+      final db = lookup.db.db;
+      final entities = db.select("SELECT COUNT(*) AS n FROM ygo_names WHERE name LIKE '%&%;%'").first['n'];
+      final maliss = db.select("SELECT name FROM ygo_names WHERE name LIKE '%LICE%' ORDER BY name LIMIT 3");
+      say('  Namen mit HTML-Zeichenfolgen: $entities, Beispiele Maliss: ${[for (final r in maliss) r['name']]}');
+      expect(entities, 0);
+      // Bei diesen Karten führt YGOPRODeck eine andere Nummer als Yugipedia,
+      // der Name kommt nur über die Liste. Der Drache darf nicht den Namen
+      // aus einem alten Videospiel tragen ("Weißer Drache").
+      final names = LocalNames(lookup.db);
+      final probe = {
+        for (final n in const ['Dark Magician', 'Red-Eyes Black Dragon', 'Blue-Eyes White Dragon'])
+          n: names.allGerman(Game.yugioh, n),
+      };
+      say('  $probe');
+      expect(probe['Dark Magician'], ['Dunkler Magier']);
+      expect(probe['Red-Eyes Black Dragon'], ['Rotäugiger schwarzer Drache']);
+      expect(probe['Blue-Eyes White Dragon'], ['Blauäugiger w. Drache']);
+      expect(watch.elapsed.inSeconds, lessThan(120), reason: 'Die mitgelieferte Liste erspart die Abfragen');
       for (final (read, expected) in const [
         ('LUSTIGES FINSTERES KANINCHEN', 'Funny Dark Rabbit'),
         ('PERFEKTRON-HYDRALAUFWERK-DRACHE', 'Perfectron Hydradrive Dragon'),

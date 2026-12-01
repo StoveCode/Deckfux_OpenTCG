@@ -86,6 +86,12 @@ class _DataScreenState extends State<DataScreen> {
                                   ? 'Nicht geladen. Download rund 81 MB, am besten im WLAN.'
                                   : 'Nicht geladen. Download rund 4 MB.',
                         ),
+                        if (g == Game.magic && cards.magicRarityMissing)
+                          Text(
+                            'Diesen Daten fehlt noch die Seltenheit der Drucke. Für die Anzeige im Deckbau und '
+                            'beim Scan bitte einmal neu laden (rund 81 MB, am besten im WLAN).',
+                            style: TextStyle(color: theme.colorScheme.tertiary),
+                          ),
                         Wrap(
                           spacing: 8,
                           children: [
@@ -95,6 +101,11 @@ class _DataScreenState extends State<DataScreen> {
                                 child: const Text('Englisch laden'),
                               )
                             else ...[
+                              if (g == Game.magic && cards.magicRarityMissing)
+                                FilledButton.tonal(
+                                  onPressed: cards.busy ? null : () => _run(() => cards.download(g), 'Download'),
+                                  child: const Text('Neu laden'),
+                                ),
                               OutlinedButton(
                                 onPressed: cards.busy ? null : () => _run(() => cards.refreshNow(g), 'Aktualisieren'),
                                 child: const Text('Aktualisieren'),
@@ -116,8 +127,8 @@ class _DataScreenState extends State<DataScreen> {
                               : g == Game.magic
                                   ? 'Nicht geladen. Download rund 408 MB (die Datei enthält alle Sprachen), '
                                       'auf dem Handy bleiben rund 2 MB. Nur im WLAN.'
-                                  : 'Nicht geladen. Download rund 3 MB, danach etwa 6 Minuten Nachladen '
-                                      'der Namen neuer Karten von Yugipedia.',
+                                  : 'Nicht geladen. Download rund 3 MB. Namen, die dort fehlen, bringt die App '
+                                      'mit. Nur ganz neue Karten fragt sie bei Yugipedia nach.',
                         ),
                         Wrap(
                           spacing: 8,

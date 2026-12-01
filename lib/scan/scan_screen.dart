@@ -9,7 +9,9 @@ import '../cardmarket/cardmarket_tab.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
 import '../data/magic_resolver.dart';
+import '../core/cached_image.dart';
 import '../data/models.dart';
+import 'art_decision.dart';
 import 'art_matcher.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
@@ -86,8 +88,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   String? _status;
   SessionEntry? _lastAdded;
 
-  /// Automatik: Steht die Karte fest, wird sie ohne Rückfrage übernommen,
-  /// auch wenn die Version noch offen ist.
+  /// Die eben übernommene Karte, solange ihre Rückmeldung im Bild steht.
+  SessionEntry? _flash;
+  int _flashCount = 0;
+  Timer? _flashTimer;
+
+  /// Automatik: Eine sicher erkannte Karte (zwei unabhängige Belege, genau
+  /// eine Version) wird ohne Rückfrage übernommen. Ist Set oder Seltenheit
+  /// offen, fragt die App immer.
   bool _auto = true;
 
   @override
@@ -122,6 +130,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.session.removeListener(_onSession);
+    _flashTimer?.cancel();
     _camera?.dispose();
     super.dispose();
   }
@@ -314,7 +323,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           summary: 'Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
         );
       }
-      // Mehrere Versionen: das Kamerabild mit den Abbildungen vergleichen.
+      // Das Kamerabild mit den Abbildungen vergleichen: mehrere Versionen
+      // ordnen, einen einzelnen Treffer gegenprüfen.
       ArtRanking? ranking;
       final luma = frame.luma;
       if (luma != null && result.candidates.length > 1 && result.confidence != Confidence.nichtGefunden) {
@@ -324,7 +334,18 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         } catch (_) {
           ranking = null;
         }
-        if (ranking != null) result = _applyRanking(result, ranking);
+        if (ranking != null) {
+          result = ArtDecision.ranked(result, ranking, listLimit: MagicResolver.maxCandidates);
+        }
+      } else if (luma != null && ArtDecision.wantsSingle(result)) {
+        if (mounted) setState(() => _status = 'Prüfe Bild …');
+        double? score;
+        try {
+          score = await _art.scoreOne(luma, frameInImage, result.best!);
+        } catch (_) {
+          score = null;
+        }
+        result = ArtDecision.single(result, score);
       }
       ScanLog.instance.add(ScanLogEntry(
         at: DateTime.now(),
@@ -348,31 +369,19 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Ordnet die Treffer nach dem Bildvergleich. Zeigt genau eine Version das
-  /// Motiv der Karte und alle anderen deutlich nicht, gilt sie als erkannt.
-  ScanResult _applyRanking(ScanResult r, ArtRanking k) {
-    final cards = [for (final s in k.order) s.card];
-    // Lange Trefferlisten sind auf 40 Versionen gekürzt: Die richtige Version
-    // kann fehlen, dann beweist ein einzelnes passendes Motiv nichts.
-    final decisive = k.decisive && r.confidence == Confidence.auswahl && cards.length < MagicResolver.maxCandidates;
-    final sorted = k.sameArt < cards.length;
-    final note = !sorted
-        ? ''
-        : k.sameArt == 1
-            ? ' Nach Bild sortiert: Die erste Version zeigt das Motiv der Karte.'
-            : ' Nach Bild sortiert: Die ersten ${k.sameArt} Versionen zeigen das Motiv der Karte.';
-    return ScanResult(
-      game: r.game,
-      confidence: decisive ? Confidence.sicher : r.confidence,
-      candidates: cards,
-      summary: decisive ? 'Der Name passt, und nur diese Version zeigt das Motiv der Karte.' : '${r.summary}$note',
-      steps: [
-        ...r.steps,
-        'Bildvergleich: bestes ${k.best.toStringAsFixed(2)}, anderes Motiv ${k.nextOther.toStringAsFixed(2)}, '
-            '${k.sameArt} von ${cards.length} mit dem Motiv',
-      ],
-      requests: r.requests,
-    );
+  /// Sichtbare Rückmeldung, dass eine Karte in der Bibliothek liegt: Der
+  /// Rahmen blitzt grün auf, oben im Bild steht kurz, was übernommen wurde.
+  void _confirmAdded(SessionEntry entry) {
+    HapticFeedback.mediumImpact();
+    _flashTimer?.cancel();
+    setState(() {
+      _lastAdded = entry;
+      _flash = entry;
+      _flashCount++;
+    });
+    _flashTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) setState(() => _flash = null);
+    });
   }
 
   Future<void> _present(ScanResult result, String readout, {bool ask = false, int? preselect}) async {
@@ -380,12 +389,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (!ask && _auto && result.confidence == Confidence.sicher && result.best != null) {
       // Sicher erkannt: Die Karte wird ohne Rückfrage übernommen. Gab es
       // weitere Versionen, bleiben sie zum späteren Wechseln am Eintrag.
-      HapticFeedback.mediumImpact();
       final entry = session.add(
         result.best!,
         alternatives: result.candidates.length > 1 ? result.candidates : const [],
       );
-      setState(() => _lastAdded = entry);
+      _confirmAdded(entry);
       return;
     }
     // Ist die Version offen, wird immer gefragt: Set und Seltenheit stehen
@@ -417,7 +425,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (picked != null) {
       final entry = session.add(picked, alternatives: result.candidates);
       if (result.candidates.length > 1) session.chooseVersion(entry, picked);
-      setState(() => _lastAdded = entry);
+      _confirmAdded(entry);
     } else if (manual) {
       await _manualSearch(initial: result.game);
     }
@@ -677,7 +685,37 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapUp: (d) => _focusAt(d.localPosition),
-              child: CustomPaint(painter: _FramePainter(frame, _snapshot?.game != null)),
+              child: CustomPaint(painter: _FramePainter(frame, _snapshot?.game != null, _flash != null)),
+            ),
+            if (_flash != null)
+              Positioned.fromRect(
+                rect: frame,
+                child: IgnorePointer(
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey(_flashCount),
+                    tween: Tween(begin: 0.5, end: 0),
+                    duration: const Duration(milliseconds: 500),
+                    builder: (context, alpha, _) => DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.greenAccent.withValues(alpha: alpha),
+                        borderRadius: BorderRadius.circular(frame.width * 0.045),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              left: 8,
+              right: _maxZoom > 1.4 ? 68 : 8,
+              top: 8,
+              child: IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: _flash == null
+                      ? const SizedBox.shrink()
+                      : AddedBanner(key: ValueKey(_flashCount), entry: _flash!),
+                ),
+              ),
             ),
             if (_maxZoom > 1.4)
               Positioned(
@@ -796,11 +834,74 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 }
 
+/// Rückmeldung nach dem Übernehmen: Bild, Name, Version und Preis der Karte.
+class AddedBanner extends StatelessWidget {
+  const AddedBanner({super.key, required this.entry});
+
+  final SessionEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = entry.card;
+    const white = TextStyle(color: Colors.white);
+    final details = [
+      if (card.setCode != null && card.collectorNumber != null)
+        '${card.setCode} ${card.collectorNumber}'
+      else if (card.setCode != null)
+        card.setCode!
+      else if (card.setName.isNotEmpty)
+        card.setName,
+      if ((card.variant ?? '').isNotEmpty) card.variant!,
+      formatEuro(entry.unitValue),
+    ].join(' · ');
+    return Material(
+      color: const Color(0xFF1B5E20),
+      elevation: 6,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Row(
+          children: [
+            CardImage(url: card.imageUrl, width: 40),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    entry.quantity > 1 ? 'Hinzugefügt · jetzt ${entry.quantity}×' : 'Hinzugefügt',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: white.copyWith(fontSize: 12),
+                  ),
+                  Text(
+                    card.printedName ?? card.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: white.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: white.copyWith(fontSize: 13)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.check_circle, color: Colors.white, size: 32),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _FramePainter extends CustomPainter {
-  _FramePainter(this.frame, this.detected);
+  _FramePainter(this.frame, this.detected, this.added);
 
   final Rect frame;
   final bool detected;
+
+  /// Eben wurde eine Karte übernommen.
+  final bool added;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -814,11 +915,12 @@ class _FramePainter extends CustomPainter {
       card,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = detected ? Colors.greenAccent : Colors.white,
+        ..strokeWidth = added ? 6 : 3
+        ..color = added || detected ? Colors.greenAccent : Colors.white,
     );
   }
 
   @override
-  bool shouldRepaint(_FramePainter old) => old.frame != frame || old.detected != detected;
+  bool shouldRepaint(_FramePainter old) =>
+      old.frame != frame || old.detected != detected || old.added != added;
 }

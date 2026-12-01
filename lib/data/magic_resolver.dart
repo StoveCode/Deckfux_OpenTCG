@@ -98,6 +98,7 @@ class MagicResolver {
         'released_at': r['released_at'],
         'cardmarket_id': r['cardmarket_id'],
         'full_art': r['full_art'] == 1,
+        'rarity': r['rarity'],
         'prices': {'eur': r['eur'], 'eur_foil': r['eur_foil']},
       };
 
@@ -299,14 +300,34 @@ class MagicResolver {
       if (card != null) {
         steps.add('Über Set ${s.setCode} und Nummer ${collector.number} gefunden');
         final english = ocrName != null && _names(card).any((n) => nameSimilarity(ocrName, n) >= 0.8);
+        // Deutscher Titel: Kennen die Daten den deutschen Namen der Karte,
+        // bestätigt er sie genauso wie der englische.
+        final names = LocalNames(_db);
+        final germanNames = english ? const <String>[] : names.allGerman(Game.magic, card['name'] as String);
+        String? germanRead;
+        if (ocrName != null) {
+          for (final n in germanNames) {
+            if (nameSimilarity(ocrName, n) >= 0.8) {
+              germanRead = n;
+              break;
+            }
+          }
+        }
         // Der Name kommt aus den Daten, nie aus dem gelesenen Text.
         final german = !english || (s.langCode ?? '').toUpperCase() == 'DE';
         final cand = _candidate(
           card,
-          printed: german ? LocalNames(_db).german(Game.magic, card['name'] as String) : null,
+          printed: german ? germanRead ?? names.german(Game.magic, card['name'] as String) : null,
           language: german ? 'DE' : 'EN',
         );
-        // Bei deutschem Titel lässt sich der Name hier nicht gegenprüfen.
+        if (germanRead != null) {
+          // Nachdrucke aus The List und den Mystery Boostern gibt es nur
+          // englisch, sie kommen hier nicht in Frage.
+          steps.add('Deutscher Name aus den Daten passt: $germanRead');
+          return done(Confidence.sicher, [cand], 'Set, Nummer und der deutsche Name passen zusammen.');
+        }
+        // Ohne deutschen Namen in den Daten lässt sich der Titel hier nicht
+        // gegenprüfen.
         final lang = (s.langCode ?? 'EN').toUpperCase();
         if (english) {
           final twins = _twins(
@@ -323,14 +344,16 @@ class MagicResolver {
             );
           }
         }
-        if (english || (lang != 'EN' && ocrName != null)) {
-          return done(
-            english ? Confidence.sicher : Confidence.auswahl,
-            [cand],
-            english
-                ? 'Set, Nummer und Name passen zusammen.'
-                : 'Über Set und Nummer gefunden. Bitte den Namen kurz prüfen.',
-          );
+        if (english) return done(Confidence.sicher, [cand], 'Set, Nummer und Name passen zusammen.');
+        // Deutsche Karte, die Daten kennen ihren deutschen Namen, gelesen
+        // wurde aber etwas anderes: Das ist ein Widerspruch wie beim
+        // englischen Titel.
+        final contradicted = lang == 'DE' && germanNames.isNotEmpty;
+        if (lang != 'EN' && ocrName != null && !contradicted) {
+          // Set und Nummer legen die Version fest, nur der Titel ist offen:
+          // Ein passendes Motiv im Bild zählt als zweiter Beleg.
+          return done(Confidence.auswahl, [cand], 'Über Set und Nummer gefunden. Bitte den Namen kurz prüfen.')
+              .awaitingSecondProof();
         }
         return done(Confidence.unsicher, [cand], 'Über Set und Nummer gefunden, der Titel passt nicht dazu.');
       }
@@ -388,8 +411,9 @@ class MagicResolver {
     int? year,
     String? ocrName,
     List<String> steps,
-    ScanResult Function(Confidence, List<CardCandidate>, String) done,
-  ) async {
+    ScanResult Function(Confidence, List<CardCandidate>, String) done, {
+    int limit = maxCandidates,
+  }) async {
     final oracle = card['oracle_id'] ?? (card['card_faces'] as List?)?.first['oracle_id'];
     final english = card['name'] as String;
     // Der angezeigte Name kommt aus den Daten, nie aus dem gelesenen Text.
@@ -452,7 +476,7 @@ class MagicResolver {
     }
 
     final cands = [
-      for (final p in prints.take(maxCandidates)) _candidate(p, printed: printed, language: language),
+      for (final p in prints.take(limit)) _candidate(p, printed: printed, language: language),
     ];
     if (cands.isEmpty) {
       return done(Confidence.nichtGefunden, const [], 'Zu „$english“ gibt es keinen gedruckten englischen Druck.');
@@ -470,7 +494,8 @@ class MagicResolver {
       return done(Confidence.sicher, cands, 'Name, Nummer und Gesamtzahl passen zu genau einem Druck.');
     }
     if (cands.length == 1 && exactName && collector == null && prints.length == 1) {
-      return done(Confidence.auswahl, cands, 'Die Karte hat nur diesen einen Druck. Die Nummer war nicht lesbar.');
+      return done(Confidence.auswahl, cands, 'Die Karte hat nur diesen einen Druck. Die Nummer war nicht lesbar.')
+          .awaitingSecondProof();
     }
     if (!exactName) {
       return done(Confidence.unsicher, cands, 'Der Titel wurde nur ähnlich gefunden. Bitte prüfen.');
@@ -485,7 +510,7 @@ class MagicResolver {
     if (collector != null && identified) {
       // Mehrere Versionen tragen die Nummer: Auch ihre Nachdrucke aus The List
       // und den Mystery Boostern gehören in die Auswahl, sie sehen gleich aus.
-      for (final p in prints.take(maxCandidates)) {
+      for (final p in prints.take(limit)) {
         for (final t in _twins(reprints, p)) {
           if (!cands.any((c) => c.cardmarketId != null && c.cardmarketId == t['cardmarket_id'])) {
             cands.add(_candidate(t, printed: printed, language: language));
@@ -502,7 +527,10 @@ class MagicResolver {
     );
   }
 
-  Future<ScanResult> searchByName(String name, {bool exactOnly = false}) async {
+  /// Sucht eine Karte über den Namen und liefert ihre Versionen. Der Scan
+  /// begnügt sich mit [maxCandidates], der Deckbau fragt mit [maxVersions]
+  /// nach mehr.
+  Future<ScanResult> searchByName(String name, {bool exactOnly = false, int? maxVersions}) async {
     final before = _api.requests;
     final steps = <String>[];
     ScanResult done(Confidence c, List<CardCandidate> cands, String summary) => ScanResult(
@@ -518,12 +546,31 @@ class MagicResolver {
     if (found == null || (exactOnly && !found.$2)) {
       return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
     }
-    return _prints(found.$1, found.$2, null, null, name, steps, done);
+    return _prints(found.$1, found.$2, null, null, name, steps, done, limit: maxVersions ?? maxCandidates);
   }
 
   /// Bildadresse bei Scryfall, abgeleitet aus der Kennung des Drucks.
   static String? _imageUrl(String? id) =>
       id == null || id.length < 2 ? null : 'https://cards.scryfall.io/small/front/${id[0]}/${id[1]}/$id.jpg';
+
+  static const Map<String, String> _rarities = {
+    'common': 'Common',
+    'uncommon': 'Uncommon',
+    'rare': 'Rare',
+    'mythic': 'Mythic',
+    'special': 'Special',
+    'bonus': 'Bonus',
+  };
+
+  /// Seltenheit und Besonderheit eines Drucks, zum Beispiel "Rare, Full Art".
+  /// Lokale Daten aus Fassungen vor 0.7.0 kennen die Seltenheit noch nicht.
+  static String? _variant(Map<String, dynamic> p) {
+    final parts = [
+      ?_rarities[p['rarity']],
+      if (p['full_art'] == true) 'Full Art',
+    ];
+    return parts.isEmpty ? null : parts.join(', ');
+  }
 
   CardCandidate _candidate(Map<String, dynamic> p, {String? printed, String? language}) {
     final id = p['cardmarket_id'] as int?;
@@ -543,7 +590,7 @@ class MagicResolver {
       setName: p['set_name'] as String? ?? '',
       setCode: (p['set'] as String?)?.toUpperCase(),
       collectorNumber: p['collector_number'] as String?,
-      variant: p['full_art'] == true ? 'Full Art' : null,
+      variant: _variant(p),
       cardmarketId: id,
       price: price,
       imageUrl: images?['small'] as String? ?? _imageUrl(p['id'] as String?),

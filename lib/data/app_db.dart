@@ -25,11 +25,33 @@ class AppDb {
     db.execute('PRAGMA busy_timeout=10000');
     db.execute('PRAGMA synchronous=NORMAL');
     db.execute(_schema);
-    try {
-      // Später hinzugekommen: der gedruckte (deutsche) Name zu einem Suchnamen.
-      db.execute('ALTER TABLE mtg_names ADD COLUMN printed TEXT');
-    } catch (_) {
-      // Die Spalte gibt es schon.
+    // Später hinzugekommene Spalten. Gibt es sie schon, schlägt der Befehl fehl.
+    for (final column in const [
+      // Der gedruckte (deutsche) Name zu einem Suchnamen.
+      'ALTER TABLE mtg_names ADD COLUMN printed TEXT',
+      // Seltenheit eines Magic-Drucks (common, uncommon, rare, mythic). Sie
+      // steht immer am Ende, die Einlese-Befehle zählen die Spalten ab.
+      'ALTER TABLE mtg_prints ADD COLUMN rarity TEXT',
+    ]) {
+      try {
+        db.execute(column);
+      } catch (_) {
+        // Die Spalte gibt es schon.
+      }
+    }
+    // Decks aus Fassungen vor 0.7.0 kannten nur Namen. Ihre Zeilen ziehen
+    // einmal in die neue Tabelle um, als Karten ohne festgelegte Version.
+    if (db.select('SELECT 1 FROM deck_cards LIMIT 1').isNotEmpty) {
+      db.execute('BEGIN IMMEDIATE');
+      try {
+        db.execute('INSERT OR IGNORE INTO deck_entries (deck_id, name, quantity) '
+            'SELECT deck_id, name, quantity FROM deck_cards');
+        db.execute('DELETE FROM deck_cards');
+        db.execute('COMMIT');
+      } catch (_) {
+        if (!db.autocommit) db.execute('ROLLBACK');
+        rethrow;
+      }
     }
     return db;
   }
@@ -56,6 +78,10 @@ DROP TABLE IF EXISTS mtg_cards;
 CREATE TABLE IF NOT EXISTS decks (id INTEGER PRIMARY KEY AUTOINCREMENT, game TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS deck_cards (
   deck_id INTEGER NOT NULL, name TEXT NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (deck_id, name));
+CREATE TABLE IF NOT EXISTS deck_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, deck_id INTEGER NOT NULL, name TEXT NOT NULL, quantity INTEGER NOT NULL,
+  version_key TEXT NOT NULL DEFAULT '', card_json TEXT, image_url TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS deck_entries_key ON deck_entries (deck_id, name, version_key);
 CREATE TABLE IF NOT EXISTS sales (
   id INTEGER PRIMARY KEY AUTOINCREMENT, card_json TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 1,
   price REAL, status TEXT NOT NULL DEFAULT 'vorgemerkt', buyer TEXT, note TEXT,

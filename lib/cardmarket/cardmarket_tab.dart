@@ -17,6 +17,10 @@ class CardmarketUrls {
   static Uri product(Game game, int idProduct) =>
       Uri.parse('$_base/${game.cardmarketPath}/Products?idProduct=$idProduct');
 
+  /// Suche nach einem Kartennamen, für Karten ohne festgelegte Version.
+  static Uri search(Game game, String name) => Uri.parse('$_base/${game.cardmarketPath}/Products/Search')
+      .replace(queryParameters: {'searchString': name});
+
   static Uri wants(Game game) => Uri.parse('$_base/${game.cardmarketPath}/Wants');
   static Uri purchases(Game game) => Uri.parse('$_base/${game.cardmarketPath}/Orders/Purchases');
   static Uri sales(Game game) => Uri.parse('$_base/${game.cardmarketPath}/Orders/Sales');
@@ -113,6 +117,10 @@ class _CardmarketTabState extends State<CardmarketTab> {
   void _onRequest() {
     final url = widget.navigator.takePending();
     if (url != null) {
+      // Die Auswahl des Spiels folgt der Seite, die ein anderer Bereich öffnet.
+      for (final g in Game.values) {
+        if (url.pathSegments.contains(g.cardmarketPath)) _game = g;
+      }
       _load(url);
     }
   }

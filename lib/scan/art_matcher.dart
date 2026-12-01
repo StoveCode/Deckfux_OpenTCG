@@ -39,7 +39,10 @@ class ArtRanking {
   /// Gilt nur, wenn zu jedem Treffer ein Vergleichsbild vorlag: Ein Treffer
   /// ohne Bild (kein Netz, Zeit abgelaufen) könnte dasselbe Motiv zeigen.
   bool get decisive =>
-      order.every((s) => s.score != null) && sameArt == 1 && best >= 0.65 && nextOther <= best - 0.35;
+      order.every((s) => s.score != null) &&
+      sameArt == 1 &&
+      best >= ArtMatcher.strong &&
+      nextOther <= best - 0.35;
 }
 
 /// Sortiert die Treffer eines Scans danach, wie gut ihre Abbildung zur Karte
@@ -50,6 +53,17 @@ class ArtMatcher {
 
   /// Ab dieser Übereinstimmung gilt der beste Treffer als erkannt.
   static const double confident = 0.45;
+
+  /// Ab dieser Übereinstimmung zeigt die Karte im Bild das Motiv des Treffers
+  /// so deutlich, dass der Bildvergleich als eigener Beleg zählt.
+  static const double strong = 0.65;
+
+  /// Unter dieser Übereinstimmung gilt das Motiv im Bild nicht als das des
+  /// Treffers. An den 16 Testfotos lag das richtige Motiv zwischen 0,63 und
+  /// 0,93, ein anderes zwischen 0,12 und 0,26. Die Schwelle liegt bewusst
+  /// hoch: Eine Rückfrage zu viel kostet einen Fingertipp, eine falsch
+  /// übernommene Version fällt erst später auf.
+  static const double mismatch = confident;
 
   /// Treffer innerhalb dieses Abstands zum besten gelten als dasselbe Motiv.
   static const double sameArtMargin = 0.10;
@@ -88,6 +102,22 @@ class ArtMatcher {
     // Fehlschläge (kein Netz) werden nicht gemerkt, der nächste Scan versucht es neu.
     if (result != null) _references[url] = result;
     return result;
+  }
+
+  /// Übereinstimmung der Karte im Rechteck [cardInImage] des Kamerabildes mit
+  /// der Abbildung eines einzelnen Treffers, zwischen -1 und 1. Null ohne
+  /// Vergleichsbild (kein Netz, Zeit abgelaufen, Treffer ohne Abbildung).
+  Future<double?> scoreOne(
+    FrameLuma camera,
+    ui.Rect cardInImage,
+    CardCandidate card, {
+    Duration timeout = const Duration(milliseconds: 1500),
+  }) async {
+    final url = card.imageUrl;
+    if (url == null) return null;
+    final reference = await _reference(url, card).timeout(timeout, onTimeout: () => null);
+    if (reference == null) return null;
+    return ArtCompare.score(ArtCompare.cameraVariants(camera, cardInImage, card.game), reference);
   }
 
   /// Vergleicht die Karte im Rechteck [cardInImage] des Kamerabildes mit den

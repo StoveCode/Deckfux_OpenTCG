@@ -14,7 +14,9 @@ import 'package:path/path.dart' as p;
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/data/magic_resolver.dart';
 import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/scan/art_decision.dart';
 import 'package:tcg_collector/scan/art_matcher.dart';
 import 'package:tcg_collector/scan/frame_mapper.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
@@ -91,11 +93,21 @@ void main() {
           summary: 'Fehler: $e',
         );
       }
-      // Bildvergleich: Passt die Abbildung des erwarteten Produkts am besten?
+      // Bildvergleich wie in der App: Passt die Abbildung des erwarteten
+      // Produkts am besten, und was macht er aus dem Ergebnis?
       String? bild;
+      double? einzelbild;
+      final vorBild = result.confidence;
+      if (frame.luma != null && result.candidates.length == 1 && result.best?.imageUrl != null) {
+        // Gemessen wird immer, auch wo die App nicht prüft: Die Werte zeigen,
+        // wie die Schwellen zu echten Fotos liegen.
+        einzelbild = await art.scoreOne(frame.luma!, inImage, result.best!);
+        if (ArtDecision.wantsSingle(result)) result = ArtDecision.single(result, einzelbild);
+      }
       if (frame.luma != null && result.candidates.length > 1) {
         final ranked = await art.rank(frame.luma!, inImage, result.candidates);
         if (ranked != null) {
+          result = ArtDecision.ranked(result, ranked, listLimit: MagicResolver.maxCandidates);
           final group = ranked.order.take(ranked.sameArt).toList();
           final inGroup = group.any((r) => products.contains(r.card.cardmarketId));
           bildVersuche++;
@@ -134,6 +146,9 @@ void main() {
             'jahr': reading.copyrightYear,
             'spiel': reading.game?.name,
             'ergebnis': result.confidence.name,
+            'vor_bild': vorBild.name,
+            'einzelbild': einzelbild?.toStringAsFixed(2),
+            'zweiter_beleg_offen': result.needsSecondProof,
             'treffer': result.candidates.length,
             'produkte': ids.take(6).toList(),
             'versionen': [for (final c in result.candidates.take(4)) '${c.variant} ${c.price?.value}'],

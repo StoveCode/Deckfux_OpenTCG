@@ -27,6 +27,18 @@ class LocalNames {
     return rows.isEmpty ? null : rows.first['printed'] as String?;
   }
 
+  /// Alle deutschen Namen der Karte aus den Daten. Manche Karten heißen je
+  /// nach Auflage verschieden.
+  List<String> allGerman(Game game, String english) => [
+        for (final r in game == Game.yugioh
+            ? _db.db.select(
+                'SELECT DISTINCT n.name AS n FROM ygo_cards c JOIN ygo_names n ON n.id = c.id WHERE c.name_norm = ?',
+                [normYgoName(english)],
+              )
+            : _db.db.select('SELECT DISTINCT printed AS n FROM mtg_names WHERE name = ? AND printed IS NOT NULL', [english]))
+          r['n'] as String,
+      ];
+
   /// Führen die Daten [german] als einen deutschen Namen der Karte [english]?
   /// Manche Karten haben mehrere deutsche Namen aus verschiedenen Auflagen.
   bool knows(Game game, String english, String german) => game == Game.yugioh
