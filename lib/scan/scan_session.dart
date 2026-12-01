@@ -135,10 +135,19 @@ class ScanSession extends ChangeNotifier {
     final db = _db;
     if (db == null) return;
     final names = LocalNames(db);
+    // Einmalig nach dem Update: Namen aus alten Fassungen können gelesener
+    // Text mit Lesefehlern sein und werden streng ersetzt, notfalls durch den
+    // englischen Namen. Danach stammen gespeicherte Namen immer aus den Daten
+    // und bleiben stehen, auch wenn die deutschen Daten später gelöscht werden.
+    final strict = db.meta('namen_bereinigt') == null;
+    if (strict) db.setMeta('namen_bereinigt', '1');
     for (final e in _entries) {
-      if (e.card.printedName == null) continue;
+      final stored = e.card.printedName;
+      if (stored == null) continue;
+      if (names.knows(e.card.game, e.card.name, stored)) continue;
       final fromData = names.german(e.card.game, e.card.name);
-      if (fromData == e.card.printedName) continue;
+      if (fromData == null && !strict) continue;
+      if (fromData == stored) continue;
       e.card = e.card.withPrintedName(fromData);
       e.alternatives = [for (final a in e.alternatives) a.withPrintedName(fromData)];
       _save(e);
@@ -302,7 +311,8 @@ class ScanSession extends ChangeNotifier {
   /// Vollständige Sicherung der Bibliothek als JSON-Text.
   String exportBackup() => const JsonEncoder.withIndent(' ').convert({
         'format': 'tcg-collector-bibliothek',
-        'version': 1,
+        // Ab Version 2 stammen die Namen in der Sicherung aus den Daten.
+        'version': 2,
         'exportedAt': DateTime.now().toIso8601String(),
         'entries': [for (final e in _entries.reversed) e.toJson()],
       });
@@ -330,6 +340,20 @@ class ScanSession extends ChangeNotifier {
         buyPrice: (raw['buyPrice'] as num?)?.toDouble(),
         addedAt: DateTime.tryParse(raw['addedAt'] as String? ?? ''),
       ));
+    }
+    // Sicherungen alter Fassungen können gelesenen Text als Namen enthalten.
+    // Für sie gilt dieselbe strenge Regel wie beim ersten Start: Der Name
+    // kommt aus den Daten, notfalls bleibt der englische.
+    final owner = _db;
+    if (owner != null && ((data['version'] as num?) ?? 1) < 2) {
+      final names = LocalNames(owner);
+      for (final e in parsed) {
+        final stored = e.card.printedName;
+        if (stored == null || names.knows(e.card.game, e.card.name, stored)) continue;
+        final fromData = names.german(e.card.game, e.card.name);
+        e.card = e.card.withPrintedName(fromData);
+        e.alternatives = [for (final x in e.alternatives) x.withPrintedName(fromData)];
+      }
     }
     final db = _db?.db;
     db?.execute('BEGIN');

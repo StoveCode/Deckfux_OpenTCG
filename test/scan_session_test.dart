@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
@@ -44,6 +48,46 @@ void main() {
 }
 
 void bibliothekTests() {
+  test('alte Sicherung: gelesener Text weicht dem Namen aus den Daten', () {
+    final dir = Directory.systemTemp.createTempSync('sicherung');
+    final db = AppDb.at('${dir.path}/t.sqlite');
+    addTearDown(() {
+      db.db.close();
+      dir.deleteSync(recursive: true);
+    });
+    db.db.execute(
+      "INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES ('mauer der omen', 'o1', 'Wall of Omens', 'Mauer der Omen')",
+    );
+    Map<String, dynamic> entry(String name, String? printed) => {
+          'card': {'game': 'magic', 'name': name, 'printedName': ?printed, 'setName': 'Rise of the Eldrazi'},
+          'quantity': 1,
+        };
+    String backup(int? version) => jsonEncode({
+          'format': 'tcg-collector-bibliothek',
+          'version': ?version,
+          'entries': [
+            entry('Wall of Omens', 'MAUER DER 0MEN'),
+            entry('Borderland Ranger', 'Grenzlandwaldlaufer'),
+            entry('Goldnight Redeemer', null),
+          ],
+        });
+    // Der erste Start setzt das Merkzeichen der einmaligen Bereinigung.
+    final s = ScanSession(db);
+    expect(db.meta('namen_bereinigt'), '1');
+
+    s.importBackup(backup(1), replace: true);
+    final old = {for (final e in s.entries) e.card.name: e.card.printedName};
+    expect(old['Wall of Omens'], 'Mauer der Omen');
+    expect(old['Borderland Ranger'], isNull, reason: 'Daten kennen keinen deutschen Namen: englisch');
+    expect(old['Goldnight Redeemer'], isNull);
+
+    // Neue Sicherungen führen Namen aus den Daten: Sie bleiben stehen.
+    s.importBackup(backup(2), replace: true);
+    final neu = {for (final e in s.entries) e.card.name: e.card.printedName};
+    expect(neu['Borderland Ranger'], 'Grenzlandwaldlaufer');
+    expect(jsonDecode(s.exportBackup())['version'], 2);
+  });
+
   test('Textliste lesen und schreiben', () {
     expect(ScanSession.parseText('2 Wall of Omens\n4x Plains (ZEN)\nDingirsu, the Orcust of the Evening Star\n\n# Kommentar'), [
       (2, 'Wall of Omens'),

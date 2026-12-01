@@ -88,9 +88,6 @@ class MagicResolver {
   /// Liegen die Magic-Karten auf dem Gerät?
   bool get _local => _db.meta('cards_magic_at') != null;
 
-  /// Liegen deutsche Magic-Namen auf dem Gerät?
-  bool get _germanLocal => _db.meta('names_de_magic_at') != null;
-
   static Map<String, dynamic> _row(Map<String, dynamic> r) => {
         'id': r['id'],
         'oracle_id': r['oracle_id'],
@@ -173,7 +170,10 @@ class MagicResolver {
 
   /// Karte über den Namen. Rückgabe: (Karte, exakt gefunden).
   Future<(Map<String, dynamic>, bool)?> _cardByName(String name, String? number, List<String> steps) async {
-    if (_local || _germanLocal) {
+    // Deutsche Namen zählen nur zusammen mit der Grundlage: Ohne die englischen
+    // Karten ließe sich nicht erkennen, wenn ein deutscher Name zugleich der
+    // englische Name einer anderen Karte ist.
+    if (_local) {
       final local = _localCard(name, number);
       if (local != null && local['_ohneNamen'] != true) {
         steps.add('Name lokal gefunden: ${local['name']}');

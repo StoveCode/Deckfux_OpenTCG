@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -204,8 +205,21 @@ class CardData extends ChangeNotifier {
     _db.setMeta('cards_yugioh_de_n', '${germanCount(Game.yugioh)}');
   }
 
+  /// Löscht Dateien, die ein abgebrochener Download hinterlassen hat (bis zu
+  /// 408 MB), zum Beispiel nach einem Neustart des Handys mitten im Laden.
+  Future<void> _removeLeftovers() async {
+    for (final name in const ['all_cards.jsonl.gz', 'default_cards.jsonl.gz', 'ygo_all.json', 'ygo_de.json']) {
+      try {
+        final file = File(p.join(p.dirname(_db.path), name));
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
+  }
+
   /// Holt Neues, höchstens einmal am Tag je Spiel. Fehler bleiben still.
   Future<void> refreshIfDue() => _exclusive(() async {
+        // Hier läuft kein anderer Download: Reste dürfen weg.
+        await _removeLeftovers();
         for (final g in Game.values) {
           if (!loaded(g)) continue;
           final last = DateTime.tryParse(_db.meta('cards_${g.name}_checked') ?? '');
@@ -232,9 +246,16 @@ class CardData extends ChangeNotifier {
     }
     final total = res.contentLength ?? 0;
     final sink = file.openWrite();
+    // Ist der Speicher voll, meldet die Datei den Fehler erst später. Er wird
+    // hier aufgefangen, damit der Download sofort endet.
+    Object? writeError;
+    unawaited(sink.done.then<void>((_) {}, onError: (Object e) {
+      writeError = e;
+    }));
     var got = 0, shown = -1;
     try {
       await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
+        if (writeError != null) throw writeError!;
         sink.add(chunk);
         got += chunk.length;
         final mb = got ~/ 1000000;
@@ -244,8 +265,11 @@ class CardData extends ChangeNotifier {
         }
       }
       await sink.close();
+      if (writeError != null) throw writeError!;
     } catch (_) {
-      await sink.close();
+      try {
+        await sink.close();
+      } catch (_) {}
       if (await file.exists()) await file.delete();
       rethrow;
     }
@@ -365,7 +389,10 @@ class CardData extends ChangeNotifier {
     if (germanLoaded(Game.yugioh)) {
       try {
         await _downloadYgoGerman();
-        await _fillYgoGermanFromYugipedia();
+        // Nur wenige neue Karten werden von selbst bei Yugipedia erfragt. Eine
+        // große Lücke schließt der Nutzer über „Vervollständigen“: Das sind
+        // hunderte Abfragen, die nicht ungefragt laufen sollen.
+        if (germanYgoOpen <= 50) await _fillYgoGermanFromYugipedia();
       } catch (_) {
         // Die deutschen Namen sind eine Zugabe: später über „Vervollständigen“.
       }
@@ -563,46 +590,64 @@ Future<int> importYgoGermanFile(String dbPath, String filePath) async {
 
 /// Liest aus der Scryfall-Datei "All Cards" die deutschen Namen. Die Datei
 /// hat entpackt rund 3 GB und eine Karte pro Zeile. Sie wird Zeile für Zeile
-/// gelesen, und nur deutsche Zeilen werden ausgewertet. Gibt die Zahl der
-/// deutschen Drucke zurück.
+/// gelesen, und nur deutsche Zeilen werden ausgewertet. Geschrieben wird erst
+/// am Ende in einem kurzen Schritt, damit die Datenbank währenddessen für
+/// den Scan frei bleibt. Gibt die Zahl der deutschen Drucke zurück.
 Future<int> importScryfallGermanFile(String dbPath, String filePath) async {
+  // Suchname -> (Karte, englischer Name, gedruckter Name), in Dateireihenfolge.
+  final names = <String, (Object, String, String)>{};
+  // Deutsche Namen, die zwei verschiedene Karten tragen (Vergeltung ist
+  // Retribution und Reprisal). Sie bleiben draußen: Dann entscheidet beim
+  // Scan die Suche im Netz über die Sammlernummer.
+  final ambiguous = <String>{};
+  var n = 0;
+  final lines =
+      File(filePath).openRead().transform(gzip.decoder).transform(utf8.decoder).transform(const LineSplitter());
+  await for (final line in lines) {
+    if (!line.contains('"lang":"de"') && !line.contains('"lang": "de"')) continue;
+    final c = jsonDecode(line.endsWith(',') ? line.substring(0, line.length - 1) : line) as Map<String, dynamic>;
+    if (c['lang'] != 'de') continue;
+    final english = c['name'] as String? ?? '';
+    final faces = (c['card_faces'] as List?)?.cast<Map<String, dynamic>>() ?? const <Map<String, dynamic>>[];
+    final Object? oracle = c['oracle_id'] ?? faces.firstOrNull?['oracle_id'];
+    if (oracle == null || english.isEmpty) continue;
+    n++;
+    final printedNames = <String>{
+      if (c['printed_name'] is String) c['printed_name'] as String,
+      for (final f in faces)
+        if (f['printed_name'] is String) f['printed_name'] as String,
+    };
+    for (final printed in printedNames) {
+      final norm = normName(printed);
+      // Gleicher Name auf Deutsch und Englisch: Den kennt die Suche schon.
+      if (norm.isEmpty || english.split(' // ').any((e) => normName(e) == norm)) continue;
+      final known = names[norm];
+      if (known == null) {
+        names[norm] = (oracle, english, printed);
+      } else if (known.$1 != oracle) {
+        ambiguous.add(norm);
+      }
+    }
+  }
+  if (names.isEmpty) throw const FormatException('Datei ohne deutsche Namen');
+
   final db = AppDb.openAt(dbPath);
   // Ein früher beim Scannen gemerkter Name derselben Karte bekommt den
   // gedruckten Namen dazu. Gehört der Suchname schon einer anderen Karte,
-  // bleibt er dort: Dann entscheidet beim Scan die Sammlernummer.
+  // bleibt er dort.
   final stmt = db.prepare(
     'INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES (?,?,?,?) '
     'ON CONFLICT(name_norm) DO UPDATE SET printed = excluded.printed '
     'WHERE mtg_names.oracle_id = excluded.oracle_id AND mtg_names.printed IS NULL',
   );
-  var n = 0;
   db.execute('BEGIN IMMEDIATE');
   try {
-    final lines = File(filePath).openRead().transform(gzip.decoder).transform(utf8.decoder).transform(const LineSplitter());
-    await for (final line in lines) {
-      if (!line.contains('"lang":"de"') && !line.contains('"lang": "de"')) continue;
-      final c = jsonDecode(line.endsWith(',') ? line.substring(0, line.length - 1) : line) as Map<String, dynamic>;
-      if (c['lang'] != 'de') continue;
-      final english = c['name'] as String? ?? '';
-      final faces = (c['card_faces'] as List?)?.cast<Map<String, dynamic>>() ?? const <Map<String, dynamic>>[];
-      final oracle = c['oracle_id'] ?? faces.firstOrNull?['oracle_id'];
-      if (oracle == null || english.isEmpty) continue;
-      final names = <String>{
-        if (c['printed_name'] is String) c['printed_name'] as String,
-        for (final f in faces)
-          if (f['printed_name'] is String) f['printed_name'] as String,
-      };
-      for (final printed in names) {
-        final norm = normName(printed);
-        // Gleicher Name auf Deutsch und Englisch: Den kennt die Suche schon.
-        if (norm.isEmpty || english.split(' // ').any((e) => normName(e) == norm)) continue;
-        stmt.execute([norm, oracle, english, printed]);
-      }
-      n++;
-      if (n % 5000 == 0) {
-        db.execute('COMMIT');
-        db.execute('BEGIN IMMEDIATE');
-      }
+    for (final e in names.entries) {
+      if (ambiguous.contains(e.key)) continue;
+      stmt.execute([e.key, e.value.$1, e.value.$2, e.value.$3]);
+    }
+    for (final norm in ambiguous) {
+      db.execute('DELETE FROM mtg_names WHERE name_norm = ? AND printed IS NOT NULL', [norm]);
     }
     db.execute('COMMIT');
   } catch (_) {

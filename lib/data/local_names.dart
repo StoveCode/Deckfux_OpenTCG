@@ -26,4 +26,13 @@ class LocalNames {
     );
     return rows.isEmpty ? null : rows.first['printed'] as String?;
   }
+
+  /// Führen die Daten [german] als einen deutschen Namen der Karte [english]?
+  /// Manche Karten haben mehrere deutsche Namen aus verschiedenen Auflagen.
+  bool knows(Game game, String english, String german) => game == Game.yugioh
+      ? _db.db.select(
+          'SELECT 1 FROM ygo_cards c JOIN ygo_names n ON n.id = c.id WHERE c.name_norm = ? AND n.name = ? LIMIT 1',
+          [normYgoName(english), german],
+        ).isNotEmpty
+      : _db.db.select('SELECT 1 FROM mtg_names WHERE name = ? AND printed = ? LIMIT 1', [english, german]).isNotEmpty;
 }
