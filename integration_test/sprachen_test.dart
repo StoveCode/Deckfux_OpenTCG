@@ -45,10 +45,10 @@ void main() {
         'Yu-Gi-Oh Deutsch: ${cards.germanCount(Game.yugioh)} von $allCards Karten mit deutschem Namen in '
         '${watch.elapsed.inSeconds} s, je Quelle $bySource',
       );
-      // Zwei laufend gepflegte Quellen: yaml-yugi und die mycard-Datei.
+      // Eine laufend gepflegte Quelle: yaml-yugi, Kartendatei und Skill-Karten.
       expect(cards.germanCount(Game.yugioh), greaterThan(13000));
       expect(bySource['yamlyugi'], greaterThan(12000));
-      expect(bySource.keys.toSet().difference({'yamlyugi', 'mycard'}), isEmpty);
+      expect(bySource.keys.toSet().difference({'yamlyugi', 'yamlskill'}), isEmpty);
       expect(watch.elapsed.inSeconds, lessThan(180));
       final entities = db.select("SELECT COUNT(*) AS n FROM ygo_names WHERE name LIKE '%&%;%'").first['n'];
       final germanPrints = db.select('SELECT COUNT(*) AS n, COUNT(DISTINCT id) AS k FROM ygo_prints_de').first;
@@ -60,7 +60,7 @@ void main() {
       // tragen ("Weißer Drache").
       final names = LocalNames(lookup.db);
       final probe = {
-        for (final n in const ['Dark Magician', 'Red-Eyes Black Dragon', 'Blue-Eyes White Dragon', 'Theorealize', 'Slime Token'])
+        for (final n in const ['Dark Magician', 'Red-Eyes Black Dragon', 'Blue-Eyes White Dragon', 'Destiny Draw (Skill Card)'])
           n: names.allGerman(Game.yugioh, n),
       };
       say('  $probe');

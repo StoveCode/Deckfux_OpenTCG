@@ -55,12 +55,12 @@ gibt keine fest eingebauten Listen.
 | Magic, englisch, mit Bildern | Scryfall, Gesamtabzug `default_cards` | täglich: neue und gewachsene Sets |
 | Magic, deutsche Namen und Bilder der deutschen Drucke | Scryfall, Gesamtabzug `all_cards`, danach je Set | mit jedem neuen oder gewachsenen Set |
 | Yu-Gi-Oh, englisch, mit Bildern | YGOPRODeck | bei neuer Datenfassung |
-| Yu-Gi-Oh, deutsche Namen und deutsche Drucke mit Seltenheit | DawnbrandBots/yaml-yugi (`cards.json`) | bei neuen Karten, sonst wöchentlich, auf Knopfdruck jederzeit |
-| Yu-Gi-Oh, deutsche Namen von Spielmarken und einzelnen Karten | mycard/ygopro-database (`locales/de-DE/cards.cdb`) | wie oben |
+| Yu-Gi-Oh, deutsche Namen und deutsche Drucke mit Seltenheit | DawnbrandBots/yaml-yugi (`cards.json`, dazu `skill.json` für Skill-Karten) | bei neuen Karten, sonst wöchentlich, auf Knopfdruck jederzeit |
 
 Geladen wird eine Datei nur, wenn sie sich geändert hat (ETag). Stand der
-Messung am 01.12.2026: 13.548 von 14.709 Yu-Gi-Oh-Karten haben einen deutschen
-Namen, 30.555 Magic-Karten ebenso, zu 49.920 deutschen Magic-Drucken gibt es
+Messung am 01.12.2026: rund 13.300 von 14.709 Yu-Gi-Oh-Karten haben einen
+deutschen Namen (der Rest ist großteils nie auf Deutsch erschienen), 30.555
+Magic-Karten ebenso, zu 49.920 deutschen Magic-Drucken gibt es
 ein Bild der deutschen Karte. Deutsche Bilder für Yu-Gi-Oh bietet keine der
 Quellen. Yugipedia wird nicht abgerufen: Die Seite sperrt automatische Abrufe.
 

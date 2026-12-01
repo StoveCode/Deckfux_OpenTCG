@@ -1,9 +1,8 @@
-// Deutsche Yu-Gi-Oh-Namen und deutsche Drucke aus yaml-yugi und mycard.
+// Deutsche Yu-Gi-Oh-Namen und deutsche Drucke aus yaml-yugi.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqlite3/sqlite3.dart';
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_data.dart';
@@ -90,8 +89,8 @@ void main() {
       (code: null, english: 'Slime Token', german: 'Schleim-Spielmarke'),
       (code: 99, english: 'Karte, die die App nicht kennt', german: 'Unbekannt'),
     ];
-    // Ergänzung: kennt Karten, die der Hauptquelle fehlen, und heißt bei einer anders.
-    const mycard = <YgoGermanName>[
+    // Zweite, nachrangige Quelle: kennt Karten, die der ersten fehlen, und heißt bei einer anders.
+    const second = <YgoGermanName>[
       (code: 1, english: null, german: 'Dunkler Magier'),
       (code: 3, english: null, german: 'Theorealisieren'),
       (code: 4, english: null, german: 'Bergkrieger'),
@@ -105,7 +104,7 @@ void main() {
         ];
     void both() {
       writeYgoGermanNames(db.db, 'yamlyugi', yaml);
-      writeYgoGermanNames(db.db, 'mycard', mycard);
+      writeYgoGermanNames(db.db, 'yamlskill', second, minimum: 1);
     }
 
     test('der Name der Hauptquelle steht vorn, ein anderer Name der zweiten bleibt als zweiter', () {
@@ -147,7 +146,7 @@ void main() {
     test('die Reihenfolge der Läufe spielt keine Rolle, ein zweiter Lauf ergibt dasselbe', () {
       both();
       final first = rows();
-      writeYgoGermanNames(db.db, 'mycard', mycard);
+      writeYgoGermanNames(db.db, 'yamlskill', second, minimum: 1);
       writeYgoGermanNames(db.db, 'yamlyugi', yaml);
       expect(rows(), first);
     });
@@ -184,7 +183,7 @@ void main() {
         {'password': null, 'name': {'en': 'Slime Token', 'de': 'Schleim-Spielmarke'}, 'sets': {'de': []}},
         {'password': 2, 'name': {'en': 'Polymerization'}},
       ]));
-      expect(await importYamlYugiFile(db.path, '$dir/cards.json'), 3);
+      expect(await importYamlYugiFile(db.path, '$dir/cards.json', source: 'yamlyugi'), 3);
       expect(german('Dark Magician'), ['Dunkler Magier']);
       expect(german('Slime Token'), ['Schleim-Spielmarke']);
       final prints = [
@@ -194,15 +193,24 @@ void main() {
       expect(prints, [(1, 'LOB-G005', 'Ultra Rare'), (1, 'MAMS-DE077', 'Ultra Rare|Secret Rare')]);
     });
 
-    test('mycard-Datei: Namen aus einer echten SQLite-Datei mit der Tabelle texts', () async {
-      final cdb = sqlite3.open('$dir/cards.cdb');
-      cdb.execute('CREATE TABLE texts(id integer primary key, name text, desc text)');
-      for (final n in mycard) {
-        cdb.execute('INSERT INTO texts VALUES (?,?,?)', [n.code, n.german, 'Kartentext']);
-      }
-      cdb.close();
-      expect(await importYgoMycardFile(db.path, '$dir/cards.cdb'), 4);
+    test('Skill-Karten: eigene Datei ohne Kartencode, Zuordnung über den englischen Namen', () async {
+      // "Mountain Warrior" gibt es als gewöhnliche Karte und als Skill-Karte.
+      db.db.execute("INSERT INTO ygo_cards VALUES (40, 'Mountain Warrior (Skill Card)', 'mountain warrior', '{}')");
+      db.db.execute('INSERT INTO ygo_ids VALUES (40, 40)');
+      writeYgoGermanNames(db.db, 'yamlyugi', yaml);
+      File('$dir/skill.json').writeAsStringSync(jsonEncode([
+        {'name': {'en': 'Mountain Warrior', 'de': 'Bergkrieger-Fertigkeit'}, 'type_line': 'Jesse / Skill'},
+        {'name': {'en': 'Cubic Defense', 'de': 'Kubische Verteidigung'}},
+        {'name': {'en': 'Unbekannte Fertigkeit', 'de': 'Unbekannt'}},
+        {'name': {'en': 'Ohne deutschen Namen', 'de': null}},
+      ]));
+      expect(await importYamlYugiFile(db.path, '$dir/skill.json', source: 'yamlskill'), 2);
+      // Der Name der Skill-Karte hängt an der Skill-Karte, nicht an der gewöhnlichen.
+      expect([for (final r in db.db.select('SELECT name FROM ygo_names WHERE id = 40')) r['name']], ['Bergkrieger-Fertigkeit']);
+      expect([for (final r in db.db.select('SELECT name FROM ygo_names WHERE id = 4')) r['name']], ['Bergkrieger']);
       expect(german('Cubic Defense'), ['Kubische Verteidigung']);
+      // Die Namen der Kartendatei bleiben stehen.
+      expect(german('Dark Magician'), ['Dunkler Magier']);
     });
   });
 }

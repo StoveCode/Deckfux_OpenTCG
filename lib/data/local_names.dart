@@ -9,7 +9,7 @@ class LocalNames {
   const LocalNames(this._db);
 
   /// Der Name aus der Hauptquelle zuerst, dann weitere Namen.
-  static const String _ygoOrder = "CASE n.source WHEN 'yamlyugi' THEN 0 WHEN 'mycard' THEN 1 ELSE 2 END";
+  static const String _ygoOrder = "CASE n.source WHEN 'yamlyugi' THEN 0 WHEN 'yamlskill' THEN 1 ELSE 2 END";
 
   final AppDb _db;
 

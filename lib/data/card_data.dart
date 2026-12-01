@@ -93,8 +93,8 @@ class CardData extends ChangeNotifier {
 
   /// Merker rund um die deutschen Yu-Gi-Oh-Namen, die mit ihnen verschwinden.
   static const String _ygoGermanMeta =
-      "'cards_yugioh_de_n', 'names_de_yugioh_at', 'ygo_de_yaml_etag', 'ygo_de_mycard_etag', 'ygo_de_checked', "
-      "'ygo_de_mycard_at', 'ygo_de_liste'";
+      "'cards_yugioh_de_n', 'names_de_yugioh_at', 'ygo_de_yaml_etag', 'ygo_de_skill_etag', 'ygo_de_checked', "
+      "'ygo_de_mycard_etag', 'ygo_de_mycard_at', 'ygo_de_liste'";
 
   /// Sind die deutschen Namen eines Spiels geladen?
   bool germanLoaded(Game g) =>
@@ -163,7 +163,10 @@ class CardData extends ChangeNotifier {
   /// Löscht Dateien, die ein abgebrochener Download hinterlassen hat (bis zu
   /// 408 MB), zum Beispiel nach einem Neustart des Handys mitten im Laden.
   Future<void> _removeLeftovers() async {
-    for (final name in const ['all_cards.jsonl.gz', 'default_cards.jsonl.gz', 'ygo_all.json', 'ygo_de.json', _mycardFile, _yamlFile]) {
+    for (final name in const [
+      'all_cards.jsonl.gz', 'default_cards.jsonl.gz', 'ygo_all.json', 'ygo_de.json', 'ygo_de_mycard.cdb',
+      _yamlFile, _skillFile, //
+    ]) {
       try {
         final file = File(p.join(p.dirname(_db.path), name));
         if (await file.exists()) await file.delete();
@@ -188,7 +191,7 @@ class CardData extends ChangeNotifier {
         // Yu-Gi-Oh-Namen kommen jetzt aus laufend gepflegten Dateien. Sie
         // werden einmal geholt, ohne auf die nächste Prüfung zu warten.
         if (germanLoaded(Game.yugioh) &&
-            (_db.meta('ygo_de_yaml_etag') == null || _db.meta('ygo_de_mycard_etag') == null)) {
+            (_db.meta('ygo_de_yaml_etag') == null || _db.meta('ygo_de_skill_etag') == null)) {
           try {
             await _downloadYgoGerman(force: false);
           } catch (_) {}
@@ -415,18 +418,13 @@ class CardData extends ChangeNotifier {
   static const String ygoYamlUrl = 'https://dawnbrandbots.github.io/yaml-yugi/cards.json';
   static const String _yamlFile = 'ygo_yaml_yugi.json';
 
-  /// Datei mit den deutschen Yu-Gi-Oh-Texten aus dem Projekt
-  /// mycard/ygopro-database: eine SQLite-Datei (rund 11 MB), die laufend
-  /// gepflegt wird. Sie ergänzt Spielmarken und einzelne Karten, deren
-  /// deutscher Name in der ersten Quelle fehlt.
-  static const String ygoMycardUrl =
-      'https://raw.githubusercontent.com/mycard/ygopro-database/master/locales/de-DE/cards.cdb';
-  static const String _mycardFile = 'ygo_de_mycard.cdb';
+  /// Die Skill-Karten führt yaml-yugi in einer eigenen kleinen Datei.
+  static const String ygoSkillUrl = 'https://dawnbrandbots.github.io/yaml-yugi/skill.json';
+  static const String _skillFile = 'ygo_yaml_skill.json';
 
-  /// Deutsche Yu-Gi-Oh-Namen und deutsche Drucke aus zwei laufend gepflegten
-  /// Quellen: yaml-yugi (Hauptquelle, ihr Name steht vorn) und die Datei von
-  /// mycard. Ohne [force] wird eine Datei nur geladen, wenn sie sich seit dem
-  /// letzten Mal geändert hat.
+  /// Deutsche Yu-Gi-Oh-Namen und deutsche Drucke aus yaml-yugi: die große
+  /// Kartendatei und die kleine Datei der Skill-Karten. Ohne [force] wird
+  /// eine Datei nur geladen, wenn sie sich seit dem letzten Mal geändert hat.
   Future<void> _downloadYgoGerman({required bool force}) async {
     await _downloadYgoSource(
       url: ygoYamlUrl,
@@ -434,15 +432,15 @@ class CardData extends ChangeNotifier {
       etagKey: 'ygo_de_yaml_etag',
       label: 'deutsche Yu-Gi-Oh-Daten',
       force: force,
-      import: (db, path) => Isolate.run(() => importYamlYugiFile(db, path)),
+      import: (db, path) => Isolate.run(() => importYamlYugiFile(db, path, source: 'yamlyugi')),
     );
     await _downloadYgoSource(
-      url: ygoMycardUrl,
-      file: _mycardFile,
-      etagKey: 'ygo_de_mycard_etag',
-      label: 'deutsche Yu-Gi-Oh-Namen (mycard)',
+      url: ygoSkillUrl,
+      file: _skillFile,
+      etagKey: 'ygo_de_skill_etag',
+      label: 'deutsche Namen der Skill-Karten',
       force: force,
-      import: (db, path) => Isolate.run(() => importYgoMycardFile(db, path)),
+      import: (db, path) => Isolate.run(() => importYamlYugiFile(db, path, source: 'yamlskill')),
     );
     final now = DateTime.now().toIso8601String();
     _db.setMeta('names_de_yugioh_at', now);
@@ -511,10 +509,10 @@ class CardData extends ChangeNotifier {
 /// der ersten Quelle, die einen kennt, steht vorn. Anders lautende Namen
 /// weiterer Quellen bleiben als zweite Namen stehen: Ältere Auflagen heißen
 /// teils anders, und der Scan soll auch sie am Titel erkennen.
-const List<String> ygoGermanSources = ['yamlyugi', 'mycard'];
+const List<String> ygoGermanSources = ['yamlyugi', 'yamlskill'];
 
 /// Reihenfolge der deutschen Namen einer Karte nach dem Rang ihrer Quelle.
-const String ygoNameOrder = "CASE source WHEN 'yamlyugi' THEN 0 WHEN 'mycard' THEN 1 ELSE 2 END";
+const String ygoNameOrder = "CASE source WHEN 'yamlyugi' THEN 0 WHEN 'yamlskill' THEN 1 ELSE 2 END";
 
 /// Ein deutscher Name aus einer der Quellen: Kartencode (kann fehlen, etwa
 /// bei Spielmarken), englischer Name und deutscher Name.
@@ -526,8 +524,11 @@ typedef YgoGermanPrint = ({int? code, String? english, String setCode, String? s
 /// Liest die deutschen Namen und die deutschen Drucke aus der Datei von
 /// yaml-yugi: eine Liste von Karten, je Karte `password`, `name` (je
 /// Sprache) und `sets` (je Sprache die Drucke mit `set_number`, `set_name`
-/// und `rarities`). Gibt die Zahl der Karten mit deutschem Namen zurück.
-Future<int> importYamlYugiFile(String dbPath, String filePath) async {
+/// und `rarities`). Dieselbe Form hat die Datei der Skill-Karten, nur ohne
+/// Kartencode: Sie finden ihre Karte über den englischen Namen. [source]
+/// ist `yamlyugi` für die Kartendatei und `yamlskill` für die Skill-Karten.
+/// Gibt die Zahl der Karten mit deutschem Namen zurück.
+Future<int> importYamlYugiFile(String dbPath, String filePath, {required String source}) async {
   final names = <YgoGermanName>[];
   final prints = <YgoGermanPrint>[];
   final stream = JsonObjectStream(
@@ -562,31 +563,10 @@ Future<int> importYamlYugiFile(String dbPath, String filePath) async {
   }
   final db = AppDb.openAt(dbPath);
   try {
-    final n = writeYgoGermanNames(db, 'yamlyugi', names);
-    writeYgoGermanPrints(db, prints);
+    // Die Skill-Datei ist klein: Für sie gilt die Mindestzahl nicht.
+    final n = writeYgoGermanNames(db, source, names, minimum: source == 'yamlyugi' ? 1000 : 1);
+    if (source == 'yamlyugi') writeYgoGermanPrints(db, prints);
     return n;
-  } finally {
-    db.close();
-  }
-}
-
-/// Liest die deutschen Namen aus der mycard-Datei [cdbPath], einer
-/// SQLite-Datei mit der Tabelle `texts` (Kartencode, Name, Kartentext).
-/// Gibt die Zahl der Karten mit deutschem Namen zurück.
-Future<int> importYgoMycardFile(String dbPath, String cdbPath) async {
-  final source = sqlite3.open(cdbPath, mode: OpenMode.readOnly);
-  final List<YgoGermanName> names;
-  try {
-    names = [
-      for (final r in source.select('SELECT id, name FROM texts'))
-        if (r['id'] is int && r['name'] is String) (code: r['id'] as int, english: null, german: r['name'] as String),
-    ];
-  } finally {
-    source.close();
-  }
-  final db = AppDb.openAt(dbPath);
-  try {
-    return writeYgoGermanNames(db, 'mycard', names);
   } finally {
     db.close();
   }
@@ -604,18 +584,25 @@ class _YgoCards {
           for (final r in db.select('SELECT id, name FROM ygo_cards')) r['id'] as int: r['name'] as String,
         } {
     for (final e in english.entries) {
-      _byName.putIfAbsent(normYgoName(e.value), () => e.key);
+      // Eine Skill-Karte kann heißen wie eine gewöhnliche Karte ("Destiny
+      // Draw"): YGOPRODeck hängt dann "(Skill Card)" an den Namen.
+      final skill = e.value.contains('(Skill');
+      (skill ? _skillByName : _byName).putIfAbsent(normYgoName(e.value), () => e.key);
     }
   }
 
   final Map<int, int> _byCode;
   final Map<int, String> english;
   final Map<String, int> _byName = {};
+  final Map<String, int> _skillByName = {};
 
-  int? find(int? code, String? name) {
+  /// [skill]: Der Eintrag stammt aus der Datei der Skill-Karten.
+  int? find(int? code, String? name, {bool skill = false}) {
     final byCode = code == null ? null : _byCode[code] ?? (english.containsKey(code) ? code : null);
     if (byCode != null) return byCode;
-    return name == null ? null : _byName[normYgoName(name)];
+    if (name == null) return null;
+    final norm = normYgoName(name);
+    return skill ? _skillByName[norm] ?? _byName[norm] : _byName[norm] ?? _skillByName[norm];
   }
 }
 
@@ -627,14 +614,14 @@ class _YgoCards {
 /// Abzug von YGOPRODeck). Sagt eine nachrangige Quelle für eine Karte
 /// dasselbe wie eine vorrangige, steht der Name nur einmal da. Gibt die Zahl
 /// der Karten mit deutschem Namen aus dieser Quelle zurück.
-int writeYgoGermanNames(Database db, String source, Iterable<YgoGermanName> names) {
+int writeYgoGermanNames(Database db, String source, Iterable<YgoGermanName> names, {int minimum = 1000}) {
   assert(ygoGermanSources.contains(source));
   final cards = _YgoCards(db);
   final rows = <(String, int, String)>[];
   final seen = <String>{};
   final named = <int>{};
   for (final n in names) {
-    final card = cards.find(n.code, n.english);
+    final card = cards.find(n.code, n.english, skill: source == 'yamlskill');
     if (card == null) continue;
     final name = decodeHtmlEntities(n.german).trim();
     final norm = normYgoName(name);
@@ -644,7 +631,7 @@ int writeYgoGermanNames(Database db, String source, Iterable<YgoGermanName> name
     named.add(card);
   }
   // Eine leere oder fremde Datei darf die vorhandenen Namen nicht löschen.
-  if (rows.length < 1000 && cards.english.length > 5000) {
+  if (rows.length < minimum && cards.english.length > 5000) {
     throw FormatException('Die Datei ($source) enthält zu wenige deutsche Namen.');
   }
   final live = ygoGermanSources.map((s) => "'$s'").join(',');
