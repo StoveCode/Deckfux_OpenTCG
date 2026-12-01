@@ -93,6 +93,8 @@ class FrameReading {
     this.langCode,
     this.passcode,
     this.ygoSetCode,
+    this.ygoCodeLines = const [],
+    this.textLang,
   });
 
   /// Aus dem Bild erkanntes Spiel, falls eindeutige Merkmale vorhanden sind.
@@ -110,6 +112,15 @@ class FrameReading {
   // Yu-Gi-Oh
   final String? passcode;
   final YgoSetCode? ygoSetCode;
+
+  /// Kurze Zeilen, die wie ein Druckcode beginnen, aber nicht als Druckcode
+  /// lesbar waren ("MAMS O6" statt MAMS-DE016). Für sich zählen sie nicht.
+  /// Kennt der Kartencode die Karte, zeigt so eine Zeile trotzdem auf den
+  /// Druck, siehe `YgoResolver`.
+  final List<String> ygoCodeLines;
+
+  /// Sprache des Kartentexts, DE oder EN, wenn genug Wörter lesbar waren.
+  final String? textLang;
 
   bool get isEmpty =>
       name == null &&

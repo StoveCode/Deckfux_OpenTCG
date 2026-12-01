@@ -20,6 +20,23 @@ class SignalParser {
 
   static final RegExp _passcode = RegExp(r'(?<![0-9A-Za-z])([0-9OoIlSBZ]{8})(?![0-9A-Za-z])');
 
+  /// Kurze Zeile, die mit einem Set-Kürzel beginnen könnte: "MAMS O6".
+  static final RegExp _ygoCodeLine = RegExp(r'^[A-Z0-9]{3,5}[^A-Z0-9]{0,3}[A-Z0-9 ]{0,8}$');
+  static final RegExp _notAlnumEdge = RegExp(r'^[^A-Z0-9]+|[^A-Z0-9]+$');
+
+  /// Häufige Wörter deutscher und englischer Kartentexte.
+  static final RegExp _germanWords = RegExp(
+    r'\b(du|kannst|und|oder|der|die|das|eine[nrms]?|diese[rsmn]?|karte|spielzug|gegner|friedhof|wähle|'
+    r'während|wenn|nicht|von|auf|dein(e[nrms]?)?|wird|einmal|pro|beschwören|beschworen|spezialbeschwörung|'
+    r'kontrolliert|zerstöre|zerstört|ziehe)\b',
+    caseSensitive: false,
+  );
+  static final RegExp _englishWords = RegExp(
+    r'\b(you|can|and|or|the|this|card|turn|opponent|graveyard|target|during|if|not|from|your|once|per|'
+    r'when|while|that|its|summon|summoned|controls?|destroy|destroyed|draw|cannot)\b',
+    caseSensitive: false,
+  );
+
   // --- Magic --------------------------------------------------------------
 
   static final RegExp _pair = RegExp(r'(?<![0-9])([0-9]{1,4}) ?/ ?([0-9]{1,4})(?![0-9])');
@@ -86,7 +103,14 @@ class SignalParser {
     final name = _findTitle(lines);
 
     if (game == Game.yugioh) {
-      return FrameReading(game: game, name: name, passcode: passcode, ygoSetCode: ygoSet);
+      return FrameReading(
+        game: game,
+        name: name,
+        passcode: passcode,
+        ygoSetCode: ygoSet,
+        ygoCodeLines: ygoSet != null ? const [] : _findYgoCodeLines(lines),
+        textLang: _textLang(lines),
+      );
     }
     if (game == Game.magic) {
       return FrameReading(
@@ -175,6 +199,36 @@ class SignalParser {
         return YgoSetCode(prefix, lang, tail);
       }
     }
+    return null;
+  }
+
+  /// Zeilen unter dem Bild, die mit einem Set-Kürzel beginnen könnten und
+  /// eine Ziffer tragen. Höchstens vier je Bild.
+  static List<String> _findYgoCodeLines(List<OcrLine> lines) {
+    final out = <String>[];
+    for (final l in lines) {
+      if (l.cy < 0.55) continue;
+      final text = l.text.toUpperCase().replaceAll(_notAlnumEdge, '');
+      if (text.length < 5 || text.length > 14 || !_ygoCodeLine.hasMatch(text)) continue;
+      if (!RegExp('[A-Z]').hasMatch(text) || !RegExp('[0-9]').hasMatch(text)) continue;
+      if (!out.contains(text)) out.add(text);
+      if (out.length == 4) break;
+    }
+    return out;
+  }
+
+  /// Sprache des Kartentexts in der unteren Kartenhälfte. Zählt nur, wenn
+  /// mindestens vier Wörter einer Sprache lesbar waren und doppelt so viele
+  /// wie von der anderen.
+  static String? _textLang(List<OcrLine> lines) {
+    var german = 0, english = 0;
+    for (final l in lines) {
+      if (l.cy < 0.55) continue;
+      german += _germanWords.allMatches(l.text).length;
+      english += _englishWords.allMatches(l.text).length;
+    }
+    if (german >= 4 && german >= 2 * english) return 'DE';
+    if (english >= 4 && english >= 2 * german) return 'EN';
     return null;
   }
 

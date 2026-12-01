@@ -188,6 +188,54 @@ void main() {
     expect(r.passcode, '25784595');
   });
 
+  test('Yu-Gi-Oh: bruchstückhaft gelesener Druckcode und Sprache des Kartentexts', () {
+    // Stoves Scan vom 02.12.2026: MAMS-DE016 kam als "MAMS O6" an.
+    final r = SignalParser.parse([
+      l('STERNIS', 0.08, 0.05, w: 0.3),
+      l('MAMS O6', 0.66, 0.725, w: 0.24),
+      l('[DRACHE/LINK/EFFEKT]', 0.08, 0.77, w: 0.4),
+      l('Du kannst nur einmal pro Spielzug einen oder mehr als Spezialbeschwörung', 0.08, 0.80, w: 0.84),
+      l('beschworen. Einmal pro Spielzug während der Battle Phase: Du kannst 1 Monster, das dein', 0.08, 0.83, w: 0.84),
+      l('ATK/3000 LINK-4', 0.6, 0.93, w: 0.3),
+      l('27096833', 0.05, 0.955, w: 0.2),
+    ]);
+    expect(r.game, Game.yugioh);
+    expect(r.ygoSetCode, isNull);
+    expect(r.ygoCodeLines, contains('MAMS O6'));
+    expect(r.ygoCodeLines, isNot(contains('STERNIS')));
+    expect(r.textLang, 'DE');
+    // Ein ganz gelesener Druckcode braucht keine Bruchstücke.
+    final whole = SignalParser.parse([l('MAMS-DE016', 0.66, 0.725, w: 0.24), l('27096833', 0.05, 0.955, w: 0.2)]);
+    expect(whole.ygoSetCode?.printed, 'MAMS-DE016');
+    expect(whole.ygoCodeLines, isEmpty);
+    expect(whole.textLang, isNull, reason: 'ohne lesbaren Kartentext keine Aussage zur Sprache');
+    final english = SignalParser.parse([
+      l('You can only Special Summon this card once per turn. If your opponent controls a monster,', 0.08, 0.8, w: 0.84),
+      l('you can target that card and destroy it during the Battle Phase.', 0.08, 0.83, w: 0.84),
+      l('27096833', 0.05, 0.955, w: 0.2),
+    ]);
+    expect(english.textLang, 'EN');
+  });
+
+  test('Abstimmung: Bruchstücke des Druckcodes und die Sprache des Texts kommen im Überblick an', () {
+    final a = ScanAggregator();
+    final t0 = DateTime(2026, 12, 2);
+    for (var i = 0; i < 4; i++) {
+      a.add(
+        FrameReading(
+          game: Game.yugioh,
+          passcode: '27096833',
+          ygoCodeLines: i == 2 ? const ['MAMS O6'] : const [],
+          textLang: i < 3 ? 'DE' : null,
+        ),
+        at: t0.add(Duration(milliseconds: 120 * i)),
+      );
+    }
+    final s = a.snapshot();
+    expect(s.ygoCodeLines.single.value, 'MAMS O6');
+    expect(s.textLang, 'DE');
+  });
+
   group('Abstimmung über mehrere Bilder', () {
     test('Neue Karte: Die Nummer der vorigen Karte geht nicht auf sie über', () {
       final a = ScanAggregator();

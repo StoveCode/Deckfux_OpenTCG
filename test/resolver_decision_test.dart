@@ -676,6 +676,162 @@ void main() {
       expect(r.needsSecondProof, isFalse);
     });
 
+    group('Seltenheit', () {
+      // Wie Stoves Karte vom 02.12.2026: vier Cardmarket-Versionen, die Daten
+      // nennen drei Seltenheiten und einen Platzhalter, auf Deutsch zwei.
+      const liberator = YgoSetCode('RDS', 'DE', '099');
+      setUp(() {
+        final json = {
+          'id': 27096833,
+          'name': 'Borreload Liberator Dragon',
+          'card_sets': [
+            for (final r in ['Grand Master Rare', 'New', 'Starlight Rare', 'Ultra Rare'])
+              {'set_name': 'Rise of Destiny', 'set_code': 'RDS-EN099', 'set_rarity': r},
+          ],
+          'card_images': [
+            {'image_url_small': 'https://example.invalid/27096833.jpg'},
+          ],
+        };
+        db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)',
+            [27096833, 'Borreload Liberator Dragon', normYgoName('Borreload Liberator Dragon'), jsonEncode(json)]);
+        db.db.execute('INSERT INTO ygo_ids VALUES (27096833, 27096833)');
+        db.db.execute("INSERT INTO ygo_prints VALUES (27096833, 'Rise of Destiny', 'RDS-EN099')");
+        db.db.execute("INSERT INTO ygo_names (name_norm, id, name) VALUES (?,?,?)",
+            [normYgoName('Kalliberlade-Befreierdrache'), 27096833, 'Kalliberlade-Befreierdrache']);
+        db.db.execute("INSERT INTO ygo_prints_de VALUES (27096833, 'RDS-DE099', 'Rise of Destiny', 'Ultra Rare|Starlight Rare')");
+        for (final (id, trend) in [(9101, 0.02), (9102, 10.16), (9103, 71.0), (9104, null)]) {
+          db.db.execute('INSERT INTO products VALUES (?,3,?,?,?,?,?)',
+              [id, 'Borreload Liberator Dragon', normYgoName('Borreload Liberator Dragon'), 27096833, 500, '2026-11-04']);
+          db.db.execute('INSERT INTO prices (id_product, game, trend, low) VALUES (?,3,?,?)', [id, trend, trend ?? 2499.99]);
+        }
+      });
+
+      test('Die günstigste Version trägt die häufigste Seltenheit des Drucks, die Meldung nennt die möglichen', () async {
+        final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
+        expect(r.confidence, Confidence.auswahl);
+        expect([for (final c in r.candidates) c.variant], [
+          'Ultra Rare (geschätzt)',
+          'Version 2 von 4 (seltener)',
+          'Version 3 von 4 (seltener)',
+          'Version 4 von 4 (seltener)',
+        ]);
+        expect(r.candidates.first.cardmarketId, 9101);
+        expect(r.summary, contains('Die Seltenheit steht nicht auf der Karte'));
+        expect(r.summary, contains('Auf Deutsch gibt es diesen Druck als Ultra Rare, Starlight Rare'));
+      });
+
+      test('Ohne Druckcode, Karte nur in einem Set: Die Meldung fragt nach der Seltenheit, nicht nach dem Set', () async {
+        final r = await lookup.resolve(ygo('STERNIS', passcode: '27096833'));
+        expect(r.confidence, Confidence.auswahl);
+        expect(r.summary, contains('es gibt sie nur in einem Set'));
+        expect(r.summary, contains('Die Seltenheit steht nicht auf der Karte'));
+        expect(r.summary, contains('Ultra Rare, Starlight Rare'));
+        expect(r.summary, isNot(contains('Set und Version')));
+        // Ein Produkt: nur kurz bestätigen.
+        final one = await lookup.resolve(ygo(null, passcode: '91932350'));
+        expect(one.summary, contains('bitte kurz bestätigen'));
+      });
+
+      test('Ein Platzhalter der Quelle zählt nicht als Seltenheit: zwei Produkte, zwei Namen', () async {
+        final json = jsonDecode(db.db.select('SELECT json FROM ygo_cards WHERE id = 22222222').first['json'] as String)
+            as Map<String, dynamic>;
+        (json['card_sets'] as List).add({'set_name': 'Rise of Destiny', 'set_code': 'RDS-EN010', 'set_rarity': 'New'});
+        db.db.execute('UPDATE ygo_cards SET json = ? WHERE id = 22222222', [jsonEncode(json)]);
+        final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'EN', '010'), passcode: '22222222'));
+        expect([for (final c in r.candidates) c.variant], ['Ultra Rare (geschätzt)', 'Ultimate Rare (geschätzt)']);
+      });
+
+      test('Deutscher Druck: Eine Seltenheit, die es auf Deutsch nicht gibt, ist so gekennzeichnet', () async {
+        db.db.execute("INSERT INTO ygo_prints_de VALUES (22222222, 'RDS-DE010', 'Rise of Destiny', 'Ultra Rare')");
+        final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'DE', '010'), passcode: '22222222'));
+        expect([for (final c in r.candidates) c.variant],
+            ['Ultra Rare (geschätzt)', 'Ultimate Rare (geschätzt, auf Deutsch nicht bekannt)']);
+      });
+
+      test('Abfrage aus: Der Scan nimmt die häufigste Seltenheit und sagt das', () async {
+        db.setMeta('ygo_ask_rarity', '0');
+        final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
+        expect(r.confidence, Confidence.sicher);
+        expect(r.candidates.single.cardmarketId, 9101);
+        expect(r.candidates.single.variant, 'Ultra Rare (angenommen)');
+        expect(r.summary, contains('Die Seltenheit ist nicht abgefragt'));
+        expect(r.steps.join('; '), contains('Seltenheit nicht abgefragt'));
+        final paired = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'EN', '010'), passcode: '22222222'));
+        expect(paired.confidence, Confidence.sicher);
+        expect(paired.candidates.single.variant, 'Ultra Rare (angenommen)');
+        expect(paired.candidates.single.cardmarketId, 9004);
+        // Die Suche von Hand zeigt weiter alle Versionen.
+        final byHand = await lookup.searchByName(Game.yugioh, 'Borreload Liberator Dragon');
+        expect(byHand.candidates, hasLength(4));
+        // Wieder an: Dieselbe Karte fragt wieder, der Zwischenspeicher hält das alte Ergebnis nicht fest.
+        db.setMeta('ygo_ask_rarity', '1');
+        final again = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
+        expect(again.candidates, hasLength(4));
+      });
+    });
+
+    group('bruchstückhaft gelesener Druckcode', () {
+      ScanSnapshot lines(List<String> read, {String? title, String? textLang, String passcode = '91932350'}) => ScanSnapshot(
+            frames: 8,
+            game: Game.yugioh,
+            names: [if (title != null) Voted(title, 3)],
+            passcode: Voted(passcode, 5),
+            ygoCodeLines: [for (final l in read) Voted(l, 1)],
+            textLang: textLang,
+          );
+
+      test('Zeile beginnt mit dem Set-Kürzel eines Drucks der Karte, die Ziffern passen: Das Set steht fest', () async {
+        final r = await lookup.resolve(lines(const ['RDS O7'], textLang: 'EN'));
+        expect(r.confidence, Confidence.sicher);
+        expect(r.best!.cardmarketId, 9001);
+        expect(r.best!.setCode, 'RDS-EN017');
+        expect(r.steps.join('; '), contains('beginnt mit dem Set-Kürzel RDS'));
+      });
+
+      test('Deutscher Kartentext: Der deutsche Druckcode aus den Daten gilt', () async {
+        db.db.execute("INSERT INTO ygo_prints_de VALUES (91932350, 'RDS-DE017', 'Rise of Destiny', 'Common')");
+        final r = await lookup.resolve(lines(const ['ATK/1300', 'RDS O7'], title: 'STERNIS', textLang: 'DE'));
+        expect(r.confidence, Confidence.sicher);
+        expect(r.best!.setCode, 'RDS-DE017');
+        expect(r.best!.language, 'DE');
+        expect(r.best!.printedName, 'Harpyie 1');
+      });
+
+      test('Die Sprache steht in der Zeile selbst', () async {
+        final r = await lookup.resolve(lines(const ['RDSDE017']));
+        expect(r.confidence, Confidence.sicher);
+        expect(r.best!.language, 'DE');
+      });
+
+      test('Ohne Hinweis auf die Sprache zählt die Zeile nicht', () async {
+        final r = await lookup.resolve(lines(const ['RDS O7'], title: 'STERNIS'));
+        expect(r.confidence, isNot(Confidence.sicher));
+        expect(r.steps.join('; '), isNot(contains('Set-Kürzel')));
+      });
+
+      test('Ziffern einer anderen Nummer oder ein fremdes Kürzel zählen nicht', () async {
+        for (final read in const ['RDS 18', 'LOB O7', 'RDS']) {
+          lookup.clearCache();
+          final r = await lookup.resolve(lines([read], textLang: 'EN'));
+          expect(r.confidence, isNot(Confidence.sicher), reason: read);
+        }
+      });
+    });
+
+    test('Sprache ohne Druckcode: Der Kartentext entscheidet vor dem Titel', () async {
+      ScanSnapshot s(String? textLang) => ScanSnapshot(
+            frames: 8,
+            game: Game.yugioh,
+            names: [Voted('STERNIS', 3)],
+            passcode: Voted('11111111', 5),
+            textLang: textLang,
+          );
+      // Der Titel war nicht lesbar. Bisher galt die Karte dann als deutsch.
+      expect((await lookup.resolve(s('EN'))).best!.language, 'EN');
+      expect((await lookup.resolve(s('DE'))).best!.language, 'DE');
+      expect((await lookup.resolve(s(null))).best!.language, 'DE');
+    });
+
     test('gedeuteter Druckcode: Rückfrage, auch das Motiv macht daraus nichts Sicheres', () async {
       // RDS-EN0I7 gibt es nicht, der Kartencode nennt die Karte.
       final r = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', 'EN', '0I7'), passcode: '91932350'));

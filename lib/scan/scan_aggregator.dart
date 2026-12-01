@@ -26,6 +26,8 @@ class ScanSnapshot {
     this.passcode,
     this.ygoSetCode,
     this.ygoSetCodesSeen = const [],
+    this.ygoCodeLines = const [],
+    this.textLang,
     this.framesWithIdentifier = 0,
     this.framesWithName = 0,
     this.sinceFirstName = Duration.zero,
@@ -52,6 +54,14 @@ class ScanSnapshot {
   /// zehn Bildern an. Für sich zählt ein einzelner Wert nicht, wohl aber,
   /// wenn er zu einem Druck der Karte passt, die der Kartencode bestimmt hat.
   final List<Voted<YgoSetCode>> ygoSetCodesSeen;
+
+  /// Kurze Zeilen, die wie ein Druckcode beginnen, aber nicht als Druckcode
+  /// lesbar waren, mit der Zahl ihrer Bilder. Siehe [FrameReading.ygoCodeLines].
+  final List<Voted<String>> ygoCodeLines;
+
+  /// Sprache des Kartentexts (DE oder EN), wenn mindestens zwei Bilder sie
+  /// übereinstimmend zeigen.
+  final String? textLang;
 
   /// Bilder im Fenster, in denen eine Kennung (Nummer oder Code) gelesen wurde.
   final int framesWithIdentifier;
@@ -222,6 +232,11 @@ class ScanAggregator {
       passcode: _trusted(_frames.map((f) => f.passcode)),
       ygoSetCode: _trusted(_frames.map((f) => f.ygoSetCode)),
       ygoSetCodesSeen: _all(_frames.map((f) => f.ygoSetCode)),
+      ygoCodeLines: _all(_frames.expand((f) => f.ygoCodeLines)),
+      textLang: switch (_top(_frames.map((f) => f.textLang))) {
+        final t? when t.votes >= 2 => t.value,
+        _ => null,
+      },
       framesWithIdentifier: framesWithId,
       framesWithName: framesWithName,
       sinceFirstName: _since(_firstNameAt),

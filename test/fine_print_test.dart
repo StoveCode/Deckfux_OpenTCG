@@ -104,6 +104,20 @@ void main() {
     expect(r.passcode, '25784595');
   });
 
+  test('Yu-Gi-Oh: Bruchstücke des Druckcodes und die Sprache des Texts kommen aus dem Ausschnitt', () {
+    final main = [line('STERNIS', 0.065, right: 0.4)];
+    final fine = [
+      line('MAMS O6', 0.73, left: 0.62, right: 0.9),
+      line('Du kannst nur einmal pro Spielzug einen oder mehr als Spezialbeschwörung beschwören', 0.8, right: 0.9),
+      line('27096833', 0.965, left: 0.05, right: 0.25),
+    ];
+    final r = FinePrint.read(main, fine);
+    expect(r.passcode, '27096833');
+    expect(r.ygoSetCode, isNull);
+    expect(r.ygoCodeLines, ['MAMS O6']);
+    expect(r.textLang, 'DE');
+  });
+
   test('Der zweite Durchgang läuft nur, wenn eine Karte im Rahmen liegt', () {
     expect(FinePrint.wanted(const FrameReading(), 0), isFalse);
     expect(FinePrint.wanted(const FrameReading(), 5), isFalse, reason: 'weder Titel noch Spiel erkannt');

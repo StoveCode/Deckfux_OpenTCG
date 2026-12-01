@@ -518,6 +518,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           // man, warum eine Nummer oder ein Druckcode nicht erkannt wurde.
           if (snapshot.ygoSetCodesSeen.isNotEmpty)
             'Druckcode gelesen: ${snapshot.ygoSetCodesSeen.map((v) => '${v.value.printed}×${v.votes}').join(', ')}',
+          if (snapshot.ygoCodeLines.isNotEmpty)
+            'Druckcode in Bruchstücken: ${snapshot.ygoCodeLines.map((v) => '${v.value}×${v.votes}').join(', ')}',
+          if (snapshot.game == Game.yugioh && snapshot.textLang != null) 'Kartentext: ${snapshot.textLang}',
           if (_lastFineText.isNotEmpty)
             'Kleine Schrift: ${_lastFineText.length > 360 ? '${_lastFineText.substring(0, 360)} …' : _lastFineText}',
         ],

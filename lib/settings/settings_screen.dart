@@ -256,6 +256,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onChanged: (v) => widget.settings.scanHighRes = v,
                 ),
               ),
+              ListenableBuilder(
+                listenable: widget.settings,
+                builder: (context, _) => SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Yu-Gi-Oh: Seltenheit abfragen'),
+                  subtitle: const Text(
+                    'Die Seltenheit steht nicht auf der Karte. Gibt es einen Druck in mehreren, fragt der Scan '
+                    'nach. Aus: Er nimmt die häufigste und günstigste, ohne zu fragen.',
+                  ),
+                  value: widget.settings.ygoAskRarity,
+                  onChanged: (v) => widget.settings.ygoAskRarity = v,
+                ),
+              ),
               const _Section('Kartendaten auf dem Handy'),
               const Text(
                 'Mit geladenen Kartendaten erkennt der Scan Karten schneller und ohne Netz. '

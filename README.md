@@ -70,7 +70,11 @@ einer Version führen:
   Sprachdaten), oder Name, Nummer und Gesamtzahl. Bei doppelseitigen und
   Abenteuer-Karten genügt der Name der gelesenen Seite.
 - Yu-Gi-Oh: Kartencode plus Druckcode, oder Druckcode plus Name, und das Set
-  führt genau ein Cardmarket-Produkt. Ohne gelesenen Druckcode nie.
+  führt genau ein Cardmarket-Produkt. Ohne gelesenen Druckcode nie. Der
+  Druckcode ist sehr klein. Kennt der Kartencode die Karte, genügt deshalb ein
+  einziges Bild mit dem Code oder eine Zeile, die mit dem Set-Kürzel eines
+  Drucks dieser Karte beginnt und deren Ziffern zu dessen Nummer passen
+  („MAMS O6“ für MAMS-DE016). Die Sprache kommt dann aus dem Kartentext.
 - Führt nur eine Kennung zu genau einer Version, zählt ein deutlich passendes
   Motiv im Kamerabild als zweiter Beleg (`lib/scan/art_decision.dart`): bei
   Yu-Gi-Oh der Druckcode allein, bei Magic Set und Nummer einer deutschen
@@ -85,9 +89,14 @@ Immer eine Auswahl bleiben:
   (nur ein Stempel im Bild unterscheidet sie), The List, Mystery Booster.
 - Nachdrucke mit gleichem Motiv, wenn die Nummer nicht lesbar ist. Das
   gelesene Copyright-Jahr engt die Auswahl ein, macht aber keinen Druck sicher.
-- Mehrere Seltenheiten im selben Yu-Gi-Oh-Set. Welches Cardmarket-Produkt
-  welche Seltenheit ist, steht in keiner Quelle, die Zuordnung ist nach Preis
-  geschätzt.
+- Mehrere Seltenheiten im selben Yu-Gi-Oh-Set. Die Seltenheit steht nicht auf
+  der Karte, und welches Cardmarket-Produkt welche Seltenheit ist, steht in
+  keiner Quelle. Gibt es so viele Produkte wie Seltenheiten, sind sie nach
+  Preis zugeordnet und als geschätzt gekennzeichnet. Sonst trägt nur das
+  günstigste Produkt einen Namen: den der häufigsten Seltenheit des Drucks.
+  In den Einstellungen lässt sich die Frage abschalten („Yu-Gi-Oh: Seltenheit
+  abfragen“). Dann nimmt der Scan die häufigste Seltenheit, vermerkt sie als
+  angenommen und sagt das in der Meldung. Die Suche von Hand zeigt immer alle.
 - Karten in anderen Sprachen als Deutsch und Englisch, wenn der Titel nicht
   gegenzuprüfen ist.
 

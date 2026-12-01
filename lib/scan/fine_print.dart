@@ -128,6 +128,10 @@ class FinePrint {
       langCode: second.setCode != null ? second.langCode : (fill ? first.langCode : null),
       passcode: second.passcode ?? (fill ? first.passcode : null),
       ygoSetCode: second.ygoSetCode ?? (fill ? first.ygoSetCode : null),
+      ygoCodeLines: second.ygoSetCode != null || (fill && first.ygoSetCode != null)
+          ? const []
+          : {...second.ygoCodeLines, if (fill) ...first.ygoCodeLines}.take(4).toList(),
+      textLang: second.textLang ?? (fill ? first.textLang : null),
     );
   }
 

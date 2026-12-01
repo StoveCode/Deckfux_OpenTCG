@@ -18,6 +18,7 @@ class AppSettings extends ChangeNotifier {
     // an. Auf Stoves iPhone 14 Pro wurde das Handy damit heiß und das Bild
     // ruckelte; seit 0.9.9 ist 4K eine Wahl und beginnt für alle bei aus.
     _scanHighRes = _db.meta('scan_4k') == '1';
+    _ygoAskRarity = _db.meta('ygo_ask_rarity') != '0';
   }
 
   /// Wonach die Bibliothek sortiert sein kann, mit der Beschriftung.
@@ -29,6 +30,7 @@ class AppSettings extends ChangeNotifier {
   late String _librarySort;
   late bool _dataHintDismissed;
   late bool _scanHighRes;
+  late bool _ygoAskRarity;
 
   /// Hell, dunkel oder wie das Gerät.
   ThemeMode get themeMode => _themeMode;
@@ -69,6 +71,18 @@ class AppSettings extends ChangeNotifier {
     if (value == _scanHighRes) return;
     _scanHighRes = value;
     _db.setMeta('scan_4k', value ? '1' : '0');
+    notifyListeners();
+  }
+
+  /// Bei Yu-Gi-Oh fragt der Scan nach der Seltenheit, wenn es einen Druck in
+  /// mehreren gibt. Sie steht nicht auf der Karte. Aus: Der Scan nimmt die
+  /// häufigste, ohne zu fragen. `YgoResolver` liest den Wert direkt.
+  bool get ygoAskRarity => _ygoAskRarity;
+
+  set ygoAskRarity(bool value) {
+    if (value == _ygoAskRarity) return;
+    _ygoAskRarity = value;
+    _db.setMeta('ygo_ask_rarity', value ? '1' : '0');
     notifyListeners();
   }
 

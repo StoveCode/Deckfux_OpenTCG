@@ -88,6 +88,14 @@ void main() {
     await tester.pump();
     expect(settings.scanHighRes, !before);
     expect(AppSettings(db).scanHighRes, !before, reason: 'die Wahl bleibt erhalten');
+    // Yu-Gi-Oh: Die Frage nach der Seltenheit lässt sich abschalten.
+    expect(settings.ygoAskRarity, isTrue, reason: 'ohne Wahl fragt der Scan nach');
+    await tester.scrollUntilVisible(find.text('Yu-Gi-Oh: Seltenheit abfragen'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Yu-Gi-Oh: Seltenheit abfragen'));
+    await tester.pump();
+    expect(settings.ygoAskRarity, isFalse);
+    expect(AppSettings(db).ygoAskRarity, isFalse, reason: 'die Wahl bleibt erhalten');
+    expect(db.meta('ygo_ask_rarity'), '0', reason: 'der Scan liest genau diesen Eintrag');
     // Weiter unten: Preise, Sicherung, Protokoll und der Name der App.
     for (final title in ['Kartendaten auf dem Handy', 'Cardmarket-Preise', 'Sicherung', 'Scan-Protokoll', 'Über die App']) {
       await tester.scrollUntilVisible(find.text(title), 300, scrollable: find.byType(Scrollable).first);
