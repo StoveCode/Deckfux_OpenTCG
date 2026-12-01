@@ -71,7 +71,9 @@ class CandidateTile extends StatelessWidget {
                           : [
                               foil && price?.foilValue != null
                                   ? 'Foil-Trend ${formatEuro(price!.foilValue)}'
-                                  : 'Trend ${formatEuro(price?.value)}',
+                                  : price?.value == null
+                                      ? 'kein Preis'
+                                      : 'Trend ${formatEuro(price!.value)}',
                               if (price?.low != null) 'ab ${formatEuro(price!.low)}',
                               if (price?.foilValue != null) 'Foil ${formatEuro(price!.foilValue)}',
                             ].join(' · '),

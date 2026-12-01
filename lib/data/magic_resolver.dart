@@ -115,6 +115,13 @@ class MagicResolver {
     if (rows.length == 1) {
       final english = {'oracle_id': rows.first['oracle_id'], 'name': rows.first['name']};
       if (alias.isEmpty || alias.first['oracle_id'] == rows.first['oracle_id']) return english;
+      // Der Name ist zugleich der einer Seite einer doppelseitigen Karte
+      // ("Emeritus of Conflict // Lightning Bolt"). Ohne Sammlernummer ist die
+      // Karte gemeint, die genau so heißt.
+      final faceOnly = alias.first['printed'] == null &&
+          (alias.first['name'] as String).split(' // ').length > 1 &&
+          (alias.first['name'] as String).split(' // ').any((f) => normName(f) == norm);
+      if (number == null && faceOnly) return english;
       // Der Name ist englisch der einer Karte und deutsch der einer anderen
       // (Regeneration). Dann entscheidet die Sammlernummer, sonst die Suche
       // im Netz.
@@ -213,6 +220,19 @@ class MagicResolver {
             steps.add('Name mehrdeutig, über die Nummer entschieden: ${byNumber.first['name']}');
             return (byNumber.first, true);
           }
+        }
+        // Heißt genau eine Karte so und tragen die übrigen den Namen nur auf
+        // einer ihrer Seiten (doppelseitige Karten), ist diese eine gemeint.
+        final norm = normName(name);
+        final full = hits.where((h) => normName(h['name'] as String? ?? '') == norm).toList();
+        final others = hits.where((h) => normName(h['name'] as String? ?? '') != norm);
+        final facesOnly = others.every(
+          (h) => (h['name'] as String? ?? '').split(' // ').skip(1).isNotEmpty &&
+              (h['name'] as String).split(' // ').any((f) => normName(f) == norm),
+        );
+        if (number == null && facesOnly && {for (final h in full) h['oracle_id']}.length == 1) {
+          steps.add('Name auch Seite einer anderen Karte, gewählt: ${full.first['name']}');
+          return (full.first, true);
         }
         steps.add('Name mehrdeutig (${oracles.length} Karten)');
         return (hits.first, false);

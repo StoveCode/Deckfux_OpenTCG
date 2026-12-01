@@ -147,6 +147,30 @@ void main() {
       expect(r.confidence, Confidence.unsicher);
     });
 
+    test('Name ist auch die Seite einer doppelseitigen Karte: gemeint ist die Karte, die so heißt', () async {
+      db.db.execute(
+        'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        ['cc01', 'o-bolt', 'Lightning Bolt', 'lightning bolt', 'en', 'm10', 'Magic 2010', '146', '2009-07-17', 201, 0, 1, 1.0, 2.0, 'common'],
+      );
+      db.db.execute(
+        'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        ['cc02', 'o-bolt', 'Lightning Bolt', 'lightning bolt', 'en', '2xm', 'Double Masters', '141', '2020-08-07', 202, 0, 1, 1.0, 2.0, 'uncommon'],
+      );
+      db.db.execute(
+        'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        ['dd01', 'o-emeritus', 'Emeritus of Conflict // Lightning Bolt', 'emeritus of conflict lightning bolt', 'en', 'xyz', 'Neues Set', '120', '2026-10-01', 203, 0, 1, 1.0, 2.0, 'rare'],
+      );
+      db.db.execute("INSERT INTO mtg_names (name_norm, oracle_id, name) VALUES "
+          "('lightning bolt', 'o-emeritus', 'Emeritus of Conflict // Lightning Bolt')");
+      final r = await lookup.searchByName(Game.magic, 'Lightning Bolt', maxVersions: 1000);
+      expect({for (final c in r.candidates) c.name}, {'Lightning Bolt'});
+      expect({for (final c in r.candidates) c.cardmarketId}, {201, 202});
+      expect(calls, isEmpty);
+      // Mit Sammlernummer entscheidet weiter die Nummer: 120 trägt nur die doppelseitige Karte.
+      final byNumber = await lookup.resolve(magic('Lightning Bolt', '120', set: 'XYZ'));
+      expect(byNumber.best!.cardmarketId, 203);
+    });
+
     test('ohne Netz und mit lokalen Daten kommt die Suche ohne Abruf aus', () async {
       await lookup.resolve(magic('Karn, Living Legacy', '1'));
       expect(calls, isEmpty);

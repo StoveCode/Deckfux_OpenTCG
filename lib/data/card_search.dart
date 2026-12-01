@@ -125,6 +125,10 @@ class CardSearch {
       if (print.isEmpty) continue;
       final id = print.first['id'] as String? ?? '';
       final name = print.first['name'] as String;
+      // Karten mit zwei gleichen Seiten ("Lightning Bolt // Lightning Bolt")
+      // sind Sonderdrucke der Karte, die schon unter ihrem Namen steht.
+      final faces = name.split(' // ');
+      if (faces.length == 2 && faces[0] == faces[1]) continue;
       out.add(CardSuggestion(
         name: name,
         german: german,
