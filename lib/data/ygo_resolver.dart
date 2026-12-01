@@ -349,6 +349,18 @@ class YgoResolver {
         steps.add('Druckcode ${code.printed} steht nicht bei dieser Karte');
       }
     }
+    // Deutsche Karte mit wörtlich gelesenem Druckcode: Die Daten nennen, in
+    // welchen Seltenheiten genau dieser deutsche Druck erschienen ist. Das
+    // ist oft nur eine, auch wenn Cardmarket im Set mehrere Versionen führt.
+    final germanRarities = <String>{
+      if (language == 'DE' && code != null && codeMatched && !fuzzyCode)
+        for (final r in _db.db.select(
+          'SELECT rarities FROM ygo_prints_de WHERE id = ? AND set_code = ?',
+          [card['id'], code.printed.toUpperCase()],
+        ))
+          ...(r['rarities'] as String? ?? '').split('|').where((x) => x.isNotEmpty),
+    };
+    if (germanRarities.isNotEmpty) steps.add('Deutscher Druck ${code!.printed}: ${germanRarities.join(', ')}');
     final setNames = <String>[];
     for (final e in entries) {
       final n = e['set_name'] as String;
@@ -421,8 +433,10 @@ class YgoResolver {
           language: language,
           setName: setName,
           setCode: setCode,
+          // Ein Produkt, und der deutsche Druck ist bekannt: Dann gilt dessen
+          // Seltenheit, nicht die der englischen Drucke des Sets.
           variant: priced.length == 1
-              ? rarities.join(' / ')
+              ? (germanRarities.isNotEmpty ? germanRarities : rarities).join(' / ')
               : paired
                   ? '${ranked[i]} (geschätzt)'
                   : 'Version ${i + 1} von ${priced.length} (${rarities.join(', ')})',
@@ -465,7 +479,8 @@ class YgoResolver {
           ? 'Karte erkannt, der Druckcode war nicht lesbar. Bitte Set und Version wählen.'
           : cands.length == 1
               ? 'Über eine Kennung gefunden. Bitte kurz bestätigen.'
-              : 'Karte und Set stehen fest. Cardmarket führt ${cands.length} Versionen, bitte die Seltenheit wählen.',
+              : 'Karte und Set stehen fest. Cardmarket führt ${cands.length} Versionen, bitte die Seltenheit wählen.'
+                  '${germanRarities.isEmpty ? '' : ' Auf Deutsch gibt es diesen Druck als ${germanRarities.join(', ')}.'}',
     );
     // Der Druckcode trägt den Treffer, Set und Produkt stehen fest: Ein
     // passendes Motiv im Bild zählt als zweiter Beleg für die Karte. Ohne

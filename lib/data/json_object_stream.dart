@@ -8,7 +8,11 @@ import 'dart:typed_data';
 /// Die Cardmarket-Dateien sind 15 bis 27 MB groß und ungepackt. Ein
 /// vollständiges `jsonDecode` würde auf dem Handy mehrere hundert MB belegen.
 class JsonObjectStream {
-  JsonObjectStream({required this.onObject});
+  JsonObjectStream({required this.onObject, this.elementDepth = 2});
+
+  /// So tief liegen die Einträge: 2 in `{"products":[{…}]}`, 1 in einer
+  /// Datei, die gleich mit der Liste beginnt (`[{…},{…}]`).
+  final int elementDepth;
 
   /// Wird für jeden Eintrag der Liste aufgerufen.
   final void Function(Map<String, dynamic> object) onObject;
@@ -50,7 +54,7 @@ class JsonObjectStream {
         case 0x22: // "
           _inString = true;
         case 0x7B: // {
-          if (_depth == 2 && !_inElement) {
+          if (_depth == elementDepth && !_inElement) {
             _inElement = true;
             start = i;
             _headerDone = true;
@@ -62,7 +66,7 @@ class JsonObjectStream {
           _depth--;
         case 0x7D: // }
           _depth--;
-          if (_depth == 2 && _inElement) {
+          if (_depth == elementDepth && _inElement) {
             _emit(chunk, start, i + 1);
             _inElement = false;
             start = -1;

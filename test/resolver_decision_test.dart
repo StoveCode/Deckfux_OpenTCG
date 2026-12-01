@@ -513,6 +513,31 @@ void main() {
       expect(old.best!.printedName, 'Harpyie 1');
     });
 
+    test('deutscher Druck bekannt: Die Rückfrage nennt, in welcher Seltenheit es ihn gibt', () async {
+      db.db.execute("INSERT INTO ygo_prints_de VALUES (22222222, 'RDS-DE010', 'Rise of Destiny', 'Ultra Rare')");
+      db.db.execute("INSERT INTO ygo_prints_de VALUES (11111111, 'RDS-DE042', 'Rise of Destiny', 'Super Rare')");
+      final two = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'DE', '010'), passcode: '22222222'));
+      expect(two.confidence, Confidence.auswahl);
+      expect(two.candidates, hasLength(2));
+      expect(two.summary, contains('Auf Deutsch gibt es diesen Druck als Ultra Rare'));
+      // Ein Produkt: Die Seltenheit des deutschen Drucks steht am Treffer.
+      final one = await lookup.resolve(ygo('GEDANKENLÖSCHUNG', code: const YgoSetCode('RDS', 'DE', '042')));
+      expect(one.confidence, Confidence.sicher);
+      expect(one.best!.variant, 'Super Rare');
+      // Die englische Karte bleibt bei den Angaben des englischen Drucks.
+      final en = await lookup.resolve(ygo('MIND WIPE', code: const YgoSetCode('RDS', 'EN', '042')));
+      expect(en.best!.variant, 'Common');
+    });
+
+    test('Karte mit zwei deutschen Namen: Angezeigt wird der, der auf der Karte steht', () async {
+      db.db.execute("INSERT INTO ygo_names (name_norm, id, name, source) VALUES ('gedankenwischer', 11111111, 'Gedankenwischer', 'yamlyugi')");
+      db.db.execute("UPDATE ygo_names SET source = 'mycard' WHERE name = 'Gedankenlöschung'");
+      const code = YgoSetCode('RDS', 'DE', '042');
+      expect((await lookup.resolve(ygo('GEDANKENLÖSCHUNG', code: code))).best!.printedName, 'Gedankenlöschung');
+      lookup.clearCache();
+      expect((await lookup.resolve(ygo(null, code: code, passcode: '11111111'))).best!.printedName, 'Gedankenwischer');
+    });
+
     test('koreanische Karte bleibt koreanisch', () async {
       final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'KR', '017'), passcode: '91932350'));
       expect(r.best!.language, 'KR');

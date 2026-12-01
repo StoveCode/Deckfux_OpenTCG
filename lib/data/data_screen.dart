@@ -126,8 +126,8 @@ class _DataScreenState extends State<DataScreen> {
                               : g == Game.magic
                                   ? 'Nicht geladen. Download rund 408 MB (die Datei enthält alle Sprachen), '
                                       'auf dem Handy bleiben rund 2 MB. Nur im WLAN.'
-                                  : 'Nicht geladen. Download rund 14 MB aus zwei laufend gepflegten Quellen '
-                                      '(mycard und YGOPRODeck).',
+                                  : 'Nicht geladen. Download rund 35 MB aus zwei laufend gepflegten Quellen '
+                                      '(yaml-yugi und mycard), am besten im WLAN.',
                         ),
                         if (g == Game.magic && cards.magicGermanImagesMissing)
                           Text(
@@ -264,8 +264,8 @@ class _DataScreenState extends State<DataScreen> {
               Text('Quellen', style: theme.textTheme.titleMedium),
               const Text(
                 'Preise und Katalog: Cardmarket (öffentliche Dateien). Magic-Kartendaten und Bilder: Scryfall. '
-                'Yu-Gi-Oh-Kartendaten und Bilder: YGOPRODeck. Deutsche Yu-Gi-Oh-Namen: mycard/ygopro-database '
-                'und YGOPRODeck. Diese App ist ein privates Projekt und steht in '
+                'Yu-Gi-Oh-Kartendaten und Bilder: YGOPRODeck. Deutsche Yu-Gi-Oh-Namen und Drucke: '
+                'DawnbrandBots/yaml-yugi und mycard/ygopro-database. Diese App ist ein privates Projekt und steht in '
                 'keiner Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
               ),
             ],

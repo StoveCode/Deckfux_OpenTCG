@@ -45,27 +45,32 @@ void main() {
         'Yu-Gi-Oh Deutsch: ${cards.germanCount(Game.yugioh)} von $allCards Karten mit deutschem Namen in '
         '${watch.elapsed.inSeconds} s, je Quelle $bySource',
       );
-      // Zwei laufend gepflegte Quellen: die mycard-Datei und YGOPRODeck.
+      // Zwei laufend gepflegte Quellen: yaml-yugi und die mycard-Datei.
       expect(cards.germanCount(Game.yugioh), greaterThan(13000));
-      expect(bySource['mycard'], greaterThan(12000));
-      expect(bySource.keys.toSet().difference({'mycard', 'ygoprodeck'}), isEmpty);
-      expect(watch.elapsed.inSeconds, lessThan(120));
+      expect(bySource['yamlyugi'], greaterThan(12000));
+      expect(bySource.keys.toSet().difference({'yamlyugi', 'mycard'}), isEmpty);
+      expect(watch.elapsed.inSeconds, lessThan(180));
       final entities = db.select("SELECT COUNT(*) AS n FROM ygo_names WHERE name LIKE '%&%;%'").first['n'];
-      say('  Namen mit HTML-Zeichenfolgen: $entities');
+      final germanPrints = db.select('SELECT COUNT(*) AS n, COUNT(DISTINCT id) AS k FROM ygo_prints_de').first;
+      say('  Namen mit HTML-Zeichenfolgen: $entities, deutsche Drucke: ${germanPrints['n']} zu ${germanPrints['k']} Karten');
       expect(entities, 0);
+      expect(germanPrints['k'], greaterThan(12000));
       // Dunkler Magier steht in den Quellen unter der Nummer eines anderen
       // Motivs. Der Drache darf nicht den Namen aus einem alten Videospiel
-      // tragen ("Weißer Drache"). Der heutige Name steht vorn.
+      // tragen ("Weißer Drache").
       final names = LocalNames(lookup.db);
       final probe = {
-        for (final n in const ['Dark Magician', 'Red-Eyes Black Dragon', 'Blue-Eyes White Dragon', 'Grappler'])
+        for (final n in const ['Dark Magician', 'Red-Eyes Black Dragon', 'Blue-Eyes White Dragon', 'Theorealize', 'Slime Token'])
           n: names.allGerman(Game.yugioh, n),
       };
       say('  $probe');
       expect(probe['Dark Magician']!.first, 'Dunkler Magier');
       expect(probe['Red-Eyes Black Dragon']!.first, 'Rotäugiger schwarzer Drache');
       expect(probe['Blue-Eyes White Dragon']!.first, 'Blauäugiger w. Drache');
-      // Ein zweiter Lauf lädt die mycard-Datei nicht noch einmal: Sie hat sich nicht geändert.
+      final bone = db.select("SELECT set_code, rarities FROM ygo_prints_de WHERE set_code = 'MAMS-DE077'");
+      say('  deutscher Druck MAMS-DE077: ${[for (final r in bone) r['rarities']]}');
+      expect(bone, isNotEmpty);
+      // Ein zweiter Lauf lädt die Dateien nicht noch einmal: Sie haben sich nicht geändert.
       watch = Stopwatch()..start();
       await cards.refreshGerman();
       say('  Aktualisieren ohne Änderung: ${watch.elapsed.inSeconds} s, ${cards.germanCount(Game.yugioh)} Karten');

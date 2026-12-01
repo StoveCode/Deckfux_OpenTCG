@@ -112,6 +112,9 @@ CREATE TABLE IF NOT EXISTS ygo_names (name_norm TEXT NOT NULL, id INTEGER NOT NU
 CREATE INDEX IF NOT EXISTS ygo_names_norm ON ygo_names (name_norm);
 CREATE INDEX IF NOT EXISTS ygo_names_id ON ygo_names (id);
 CREATE TABLE IF NOT EXISTS ygo_name_checks (id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS ygo_prints_de (id INTEGER NOT NULL, set_code TEXT NOT NULL, set_name TEXT, rarities TEXT);
+CREATE INDEX IF NOT EXISTS ygo_prints_de_id ON ygo_prints_de (id);
+CREATE INDEX IF NOT EXISTS ygo_prints_de_code ON ygo_prints_de (set_code);
 ''';
 
   String? meta(String key) {

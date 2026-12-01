@@ -8,8 +8,8 @@ import 'app_db.dart';
 class LocalNames {
   const LocalNames(this._db);
 
-  /// Der heutige Name aus der mycard-Datei zuerst, dann ältere Namen.
-  static const String _ygoOrder = "CASE n.source WHEN 'mycard' THEN 0 WHEN 'ygoprodeck' THEN 1 ELSE 2 END";
+  /// Der Name aus der Hauptquelle zuerst, dann weitere Namen.
+  static const String _ygoOrder = "CASE n.source WHEN 'yamlyugi' THEN 0 WHEN 'mycard' THEN 1 ELSE 2 END";
 
   final AppDb _db;
 

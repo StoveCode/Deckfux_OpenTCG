@@ -1,4 +1,5 @@
-// Deutsche Yu-Gi-Oh-Namen aus der mycard-Datei und von YGOPRODeck.
+// Deutsche Yu-Gi-Oh-Namen und deutsche Drucke aus yaml-yugi und mycard.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_data.dart';
+import 'package:tcg_collector/data/json_object_stream.dart';
 import 'package:tcg_collector/data/local_names.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 
@@ -28,7 +30,25 @@ void main() {
     });
   });
 
-  group('Namen aus der mycard-Datei', () {
+  test('eine Datei, die gleich mit der Liste beginnt, wird in Einträge zerlegt', () {
+    final text = jsonEncode([
+      {'password': 1, 'name': {'en': 'A [1] {x}', 'de': 'Ä'}, 'sets': {'de': [{'set_number': 'AB-DE001'}]}},
+      {'password': 2, 'name': {'en': 'B'}},
+    ]);
+    for (final size in [1, 7, 4096]) {
+      final got = <Map<String, dynamic>>[];
+      final stream = JsonObjectStream(onObject: got.add, elementDepth: 1);
+      final bytes = utf8.encode(text);
+      for (var i = 0; i < bytes.length; i += size) {
+        stream.add(bytes.sublist(i, i + size > bytes.length ? bytes.length : i + size));
+      }
+      expect(got, hasLength(2), reason: 'Blockgröße $size');
+      expect((got.first['name'] as Map)['de'], 'Ä');
+      expect(got.last['password'], 2);
+    }
+  });
+
+  group('Namen aus den Quellen', () {
     late AppDb db;
     late String dir;
 
@@ -48,27 +68,34 @@ void main() {
           );
       card(1, 'Dark Magician', [10]);
       card(2, 'Polymerization');
-      card(3, 'Grappler');
+      card(3, 'Theorealize');
       card(4, 'Mountain Warrior');
-      card(5, 'Only At YGOPRODeck');
+      card(5, 'Cubic Defense');
       card(6, 'Maliss <P> White Rabbit');
       card(7, 'From The Old List');
-      // Vorhandene Namen: YGOPRODeck (gleich, anders, allein) und ein Rest aus einer alten Fassung.
+      card(8, 'Slime Token');
+      // Reste aus Fassungen vor 0.8.0.
       name(1, 'Dunkler Magier', 'ygoprodeck');
-      name(3, 'Grapscher', 'ygoprodeck');
-      name(5, 'Nur bei YGOPRODeck', 'ygoprodeck');
       name(7, 'Aus der alten Liste', 'yugipedia');
       name(4, 'Name aus altem Videospiel', 'yugipedia');
     });
 
-    const mycard = [
-      (10, 'Dunkler Magier'), // unter der Nummer eines anderen Motivs
-      (1, 'Dunkler Magier'), // dieselbe Karte noch einmal
-      (2, 'Polymerization'), // deutsch wie englisch
-      (3, 'Würgeschlange'), // heutiger Name, YGOPRODeck führt den alten
-      (4, 'Bergkrieger'),
-      (6, 'M∀LICE&amp;#60;&amp;#80;&amp;#62;Weißes Kaninchen'),
-      (99, 'Karte, die die App nicht kennt'),
+    // Hauptquelle: kennt fast alles, Spielmarken über den englischen Namen.
+    const yaml = <YgoGermanName>[
+      (code: 10, english: 'Dark Magician', german: 'Dunkler Magier'),
+      (code: 2, english: 'Polymerization', german: 'Polymerization'),
+      (code: 3, english: 'Theorealize', german: 'Kunstmagus-Akademie'),
+      (code: 4, english: 'Mountain Warrior', german: 'Bergkrieger'),
+      (code: 6, english: 'Maliss <P> White Rabbit', german: 'Maliss <P> Weißes Kaninchen'),
+      (code: null, english: 'Slime Token', german: 'Schleim-Spielmarke'),
+      (code: 99, english: 'Karte, die die App nicht kennt', german: 'Unbekannt'),
+    ];
+    // Ergänzung: kennt Karten, die der Hauptquelle fehlen, und heißt bei einer anders.
+    const mycard = <YgoGermanName>[
+      (code: 1, english: null, german: 'Dunkler Magier'),
+      (code: 3, english: null, german: 'Theorealisieren'),
+      (code: 4, english: null, german: 'Bergkrieger'),
+      (code: 5, english: null, german: 'Kubische Verteidigung'),
     ];
 
     List<String> german(String english) => LocalNames(db).allGerman(Game.yugioh, english);
@@ -76,44 +103,53 @@ void main() {
           for (final r in db.db.select('SELECT id, name, source FROM ygo_names ORDER BY id, source, name'))
             (r['id'] as int, r['name'] as String, r['source'] as String),
         ];
+    void both() {
+      writeYgoGermanNames(db.db, 'yamlyugi', yaml);
+      writeYgoGermanNames(db.db, 'mycard', mycard);
+    }
 
-    test('der heutige Name steht vorn, ein älterer Name von YGOPRODeck bleibt als zweiter', () {
-      expect(writeYgoMycardNames(db.db, mycard), 4);
-      expect(german('Grappler'), ['Würgeschlange', 'Grapscher']);
-      expect(LocalNames(db).german(Game.yugioh, 'Grappler'), 'Würgeschlange');
-      expect(LocalNames(db).knows(Game.yugioh, 'Grappler', 'Grapscher'), isTrue);
+    test('der Name der Hauptquelle steht vorn, ein anderer Name der zweiten bleibt als zweiter', () {
+      both();
+      expect(german('Theorealize'), ['Kunstmagus-Akademie', 'Theorealisieren']);
+      expect(LocalNames(db).german(Game.yugioh, 'Theorealize'), 'Kunstmagus-Akademie');
+      expect(LocalNames(db).knows(Game.yugioh, 'Theorealize', 'Theorealisieren'), isTrue);
     });
 
     test('gleiche Namen stehen nur einmal da, auch über die Nummer eines anderen Motivs', () {
-      writeYgoMycardNames(db.db, mycard);
-      expect(german('Dark Magician'), ['Dunkler Magier']);
-      expect(rows().where((r) => r.$1 == 1), [(1, 'Dunkler Magier', 'mycard')]);
+      both();
+      expect(rows().where((r) => r.$1 == 1), [(1, 'Dunkler Magier', 'yamlyugi')]);
+      expect(rows().where((r) => r.$1 == 4), [(4, 'Bergkrieger', 'yamlyugi')]);
+    });
+
+    test('die zweite Quelle ergänzt, was der ersten fehlt', () {
+      both();
+      expect(german('Cubic Defense'), ['Kubische Verteidigung']);
+    });
+
+    test('Spielmarke ohne Kartencode findet ihre Karte über den englischen Namen', () {
+      both();
+      expect(german('Slime Token'), ['Schleim-Spielmarke']);
     });
 
     test('deutsch wie englisch und unbekannte Karten bekommen keinen Eintrag', () {
-      writeYgoMycardNames(db.db, mycard);
+      both();
       expect(german('Polymerization'), isEmpty);
       expect(rows().any((r) => r.$1 == 99), isFalse);
     });
 
-    test('Namen aus alten Fassungen verschwinden, Namen von YGOPRODeck bleiben', () {
-      writeYgoMycardNames(db.db, mycard);
+    test('Namen aus Quellen, die es nicht mehr gibt, verschwinden', () {
+      writeYgoGermanNames(db.db, 'yamlyugi', yaml);
       expect(german('From The Old List'), isEmpty);
       expect(german('Mountain Warrior'), ['Bergkrieger']);
-      expect(german('Only At YGOPRODeck'), ['Nur bei YGOPRODeck']);
-      expect(rows().map((r) => r.$3).toSet(), {'mycard', 'ygoprodeck'});
+      expect(rows().map((r) => r.$3).toSet(), {'yamlyugi'});
     });
 
-    test('HTML-Zeichenfolgen werden aufgelöst', () {
-      writeYgoMycardNames(db.db, mycard);
-      expect(german('Maliss <P> White Rabbit'), ['M∀LICE<P>Weißes Kaninchen']);
-    });
-
-    test('ein zweiter Lauf ergibt dasselbe', () {
-      writeYgoMycardNames(db.db, mycard);
-      final before = rows();
-      expect(writeYgoMycardNames(db.db, mycard), 4);
-      expect(rows(), before);
+    test('die Reihenfolge der Läufe spielt keine Rolle, ein zweiter Lauf ergibt dasselbe', () {
+      both();
+      final first = rows();
+      writeYgoGermanNames(db.db, 'mycard', mycard);
+      writeYgoGermanNames(db.db, 'yamlyugi', yaml);
+      expect(rows(), first);
     });
 
     test('eine fast leere Datei löscht die vorhandenen Namen nicht', () {
@@ -124,29 +160,49 @@ void main() {
       }
       db.db.execute('COMMIT');
       final before = rows();
-      expect(() => writeYgoMycardNames(db.db, mycard), throwsFormatException);
+      expect(() => writeYgoGermanNames(db.db, 'yamlyugi', yaml), throwsFormatException);
       expect(rows(), before);
     });
 
-    test('liest die Namen aus einer echten SQLite-Datei mit der Tabelle texts', () async {
+    test('yaml-yugi-Datei: Namen und deutsche Drucke mit Seltenheit', () async {
+      File('$dir/cards.json').writeAsStringSync(jsonEncode([
+        {
+          'konami_id': 4041,
+          'password': 10,
+          'name': {'en': 'Dark Magician', 'de': 'Dunkler Magier', 'fr': 'Magicien Sombre'},
+          'sets': {
+            'en': [
+              {'set_number': 'LOB-EN005', 'set_name': 'Legend of Blue Eyes White Dragon', 'rarities': ['Ultra Rare']},
+            ],
+            'de': [
+              {'set_number': 'LOB-G005', 'set_name': 'Legend of Blue Eyes White Dragon', 'rarities': ['Ultra Rare']},
+              {'set_number': 'MAMS-DE077', 'set_name': 'Magnificent Maestros', 'rarities': ['Ultra Rare', 'Secret Rare']},
+            ],
+          },
+        },
+        {'password': 4, 'name': {'en': 'Mountain Warrior', 'de': 'Bergkrieger'}},
+        {'password': null, 'name': {'en': 'Slime Token', 'de': 'Schleim-Spielmarke'}, 'sets': {'de': []}},
+        {'password': 2, 'name': {'en': 'Polymerization'}},
+      ]));
+      expect(await importYamlYugiFile(db.path, '$dir/cards.json'), 3);
+      expect(german('Dark Magician'), ['Dunkler Magier']);
+      expect(german('Slime Token'), ['Schleim-Spielmarke']);
+      final prints = [
+        for (final r in db.db.select('SELECT id, set_code, rarities FROM ygo_prints_de ORDER BY set_code'))
+          (r['id'], r['set_code'], r['rarities']),
+      ];
+      expect(prints, [(1, 'LOB-G005', 'Ultra Rare'), (1, 'MAMS-DE077', 'Ultra Rare|Secret Rare')]);
+    });
+
+    test('mycard-Datei: Namen aus einer echten SQLite-Datei mit der Tabelle texts', () async {
       final cdb = sqlite3.open('$dir/cards.cdb');
       cdb.execute('CREATE TABLE texts(id integer primary key, name text, desc text)');
-      for (final (id, name) in mycard) {
-        cdb.execute('INSERT INTO texts VALUES (?,?,?)', [id, name, 'Kartentext']);
+      for (final n in mycard) {
+        cdb.execute('INSERT INTO texts VALUES (?,?,?)', [n.code, n.german, 'Kartentext']);
       }
       cdb.close();
       expect(await importYgoMycardFile(db.path, '$dir/cards.cdb'), 4);
-      // Die Verbindung des Tests sieht, was der Import geschrieben hat.
-      expect(german('Mountain Warrior'), ['Bergkrieger']);
-    });
-
-    test('der Abzug von YGOPRODeck bringt keine Dubletten zu den mycard-Namen', () {
-      writeYgoMycardNames(db.db, mycard);
-      // Wie nach einem neuen Abzug von YGOPRODeck: derselbe Name unter der
-      // Nummer eines anderen Motivs.
-      db.db.execute("INSERT INTO ygo_names (name_norm, id, name, source) VALUES ('dunkler magier', 10, 'Dunkler Magier', 'ygoprodeck')");
-      normalizeYgoNameIds(db.db);
-      expect(german('Dark Magician'), ['Dunkler Magier']);
+      expect(german('Cubic Defense'), ['Kubische Verteidigung']);
     });
   });
 }
