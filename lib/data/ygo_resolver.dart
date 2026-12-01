@@ -371,11 +371,14 @@ class YgoResolver {
     final name = card['name'] as String;
     // Deutsche Karte? Dann kommt der deutsche Name aus den Daten, nie aus
     // dem gelesenen Text.
-    final german = code != null
-        ? code.lang.toUpperCase().startsWith('D') || code.lang.toUpperCase() == 'G'
-        : ocrName != null && nameSimilarity(ocrName, name) < 0.8;
-    final printed = german ? await _germanName(card['id'] as int) : null;
-    final language = german ? 'DE' : 'EN';
+    // Die Sprache steht im Druckcode (MAMS-DE028, LOB-G001, LOB-F001). Ohne
+    // Druckcode entscheidet der Titel zwischen Deutsch und Englisch.
+    final language = code != null
+        ? languageOfCode(code.lang)
+        : ocrName != null && nameSimilarity(ocrName, name) < 0.8
+            ? 'DE'
+            : 'EN';
+    final printed = language == 'DE' ? await _germanName(card['id'] as int) : null;
     final sets = ((card['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>();
     final image = ((card['card_images'] as List?)?.firstOrNull as Map?)?['image_url_small'] as String?;
     final metas = _db.db
@@ -504,12 +507,15 @@ class YgoResolver {
             : 'Karte erkannt, die Zuordnung zum Cardmarket-Produkt ist unsicher. Bitte prüfen.',
       );
     }
-    // Genau ein Produkt, und das Set ist wörtlich gelesen (nicht gedeutet).
-    final single = cands.length == 1 && !fuzzyCode && !ambiguousSet;
+    // Genau ein Produkt, und das Set ist wörtlich vom Druckcode gelesen
+    // (nicht gedeutet, nicht aus den Daten geschlossen): Ohne gelesenen
+    // Druckcode kann die Karte aus einem Set stammen, das die Daten noch
+    // nicht kennen.
+    final single = cands.length == 1 && codeMatched && !fuzzyCode && !ambiguousSet;
     if (single && bothIdentifiers) {
       return done(Confidence.sicher, cands, 'Kartencode und Druckcode passen zu genau einem Produkt.');
     }
-    if (single && codeMatched && _nameConfirms(ocrName, card, code!, steps)) {
+    if (single && _nameConfirms(ocrName, card, code!, steps)) {
       return done(Confidence.sicher, cands, 'Druckcode und Name passen zu genau einem Produkt.');
     }
     final result = done(
@@ -521,10 +527,27 @@ class YgoResolver {
               ? 'Über eine Kennung gefunden. Bitte kurz bestätigen.'
               : 'Karte und Set stehen fest. Cardmarket führt ${cands.length} Versionen, bitte die Seltenheit wählen.',
     );
-    // Eine Kennung trägt den Treffer, Set und Produkt stehen fest: Ein
-    // passendes Motiv im Bild zählt als zweiter Beleg für die Karte. Bei
-    // gedeutetem Druckcode gilt das nicht, das Motiv sagt nichts über das Set.
+    // Der Druckcode trägt den Treffer, Set und Produkt stehen fest: Ein
+    // passendes Motiv im Bild zählt als zweiter Beleg für die Karte. Ohne
+    // gelesenen oder mit gedeutetem Druckcode gilt das nicht, das Motiv sagt
+    // nichts über das Set.
     return single ? result.awaitingSecondProof() : result;
+  }
+
+  /// Sprache der Karte nach dem Sprachteil des Druckcodes. Alte Karten
+  /// tragen einen Buchstaben (G, F, I, S, P, E), neue zwei (DE, FR, IT, SP,
+  /// PT, EN). Ohne Sprachteil und bei unbekannten Kürzeln gilt Englisch.
+  static String languageOfCode(String lang) {
+    final l = lang.toUpperCase();
+    if (l.startsWith('D') || l == 'G') return 'DE';
+    return switch (l) {
+      'FR' || 'F' => 'FR',
+      'IT' || 'I' => 'IT',
+      'SP' || 'S' || 'ES' => 'ES',
+      'PT' || 'P' => 'PT',
+      'JP' || 'JA' => 'JP',
+      _ => 'EN',
+    };
   }
 
   /// Bestätigt der gelesene Titel die Karte, die der Druckcode [code] nennt?

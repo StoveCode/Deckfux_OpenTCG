@@ -75,7 +75,7 @@ void main() {
     List<String> german(String english) => LocalNames(db).allGerman(Game.yugioh, english);
 
     test('trägt fehlende Namen ein und vermerkt die gefragten Karten', () {
-      seedYgoGermanNames(db.db, list);
+      seedYgoGermanNames(db.db, list, cleanup: true);
       expect(german('Parallel Teleport'), ['Parallelteleport']);
       // Gleich wie englisch: kein Eintrag. Name von YGOPRODeck: bleibt.
       expect(german('Polymerization'), isEmpty);
@@ -87,13 +87,13 @@ void main() {
     });
 
     test('ersetzt Namen aus alten Videospielen durch den Namen der Karte', () {
-      seedYgoGermanNames(db.db, list);
+      seedYgoGermanNames(db.db, list, cleanup: true);
       expect(german('Blue-Eyes White Dragon'), ['Blauäugiger w. Drache']);
       expect(german('Old Video Game Only'), isEmpty);
     });
 
     test('bereinigt gespeicherte Namen, die Suche findet sie danach', () {
-      seedYgoGermanNames(db.db, list);
+      seedYgoGermanNames(db.db, list, cleanup: true);
       final row = db.db.select('SELECT name, name_norm FROM ygo_names WHERE id = 5').single;
       expect(row['name'], 'M∀LICE<P>Weißes Kaninchen');
       expect(row['name_norm'], normYgoName('M∀LICE<P>Weißes Kaninchen'));
@@ -106,16 +106,25 @@ void main() {
       db.db.execute("INSERT INTO ygo_names (name_norm, id, name, source) VALUES ('dunkler magier', 30, 'Dunkler Magier', 'ygoprodeck')");
       db.db.execute('INSERT INTO ygo_name_checks (id) VALUES (40)');
       expect(german('Dark Magician'), isEmpty, reason: 'Ausgangslage: unter der fremden Nummer nicht zu finden');
-      seedYgoGermanNames(db.db, list);
+      seedYgoGermanNames(db.db, list, cleanup: true);
       // Der Name von YGOPRODeck gilt, der Eintrag der Liste kommt nicht dazu.
       expect(german('Dark Magician'), ['Dunkler Magier']);
       expect(db.db.select('SELECT 1 FROM ygo_name_checks WHERE id = 4'), isNotEmpty);
     });
 
+    test('ohne Aufräumen bleibt ein später gelernter Name einer Karte, die die Liste ohne Namen führt', () {
+      // Karte 7 steht unter "gefragt" ohne Namen. Ihr Name kam nach dem Stand der Liste dazu.
+      expect(seedYgoGermanNames(db.db, list, cleanup: false), greaterThan(0));
+      expect(german('Old Video Game Only'), ['Nur im Videospiel']);
+      // Wo die Liste einen Namen führt, gilt er auch ohne Aufräumen.
+      expect(german('Blue-Eyes White Dragon'), ['Blauäugiger w. Drache']);
+      expect(german('Parallel Teleport'), ['Parallelteleport']);
+    });
+
     test('ein zweiter Lauf ändert nichts', () {
-      expect(seedYgoGermanNames(db.db, list), greaterThan(0));
+      expect(seedYgoGermanNames(db.db, list, cleanup: true), greaterThan(0));
       final before = db.db.select('SELECT id, name, source FROM ygo_names ORDER BY id, name').toString();
-      expect(seedYgoGermanNames(db.db, list), 0);
+      expect(seedYgoGermanNames(db.db, list, cleanup: true), 0);
       expect(db.db.select('SELECT id, name, source FROM ygo_names ORDER BY id, name').toString(), before);
     });
 

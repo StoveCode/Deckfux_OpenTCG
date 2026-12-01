@@ -225,8 +225,11 @@ class CardData extends ChangeNotifier {
     try {
       final text = await rootBundle.loadString(ygoGermanListAsset);
       final stand = (jsonDecode(text) as Map<String, dynamic>)['stand']?.toString() ?? '';
-      if (!force && _db.meta('ygo_de_liste') == stand) return;
-      seedYgoGermanNames(_db.db, text);
+      final applied = _db.meta('ygo_de_liste') == stand;
+      if (!force && applied) return;
+      // Aufgeräumt wird nur beim ersten Mal je Stand der Liste: Später
+      // gelernte Namen neuer Karten sollen bleiben.
+      seedYgoGermanNames(_db.db, text, cleanup: !applied);
       _db.setMeta('ygo_de_liste', stand);
       _db.setMeta('cards_yugioh_de_n', '${germanCount(Game.yugioh)}');
     } catch (_) {
@@ -492,13 +495,19 @@ void normalizeYgoNameIds(Database db) {
 /// ordnet Kartencodes den deutschen Namen zu, "gefragt" nennt alle
 /// Kartencodes, nach denen Yugipedia gefragt wurde.
 ///
-/// Für die gefragten Karten gilt die Liste: Ein früher bei Yugipedia geholter
-/// Name wird durch den der Liste ersetzt oder entfernt, wenn die Liste keinen
-/// führt. Fassungen vor 0.7.0 haben dort auch Namen aus alten Videospielen
-/// erwischt. Namen von YGOPRODeck bleiben unberührt. Jede gefragte Karte gilt
-/// danach als bei Yugipedia gefragt. Nebenbei werden gespeicherte Namen mit
-/// HTML-Zeichenfolgen bereinigt. Gibt die Zahl der geänderten Karten zurück.
-int seedYgoGermanNames(Database db, String listJson) {
+/// Führt die Liste einen Namen, gilt er: Ein früher bei Yugipedia geholter
+/// Name wird durch ihn ersetzt. Namen von YGOPRODeck bleiben unberührt. Jede
+/// gefragte Karte gilt danach als bei Yugipedia gefragt. Nebenbei werden
+/// gespeicherte Namen mit HTML-Zeichenfolgen bereinigt.
+///
+/// Mit [cleanup] verschwinden außerdem früher bei Yugipedia geholte Namen
+/// gefragter Karten, zu denen die Liste keinen Namen führt: Fassungen vor
+/// 0.7.0 haben dort Namen aus alten Videospielen erwischt. Das gehört nur in
+/// den ersten Lauf nach dem Update. Später kann ein solcher Name der echte
+/// einer Karte sein, die erst nach dem Stand der Liste auf Deutsch erschien.
+///
+/// Gibt die Zahl der geänderten Karten zurück.
+int seedYgoGermanNames(Database db, String listJson, {required bool cleanup}) {
   final data = jsonDecode(listJson) as Map<String, dynamic>;
   final names = <int, String>{};
   for (final e in ((data['namen'] as Map<String, dynamic>?) ?? const {}).entries) {
@@ -542,7 +551,7 @@ int seedYgoGermanNames(Database db, String listJson) {
         var want = names[id];
         if (want != null && (fromOther.contains(id) || normYgoName(want) == normYgoName(card))) want = null;
         final have = fromWiki[id] ?? const <String>[];
-        if (want == null ? have.isEmpty : have.length == 1 && have.single == want) continue;
+        if (want == null ? have.isEmpty || !cleanup : have.length == 1 && have.single == want) continue;
         delete.execute([id]);
         if (want != null) insert.execute([normYgoName(want), id, want]);
         changed++;

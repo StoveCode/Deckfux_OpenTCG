@@ -69,7 +69,9 @@ class CardLookup {
         return yugioh.resolve(s);
       case null:
         // Nur der Titel ist bekannt: erst bei Magic suchen, dann bei Yu-Gi-Oh.
-        // Ohne Kennung wird nie ohne Rückfrage übernommen.
+        // Ohne Kennung übernimmt der Scan nur, wenn das Motiv im Bild den
+        // einzigen Druck einer Magic-Karte oder genau eine von mehreren
+        // Versionen belegt. Bei Yu-Gi-Oh nie: Dort fehlt ohne Druckcode das Set.
         final name = s.bestName;
         if (name == null) {
           return const ScanResult(

@@ -32,15 +32,40 @@ class MagicResolver {
   /// Nachdrucke aus "The List" und den Mystery Boostern tragen dieselbe
   /// Nummer, Gesamtzahl und Copyright-Zeile wie das Original, sind bei
   /// Cardmarket aber eigene Produkte. Die Kamera kann sie nicht unterscheiden.
+  ///
+  /// Dasselbe gilt für Prerelease- und Promo-Pack-Karten: Sie tragen die
+  /// Zeile der normalen Karte ("107/281", "DMU"), dazu nur einen Stempel im
+  /// Bild. Scryfall führt sie im Set "p" plus Set-Kürzel mit der Nummer plus
+  /// "s" (Prerelease) oder "p" (Promo-Pack).
   static const _reprintSets = {'plst', 'mb1', 'mb2', 'fmb1'};
-  static const _reprintQuery = '(e:plst or e:mb1 or e:mb2 or e:fmb1)';
 
+  /// Suchausdruck für alle Fassungen, die die Nummer des Drucks [set] tragen.
+  static String _twinQuery(Object? set) => '(e:plst or e:mb1 or e:mb2 or e:fmb1 or e:p$set)';
+
+  static bool _isPromoTwin(Map<String, dynamic> h, Map<String, dynamic> original) {
+    final number = original['collector_number'];
+    return h['set'] == 'p${original['set']}' &&
+        (h['collector_number'] == '${number}s' || h['collector_number'] == '${number}p');
+  }
+
+  /// Andere Fassungen mit derselben gedruckten Nummer wie [original].
   static List<Map<String, dynamic>> _twins(Iterable<Map<String, dynamic>> hits, Map<String, dynamic> original) {
     final tag = '${(original['set'] as String).toUpperCase()}-${original['collector_number']}';
     return hits
-        .where((h) => h['set'] == 'plst' ? h['collector_number'] == tag : _reprintSets.contains(h['set']))
+        .where((h) =>
+            _isPromoTwin(h, original) ||
+            (h['set'] == 'plst' ? h['collector_number'] == tag : _reprintSets.contains(h['set'])))
         .toList();
   }
+
+  static const String _twinText =
+      'Diese Karte gibt es mit gleicher Nummer auch in anderen Fassungen (Prerelease, Promo-Pack, The List, '
+      'Mystery Booster). Bitte wählen.';
+
+  /// Sprachen, die die Bibliothek kennt, nach dem Kürzel auf der Karte.
+  static const Map<String, String> _languages = {
+    'EN': 'EN', 'DE': 'DE', 'FR': 'FR', 'IT': 'IT', 'ES': 'ES', 'SP': 'ES', 'PT': 'PT', 'JA': 'JP', 'JP': 'JP',
+  };
 
   Uri _search(String q, {String unique = 'prints'}) => Uri.parse('$_base/cards/search').replace(
         queryParameters: {'q': q, 'unique': unique, 'order': 'released', 'dir': 'asc'},
@@ -280,8 +305,16 @@ class MagicResolver {
     return null;
   }
 
+  /// Alle Namen, unter denen der Titel einer Karte gelesen werden kann. Bei
+  /// doppelseitigen, geteilten und Abenteuer-Karten steht auf der Karte nur
+  /// eine Seite ("Bonecrusher Giant"), die Daten führen "A // B". Lokale
+  /// Zeilen haben keine `card_faces`, darum wird auch der Name zerlegt.
   static Iterable<String> _names(Map<String, dynamic> card) sync* {
-    if (card['name'] is String) yield card['name'] as String;
+    if (card['name'] is String) {
+      yield card['name'] as String;
+      final faces = (card['name'] as String).split(' // ');
+      if (faces.length > 1) yield* faces;
+    }
     if (card['printed_name'] is String) yield card['printed_name'] as String;
     for (final f in (card['card_faces'] as List? ?? const []).cast<Map<String, dynamic>>()) {
       if (f['name'] is String) yield f['name'] as String;
@@ -333,47 +366,53 @@ class MagicResolver {
             }
           }
         }
-        // Der Name kommt aus den Daten, nie aus dem gelesenen Text.
-        final german = !english || (s.langCode ?? '').toUpperCase() == 'DE';
-        final cand = _candidate(
-          card,
-          printed: german ? germanRead ?? names.german(Game.magic, card['name'] as String) : null,
-          language: german ? 'DE' : 'EN',
-        );
-        if (germanRead != null) {
-          // Nachdrucke aus The List und den Mystery Boostern gibt es nur
-          // englisch, sie kommen hier nicht in Frage.
-          steps.add('Deutscher Name aus den Daten passt: $germanRead');
-          return done(Confidence.sicher, [cand], 'Set, Nummer und der deutsche Name passen zusammen.');
-        }
-        // Ohne deutschen Namen in den Daten lässt sich der Titel hier nicht
-        // gegenprüfen.
-        final lang = (s.langCode ?? 'EN').toUpperCase();
-        if (english) {
+        // Sprache: das Kürzel auf der Karte, sonst aus dem Titel geschlossen.
+        // Der Name kommt aus den Daten, nie aus dem gelesenen Text. Einen
+        // deutschen Namen bekommt nur eine deutsche Karte.
+        final read = (s.langCode ?? '').toUpperCase();
+        final language = germanRead != null ? 'DE' : _languages[read] ?? (read.isEmpty && !english ? 'DE' : 'EN');
+        final printed = language == 'DE' ? germanRead ?? names.german(Game.magic, card['name'] as String) : null;
+        final cand = _candidate(card, printed: printed, language: language);
+        if (english || germanRead != null) {
+          if (germanRead != null) steps.add('Deutscher Name aus den Daten passt: $germanRead');
+          // Fassungen mit derselben Nummer kann die Kamera nicht unterscheiden.
+          // The List und die Mystery Booster gibt es nur englisch.
           final twins = _twins(
             _local
                 ? _localPrints(card['oracle_id'])
-                : await _searchAll('oracleid:${card['oracle_id']} lang:en game:paper $_reprintQuery', maxPages: 1),
+                : await _searchAll(
+                    'oracleid:${card['oracle_id']} lang:en game:paper ${_twinQuery(card['set'])}',
+                    maxPages: 1,
+                  ),
             card,
-          );
+          ).where((t) => english || _isPromoTwin(t, card!)).toList();
           if (twins.isNotEmpty) {
             return done(
               Confidence.auswahl,
-              [cand, for (final t in twins) _candidate(t)],
-              'Diese Karte gibt es auch als Nachdruck mit gleicher Nummer (The List, Mystery Booster). Bitte wählen.',
+              [cand, for (final t in twins) _candidate(t, printed: printed, language: language)],
+              _twinText,
             );
           }
+          return done(
+            Confidence.sicher,
+            [cand],
+            english ? 'Set, Nummer und Name passen zusammen.' : 'Set, Nummer und der deutsche Name passen zusammen.',
+          );
         }
-        if (english) return done(Confidence.sicher, [cand], 'Set, Nummer und Name passen zusammen.');
+        // Ohne deutschen Namen in den Daten lässt sich der Titel hier nicht
+        // gegenprüfen.
+        final lang = read.isEmpty ? 'EN' : read;
         // Deutsche Karte, die Daten kennen ihren deutschen Namen, gelesen
         // wurde aber etwas anderes: Das ist ein Widerspruch wie beim
         // englischen Titel.
         final contradicted = lang == 'DE' && germanNames.isNotEmpty;
         if (lang != 'EN' && ocrName != null && !contradicted) {
-          // Set und Nummer legen die Version fest, nur der Titel ist offen:
-          // Ein passendes Motiv im Bild zählt als zweiter Beleg.
-          return done(Confidence.auswahl, [cand], 'Über Set und Nummer gefunden. Bitte den Namen kurz prüfen.')
-              .awaitingSecondProof();
+          final result = done(Confidence.auswahl, [cand], 'Über Set und Nummer gefunden. Bitte den Namen kurz prüfen.');
+          // Deutsche Karte ohne deutsche Namen in den Daten: Set und Nummer
+          // legen die Version fest, nur der Titel ist offen. Dann zählt ein
+          // passendes Motiv im Bild als zweiter Beleg. Bei anderen Sprachen
+          // bleibt es bei der Rückfrage.
+          return lang == 'DE' ? result.awaitingSecondProof() : result;
         }
         return done(Confidence.unsicher, [cand], 'Über Set und Nummer gefunden, der Titel passt nicht dazu.');
       }
@@ -438,16 +477,22 @@ class MagicResolver {
     final english = card['name'] as String;
     // Der angezeigte Name kommt aus den Daten, nie aus dem gelesenen Text.
     final printed = _printedName(card);
-    final language = printed != null || (ocrName != null && nameSimilarity(ocrName, english) < 0.8) ? 'DE' : 'EN';
+    // Auf der Karte steht bei doppelseitigen Karten nur eine Seite des Namens.
+    final readsEnglish = ocrName == null || _names(card).any((n) => nameSimilarity(ocrName, n) >= 0.8);
+    final language = printed != null || !readsEnglish ? 'DE' : 'EN';
     final base = 'oracleid:$oracle lang:en game:paper';
 
     var numberMatched = false;
     var prints = <Map<String, dynamic>>[];
-    var reprints = <Map<String, dynamic>>[];
+    // Alle Drucke, unter denen Fassungen mit gleicher Nummer zu suchen sind.
+    var pool = <Map<String, dynamic>>[];
+    // Hat erst das gelesene Jahr die Auswahl verkleinert? Dann fehlen Drucke,
+    // die dieselbe Zeile tragen, aber später erschienen sind (The List).
+    var narrowedByYear = false;
     final local = _local ? _localPrints(oracle) : const <Map<String, dynamic>>[];
     if (local.isNotEmpty) {
       steps.add('Drucke aus den lokalen Daten');
-      reprints = local.where((p) => _reprintSets.contains(p['set'])).toList();
+      pool = local;
       if (collector != null) {
         prints = local
             .where((p) => p['collector_number'] == collector.number && !_reprintSets.contains(p['set']))
@@ -459,17 +504,26 @@ class MagicResolver {
         if (collector != null) steps.add('Kein englischer Druck mit Nummer ${collector.number}');
       }
     } else if (collector != null) {
-      final hits = await _searchAll('$base (cn:${collector.number} or $_reprintQuery)');
-      prints = hits
-          .where((p) => p['collector_number'] == collector.number && !_reprintSets.contains(p['set']))
-          .toList();
-      reprints = hits.where((p) => _reprintSets.contains(p['set'])).toList();
+      final n = collector.number;
+      final hits = await _searchAll('$base (cn:$n or cn:${n}s or cn:${n}p or e:plst or e:mb1 or e:mb2 or e:fmb1)');
+      prints = hits.where((p) => p['collector_number'] == n && !_reprintSets.contains(p['set'])).toList();
+      pool = hits;
       numberMatched = prints.isNotEmpty;
     }
     if (prints.isEmpty && local.isEmpty) {
       // Erst mit Jahr suchen: Standardländer haben über 700 Drucke.
-      if (year != null) prints = await _searchAll('$base year=$year');
-      if (prints.isEmpty) prints = await _searchAll(base);
+      if (year != null) {
+        prints = await _searchAll('$base year=$year');
+        if (prints.isNotEmpty) {
+          narrowedByYear = true;
+          // Nachdrucke mit derselben Zeile sind später erschienen.
+          pool = [...prints, ...await _searchAll('$base (e:plst or e:mb1 or e:mb2 or e:fmb1)', maxPages: 1)];
+        }
+      }
+      if (prints.isEmpty) {
+        prints = await _searchAll(base);
+        pool = prints;
+      }
       if (collector != null) steps.add('Kein englischer Druck mit Nummer ${collector.number}');
     }
     steps.add('${prints.length} englische Drucke');
@@ -491,7 +545,10 @@ class MagicResolver {
     }
     if (year != null && prints.length > 1) {
       final byYear = prints.where((p) => (p['released_at'] as String? ?? '').startsWith('$year')).toList();
-      if (byYear.isNotEmpty) prints = byYear;
+      if (byYear.isNotEmpty) {
+        if (byYear.length < prints.length) narrowedByYear = true;
+        prints = byYear;
+      }
       steps.add('${prints.length} nach Jahr $year');
     }
 
@@ -502,20 +559,41 @@ class MagicResolver {
       return done(Confidence.nichtGefunden, const [], 'Zu „$english“ gibt es keinen gedruckten englischen Druck.');
     }
     final identified = numberMatched && (collector!.total == null || totalMatched);
-    if (cands.length == 1 && exactName && identified) {
-      final twins = _twins(reprints, prints.first);
-      if (twins.isNotEmpty) {
-        return done(
-          Confidence.auswahl,
-          [...cands, for (final t in twins) _candidate(t, printed: printed, language: language)],
-          'Diese Karte gibt es auch als Nachdruck mit gleicher Nummer (The List, Mystery Booster). Bitte wählen.',
-        );
+    // Fassungen mit derselben gedruckten Zeile wie die übrig gebliebenen
+    // Drucke: Die Kamera kann sie nicht unterscheiden, sie gehören zur Wahl.
+    void addTwins() {
+      for (final p in prints.take(limit)) {
+        for (final t in _twins(pool, p)) {
+          final known = cands.any((c) =>
+              c.cardmarketId != null && c.cardmarketId == t['cardmarket_id'] ||
+              c.setCode == (t['set'] as String?)?.toUpperCase() && c.collectorNumber == t['collector_number']);
+          if (!known) cands.add(_candidate(t, printed: printed, language: language));
+        }
       }
+    }
+
+    if (cands.length == 1 && exactName && identified) {
+      addTwins();
+      if (cands.length > 1) return done(Confidence.auswahl, cands, _twinText);
       return done(Confidence.sicher, cands, 'Name, Nummer und Gesamtzahl passen zu genau einem Druck.');
     }
     if (cands.length == 1 && exactName && collector == null && prints.length == 1) {
-      return done(Confidence.auswahl, cands, 'Die Karte hat nur diesen einen Druck. Die Nummer war nicht lesbar.')
-          .awaitingSecondProof();
+      addTwins();
+      if (cands.length > 1) return done(Confidence.auswahl, cands, _twinText);
+      if (narrowedByYear) {
+        // Die Karte hat mehrere Drucke, nur das gelesene Jahr spricht für
+        // diesen. Das Motiv belegt die Karte, nicht den Druck: nachfragen.
+        return done(
+          Confidence.auswahl,
+          cands,
+          'Zum gelesenen Jahr $year passt nur dieser Druck. Die Nummer war nicht lesbar, bitte prüfen.',
+        );
+      }
+      final result = done(Confidence.auswahl, cands, 'Die Karte hat nur diesen einen Druck. Die Nummer war nicht lesbar.');
+      // Der einzige Druck der Karte, und ein gelesenes Jahr widerspricht ihm
+      // nicht: Dann zählt ein passendes Motiv im Bild als zweiter Beleg.
+      final yearFits = year == null || (prints.first['released_at'] as String? ?? '').startsWith('$year');
+      return yearFits ? result.awaitingSecondProof() : result;
     }
     if (!exactName) {
       return done(Confidence.unsicher, cands, 'Der Titel wurde nur ähnlich gefunden. Bitte prüfen.');
@@ -527,17 +605,10 @@ class MagicResolver {
         'Die gelesene Nummer ${collector.printed} passt zu keinem Druck dieser Karte. Bitte die Version wählen.',
       );
     }
-    if (collector != null && identified) {
-      // Mehrere Versionen tragen die Nummer: Auch ihre Nachdrucke aus The List
-      // und den Mystery Boostern gehören in die Auswahl, sie sehen gleich aus.
-      for (final p in prints.take(limit)) {
-        for (final t in _twins(reprints, p)) {
-          if (!cands.any((c) => c.cardmarketId != null && c.cardmarketId == t['cardmarket_id'])) {
-            cands.add(_candidate(t, printed: printed, language: language));
-          }
-        }
-      }
-    }
+    // Mehrere Versionen tragen die Nummer, oder das Jahr hat spätere
+    // Nachdrucke aussortiert: Fassungen mit gleicher Zeile gehören in die
+    // Auswahl, sie sehen gleich aus.
+    if ((collector != null && identified) || (collector == null && narrowedByYear)) addTwins();
     return done(
       Confidence.auswahl,
       cands,
@@ -585,9 +656,13 @@ class MagicResolver {
   /// Seltenheit und Besonderheit eines Drucks, zum Beispiel "Rare, Full Art".
   /// Lokale Daten aus Fassungen vor 0.7.0 kennen die Seltenheit noch nicht.
   static String? _variant(Map<String, dynamic> p) {
+    final set = p['set'] as String? ?? '';
+    final number = p['collector_number'] as String? ?? '';
+    final promo = set.length > 3 && set.startsWith('p') && RegExp(r'^\d+[sp]$').hasMatch(number);
     final parts = [
       ?_rarities[p['rarity']],
       if (p['full_art'] == true) 'Full Art',
+      if (promo) number.endsWith('s') ? 'Prerelease' : 'Promo-Pack',
     ];
     return parts.isEmpty ? null : parts.join(', ');
   }

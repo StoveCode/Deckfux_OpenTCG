@@ -277,8 +277,10 @@ class ScanSession extends ChangeNotifier {
   }
 
   /// Wechselt die Version eines Eintrags und merkt sich die Wahl für den
-  /// nächsten Scan desselben Drucks.
-  void chooseVersion(SessionEntry entry, CardCandidate card) {
+  /// nächsten Scan desselben Drucks. Liegt die gewählte Version schon in der
+  /// Bibliothek, gehen die Exemplare in jenem Eintrag auf. Gibt den Eintrag
+  /// zurück, in dem die Karte danach liegt.
+  SessionEntry chooseVersion(SessionEntry entry, CardCandidate card) {
     if (entry.alternatives.length > 1 && card.cardmarketId != null) {
       _db?.setMeta(_key(entry.alternatives), '${card.cardmarketId}');
     }
@@ -295,6 +297,7 @@ class ScanSession extends ChangeNotifier {
       _save(entry);
     }
     notifyListeners();
+    return other ?? entry;
   }
 
   void remove(SessionEntry entry) {

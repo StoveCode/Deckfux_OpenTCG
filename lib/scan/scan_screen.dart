@@ -136,7 +136,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   void _onSession() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      // Die eben übernommene Karte wurde wieder gelöscht: Die Meldung
+      // "Hinzugefügt" darf dann nicht stehen bleiben.
+      if (_flash != null && !widget.session.entries.contains(_flash)) {
+        _flashTimer?.cancel();
+        _flash = null;
+      }
+    });
   }
 
   Future<void> _start() async {
@@ -424,8 +432,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     if (picked != null) {
       final entry = session.add(picked, alternatives: result.candidates);
-      if (result.candidates.length > 1) session.chooseVersion(entry, picked);
-      _confirmAdded(entry);
+      // Lag die gewählte Version schon in der Bibliothek, steht die Karte
+      // danach in jenem Eintrag.
+      _confirmAdded(result.candidates.length > 1 ? session.chooseVersion(entry, picked) : entry);
     } else if (manual) {
       await _manualSearch(initial: result.game);
     }
@@ -687,24 +696,30 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               onTapUp: (d) => _focusAt(d.localPosition),
               child: CustomPaint(painter: _FramePainter(frame, _snapshot?.game != null, _flash != null)),
             ),
-            if (_flash != null)
-              Positioned.fromRect(
-                rect: frame,
-                child: IgnorePointer(
-                  child: TweenAnimationBuilder<double>(
-                    key: ValueKey(_flashCount),
-                    tween: Tween(begin: 0.5, end: 0),
-                    duration: const Duration(milliseconds: 500),
-                    builder: (context, alpha, _) => DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.greenAccent.withValues(alpha: alpha),
-                        borderRadius: BorderRadius.circular(frame.width * 0.045),
+            // Das Aufblitzen steht immer im Baum, nur sein Inhalt wechselt: So
+            // behalten die folgenden Teile (Meldung, Zoomknopf) ihren Platz und
+            // ihren Zustand, wenn es kommt und geht.
+            Positioned.fromRect(
+              key: const ValueKey('aufblitzen'),
+              rect: frame,
+              child: IgnorePointer(
+                child: _flash == null
+                    ? const SizedBox.shrink()
+                    : TweenAnimationBuilder<double>(
+                        key: ValueKey(_flashCount),
+                        tween: Tween(begin: 0.5, end: 0),
+                        duration: const Duration(milliseconds: 500),
+                        builder: (context, alpha, _) => DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.greenAccent.withValues(alpha: alpha),
+                            borderRadius: BorderRadius.circular(frame.width * 0.045),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
               ),
+            ),
             Positioned(
+              key: const ValueKey('meldung'),
               left: 8,
               right: _maxZoom > 1.4 ? 68 : 8,
               top: 8,
@@ -719,6 +734,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             ),
             if (_maxZoom > 1.4)
               Positioned(
+                key: const ValueKey('zoom'),
                 right: 8,
                 top: 8,
                 child: FilledButton.tonal(

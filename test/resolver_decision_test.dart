@@ -38,16 +38,41 @@ void main() {
     ]) {
       db.setMeta(k, now);
     }
-    db.setMeta('sf_sets', jsonEncode({'dmu': 281, 'zen': 249}));
+    db.setMeta('sf_sets', jsonEncode({'dmu': 281, 'zen': 249, 'isd': 264, 'eld': 269}));
 
     // Magic: Karn in DMU als normale Fassung (1) und mit anderem Motiv (301).
-    void print(String id, String name, String set, String number, int cm, {String rarity = 'rare'}) => db.db.execute(
+    void print(
+      String id,
+      String name,
+      String set,
+      String number,
+      int cm, {
+      String rarity = 'rare',
+      String released = '2022-09-09',
+    }) =>
+        db.db.execute(
           'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          [id, 'o-$name', name, normName(name), 'en', set, 'Set $set', number, '2022-09-09', cm, 0, 1, 1.0, 2.0, rarity],
+          [id, 'o-$name', name, normName(name), 'en', set, 'Set $set', number, released, cm, 0, 1, 1.0, 2.0, rarity],
         );
     print('aa01', 'Karn, Living Legacy', 'dmu', '1', 101, rarity: 'mythic');
     print('aa02', 'Karn, Living Legacy', 'dmu', '301', 102, rarity: 'mythic');
     print('bb01', 'Llanowar Loamspeaker', 'dmu', '170', 103);
+    // Sheoldred: normale Karte, Prerelease und Promo-Pack tragen alle "107/281".
+    print('sh01', 'Sheoldred, the Apocalypse', 'dmu', '107', 301, rarity: 'mythic');
+    print('sh02', 'Sheoldred, the Apocalypse', 'pdmu', '107s', 302, rarity: 'mythic');
+    print('sh03', 'Sheoldred, the Apocalypse', 'pdmu', '107p', 303, rarity: 'mythic');
+    // Doppelseitige und Abenteuer-Karten: Auf der Karte steht nur eine Seite.
+    print('bg01', 'Bonecrusher Giant // Stomp', 'eld', '115', 311, released: '2019-10-04');
+    print('ds01', 'Delver of Secrets // Insectile Aberration', 'isd', '51', 312, released: '2011-09-30');
+    db.db.execute("INSERT INTO mtg_names (name_norm, oracle_id, name) VALUES "
+        "('delver of secrets', 'o-Delver of Secrets // Insectile Aberration', 'Delver of Secrets // Insectile Aberration')");
+    // Alte Karten ohne Nummer: zwei Drucke in verschiedenen Jahren, ein
+    // Druck mit späterem Nachdruck in The List, ein einziger Druck.
+    print('ka01', 'Kird Ape', 'arn', '40', 321, released: '1993-12-17');
+    print('ka02', 'Kird Ape', '3ed', '160', 322, released: '1994-04-11');
+    print('wo01', 'Wall of Omens', 'roe', '53', 331, released: '2010-04-23');
+    print('wo02', 'Wall of Omens', 'plst', 'ROE-53', 332, released: '2021-01-01');
+    print('hz01', 'Hazezon Tamar', 'leg', '270', 341, released: '1994-06-01');
     db.db.execute("INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES "
         "('llanowar lehmsprecherin', 'o-Llanowar Loamspeaker', 'Llanowar Loamspeaker', 'Llanowar-Lehmsprecherin')");
 
@@ -101,6 +126,9 @@ void main() {
         setCode: set,
         langCode: lang,
       );
+
+  ScanSnapshot oldMagic(String title, {int? year}) =>
+      ScanSnapshot(frames: 3, game: Game.magic, names: [Voted(title, 3)], copyrightYear: year);
 
   ScanSnapshot ygo(String? title, {YgoSetCode? code, String? passcode}) => ScanSnapshot(
         frames: 3,
@@ -173,6 +201,75 @@ void main() {
       expect(byNumber.best!.cardmarketId, 203);
     });
 
+    test('Prerelease und Promo-Pack tragen dieselbe Nummer: Auswahl statt sicher', () async {
+      for (final snap in [
+        magic('Sheoldred, the Apocalypse', '107'),
+        ScanSnapshot(
+          frames: 3,
+          game: Game.magic,
+          names: const [Voted('Sheoldred, the Apocalypse', 3)],
+          collector: const Voted(CollectorInfo('107', 281), 3),
+        ),
+      ]) {
+        final r = await lookup.resolve(snap);
+        expect(r.confidence, Confidence.auswahl);
+        expect([for (final c in r.candidates) c.cardmarketId], [301, 302, 303]);
+        expect([for (final c in r.candidates) c.variant], ['Mythic', 'Mythic, Prerelease', 'Mythic, Promo-Pack']);
+        expect(r.needsSecondProof, isFalse);
+      }
+    });
+
+    test('doppelseitige und Abenteuer-Karten: englischer Titel einer Seite bestätigt, Sprache bleibt Englisch', () async {
+      final giant = await lookup.resolve(magic('Bonecrusher Giant', '115', set: 'ELD'));
+      expect(giant.confidence, Confidence.sicher);
+      expect(giant.best!.language, 'EN');
+      expect(giant.best!.printedName, isNull);
+      final delver = await lookup.resolve(ScanSnapshot(
+        frames: 3,
+        game: Game.magic,
+        names: const [Voted('Delver of Secrets', 3)],
+        collector: const Voted(CollectorInfo('51', 264), 3),
+      ));
+      expect(delver.confidence, Confidence.sicher);
+      expect(delver.best!.cardmarketId, 312);
+      expect(delver.best!.language, 'EN');
+    });
+
+    test('französische Karte: Rückfrage, Sprache Französisch, kein deutscher Name, kein Beleg durch das Motiv', () async {
+      db.db.execute("INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES "
+          "('karn lebendes vermachtnis', 'o-Karn, Living Legacy', 'Karn, Living Legacy', 'Karn, lebendes Vermächtnis')");
+      final r = await lookup.resolve(magic('Karn, héritage vivant', '1', lang: 'FR'));
+      expect(r.confidence, Confidence.auswahl);
+      expect(r.needsSecondProof, isFalse);
+      expect(r.best!.language, 'FR');
+      expect(r.best!.printedName, isNull);
+    });
+
+    test('ohne Nummer: Das Jahr allein macht aus zwei Drucken keinen, den das Motiv bestätigen darf', () async {
+      final r = await lookup.resolve(oldMagic('Kird Ape', year: 1993));
+      expect(r.confidence, Confidence.auswahl);
+      expect([for (final c in r.candidates) c.cardmarketId], [321]);
+      expect(r.needsSecondProof, isFalse);
+      // Ohne Jahr stehen beide Drucke zur Wahl.
+      final both = await lookup.resolve(oldMagic('Kird Ape'));
+      expect({for (final c in both.candidates) c.cardmarketId}, {321, 322});
+    });
+
+    test('ohne Nummer: Der Nachdruck aus The List bleibt trotz Jahr in der Auswahl', () async {
+      final r = await lookup.resolve(oldMagic('Wall of Omens', year: 2010));
+      expect(r.confidence, Confidence.auswahl);
+      expect({for (final c in r.candidates) c.cardmarketId}, {331, 332});
+      expect(r.needsSecondProof, isFalse);
+    });
+
+    test('ohne Nummer: einziger Druck der Karte, das Motiv darf bestätigen, ein fremdes Jahr nicht', () async {
+      final only = await lookup.resolve(oldMagic('Hazezon Tamar'));
+      expect(only.candidates, hasLength(1));
+      expect(only.needsSecondProof, isTrue);
+      expect((await lookup.resolve(oldMagic('Hazezon Tamar', year: 1994))).needsSecondProof, isTrue);
+      expect((await lookup.resolve(oldMagic('Hazezon Tamar', year: 2026))).needsSecondProof, isFalse);
+    });
+
     test('ohne Netz und mit lokalen Daten kommt die Suche ohne Abruf aus', () async {
       await lookup.resolve(magic('Karn, Living Legacy', '1'));
       expect(calls, isEmpty);
@@ -228,6 +325,26 @@ void main() {
       final r = await lookup.resolve(ygo(null, code: lady1));
       expect(r.confidence, Confidence.auswahl);
       expect(r.needsSecondProof, isTrue);
+    });
+
+    test('ohne gelesenen Druckcode steht das Set nicht fest: Das Motiv darf nichts bestätigen', () async {
+      final byPasscode = await lookup.resolve(ygo(null, passcode: '91932350'));
+      expect(byPasscode.confidence, Confidence.auswahl);
+      expect(byPasscode.candidates, hasLength(1));
+      expect(byPasscode.needsSecondProof, isFalse);
+      final byTitle = await lookup.resolve(ygo('HARPIE LADY 1'));
+      expect(byTitle.confidence, Confidence.auswahl);
+      expect(byTitle.needsSecondProof, isFalse);
+    });
+
+    test('Sprache aus dem Druckcode: französische Karte bleibt französisch und ohne deutschen Namen', () async {
+      final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'FR', '017'), passcode: '91932350'));
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.language, 'FR');
+      expect(r.best!.printedName, isNull);
+      final old = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'G', '017'), passcode: '91932350'));
+      expect(old.best!.language, 'DE');
+      expect(old.best!.printedName, 'Harpyie 1');
     });
 
     test('mehrere Seltenheiten im Set bleiben immer eine Auswahl', () async {
