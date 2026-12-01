@@ -1,0 +1,122 @@
+// Zweiter Lesedurchgang für die kleine Schrift der Karte.
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tcg_collector/scan/art_match.dart';
+import 'package:tcg_collector/scan/fine_print.dart';
+import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/text_recognition_service.dart';
+
+OcrLine line(String text, double cy, {double left = 0.1, double right = 0.9}) =>
+    OcrLine(text, left, cy - 0.01, right, cy + 0.01);
+
+void main() {
+  test('Ausschnitt: unterer Teil des Rahmens, auf das Bild begrenzt', () {
+    const frame = Rect.fromLTWH(100, 200, 900, 1260);
+    final r = FinePrint.regionInImage(frame, const Size(1080, 1920));
+    expect(r.left, 73); // 100 - 3 % von 900
+    expect(r.right, 1027);
+    expect(r.top, (200 + 0.66 * 1260).floorToDouble());
+    expect(r.bottom, (200 + 1.04 * 1260).ceilToDouble());
+    // Ragt der Rahmen über das Bild hinaus, endet der Ausschnitt am Bildrand.
+    final cut = FinePrint.regionInImage(const Rect.fromLTWH(-50, 900, 1200, 1200), const Size(1080, 1920));
+    expect(cut.left, 0);
+    expect(cut.right, 1080);
+    expect(cut.bottom, 1920);
+  });
+
+  test('Vergrößern: doppelte Größe, gerade Maße, weiche Übergänge', () {
+    // 4 x 3 Bildpunkte, links dunkel, rechts hell.
+    final bytes = Uint8List.fromList([for (var y = 0; y < 3; y++) ...[0, 0, 200, 200]]);
+    final luma = FrameLuma(bytes: bytes, width: 4, height: 3, rowStride: 4, layout: PixelLayout.gray);
+    final big = FinePrint.enlarge(luma, const Rect.fromLTWH(0, 0, 4, 3), scale: 2);
+    expect((big.width, big.height), (8, 6));
+    expect(big.bytes[0], 0);
+    expect(big.bytes[7], 200);
+    // An der Kante entsteht ein Zwischenwert statt eines harten Sprungs.
+    expect(big.bytes[3], inInclusiveRange(1, 199));
+    // Ohne Vergrößerung bleibt der Ausschnitt, wie er ist.
+    final same = FinePrint.enlarge(luma, const Rect.fromLTWH(0, 0, 4, 2), scale: 1);
+    expect((same.width, same.height), (4, 2));
+    expect(same.bytes, [0, 0, 200, 200, 0, 0, 200, 200]);
+  });
+
+  test('Vergrößerung richtet sich nach der Breite des Ausschnitts', () {
+    expect(FinePrint.scaleFor(const Rect.fromLTWH(0, 0, 950, 300)), 2);
+    expect(FinePrint.scaleFor(const Rect.fromLTWH(0, 0, 1900, 600)), 1);
+    expect(FinePrint.scaleFor(const Rect.fromLTWH(0, 0, 1267, 400)), closeTo(1.5, 0.01));
+  });
+
+  test('Zeilen aus dem vergrößerten Ausschnitt kommen an ihrer Stelle im ganzen Bild an', () {
+    const region = Rect.fromLTWH(100, 1000, 900, 400);
+    final big = GrayImage(Uint8List(1800 * 800), 1800, 800);
+    final box = FinePrint.toImage(const Rect.fromLTRB(200, 600, 600, 640), region, big);
+    expect(box, const Rect.fromLTRB(200, 1300, 400, 1320));
+  });
+
+  test('Magic: Die Nummer aus dem Ausschnitt schlägt die verlesene aus dem ganzen Bild', () {
+    final main = [
+      line('Grenzlandwaldläufer', 0.07, right: 0.6),
+      line('™ & © 1993-2012 Wizards of the Coast LLC 69/2445', 0.955),
+    ];
+    final fine = [line('™ & © 1993-2012 Wizards of the Coast LLC 169/244', 0.955)];
+    final r = FinePrint.read(main, fine);
+    expect(r.game, Game.magic);
+    expect(r.name, 'Grenzlandwaldläufer');
+    expect(r.collector, const CollectorInfo('169', 244));
+    expect(r.copyrightYear, 2012);
+  });
+
+  test('Liest der Ausschnitt nichts, gilt das ganze Bild', () {
+    final main = [
+      line('Mauer der Omen', 0.07, right: 0.5),
+      line('™ & © 1993-2010 Wizards of the Coast LLC 53/248', 0.955),
+    ];
+    expect(FinePrint.read(main, const []).collector, const CollectorInfo('53', 248));
+    // Der Ausschnitt hat nur eine Zeile ohne Nummer gelesen: Dann bleibt die
+    // Nummer aus dem ganzen Bild stehen.
+    final r = FinePrint.read(main, [line('Illus. Jemand', 0.93)]);
+    expect(r.name, 'Mauer der Omen');
+    expect(r.collector, const CollectorInfo('53', 248), reason: 'was der Ausschnitt nicht hergibt, kommt aus dem ganzen Bild');
+  });
+
+  test('Yu-Gi-Oh: Druckcode und Kartencode aus dem Ausschnitt ergänzen sich mit dem ganzen Bild', () {
+    final main = [
+      line('KNOCHEN-ERZUNTERWELTLER', 0.065, right: 0.7),
+      line('MANS-DE077', 0.73, left: 0.62, right: 0.9),
+    ];
+    final fine = [
+      line('MAMS-DE077', 0.73, left: 0.62, right: 0.9),
+      line('25784595', 0.965, left: 0.05, right: 0.25),
+    ];
+    final r = FinePrint.read(main, fine);
+    expect(r.game, Game.yugioh);
+    expect(r.ygoSetCode?.printed, 'MAMS-DE077');
+    expect(r.passcode, '25784595');
+  });
+
+  test('Der zweite Durchgang läuft nur, wenn eine Karte im Rahmen liegt', () {
+    expect(FinePrint.wanted(const FrameReading(), 0), isFalse);
+    expect(FinePrint.wanted(const FrameReading(), 5), isFalse, reason: 'weder Titel noch Spiel erkannt');
+    expect(FinePrint.wanted(const FrameReading(name: 'Mauer der Omen'), 5), isTrue);
+    expect(FinePrint.wanted(const FrameReading(game: Game.yugioh), 3), isTrue);
+  });
+
+  test('Großes iOS-Bild halbieren: jeder zweite Bildpunkt jeder zweiten Zeile', () {
+    // 4 x 2 Bildpunkte BGRA mit zwei Füllbytes je Zeile.
+    const stride = 4 * 4 + 4;
+    final bytes = Uint8List(stride * 2);
+    for (var y = 0; y < 2; y++) {
+      for (var x = 0; x < 4; x++) {
+        bytes.fillRange(y * stride + x * 4, y * stride + x * 4 + 4, 10 * (x + 1) + y);
+      }
+    }
+    final half = TextRecognitionService.halveBgra(bytes, 4, 2, stride);
+    expect((half.width, half.height), (2, 1));
+    expect(half.bytes, [10, 10, 10, 10, 30, 30, 30, 30]);
+    // Auch wenn der Puffer nicht an einer Vierergrenze beginnt.
+    final shifted = Uint8List.sublistView(Uint8List.fromList([0, ...bytes]), 1);
+    expect(TextRecognitionService.halveBgra(shifted, 4, 2, stride).bytes, [10, 10, 10, 10, 30, 30, 30, 30]);
+  });
+}

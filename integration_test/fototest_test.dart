@@ -19,6 +19,7 @@ import 'package:tcg_collector/data/magic_resolver.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/art_decision.dart';
 import 'package:tcg_collector/scan/art_matcher.dart';
+import 'package:tcg_collector/scan/fine_print.dart';
 import 'package:tcg_collector/scan/frame_mapper.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
@@ -85,7 +86,21 @@ void main() {
       final sx = frame.imageSize.width / 1512, sy = frame.imageSize.height / 2016;
       final inImage = Rect.fromLTRB(rect[0] * sx, rect[1] * sy, rect[2] * sx, rect[3] * sy);
       final lines = FrameMapper.linesInFrame(frame, inImage);
-      final reading = SignalParser.parse(lines);
+      // Wie in der App: Fehlt eine Kennung, wird der untere Teil der Karte
+      // vergrößert noch einmal gelesen. Mit FEIN=aus läuft nur der erste
+      // Durchgang, zum Vergleich.
+      var reading = SignalParser.parse(lines);
+      var feinMs = 0;
+      if (const String.fromEnvironment('FEIN') != 'aus' && frame.luma != null && FinePrint.wanted(reading, lines.length)) {
+        final fineWatch = Stopwatch()..start();
+        final region = FinePrint.regionInImage(inImage, frame.imageSize);
+        final fine = await ocr.readFinePrint(frame.luma!, region);
+        feinMs = fineWatch.elapsedMilliseconds;
+        reading = FinePrint.read(
+          lines,
+          FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), inImage, margin: 0.06),
+        );
+      }
       final agg = ScanAggregator(minVotes: 1)..add(reading);
       final snap = agg.snapshot();
       ScanResult result;
@@ -147,6 +162,7 @@ void main() {
             'zeilen': '${lines.length}/${frame.lines.length}',
             'name': reading.name,
             'name_ok': nOk,
+            'fein_ms': feinMs,
             'kennung': readId,
             'kennung_ok': iOk,
             'jahr': reading.copyrightYear,

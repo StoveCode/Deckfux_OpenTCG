@@ -77,12 +77,18 @@ void main() {
     await tester.pump();
     expect(find.text('Einstellungen'), findsOneWidget);
     expect(find.text('Darstellung'), findsOneWidget);
-    expect(find.text('Kartendaten auf dem Handy'), findsOneWidget);
     await tester.tap(find.text('Dunkel'));
     await tester.pump();
     expect(settings.themeMode, ThemeMode.dark);
+    // Scan: Die hohe Auflösung der Kamera lässt sich abschalten.
+    expect(find.text('Kleine Schrift genauer lesen'), findsOneWidget);
+    final before = settings.scanHighRes;
+    await tester.tap(find.text('Kleine Schrift genauer lesen'));
+    await tester.pump();
+    expect(settings.scanHighRes, !before);
+    expect(AppSettings(db).scanHighRes, !before, reason: 'die Wahl bleibt erhalten');
     // Weiter unten: Preise, Sicherung, Protokoll und der Name der App.
-    for (final title in ['Cardmarket-Preise', 'Sicherung', 'Scan-Protokoll', 'Über die App']) {
+    for (final title in ['Kartendaten auf dem Handy', 'Cardmarket-Preise', 'Sicherung', 'Scan-Protokoll', 'Über die App']) {
       await tester.scrollUntilVisible(find.text(title), 300, scrollable: find.byType(Scrollable).first);
       expect(find.text(title), findsOneWidget);
     }
@@ -151,6 +157,8 @@ void main() {
       home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
     ));
     await tester.pump();
+    final list = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.textContaining('Zusammen rund 518 MB.'), 200, scrollable: list);
     expect(find.text('Alle Kartendaten laden'), findsOneWidget);
     expect(find.textContaining('Zusammen rund 518 MB.'), findsOneWidget);
     await tester.tap(find.text('Alle Kartendaten laden'));
@@ -178,6 +186,11 @@ void main() {
       home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
     ));
     await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Beide Spiele sind in Englisch und Deutsch geladen.'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Alle Kartendaten aktualisieren'), findsOneWidget);
     expect(find.text('Beide Spiele sind in Englisch und Deutsch geladen.'), findsOneWidget);
     expect(find.text('Alle Kartendaten laden'), findsNothing);

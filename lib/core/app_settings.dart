@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../data/app_db.dart';
@@ -14,7 +16,14 @@ class AppSettings extends ChangeNotifier {
     final sort = _db.meta('library_sort');
     _librarySort = librarySorts.containsKey(sort) ? sort! : 'neu';
     _dataHintDismissed = _db.meta('data_hint_dismissed') == '1';
+    final high = _db.meta('scan_high_res');
+    _scanHighRes = high == null ? scanHighResDefault : high == '1';
   }
+
+  /// Auf dem iPhone ist die hohe Auflösung der Normalfall: Dort ist sie
+  /// erprobt worden. Android-Geräte sind zu verschieden, da bleibt sie eine
+  /// Wahl.
+  static bool get scanHighResDefault => Platform.isIOS;
 
   /// Wonach die Bibliothek sortiert sein kann, mit der Beschriftung.
   static const librarySorts = {'neu': 'Neueste zuerst', 'name': 'Nach Name', 'wert': 'Wertvollste zuerst'};
@@ -24,6 +33,7 @@ class AppSettings extends ChangeNotifier {
   late bool _album;
   late String _librarySort;
   late bool _dataHintDismissed;
+  late bool _scanHighRes;
 
   /// Hell, dunkel oder wie das Gerät.
   ThemeMode get themeMode => _themeMode;
@@ -52,6 +62,17 @@ class AppSettings extends ChangeNotifier {
     if (_dataHintDismissed) return;
     _dataHintDismissed = true;
     _db.setMeta('data_hint_dismissed', '1');
+    notifyListeners();
+  }
+
+  /// Die Kamera liefert dem Scan Bilder in doppelter Auflösung (4K), damit
+  /// die kleine Schrift (Sammlernummer, Druckcode) groß genug ankommt.
+  bool get scanHighRes => _scanHighRes;
+
+  set scanHighRes(bool value) {
+    if (value == _scanHighRes) return;
+    _scanHighRes = value;
+    _db.setMeta('scan_high_res', value ? '1' : '0');
     notifyListeners();
   }
 

@@ -241,6 +241,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: EdgeInsets.only(top: 6),
                 child: Text('Der Scan bleibt immer dunkel, damit die Karte im Bild gut zu sehen ist.'),
               ),
+              const _Section('Scan'),
+              ListenableBuilder(
+                listenable: widget.settings,
+                builder: (context, _) => SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Kleine Schrift genauer lesen'),
+                  subtitle: const Text(
+                    'Die Kamera arbeitet mit doppelter Auflösung (4K), damit Sammlernummer und Druckcode groß '
+                    'genug ankommen. Schalte das aus, falls das Bild ruckelt oder das Handy warm wird.',
+                  ),
+                  value: widget.settings.scanHighRes,
+                  onChanged: (v) => widget.settings.scanHighRes = v,
+                ),
+              ),
               const _Section('Kartendaten auf dem Handy'),
               const Text(
                 'Mit geladenen Kartendaten erkennt der Scan Karten schneller und ohne Netz. '

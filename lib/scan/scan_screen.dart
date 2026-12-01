@@ -16,6 +16,7 @@ import '../core/cached_image.dart';
 import '../data/models.dart';
 import 'art_decision.dart';
 import 'art_matcher.dart';
+import 'fine_print.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
 import 'result_sheet.dart';
@@ -75,6 +76,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// bleibt das Bild unscharf und die kleine Schrift unlesbar.
   double _zoom = 1;
   double _maxZoom = 1;
+
+  /// Für die Karte im Rahmen wurde schon einmal nachgeschärft.
+  bool _refocused = false;
+
+  /// Mit welcher Einstellung zur Auflösung die Kamera gerade läuft.
+  bool _wantHighRes = false;
+
   static const List<double> _zoomSteps = [1, 1.5, 2, 2.5, 3];
   static const String _zoomKey = 'scan_zoom';
   DateTime _lastDiag = DateTime.fromMillisecondsSinceEpoch(0);
@@ -110,7 +118,17 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(_onSession);
+    widget.settings?.addListener(_onSettings);
     if (widget.active) _start();
+  }
+
+  /// Wurde die Auflösung der Kamera umgestellt, startet die Kamera neu.
+  Future<void> _onSettings() async {
+    final want = widget.settings?.scanHighRes;
+    if (want == null || want == _wantHighRes || _camera == null) return;
+    _wantHighRes = want;
+    await _stop();
+    if (mounted && widget.active) await _start();
   }
 
   @override
@@ -137,6 +155,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.session.removeListener(_onSession);
+    widget.settings?.removeListener(_onSettings);
     _flashTimer?.cancel();
     _camera?.dispose();
     super.dispose();
@@ -182,13 +201,30 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         (c) => c.lensType == CameraLensType.wide,
         orElse: () => backs.isNotEmpty ? backs.first : cameras.first,
       );
-      controller = CameraController(
-        back,
-        ResolutionPreset.veryHigh,
-        enableAudio: false,
-        imageFormatGroup: Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888,
-      );
-      await controller.initialize();
+      // Doppelte Auflösung, damit die kleine Schrift groß genug ankommt. Mit
+      // 20 Bildern pro Sekunde, sonst wandert unnötig viel durch den Speicher.
+      // Kann die Kamera das nicht, gilt die bisherige Auflösung.
+      final format = Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888;
+      var high = widget.settings?.scanHighRes ?? AppSettings.scanHighResDefault;
+      _wantHighRes = high;
+      if (high) {
+        controller = CameraController(back, ResolutionPreset.ultraHigh,
+            enableAudio: false, fps: 20, imageFormatGroup: format);
+        try {
+          await controller.initialize();
+        } on CameraException catch (e) {
+          if (e.code.contains('AccessDenied')) rethrow;
+          try {
+            await controller.dispose();
+          } catch (_) {}
+          controller = null;
+          high = false;
+        }
+      }
+      if (controller == null) {
+        controller = CameraController(back, ResolutionPreset.veryHigh, enableAudio: false, imageFormatGroup: format);
+        await controller.initialize();
+      }
       await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
       if (!mounted || !widget.active) {
         await controller.dispose();
@@ -267,20 +303,42 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       controller.value.deviceOrientation,
     );
     if (frame == null || !mounted || _paused) return;
-    final ocrMs = ocrWatch.elapsedMilliseconds;
+    var ocrMs = ocrWatch.elapsedMilliseconds;
     final frameInImage =
         FrameMapper.viewToImage(FrameMapper.frameInView(_viewSize), _viewSize, frame.imageSize);
     final inFrame = FrameMapper.linesInFrame(frame, frameInImage);
-    final reading = SignalParser.parse(inFrame, forced: _forced);
+    var reading = SignalParser.parse(inFrame, forced: _forced);
+    // Zweiter Durchgang für die kleine Schrift: der untere Teil der Karte als
+    // Ausschnitt in voller Auflösung.
+    final luma = frame.luma;
+    var fineMs = 0;
+    if (luma != null && FinePrint.wanted(reading, inFrame.length)) {
+      final fineWatch = Stopwatch()..start();
+      try {
+        final region = FinePrint.regionInImage(frameInImage, frame.imageSize);
+        final fine = await widget.ocr.readFinePrint(luma, region);
+        if (!mounted || _paused) return;
+        reading = FinePrint.read(
+          inFrame,
+          FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), frameInImage, margin: 0.06),
+          forced: _forced,
+        );
+      } catch (_) {
+        // Dann gilt der erste Durchgang.
+      }
+      fineMs = fineWatch.elapsedMilliseconds;
+    }
+
     if (_scanDiagnostics && DateTime.now().difference(_lastDiag) > const Duration(seconds: 2)) {
       _lastDiag = DateTime.now();
       // Auf die Fehlerausgabe: Nur die liest der Mac vom iPhone mit.
       stderr.writeln('SCANDIAG puffer=${image.width}x${image.height} aufrecht=${frame.imageSize.width.round()}x'
           '${frame.imageSize.height.round()} zeilen=${frame.lines.length} imRahmen=${inFrame.length} '
-          'ocr=${ocrMs}ms zoom=$_zoom name=${reading.name} nr=${reading.collector} '
+          'ocr=${ocrMs}ms fein=${fineMs}ms zoom=$_zoom name=${reading.name} nr=${reading.collector} '
           'code=${reading.passcode} set=${reading.ygoSetCode} spiel=${reading.game?.name}');
     }
 
+    ocrMs += fineMs;
     if (reading.isEmpty) {
       _emptyFrames++;
       if (_emptyFrames >= 4) {
@@ -291,9 +349,25 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       }
     } else {
       _emptyFrames = 0;
+      // Eine neue Karte liegt im Rahmen: einmal auf ihre Mitte scharfstellen
+      // und belichten, statt auf den Hintergrund.
+      if (_firstReadingAt == null) {
+        _refocused = false;
+        unawaited(_focusAt(FrameMapper.frameInView(_viewSize).center));
+      }
       _firstReadingAt ??= DateTime.now();
       _framesRead++;
       _ocrMsTotal += ocrMs;
+      // Der Titel steht, aber die kleine Schrift fehlt nach anderthalb
+      // Sekunden noch: einmal gezielt auf den unteren Kartenrand scharfstellen.
+      if (!_refocused &&
+          reading.name != null &&
+          (reading.collector ?? reading.ygoSetCode ?? reading.passcode) == null &&
+          DateTime.now().difference(_firstReadingAt!) > const Duration(milliseconds: 1500)) {
+        _refocused = true;
+        final f = FrameMapper.frameInView(_viewSize);
+        unawaited(_focusAt(Offset(f.center.dx, f.top + f.height * 0.9)));
+      }
     }
     _aggregator.add(reading);
     final snapshot = _aggregator.snapshot(forced: _forced);
@@ -379,7 +453,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         frames: frames,
         ocrMs: ocrMs,
         requests: result.requests,
-        steps: result.steps,
+        steps: [
+          // Für die Fehlersuche: Auflösung und Zoom, mit denen gelesen wurde.
+          'Kamerabild ${frame.imageSize.width.round()}x${frame.imageSize.height.round()}, Zoom ${_zoomLabel(_zoom)}',
+          ...result.steps,
+        ],
       ));
       if (!mounted) return;
       setState(() => _status = null);
