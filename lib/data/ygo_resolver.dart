@@ -87,7 +87,7 @@ class YgoResolver {
         );
     await _cm.ensure(Game.yugioh);
     final passcode = s.passcode?.value;
-    final code = s.ygoSetCode?.value;
+    var code = s.ygoSetCode?.value;
 
     Map<String, dynamic>? card;
     var viaPasscode = false;
@@ -95,6 +95,25 @@ class YgoResolver {
       card = await _card({'id': int.parse(passcode).toString()});
       viaPasscode = card != null;
       steps.add(card != null ? 'Kartencode $passcode: ${card['name']}' : 'Kartencode $passcode unbekannt');
+    }
+    // Der Kartencode hat die Karte bestimmt, der Druckcode kam aber nicht oft
+    // genug an, um für sich zu zählen. Passt ein gelesener Druckcode zu einem
+    // Druck genau dieser Karte, gilt er trotzdem: Ein Lesefehler ergäbe kaum
+    // zufällig den Code eines anderen Drucks derselben Karte.
+    if (card != null && code == null && s.ygoSetCodesSeen.isNotEmpty) {
+      final prints = {
+        for (final e in ((card['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>())
+          if (ygoCodeKey(e['set_code'] as String? ?? '') case final k?) '${k.$1}#${k.$2}',
+      };
+      final fitting = [
+        for (final v in s.ygoSetCodesSeen)
+          if (prints.contains(v.value.key)) v,
+      ];
+      if ({for (final v in fitting) v.value.key}.length == 1) {
+        code = fitting.first.value;
+        steps.add('Druckcode ${code.printed} in ${fitting.fold<int>(0, (n, v) => n + v.votes)} Bild(ern) gelesen, '
+            'passt zu einem Druck dieser Karte');
+      }
     }
     var guessedCode = false;
     if (card == null && code != null && _local) {
@@ -361,6 +380,19 @@ class YgoResolver {
           ...(r['rarities'] as String? ?? '').split('|').where((x) => x.isNotEmpty),
     };
     if (germanRarities.isNotEmpty) steps.add('Deutscher Druck ${code!.printed}: ${germanRarities.join(', ')}');
+    // Deutsche Karte: Zu jedem Set, in dem sie auf Deutsch erschienen ist,
+    // kennen die Daten den deutschen Druckcode (MAMS-DE077 statt MAMS-EN077)
+    // und die deutschen Seltenheiten. Die stehen dann in der Auswahl, auch
+    // wenn der Druckcode nicht gelesen wurde.
+    final germanPrints = <String, (String, List<String>)>{
+      if (language == 'DE')
+        for (final r in _db.db.select('SELECT set_code, rarities FROM ygo_prints_de WHERE id = ?', [card['id']]))
+          if (ygoCodeKey(r['set_code'] as String? ?? '') case final k?)
+            '${k.$1}#${k.$2}': (
+              r['set_code'] as String,
+              (r['rarities'] as String? ?? '').split('|').where((x) => x.isNotEmpty).toList(),
+            ),
+    };
     final setNames = <String>[];
     for (final e in entries) {
       final n = e['set_name'] as String;
@@ -386,7 +418,16 @@ class YgoResolver {
     for (final setName in setNames.take(maxSets)) {
       final ofSet = entries.where((e) => e['set_name'] == setName).toList();
       final rarities = {for (final e in ofSet) e['set_rarity'] as String? ?? ''}..remove('');
-      final setCode = code != null && codeMatched ? code.printed : ofSet.first['set_code'] as String?;
+      final english = ofSet.first['set_code'] as String?;
+      final key = english == null ? null : ygoCodeKey(english);
+      final german = key == null ? null : germanPrints['${key.$1}#${key.$2}'];
+      final setCode = code != null && codeMatched ? code.printed : german?.$1 ?? english;
+      // Seltenheiten für die Beschriftung: die des deutschen Drucks, wenn er
+      // bekannt ist. Platzhalter der Quelle ("New") sind keine Seltenheit.
+      final known = rarities.where((r) => _rarityRank(r) >= 0).toList();
+      final shown = german != null && german.$2.isNotEmpty
+          ? german.$2
+          : (known.length >= 2 ? known : rarities.toList());
       final map = metas.isEmpty ? null : await _expansion(setName, steps);
       final products = map == null || map.$1 == null
           ? const <int>[]
@@ -409,7 +450,7 @@ class YgoResolver {
           language: language,
           setName: setName,
           setCode: setCode,
-          variant: rarities.join(' / '),
+          variant: shown.join(' / '),
           imageUrl: image,
           note: 'Kein Cardmarket-Produkt zugeordnet',
         ));
@@ -436,10 +477,12 @@ class YgoResolver {
           // Ein Produkt, und der deutsche Druck ist bekannt: Dann gilt dessen
           // Seltenheit, nicht die der englischen Drucke des Sets.
           variant: priced.length == 1
-              ? (germanRarities.isNotEmpty ? germanRarities : rarities).join(' / ')
+              ? (germanRarities.isNotEmpty ? germanRarities : shown).join(' / ')
               : paired
                   ? '${ranked[i]} (geschätzt)'
-                  : 'Version ${i + 1} von ${priced.length} (${rarities.join(', ')})',
+                  : german != null && german.$2.isNotEmpty
+                      ? 'Version ${i + 1} von ${priced.length} (auf Deutsch: ${german.$2.join(', ')})'
+                      : 'Version ${i + 1} von ${priced.length} (${shown.join(', ')})',
           cardmarketId: priced[i].$1,
           price: priced[i].$2,
           imageUrl: image,

@@ -50,7 +50,10 @@ class CardLookup {
   /// Schlägt eine Karte nach. Dieselbe Karte mit denselben Merkmalen kommt
   /// beim zweiten Mal ohne Netzabruf aus dem Zwischenspeicher.
   Future<ScanResult> resolve(ScanSnapshot s) async {
-    final key = '${s.signature}|${s.copyrightYear}|${s.langCode}';
+    // Auch einmal gelesene Druckcodes gehören zum Schlüssel: Mit ihnen kann
+    // dieselbe Karte ein anderes, genaueres Ergebnis bekommen.
+    final key = '${s.signature}|${s.copyrightYear}|${s.langCode}|'
+        '${s.ygoSetCodesSeen.map((v) => v.value.printed).join(',')}';
     final hit = _cache[key];
     if (hit != null) return hit;
     final result = await _resolve(s);

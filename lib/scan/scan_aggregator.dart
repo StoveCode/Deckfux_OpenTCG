@@ -25,6 +25,7 @@ class ScanSnapshot {
     this.langCode,
     this.passcode,
     this.ygoSetCode,
+    this.ygoSetCodesSeen = const [],
     this.framesWithIdentifier = 0,
     this.framesWithName = 0,
     this.sinceFirstName = Duration.zero,
@@ -45,6 +46,12 @@ class ScanSnapshot {
   final String? langCode;
   final Voted<String>? passcode;
   final Voted<YgoSetCode>? ygoSetCode;
+
+  /// Alle im Fenster gelesenen Druckcodes mit der Zahl ihrer Bilder, auch
+  /// einmal gelesene. Der Druckcode ist klein und kommt oft nur in einem von
+  /// zehn Bildern an. Für sich zählt ein einzelner Wert nicht, wohl aber,
+  /// wenn er zu einem Druck der Karte passt, die der Kartencode bestimmt hat.
+  final List<Voted<YgoSetCode>> ygoSetCodesSeen;
 
   /// Bilder im Fenster, in denen eine Kennung (Nummer oder Code) gelesen wurde.
   final int framesWithIdentifier;
@@ -214,6 +221,7 @@ class ScanAggregator {
       langCode: _trusted(_frames.map((f) => f.langCode))?.value,
       passcode: _trusted(_frames.map((f) => f.passcode)),
       ygoSetCode: _trusted(_frames.map((f) => f.ygoSetCode)),
+      ygoSetCodesSeen: _all(_frames.map((f) => f.ygoSetCode)),
       framesWithIdentifier: framesWithId,
       framesWithName: framesWithName,
       sinceFirstName: _since(_firstNameAt),
@@ -225,6 +233,15 @@ class ScanAggregator {
   Voted<T>? _trusted<T extends Object>(Iterable<T?> values) {
     final t = _top(values);
     return t != null && t.votes >= minVotes ? t : null;
+  }
+
+  /// Alle gelesenen Werte mit ihrer Zahl, häufigster zuerst.
+  static List<Voted<T>> _all<T extends Object>(Iterable<T?> values) {
+    final counts = <T, int>{};
+    for (final v in values) {
+      if (v != null) counts[v] = (counts[v] ?? 0) + 1;
+    }
+    return [for (final e in counts.entries) Voted(e.key, e.value)]..sort((a, b) => b.votes.compareTo(a.votes));
   }
 
   static Voted<T>? _top<T extends Object>(Iterable<T?> values) {

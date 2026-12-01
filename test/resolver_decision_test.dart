@@ -604,6 +604,40 @@ void main() {
       expect(old.best!.printedName, 'Harpyie 1');
     });
 
+    test('Druckcode nur einmal gelesen: zählt, wenn er zu einem Druck der Karte des Kartencodes passt', () async {
+      ScanSnapshot seen(List<YgoSetCode> codes) => ScanSnapshot(
+            frames: 8,
+            game: Game.yugioh,
+            names: const [],
+            passcode: Voted('91932350', 5),
+            ygoSetCodesSeen: [for (final c in codes) Voted(c, 1)],
+          );
+      // Nur der Kartencode: Die Karte steht fest, die App fragt kurz nach.
+      final without = await lookup.resolve(seen(const []));
+      expect(without.confidence, isNot(Confidence.sicher));
+      // Der Druckcode kam in einem einzigen Bild an und gehört zu Harpie Lady 1.
+      final r = await lookup.resolve(seen(const [YgoSetCode('RDS', 'EN', '017')]));
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.cardmarketId, 9001);
+      expect(r.steps.join('; '), contains('passt zu einem Druck dieser Karte'));
+      // Ein gelesener Code, der zu keinem Druck dieser Karte gehört, zählt nicht.
+      final foreign = await lookup.resolve(seen(const [YgoSetCode('RDS', 'EN', '018')]));
+      expect(foreign.confidence, isNot(Confidence.sicher));
+      expect(foreign.steps.join('; '), isNot(contains('passt zu einem Druck')));
+    });
+
+    test('deutsche Karte ohne gelesenen Druckcode: Die Auswahl zeigt den deutschen Druckcode und seine Seltenheit', () async {
+      db.db.execute("INSERT INTO ygo_prints_de VALUES (11111111, 'RDS-DE042', 'Rise of Destiny', 'Super Rare')");
+      final r = await lookup.resolve(ygo('GEDANKENLÖSCHUNG', passcode: '11111111'));
+      expect(r.candidates.single.setCode, 'RDS-DE042');
+      expect(r.candidates.single.variant, 'Super Rare');
+      expect(r.candidates.single.language, 'DE');
+      // Englisch gelesen bleibt es beim englischen Druck.
+      final en = await lookup.resolve(ygo('MIND WIPE', passcode: '11111111'));
+      expect(en.candidates.single.setCode, 'RDS-EN042');
+      expect(en.candidates.single.variant, 'Common');
+    });
+
     test('deutscher Druck bekannt: Die Rückfrage nennt, in welcher Seltenheit es ihn gibt', () async {
       db.db.execute("INSERT INTO ygo_prints_de VALUES (22222222, 'RDS-DE010', 'Rise of Destiny', 'Ultra Rare')");
       db.db.execute("INSERT INTO ygo_prints_de VALUES (11111111, 'RDS-DE042', 'Rise of Destiny', 'Super Rare')");

@@ -516,6 +516,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           ...result.steps,
           // Was im unteren Kartenteil wörtlich gelesen wurde: Daran sieht
           // man, warum eine Nummer oder ein Druckcode nicht erkannt wurde.
+          if (snapshot.ygoSetCodesSeen.isNotEmpty)
+            'Druckcode gelesen: ${snapshot.ygoSetCodesSeen.map((v) => '${v.value.printed}×${v.votes}').join(', ')}',
           if (_lastFineText.isNotEmpty)
             'Kleine Schrift: ${_lastFineText.length > 360 ? '${_lastFineText.substring(0, 360)} …' : _lastFineText}',
         ],
