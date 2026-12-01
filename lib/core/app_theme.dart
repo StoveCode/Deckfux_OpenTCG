@@ -10,7 +10,7 @@ const appTagline = 'Scanner und Sammlung für MTG & YGO';
 
 /// Version, wie sie in den Einstellungen steht. Ein Test hält sie mit der
 /// pubspec.yaml gleich.
-const appVersion = '0.9.0';
+const appVersion = '0.9.1';
 
 /// Schrift für Überschriften, Kartennamen und Beträge: eine Serifenbetonte,
 /// wie auf Karteikarten. Fließtext bleibt in der Schrift des Systems.
@@ -185,9 +185,13 @@ class AppTheme {
         modalBackgroundColor: s.surfaceContainerLow,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       ),
+      // Heller als die Eingabefelder, damit die sich im Dialog abheben.
       dialogTheme: DialogThemeData(
-        backgroundColor: s.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: s.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: s.outlineVariant),
+        ),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: s.surfaceContainerHigh,

@@ -42,11 +42,34 @@ class CardSearch {
   static const String _where = r"name_norm LIKE ? ESCAPE '\'";
   static const String _order = r"ORDER BY (name_norm LIKE ? ESCAPE '\') DESC, length(name_norm), name_norm LIMIT ?";
 
-  static int _compare(String a, String b, String query) {
+  /// Reihenfolge der Vorschläge: erst Namen, die mit der Eingabe beginnen,
+  /// darin zuerst die Karten mit den meisten Drucken ([printsA], [printsB]).
+  /// Das sind die bekannten Karten, die man beim Deckbau meist meint: Zu
+  /// „blue-eyes“ steht so der Blue-Eyes White Dragon vorn und nicht der
+  /// Drache mit dem kürzesten Namen.
+  static int _compare(String a, String b, String query, {int printsA = 0, int printsB = 0}) {
     final rank = (a.startsWith(query) ? 0 : 1).compareTo(b.startsWith(query) ? 0 : 1);
     if (rank != 0) return rank;
+    // Was genau der Eingabe entspricht, steht ganz vorn.
+    final exact = (a == query ? 0 : 1).compareTo(b == query ? 0 : 1);
+    if (exact != 0) return exact;
+    if (printsA != printsB) return printsB.compareTo(printsA);
     final length = a.length.compareTo(b.length);
     return length != 0 ? length : a.compareTo(b);
+  }
+
+  /// Zahl der Drucke je Schlüssel, für viele Karten in einem Zug.
+  Map<K, int> _printCounts<K extends Object>(String sql, Iterable<K> keys) {
+    final out = <K, int>{};
+    final all = keys.toSet().toList();
+    for (var i = 0; i < all.length; i += 500) {
+      final part = all.sublist(i, i + 500 > all.length ? all.length : i + 500);
+      final marks = List.filled(part.length, '?').join(',');
+      for (final r in _db.db.select(sql.replaceFirst('MARKS', marks), part)) {
+        out[r['k'] as K] = r['n'] as int;
+      }
+    }
+    return out;
   }
 
   /// Vorschläge zu einer Eingabe ab zwei Zeichen, aus den lokalen Daten und
@@ -55,7 +78,9 @@ class CardSearch {
   List<CardSuggestion> suggest(Game game, String query, {int limit = 30}) {
     final q = _norm(game, query);
     if (q.length < 2 || limit <= 0) return const [];
-    final args = ['%${_escape(q)}%', '${_escape(q)}%', limit * 2];
+    // Mehr holen als gezeigt wird: Die bekannten Karten sollen auch dann
+    // dabei sein, wenn viele Karten mit kürzerem Namen passen.
+    final args = ['%${_escape(q)}%', '${_escape(q)}%', limit * 6];
     final found = game == Game.magic ? _suggestMagic(q, args, limit) : _suggestYgo(q, args, limit);
     // Wer über den englischen Namen gefunden wurde, bekommt seinen deutschen
     // Namen dazu. Das geschieht für alle Treffer in einem Zug.
@@ -131,7 +156,13 @@ class CardSearch {
       // Deutsche Namen und die Namen einzelner Seiten doppelseitiger Karten.
       for (final r in _db.db.select('SELECT name_norm, name, printed FROM mtg_names WHERE $_where $_order', args))
         (r['name_norm'] as String, normName(r['name'] as String), r['printed'] as String?),
-    ]..sort((a, b) => _compare(a.$1, b.$1, q));
+    ];
+    final prints = _printCounts<String>(
+      "SELECT name_norm AS k, COUNT(*) AS n FROM mtg_prints WHERE lang = 'en' AND paper = 1 "
+      'AND name_norm IN (MARKS) GROUP BY name_norm',
+      [for (final h in hits) h.$2],
+    );
+    hits.sort((a, b) => _compare(a.$1, b.$1, q, printsA: prints[a.$2] ?? 0, printsB: prints[b.$2] ?? 0));
     final out = <CardSuggestion>[];
     final seen = <String>{};
     for (final (_, english, german) in hits) {
@@ -167,7 +198,12 @@ class CardSearch {
         (r['name_norm'] as String, r['id'] as int, null),
       for (final r in _db.db.select('SELECT id, name_norm, name FROM ygo_names WHERE $_where $_order', args))
         (r['name_norm'] as String, r['id'] as int, r['name'] as String?),
-    ]..sort((a, b) => _compare(a.$1, b.$1, q));
+    ];
+    final prints = _printCounts<int>(
+      'SELECT id AS k, COUNT(*) AS n FROM ygo_prints WHERE id IN (MARKS) GROUP BY id',
+      [for (final h in hits) h.$2],
+    );
+    hits.sort((a, b) => _compare(a.$1, b.$1, q, printsA: prints[a.$2] ?? 0, printsB: prints[b.$2] ?? 0));
     final out = <CardSuggestion>[];
     final seen = <int>{};
     for (final (_, id, german) in hits) {

@@ -610,15 +610,9 @@ class _DeckScreenState extends State<DeckScreen> {
             ),
           ),
           body: lines.isEmpty
-              ? const Center(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'Das Deck ist leer. Suche oben nach Karten mit Bild, Set und Seltenheit oder füge über das '
-                      'Menü eine Liste ein.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
+              ? const EmptyState(
+                  'Das Deck ist leer. Suche oben nach Karten mit Bild, Set und Seltenheit oder füge über das '
+                  'Menü eine Liste ein.',
                 )
               : ListView.separated(
                   itemCount: lines.length,
@@ -771,7 +765,12 @@ class _LineTile extends StatelessWidget {
                 DeckStepper(quantity: line.quantity, showCount: false, onChanged: onQuantity),
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: Text(deckPriceText(line), style: small),
+                  child: Text(
+                    deckPriceText(line),
+                    // Gold wie alle Beträge, aber so klein wie die Nachbarzeilen:
+                    // Bei großer Schrift muss die Zeile neben die Knöpfe passen.
+                    style: small?.copyWith(fontWeight: FontWeight.w700, color: theme.colorScheme.tertiary),
+                  ),
                 ),
               ],
             ),

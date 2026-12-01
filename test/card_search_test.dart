@@ -108,10 +108,12 @@ void main() {
     expect(search.hasLocal(Game.yugioh), isFalse);
   });
 
-  test('Magic: Anfang vor Mitte, kurze Namen zuerst, jede Karte einmal', () {
-    expect(names(Game.magic, 'wall'), ['Wall of Air', 'Wall of Frost', 'Wall of Omens', 'Glacial Wall']);
+  test('Magic: Anfang vor Mitte, Karten mit vielen Drucken zuerst, dann kurze Namen, jede Karte einmal', () {
+    // Wall of Omens hat in den Testdaten die meisten Drucke: Das ist die
+    // bekannte Karte, sie steht vorn. Danach die kürzeren Namen.
+    expect(names(Game.magic, 'wall'), ['Wall of Omens', 'Wall of Air', 'Wall of Frost', 'Glacial Wall']);
     expect(names(Game.magic, 'Wall of O'), ['Wall of Omens']);
-    expect(names(Game.magic, 'wall', limit: 2), ['Wall of Air', 'Wall of Frost']);
+    expect(names(Game.magic, 'wall', limit: 2), ['Wall of Omens', 'Wall of Air']);
     // Erst ab zwei Zeichen.
     expect(names(Game.magic, 'w'), isEmpty);
     expect(names(Game.magic, '  '), isEmpty);
@@ -145,7 +147,7 @@ void main() {
     expect(names(Game.magic, '__'), isEmpty);
     expect(names(Game.magic, 'wa%ns'), isEmpty);
     expect(names(Game.magic, 'w_ll'), isEmpty);
-    expect(names(Game.magic, r'wall\'), ['Wall of Air', 'Wall of Frost', 'Wall of Omens', 'Glacial Wall']);
+    expect(names(Game.magic, r'wall\'), ['Wall of Omens', 'Wall of Air', 'Wall of Frost', 'Glacial Wall']);
     // Sonderzeichen zwischen Wörtern zählen wie ein Leerzeichen.
     expect(names(Game.magic, 'wall_of%omens'), ['Wall of Omens']);
     expect(names(Game.yugioh, 'dark%'), ['Dark Magician', 'Dark Magician Girl', 'Toon Dark Magician']);

@@ -633,7 +633,7 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                     const SizedBox(height: 4),
                     Text(
                       cheapest == null ? 'kein Preis' : 'ab ${formatEuro(cheapest)}',
-                      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                      style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.tertiary),
                     ),
                   ],
                 ),

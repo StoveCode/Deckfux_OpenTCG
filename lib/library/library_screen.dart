@@ -547,7 +547,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 }
 
-/// Die Bibliothek als Album: drei Karten nebeneinander, wie in einer
+/// Die Bibliothek als Album: Karten nebeneinander, wie in einer
 /// Sammelmappe. Stückzahl, Foil und offene Version stehen auf dem Bild.
 class _Album extends StatelessWidget {
   const _Album({required this.entries, required this.onTap});
@@ -560,7 +560,8 @@ class _Album extends StatelessWidget {
     final theme = Theme.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        const columns = 3;
+        // Auf dem Handy drei Karten nebeneinander, auf breiten Geräten mehr.
+        final columns = (constraints.maxWidth / 135).floor().clamp(3, 8);
         const gap = 10.0;
         final width = (constraints.maxWidth - 24 - gap * (columns - 1)) / columns;
         return GridView.builder(

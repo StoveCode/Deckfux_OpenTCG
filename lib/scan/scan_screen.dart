@@ -423,7 +423,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final initial = known == null ? preselect : result.candidates.indexOf(known);
     var manual = false;
     final picked = await showModalBottomSheet<CardCandidate>(
-      context: context,
+      context: _dark,
       isScrollControlled: true,
       showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
@@ -458,7 +458,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     var game = initial ?? _forced ?? _snapshot?.game ?? Game.magic;
     final text = TextEditingController(text: _snapshot?.bestName ?? '');
     final query = await showDialog<String>(
-      context: context,
+      context: _dark,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
           title: const Text('Karte suchen'),
@@ -475,7 +475,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               TextField(
                 controller: text,
                 autofocus: true,
-                decoration: const InputDecoration(labelText: 'Kartenname, deutsch oder englisch'),
+                decoration: const InputDecoration(hintText: 'Kartenname, deutsch oder englisch'),
                 onSubmitted: (v) => Navigator.of(context).pop(v),
               ),
             ],
@@ -587,6 +587,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Liegt unter dem dunklen Thema des Scans. Rückfragen und Dialoge gehen
+  /// von hier auf, damit sie dunkel sind wie der Scan.
+  final GlobalKey _themed = GlobalKey();
+
+  BuildContext get _dark => _themed.currentContext ?? context;
+
   @override
   Widget build(BuildContext context) {
     // Der Scan ist immer dunkel, wie eine Kamera, auch wenn die App sonst
@@ -594,15 +600,20 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final theme = AppTheme.dark;
     return Theme(
       data: theme,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: Column(
-            children: [
-              _toolbar(theme),
-              Expanded(child: _preview()),
-              _footer(theme),
-            ],
+      // Helle Zeichen in der Statusleiste, auch wenn die App sonst hell ist.
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          key: _themed,
+          backgroundColor: Colors.black,
+          body: SafeArea(
+            child: Column(
+              children: [
+                _toolbar(theme),
+                Expanded(child: _preview()),
+                _footer(theme),
+              ],
+            ),
           ),
         ),
       ),
@@ -850,7 +861,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       onPressed: () async {
                         _pauseDepth++;
                         try {
-                          final now = await chooseVersion(context, session, last);
+                          final now = await chooseVersion(_dark, session, last);
                           if (now != null && mounted) setState(() => _lastAdded = now);
                         } finally {
                           _pauseDepth--;

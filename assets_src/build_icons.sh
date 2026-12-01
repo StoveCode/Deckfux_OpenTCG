@@ -1,7 +1,7 @@
 #!/bin/sh
 # Baut App-Symbol und Startbild für iOS und Android aus den SVG-Quellen in
 # diesem Ordner. Aufruf aus dem Projektordner: sh assets_src/build_icons.sh
-# Braucht nur macOS (qlmanage, sips).
+# Braucht macOS (qlmanage, sips) und für das Bild in der App swift.
 set -e
 SRC="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$SRC")"
@@ -38,9 +38,10 @@ for entry in mdpi:48:108:96 hdpi:72:162:144 xhdpi:96:216:192 xxhdpi:144:324:288 
   size launch_image "${rest#*:}" "$RES/mipmap-$d/launch_image.png"
 done
 # Der Kopf allein mit durchsichtigem Grund, für leere Listen in der App.
-qlmanage -t -s 512 -o "$TMP" "$SRC/fuchs_kopf.svg" >/dev/null 2>&1
+# qlmanage legt immer einen weißen Grund darunter, darum hier ein eigenes
+# kleines Programm (braucht die Xcode-Werkzeuge).
 mkdir -p "$ROOT/assets"
-cp "$TMP/fuchs_kopf.svg.png" "$ROOT/assets/fuchs.png"
+swift "$SRC/svg2png.swift" "$SRC/fuchs_kopf.svg" "$ROOT/assets/fuchs.png" 384
 cp "$TMP/app_icon.png" "$SRC/vorschau.png"
 rm -rf "$TMP"
 echo "Symbole und Startbild gebaut."
