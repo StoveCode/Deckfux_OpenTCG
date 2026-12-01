@@ -184,6 +184,52 @@ void main() {
       expect(calls, isEmpty, reason: 'das geht ohne Netz');
     });
 
+    test('Ein mitgelesenes Zeichen vor oder hinter dem Titel stört nicht', () async {
+      db.setMeta('cards_magic_at', DateTime(2026, 12, 1).toIso8601String());
+      // Doppelseitige Karten tragen links vom Titel ein Sonnen- oder Mondzeichen.
+      final r = await lookup.resolve(oldMagic('O Hazezon Tamar'));
+      expect(r.candidates.single.name, 'Hazezon Tamar');
+      expect(r.steps.join('; '), contains('ohne mitgelesenes Zeichen'));
+      expect(r.summary, isNot(contains('ähnlich')));
+      final tail = await lookup.resolve(oldMagic('Hazezon Tamar 4'));
+      expect(tail.candidates.single.name, 'Hazezon Tamar');
+      expect(calls, isEmpty);
+    });
+
+    test('Ohne Nummer, aber mit gelesenem Set: nur die Drucke dieses Sets, ein einziger gilt als sicher', () async {
+      db.setMeta('cards_magic_at', DateTime(2026, 12, 1).toIso8601String());
+      // Kird Ape gibt es in ARN und 3ED. Gelesen: Titel und Set-Kürzel.
+      final snap = ScanSnapshot(frames: 3, game: Game.magic, names: [Voted('Kird Ape', 3)], setCode: '3ED');
+      final r = await lookup.resolve(snap);
+      expect(r.candidates.map((c) => c.cardmarketId), [322]);
+      expect(r.confidence, Confidence.sicher);
+      expect(r.summary, 'Name und Set passen zu genau einem Druck.');
+      expect(r.steps.join('; '), contains('1 im Set 3ED'));
+      // Ein Set-Kürzel, das zu keinem Druck passt, grenzt nichts ein.
+      final other = await lookup.resolve(
+        ScanSnapshot(frames: 3, game: Game.magic, names: [Voted('Kird Ape', 3)], setCode: 'XYZ'),
+      );
+      expect(other.candidates, hasLength(2));
+      expect(other.confidence, Confidence.auswahl);
+    });
+
+    test('Deutsche Karte: Nachdrucke aus The List kommen nicht in die Auswahl', () async {
+      db.setMeta('cards_magic_at', DateTime(2026, 12, 1).toIso8601String());
+      db.db.execute("INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES "
+          "('mauer der omen', 'o-Wall of Omens', 'Wall of Omens', 'Mauer der Omen')");
+      final de = await lookup.resolve(
+        ScanSnapshot(frames: 3, game: Game.magic, names: [Voted('Mauer der Omen', 3)], setCode: 'ROE', langCode: 'DE'),
+      );
+      expect(de.candidates.map((c) => c.cardmarketId), [331], reason: 'The List gibt es nur englisch');
+      expect(de.confidence, Confidence.sicher);
+      // Englisch bleibt der Nachdruck eine zweite Möglichkeit.
+      final en = await lookup.resolve(
+        ScanSnapshot(frames: 3, game: Game.magic, names: [Voted('Wall of Omens', 3)], setCode: 'ROE', langCode: 'EN'),
+      );
+      expect(en.candidates.map((c) => c.cardmarketId).toSet(), {331, 332});
+      expect(en.confidence, Confidence.auswahl);
+    });
+
     test('Titel mit anderem Lesefehler: ähnlich gefunden, die App fragt nach', () async {
       db.setMeta('cards_magic_at', DateTime(2026, 12, 1).toIso8601String());
       final r = await lookup.resolve(oldMagic('Hazezan Tamar'));

@@ -68,6 +68,43 @@ void main() {
       expect(r.copyrightYear, 2018);
     });
 
+    test('Nummer ab 2023, wie die Texterkennung sie auch liefert', () {
+      FrameReading read(String line, {double x = 0.06}) => SignalParser.parse([
+            l('Echo der Identität', 0.06, 0.05),
+            l('Verzauberung', 0.08, 0.57),
+            l(line, x, 0.93, w: 0.15),
+            l('FRA • DE', 0.06, 0.955, w: 0.2),
+            l('™ & © 2026 Wizards of the Coast', 0.55, 0.955),
+          ]);
+      // Ohne Leerzeichen, mit O statt 0, mit verlesenem Buchstaben, Ziffern allein.
+      for (final line in ['R 0087', 'R0087', 'R OO87', 'R 0O87', 'A 0087', '0087', '• 0087']) {
+        final r = read(line);
+        expect(r.collector, const CollectorInfo('87'), reason: line);
+        expect(r.setCode, 'FRA');
+        expect(r.copyrightYear, 2026);
+      }
+      // Vier Ziffern ohne führende Null sind keine Nummer dieser Art (Jahr).
+      expect(read('2026').collector, isNull);
+      // Rechts unten steht keine Sammlernummer.
+      expect(read('0087', x: 0.7).collector, isNull);
+    });
+
+    test('Commander-Karten bis 2022: Nummer und Seltenheit ohne Gesamtzahl', () {
+      FrameReading read(String line) => SignalParser.parse([
+            l('Sonnen-Titan', 0.06, 0.05),
+            l('Kreatur — Riese', 0.08, 0.57),
+            l('6/6', 0.82, 0.9, w: 0.1),
+            l(line, 0.06, 0.93, w: 0.12),
+            l('NCC • DE', 0.06, 0.955, w: 0.2),
+            l('™ & © 2022 Wizards of the Coast', 0.55, 0.955),
+          ]);
+      expect(read('210 M').collector, const CollectorInfo('210'));
+      expect(read('210M').collector, const CollectorInfo('210'));
+      expect(read('210 M').setCode, 'NCC');
+      // Stärke und Widerstandskraft bleiben, was sie sind.
+      expect(read('Zeichner').collector, isNull);
+    });
+
     test('Nummer ohne Gesamtzahl ab 2023', () {
       final r = SignalParser.parse([
         l('Schneller Geselle', 0.07, 0.05),
@@ -138,6 +175,17 @@ void main() {
       expect(SignalParser.cleanName('| Goldnacht-Erlöserin 4**'), 'Goldnacht-Erlöserin');
       expect(SignalParser.cleanName('12'), isNull);
     });
+  });
+
+  test('Yu-Gi-Oh: Druckcode mit Lücke zwischen Sprache und Nummer', () {
+    final r = SignalParser.parse([
+      l('KNOCHEN-ERZUNTERWELTLER', 0.08, 0.05, w: 0.6),
+      l('MAMS-DE 077', 0.62, 0.725, w: 0.28),
+      l('25784595', 0.05, 0.955, w: 0.2),
+    ]);
+    expect(r.game, Game.yugioh);
+    expect(r.ygoSetCode?.printed, 'MAMS-DE077');
+    expect(r.passcode, '25784595');
   });
 
   group('Abstimmung über mehrere Bilder', () {

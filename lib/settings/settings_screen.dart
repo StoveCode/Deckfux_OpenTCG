@@ -246,10 +246,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 listenable: widget.settings,
                 builder: (context, _) => SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Kleine Schrift genauer lesen'),
+                  title: const Text('Kamera in 4K'),
                   subtitle: const Text(
-                    'Die Kamera arbeitet mit doppelter Auflösung (4K), damit Sammlernummer und Druckcode groß '
-                    'genug ankommen. Schalte das aus, falls das Bild ruckelt oder das Handy warm wird.',
+                    'Doppelte Auflösung für sehr kleine Schrift. Das macht das Handy warm und den Scan '
+                    'langsamer. Wird es zu warm oder ruckelt das Bild, schaltet die App von selbst auf die '
+                    'normale Auflösung zurück und sagt Bescheid.',
                   ),
                   value: widget.settings.scanHighRes,
                   onChanged: (v) => widget.settings.scanHighRes = v,

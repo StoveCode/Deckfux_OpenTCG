@@ -15,7 +15,7 @@ class SignalParser {
 
   /// Druckcode wie MAMS-DE028, LOB-G001, SDK-001 oder BOSH-ENSE1.
   static final RegExp _ygoSet = RegExp(
-    '(?<![A-Z0-9])([A-Z0-9]{2,5}) ?[-‐-―_] ?($_ygoLangs)?([A-Z]{0,2}[0-9OILSBZ]{2,3})(?![A-Z0-9])',
+    '(?<![A-Z0-9])([A-Z0-9]{2,5}) ?[-‐-―_] ?($_ygoLangs)? ?([A-Z]{0,2}[0-9OILSBZ]{2,3})(?![A-Z0-9])',
   );
 
   static final RegExp _passcode = RegExp(r'(?<![0-9A-Za-z])([0-9OoIlSBZ]{8})(?![0-9A-Za-z])');
@@ -36,6 +36,12 @@ class SignalParser {
   /// Seltenheit mit Nummer ohne Gesamtzahl auf Karten ab 2023, zum Beispiel "U 0123".
   static final RegExp _rarityNumber = RegExp(r'^[^A-Za-z0-9]*[CURMLTSP] ([0-9]{3,4})(?![0-9/])');
   static final RegExp _context = RegExp(r'wizards|coast|llc|©|\(c\)', caseSensitive: false);
+
+  /// Vierstellige Nummer mit führender Null, mit oder ohne Buchstaben davor.
+  static final RegExp _paddedNumber = RegExp(r'^[^A-Za-z0-9]*(?:[A-Z] ?)?([0OoQ][0-9OoQ]{3})(?![0-9/A-Za-z])');
+
+  /// Nummer, dann Seltenheit, nichts weiter: "210 M".
+  static final RegExp _numberRarity = RegExp(r'^[^A-Za-z0-9]*([0-9]{1,3}) ?[CURMLTSP][^A-Za-z0-9]*$');
 
   static final RegExp _typeLine = RegExp(
     r'^\W*(Kreatur|Creature|Standardland|Basic Land|Land|Hexerei|Sorcery|Spontanzauber|Instant|'
@@ -163,6 +169,9 @@ class SignalParser {
           tail = head + _toDigits(tail.substring(head.length));
         }
         if (!RegExp('[0-9]').hasMatch(tail)) continue;
+        // Die Nummer im Druckcode hat höchstens drei Stellen. Vier Ziffern
+        // heißen: Ein Zeichen daneben wurde mitgelesen.
+        if (RegExp(r'^[0-9]{4,}$').hasMatch(tail)) continue;
         return YgoSetCode(prefix, lang, tail);
       }
     }
@@ -196,6 +205,25 @@ class SignalParser {
     for (final l in bottom) {
       final m = _rarityNumber.firstMatch(l.text);
       if (m != null && l.left < 0.5) return CollectorInfo(_trimZeros(m.group(1)!));
+    }
+    // Dieselbe Zeile, wie die Texterkennung sie bei hoher Auflösung oft
+    // liefert: ohne Leerzeichen ("R0087"), mit O statt 0 ("R OO87"), mit
+    // verlesenem Buchstaben davor oder die vier Ziffern allein, weil der
+    // Buchstabe als eigene Zeile abgetrennt wurde. Vier Stellen mit führender
+    // Null sind keine Jahreszahl und keine Stärke.
+    for (final l in bottom) {
+      if (l.cy < 0.88 || l.left > 0.45) continue;
+      final m = _paddedNumber.firstMatch(l.text.trim());
+      if (m == null) continue;
+      final digits = m.group(1)!.replaceAll(RegExp('[OoQ]'), '0');
+      if (digits.startsWith('0') && int.parse(digits) > 0) return CollectorInfo(_trimZeros(digits));
+    }
+    // Commander-Karten bis 2022: "210 M", Nummer und Seltenheit ohne
+    // Gesamtzahl, links unten als eigene Zeile.
+    for (final l in bottom) {
+      if (l.cy < 0.88 || l.left > 0.45) continue;
+      final m = _numberRarity.firstMatch(l.text.trim());
+      if (m != null && int.parse(m.group(1)!) > 0) return CollectorInfo(_trimZeros(m.group(1)!));
     }
     // 4. Nummer steht als eigene Zeile da. Stärke/Widerstandskraft (4/4)
     //    scheidet über die Mindestgröße der Gesamtzahl aus.

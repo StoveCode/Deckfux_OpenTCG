@@ -9,6 +9,7 @@ import '../cardmarket/cardmarket_tab.dart';
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/foil.dart';
+import '../core/keep_awake.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
 import '../data/magic_resolver.dart';
@@ -81,8 +82,26 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Wann zuletzt etwas von einer Karte gelesen wurde.
   DateTime? _lastReadAt;
 
-  /// Für die Karte im Rahmen wurde schon einmal nachgeschärft.
-  bool _refocused = false;
+  /// Nach so vielen Bildern ohne lesbaren Text gilt der Rahmen als leer.
+  static const int _idleAfter = 8;
+
+  /// Autofokus an (durchgehend) oder aus (Schärfe bleibt stehen).
+  bool _autoFocus = true;
+  static const String _focusKey = 'scan_autofocus';
+
+  /// Läuft die Kamera gerade wirklich in 4K?
+  bool _highResActive = false;
+
+  /// In dieser Sitzung wurde das Handy mit 4K zu warm oder zu langsam: Bis
+  /// zum nächsten Start der App bleibt es bei der normalen Auflösung.
+  bool _highResSuspended = false;
+
+  /// Lesezeiten der letzten Bilder, für die Überwachung der Last.
+  final List<int> _frameTimes = [];
+  DateTime _thermalCheckedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Was der zweite Lesedurchgang im letzten Bild gelesen hat, fürs Protokoll.
+  String _lastFineText = '';
 
   /// Mit welcher Einstellung zur Auflösung die Kamera gerade läuft.
   bool _wantHighRes = false;
@@ -150,6 +169,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final want = widget.settings?.scanHighRes;
     if (want == null || want == _wantHighRes || _camera == null) return;
     _wantHighRes = want;
+    // Wer 4K von Hand wieder einschaltet, will es auch nach einer Pause
+    // wegen Wärme noch einmal versuchen.
+    if (want) _highResSuspended = false;
     await _stop();
     if (mounted && widget.active) await _start();
   }
@@ -224,15 +246,16 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         (c) => c.lensType == CameraLensType.wide,
         orElse: () => backs.isNotEmpty ? backs.first : cameras.first,
       );
-      // Doppelte Auflösung, damit die kleine Schrift groß genug ankommt. Mit
-      // 20 Bildern pro Sekunde, sonst wandert unnötig viel durch den Speicher.
-      // Kann die Kamera das nicht, gilt die bisherige Auflösung.
+      // Auf Wunsch doppelte Auflösung (4K), damit sehr kleine Schrift groß
+      // genug ankommt. Mit 15 Bildern pro Sekunde, sonst wandert unnötig viel
+      // durch den Speicher. Kann die Kamera das nicht, oder wurde das Handy
+      // damit in dieser Sitzung schon zu warm, gilt die normale Auflösung.
       final format = Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888;
-      var high = widget.settings?.scanHighRes ?? AppSettings.scanHighResDefault;
-      _wantHighRes = high;
+      _wantHighRes = widget.settings?.scanHighRes ?? false;
+      var high = _wantHighRes && !_highResSuspended;
       if (high) {
         controller = CameraController(back, ResolutionPreset.ultraHigh,
-            enableAudio: false, fps: 20, imageFormatGroup: format);
+            enableAudio: false, fps: 15, imageFormatGroup: format);
         try {
           await controller.initialize();
         } on CameraException catch (e) {
@@ -265,13 +288,17 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       } catch (_) {
         zoom = 1;
       }
+      _autoFocus = widget.lookup.db.meta(_focusKey) != '0';
+      await _applyFocus(controller);
       await controller.startImageStream(_onImage);
       _aggregator.reset();
+      _frameTimes.clear();
       setState(() {
         _camera = controller;
         _torch = false;
         _zoom = zoom;
         _maxZoom = maxZoom;
+        _highResActive = high;
       });
     } on CameraException catch (e) {
       await controller?.dispose();
@@ -311,7 +338,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void _onImage(CameraImage image) {
     if (_busy || _paused || !mounted) return;
     final now = DateTime.now();
-    if (now.difference(_lastFrame) < const Duration(milliseconds: 60)) return;
+    // Liegt seit einer Weile nichts Lesbares im Rahmen, reicht ein Blick alle
+    // 350 ms: Die Texterkennung ist das Teuerste am Scan, und im Leerlauf
+    // soll das Handy nicht warm werden. Sobald etwas gelesen wird, geht es
+    // wieder mit jedem Bild weiter.
+    final gap = _emptyFrames >= _idleAfter ? const Duration(milliseconds: 350) : const Duration(milliseconds: 60);
+    if (now.difference(_lastFrame) < gap) return;
     _lastFrame = now;
     _busy = true;
     _process(image).catchError((Object _) {}).whenComplete(() => _busy = false);
@@ -344,6 +376,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         final fine = await widget.ocr.readFinePrint(luma, region);
         if (!mounted || _paused) return;
         fineLines = fine;
+        final sorted = [...fine]..sort((a, b) => a.box.top.compareTo(b.box.top));
+        _lastFineText = sorted.map((l) => l.text.trim()).where((t) => t.isNotEmpty).join(' | ');
         reading = FinePrint.read(
           inFrame,
           FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), frameInImage, margin: 0.06),
@@ -381,34 +415,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     } else {
       _emptyFrames = 0;
       _lastReadAt = DateTime.now();
-      // Eine neue Karte liegt im Rahmen: einmal auf ihre Mitte scharfstellen
-      // und belichten, statt auf den Hintergrund.
-      if (_firstReadingAt == null) {
-        _refocused = false;
-        unawaited(_focusAt(FrameMapper.frameInView(_viewSize).center));
-      }
+      // Kein Nachschärfen von Hand: Der Autofokus der Kamera arbeitet
+      // durchgehend und ruhiger, wenn ihn niemand anstößt (bis 0.9.8 stellte
+      // die App bei jeder Karte neu scharf, das ließ das Bild pumpen).
       _firstReadingAt ??= DateTime.now();
       _framesRead++;
       _ocrMsTotal += ocrMs;
-      // Der Titel steht, aber die kleine Schrift fehlt nach anderthalb
-      // Sekunden noch: einmal gezielt dorthin scharfstellen, wo sie steht.
-      // Bei Magic ist das der untere Kartenrand, bei Yu-Gi-Oh der Druckcode
-      // rechts unter dem Bild.
-      final yugioh = (reading.game ?? _forced) == Game.yugioh;
-      final missing = yugioh
-          ? reading.ygoSetCode == null
-          : (reading.collector ?? reading.ygoSetCode ?? reading.passcode) == null;
-      if (!_refocused &&
-          (reading.name != null || yugioh) &&
-          missing &&
-          DateTime.now().difference(_firstReadingAt!) > const Duration(milliseconds: 1500)) {
-        _refocused = true;
-        final f = FrameMapper.frameInView(_viewSize);
-        unawaited(_focusAt(yugioh
-            ? Offset(f.left + f.width * FinePrint.ygoSetCodeAt.dx, f.top + f.height * FinePrint.ygoSetCodeAt.dy)
-            : Offset(f.center.dx, f.top + f.height * 0.9)));
-      }
     }
+    _watchLoad(ocrMs);
     _aggregator.add(reading);
     final snapshot = _aggregator.snapshot(forced: _forced);
     setState(() => _snapshot = snapshot);
@@ -497,8 +511,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         requests: result.requests,
         steps: [
           // Für die Fehlersuche: Auflösung und Zoom, mit denen gelesen wurde.
-          'Kamerabild ${frame.imageSize.width.round()}x${frame.imageSize.height.round()}, Zoom ${_zoomLabel(_zoom)}',
+          'Kamerabild ${frame.imageSize.width.round()}x${frame.imageSize.height.round()}, Zoom ${_zoomLabel(_zoom)}'
+              '${_autoFocus ? '' : ', Autofokus aus'}',
           ...result.steps,
+          // Was im unteren Kartenteil wörtlich gelesen wurde: Daran sieht
+          // man, warum eine Nummer oder ein Druckcode nicht erkannt wurde.
+          if (_lastFineText.isNotEmpty)
+            'Kleine Schrift: ${_lastFineText.length > 360 ? '${_lastFineText.substring(0, 360)} …' : _lastFineText}',
         ],
       ));
       if (!mounted) return;
@@ -656,6 +675,74 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (s.passcode != null) 'Code ${s.passcode!.value}',
     ];
     return parts.isEmpty ? 'noch nichts' : parts.join(' · ');
+  }
+
+  /// Stellt die Kamera auf durchgehenden Autofokus (oder hält die Schärfe
+  /// fest) und legt Schärfe- und Belichtungspunkt einmal auf die Mitte des
+  /// Rahmens. Danach arbeitet der Autofokus der Kamera ohne Zutun.
+  Future<void> _applyFocus(CameraController controller) async {
+    try {
+      await controller.setFocusMode(_autoFocus ? FocusMode.auto : FocusMode.locked);
+      if (_autoFocus) {
+        await controller.setFocusPoint(const Offset(0.5, 0.5));
+        await controller.setExposurePoint(const Offset(0.5, 0.5));
+      }
+    } catch (_) {
+      // Nicht jede Kamera erlaubt das.
+    }
+    // iPhone: Autofokus auf den Nahbereich beschränken, da liegen die Karten.
+    await DeviceState.nearFocus(_autoFocus);
+  }
+
+  Future<void> _toggleFocus() async {
+    final controller = _camera;
+    if (controller == null) return;
+    setState(() => _autoFocus = !_autoFocus);
+    widget.lookup.db.setMeta(_focusKey, _autoFocus ? '1' : '0');
+    await _applyFocus(controller);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(seconds: 4),
+        content: Text(_autoFocus
+            ? 'Autofokus an: Die Kamera stellt laufend selbst scharf.'
+            : 'Autofokus aus: Die Schärfe bleibt, wie sie jetzt ist. Tippe ins Bild, um einmal scharfzustellen.'),
+      ));
+  }
+
+  /// Überwacht in 4K, ob das Handy mitkommt. Wird es zu warm oder dauert das
+  /// Lesen dauerhaft zu lange, geht die Kamera für diese Sitzung von selbst
+  /// auf die normale Auflösung zurück und sagt das.
+  void _watchLoad(int frameMs) {
+    if (!_highResActive || _highResSuspended) return;
+    _frameTimes.add(frameMs);
+    if (_frameTimes.length > 12) _frameTimes.removeAt(0);
+    final slow = _frameTimes.length == 12 && _frameTimes.reduce((a, b) => a + b) / 12 > 220;
+    if (slow) {
+      _suspendHighRes('Das Bild ruckelt');
+      return;
+    }
+    final now = DateTime.now();
+    if (now.difference(_thermalCheckedAt) < const Duration(seconds: 5)) return;
+    _thermalCheckedAt = now;
+    DeviceState.thermal().then((state) {
+      if (state != null && state >= 2) _suspendHighRes('Das Handy wird heiß');
+    });
+  }
+
+  Future<void> _suspendHighRes(String why) async {
+    if (_highResSuspended || !mounted) return;
+    _highResSuspended = true;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(seconds: 8),
+        content: Text('$why. Die Kamera läuft jetzt mit normaler Auflösung weiter. '
+            'Beim nächsten Start der App ist 4K wieder an; abschalten lässt es sich in den Einstellungen.'),
+      ));
+    await _stop();
+    if (mounted && widget.active) await _start();
   }
 
   /// Der Zoom-Knopf: Auto, dann die festen Stufen, dann wieder Auto.
@@ -966,6 +1053,32 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   child: Text(_autoZoom ? 'Auto ${_zoomLabel(_zoom)}' : _zoomLabel(_zoom)),
                 ),
               ),
+            // Autofokus an oder aus, gleich unter dem Zoom.
+            Positioned(
+              key: const ValueKey('autofokus'),
+              right: 8,
+              top: _maxZoom > 1.4 ? 50 : 8,
+              child: Tooltip(
+                message: _autoFocus ? 'Autofokus ist an' : 'Autofokus ist aus',
+                child: FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(52, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    backgroundColor: _autoFocus ? null : Colors.black54,
+                    foregroundColor: _autoFocus ? null : Colors.white70,
+                  ),
+                  onPressed: _toggleFocus,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(_autoFocus ? Icons.center_focus_strong : Icons.lock_outline, size: 16),
+                      const SizedBox(width: 4),
+                      Text(_autoFocus ? 'AF' : 'AF aus'),
+                    ],
+                  ),
+                ),
+              ),
+            ),
             Positioned(
               left: frame.left,
               right: view.width - frame.right,

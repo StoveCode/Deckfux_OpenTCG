@@ -1,5 +1,34 @@
 import 'package:flutter/services.dart';
 
+/// Was die App vom Gerät wissen und an der Kamera einstellen muss, über
+/// denselben kleinen Kanal wie [KeepAwake].
+class DeviceState {
+  DeviceState._();
+
+  static const _channel = MethodChannel('tcg_collector/wach');
+
+  /// Wie warm das Gerät ist: 0 normal, 1 erhöht, 2 so warm, dass das System
+  /// bremst, 3 kritisch. Null, wenn das Gerät es nicht sagt.
+  static Future<int?> thermal() async {
+    try {
+      return await _channel.invokeMethod<int>('thermal');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Beschränkt den Autofokus der Rückkamera auf den Nahbereich (iPhone).
+  /// Für Karten in 15 bis 40 cm Abstand findet er die Schärfe dann schneller
+  /// und pendelt nicht in die Ferne.
+  static Future<void> nearFocus(bool on) async {
+    try {
+      await _channel.invokeMethod<void>('nahfokus', on);
+    } catch (_) {
+      // Ohne die Gegenstelle bleibt der Autofokus, wie er ist.
+    }
+  }
+}
+
 /// Hält den Bildschirm an, solange etwas Langes läuft, etwa der Download der
 /// Kartendaten. Ohne das sperrt sich das Handy nach kurzer Zeit, das System
 /// hält die App an, und der Download bricht ab.

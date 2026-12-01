@@ -81,9 +81,10 @@ void main() {
     await tester.pump();
     expect(settings.themeMode, ThemeMode.dark);
     // Scan: Die hohe Auflösung der Kamera lässt sich abschalten.
-    expect(find.text('Kleine Schrift genauer lesen'), findsOneWidget);
+    expect(find.text('Kamera in 4K'), findsOneWidget);
     final before = settings.scanHighRes;
-    await tester.tap(find.text('Kleine Schrift genauer lesen'));
+    expect(before, isFalse, reason: '4K ist eine Wahl und beginnt bei aus');
+    await tester.tap(find.text('Kamera in 4K'));
     await tester.pump();
     expect(settings.scanHighRes, !before);
     expect(AppSettings(db).scanHighRes, !before, reason: 'die Wahl bleibt erhalten');

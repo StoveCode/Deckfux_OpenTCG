@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 
@@ -22,10 +23,32 @@ import UIKit
       name: "tcg_collector/wach",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
     awake.setMethodCallHandler { call, result in
-      if call.method == "set" {
+      switch call.method {
+      case "set":
         UIApplication.shared.isIdleTimerDisabled = (call.arguments as? Bool) ?? false
         result(nil)
-      } else {
+      case "thermal":
+        // 0 normal, 1 erhöht, 2 das System bremst, 3 kritisch.
+        result(ProcessInfo.processInfo.thermalState.rawValue)
+      case "nahfokus":
+        // Autofokus der Hauptkamera auf den Nahbereich beschränken: Für
+        // Karten in Armlänge findet er die Schärfe schneller und pendelt
+        // nicht in die Ferne. Das Gerät ist dasselbe, das die Kamera der
+        // App benutzt.
+        let near = (call.arguments as? Bool) ?? false
+        if let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+          device.isAutoFocusRangeRestrictionSupported
+        {
+          do {
+            try device.lockForConfiguration()
+            device.autoFocusRangeRestriction = near ? .near : .none
+            device.unlockForConfiguration()
+          } catch {
+            // Dann bleibt der Autofokus, wie er ist.
+          }
+        }
+        result(nil)
+      default:
         result(FlutterMethodNotImplemented)
       }
     }

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../data/app_db.dart';
@@ -16,14 +14,11 @@ class AppSettings extends ChangeNotifier {
     final sort = _db.meta('library_sort');
     _librarySort = librarySorts.containsKey(sort) ? sort! : 'neu';
     _dataHintDismissed = _db.meta('data_hint_dismissed') == '1';
-    final high = _db.meta('scan_high_res');
-    _scanHighRes = high == null ? scanHighResDefault : high == '1';
+    // Bis 0.9.8 hieß der Schlüssel scan_high_res und war auf dem iPhone
+    // an. Auf Stoves iPhone 14 Pro wurde das Handy damit heiß und das Bild
+    // ruckelte; seit 0.9.9 ist 4K eine Wahl und beginnt für alle bei aus.
+    _scanHighRes = _db.meta('scan_4k') == '1';
   }
-
-  /// Auf dem iPhone ist die hohe Auflösung der Normalfall: Dort ist sie
-  /// erprobt worden. Android-Geräte sind zu verschieden, da bleibt sie eine
-  /// Wahl.
-  static bool get scanHighResDefault => Platform.isIOS;
 
   /// Wonach die Bibliothek sortiert sein kann, mit der Beschriftung.
   static const librarySorts = {'neu': 'Neueste zuerst', 'name': 'Nach Name', 'wert': 'Wertvollste zuerst'};
@@ -66,13 +61,14 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Die Kamera liefert dem Scan Bilder in doppelter Auflösung (4K), damit
-  /// die kleine Schrift (Sammlernummer, Druckcode) groß genug ankommt.
+  /// sehr kleine Schrift groß genug ankommt. Das kostet Akku und macht das
+  /// Handy warm, darum ist es eine Wahl.
   bool get scanHighRes => _scanHighRes;
 
   set scanHighRes(bool value) {
     if (value == _scanHighRes) return;
     _scanHighRes = value;
-    _db.setMeta('scan_high_res', value ? '1' : '0');
+    _db.setMeta('scan_4k', value ? '1' : '0');
     notifyListeners();
   }
 

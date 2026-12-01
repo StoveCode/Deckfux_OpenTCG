@@ -81,9 +81,11 @@ class FrameLuma {
   GrayThumb thumb(Rect region, {int size = GrayThumb.defaultSize}) {
     final out = Float32List(size * size);
     final cw = region.width / size, ch = region.height / size;
-    // Höchstens 3 x 3 Stichproben je Feld: genug gegen Flimmern, schnell.
-    final sx = cw >= 3 ? 3 : (cw >= 2 ? 2 : 1);
-    final sy = ch >= 3 ? 3 : (ch >= 2 ? 2 : 1);
+    // 3 x 3 Stichproben je Feld: genug gegen Flimmern, schnell. Sind die
+    // Felder groß (Kamera in 4K), reichen neun Punkte nicht mehr, um den
+    // Mittelwert zu treffen; dann 5 x 5.
+    final sx = cw >= 30 ? 5 : (cw >= 3 ? 3 : (cw >= 2 ? 2 : 1));
+    final sy = ch >= 30 ? 5 : (ch >= 3 ? 3 : (ch >= 2 ? 2 : 1));
     for (var j = 0; j < size; j++) {
       for (var i = 0; i < size; i++) {
         var sum = 0;

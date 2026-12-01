@@ -328,6 +328,23 @@ class MagicResolver {
         steps.add('Name lokal gefunden: ${local['name']}');
         return (local, true);
       }
+      // Ein einzelnes Zeichen vor oder hinter dem Titel ist meist ein
+      // mitgelesenes Symbol: das Tag-und-Nacht-Zeichen doppelseitiger Karten
+      // ("O Hochzeitsankündigung") oder ein Rest der Manakosten.
+      final tokens = name.trim().split(RegExp(r'\s+'));
+      if (tokens.length >= 2) {
+        for (final rest in [
+          if (tokens.first.length <= 2) tokens.skip(1).join(' '),
+          if (tokens.last.length <= 2) tokens.take(tokens.length - 1).join(' '),
+        ]) {
+          if (normName(rest).length < 6) continue;
+          final card = _localCard(rest, number);
+          if (card != null && card['_ohneNamen'] != true) {
+            steps.add('Name lokal gefunden, ohne mitgelesenes Zeichen: ${card['name']}');
+            return (card, true);
+          }
+        }
+      }
       // Kein Name passt genau: Lesefehler ausgleichen. Die Texterkennung
       // verwechselt vor allem großes I und kleines l ("ldentität").
       final near = _localNear(name, number);
@@ -607,7 +624,8 @@ class MagicResolver {
       );
     }
     final (card, exact) = found;
-    return _prints(card, exact, collector, s.copyrightYear, ocrName, steps, done, readLang: s.langCode);
+    return _prints(card, exact, collector, s.copyrightYear, ocrName, steps, done,
+        readLang: s.langCode, readSet: s.setCode);
   }
 
   Future<ScanResult> _prints(
@@ -620,6 +638,7 @@ class MagicResolver {
     ScanResult Function(Confidence, List<CardCandidate>, String) done, {
     int limit = maxCandidates,
     String? readLang,
+    String? readSet,
   }) async {
     final oracle = card['oracle_id'] ?? (card['card_faces'] as List?)?.first['oracle_id'];
     final english = card['name'] as String;
@@ -713,11 +732,30 @@ class MagicResolver {
         // Sets ohne gedruckte Gesamtzahl bei Scryfall bleiben im Rennen,
         // Sets mit abweichender Gesamtzahl nicht.
         final unknown = prints.where((p) => !sizes.containsKey(p['set'])).toList();
-        if (unknown.isNotEmpty) prints = unknown;
+        if (unknown.isNotEmpty) {
+          prints = unknown;
+          // Die Nummer passt, die Gesamtzahl lässt sich für dieses Set nur
+          // nicht nachprüfen (Guild Kits, viele Sonderprodukte). Das ist
+          // kein Widerspruch.
+          totalMatched = true;
+        }
       }
       steps.add('${prints.length} nach Gesamtzahl ${collector!.total}');
     }
-    if (year != null && prints.length > 1) {
+    // Ohne Nummer, aber mit gelesenem Set-Kürzel: Dann zählen nur die Drucke
+    // dieses Sets und seine Promo-Fassungen.
+    var narrowedBySet = false;
+    if (collector == null && readSet != null && prints.length > 1) {
+      final code = readSet.toLowerCase();
+      final inSet = prints.where((p) => p['set'] == code).toList();
+      if (inSet.isNotEmpty) {
+        pool = prints;
+        prints = inSet;
+        narrowedBySet = true;
+        steps.add('${prints.length} im Set ${readSet.toUpperCase()}');
+      }
+    }
+    if (year != null && prints.length > 1 && !narrowedBySet) {
       final byYear = prints.where((p) => (p['released_at'] as String? ?? '').startsWith('$year')).toList();
       if (byYear.isNotEmpty) {
         if (byYear.length < prints.length) narrowedByYear = true;
@@ -738,6 +776,8 @@ class MagicResolver {
     void addTwins() {
       for (final p in prints.take(limit)) {
         for (final t in _twins(pool, p)) {
+          // The List und Mystery Booster gibt es nur auf Englisch.
+          if (language != 'EN' && _reprintSets.contains(t['set'])) continue;
           final known = cands.any((c) =>
               c.cardmarketId != null && c.cardmarketId == t['cardmarket_id'] ||
               c.setCode == (t['set'] as String?)?.toUpperCase() && c.collectorNumber == t['collector_number']);
@@ -775,6 +815,11 @@ class MagicResolver {
     if (cands.length == 1 && exactName && collector == null && prints.length == 1) {
       if (!await addTwinsChecked()) return done(Confidence.auswahl, cands, _twinsUnknownText);
       if (cands.length > 1) return done(Confidence.auswahl, cands, _twinText);
+      if (narrowedBySet && languageCertain) {
+        // Titel und Set-Kürzel sind beide gelesen, und die Karte gibt es in
+        // diesem Set genau einmal: zwei Belege für genau eine Version.
+        return done(Confidence.sicher, cands, 'Name und Set passen zu genau einem Druck.');
+      }
       if (narrowedByYear) {
         // Die Karte hat mehrere Drucke, nur das gelesene Jahr spricht für
         // diesen. Das Motiv belegt die Karte, nicht den Druck: nachfragen.
