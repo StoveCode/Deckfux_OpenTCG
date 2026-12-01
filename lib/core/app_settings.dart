@@ -11,11 +11,19 @@ class AppSettings extends ChangeNotifier {
       _ => ThemeMode.system,
     };
     _album = _db.meta('library_album') == '1';
+    final sort = _db.meta('library_sort');
+    _librarySort = librarySorts.containsKey(sort) ? sort! : 'neu';
+    _dataHintDismissed = _db.meta('data_hint_dismissed') == '1';
   }
+
+  /// Wonach die Bibliothek sortiert sein kann, mit der Beschriftung.
+  static const librarySorts = {'neu': 'Neueste zuerst', 'name': 'Nach Name', 'wert': 'Wertvollste zuerst'};
 
   final AppDb _db;
   late ThemeMode _themeMode;
   late bool _album;
+  late String _librarySort;
+  late bool _dataHintDismissed;
 
   /// Hell, dunkel oder wie das Gerät.
   ThemeMode get themeMode => _themeMode;
@@ -24,6 +32,26 @@ class AppSettings extends ChangeNotifier {
     if (mode == _themeMode) return;
     _themeMode = mode;
     _db.setMeta('theme_mode', mode.name);
+    notifyListeners();
+  }
+
+  /// Schlüssel aus [librarySorts].
+  String get librarySort => _librarySort;
+
+  set librarySort(String value) {
+    if (value == _librarySort || !librarySorts.containsKey(value)) return;
+    _librarySort = value;
+    _db.setMeta('library_sort', value);
+    notifyListeners();
+  }
+
+  /// Der Hinweis auf dem Scan, dass Kartendaten fehlen, ist weggetippt.
+  bool get dataHintDismissed => _dataHintDismissed;
+
+  void dismissDataHint() {
+    if (_dataHintDismissed) return;
+    _dataHintDismissed = true;
+    _db.setMeta('data_hint_dismissed', '1');
     notifyListeners();
   }
 

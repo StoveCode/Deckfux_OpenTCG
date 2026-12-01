@@ -120,6 +120,7 @@ class _HomeShellState extends State<HomeShell> {
             ocr: _ocr,
             onShowList: () => setState(() => _tab = 1),
             onOpenSettings: _openSettings,
+            settings: widget.settings,
           ),
           LibraryScreen(
             session: _session,

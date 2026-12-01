@@ -131,16 +131,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   ScanSession get _lib => widget.session;
 
-  List<SessionEntry> get _filtered => [
-        for (final e in _lib.entries)
-          if ((_game == null || e.card.game == _game) &&
-              (_set == null || e.card.setName == _set) &&
-              (_query.isEmpty ||
-                  // Deutsch oder englisch, Umlaute und Großschreibung egal.
-                  [e.card.name, e.card.printedName, e.card.germanName]
-                      .any((n) => n != null && normName(n).contains(_query))))
-            e,
-      ];
+  String get _sort => widget.settings?.librarySort ?? 'neu';
+
+  List<SessionEntry> get _filtered {
+    final list = [
+      for (final e in _lib.entries)
+        if ((_game == null || e.card.game == _game) &&
+            (_set == null || e.card.setName == _set) &&
+            (_query.isEmpty ||
+                // Deutsch oder englisch, Umlaute und Großschreibung egal.
+                [e.card.name, e.card.printedName, e.card.germanName]
+                    .any((n) => n != null && normName(n).contains(_query))))
+          e,
+    ];
+    // Die Bibliothek selbst führt die neuesten Einträge zuerst.
+    switch (_sort) {
+      case 'name':
+        list.sort((a, b) => normName(a.shown.displayName).compareTo(normName(b.shown.displayName)));
+      case 'wert':
+        list.sort((a, b) => (b.unitValue ?? -1).compareTo(a.unitValue ?? -1));
+    }
+    return list;
+  }
 
   void _toast(String text) {
     if (!mounted) return;
@@ -496,6 +508,30 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ],
                         onChanged: (v) => setState(() => _set = v),
                       ),
+                    if (widget.settings != null)
+                      PopupMenuButton<String>(
+                        tooltip: 'Sortieren',
+                        initialValue: _sort,
+                        onSelected: (v) => widget.settings!.librarySort = v,
+                        itemBuilder: (context) => [
+                          for (final s in AppSettings.librarySorts.entries)
+                            PopupMenuItem(value: s.key, child: Text(s.value)),
+                        ],
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.sort, size: 18),
+                              const SizedBox(width: 6),
+                              Text(
+                                AppSettings.librarySorts[_sort]!,
+                                style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -575,7 +611,11 @@ class _Album extends StatelessWidget {
           itemCount: entries.length,
           itemBuilder: (context, i) {
             final e = entries[i];
-            return InkWell(
+            return Semantics(
+              button: true,
+              label: '${e.quantity} mal ${e.shown.displayName}, ${formatEuro(e.unitValue)}',
+              excludeSemantics: true,
+              child: InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: () => onTap(e),
               child: Column(
@@ -628,6 +668,7 @@ class _Album extends StatelessWidget {
                     style: theme.textTheme.titleSmall?.copyWith(fontSize: 15, color: theme.colorScheme.tertiary),
                   ),
                 ],
+              ),
               ),
             );
           },

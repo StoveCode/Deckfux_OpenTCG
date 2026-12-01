@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
+import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/foil.dart';
 import '../core/text_norm.dart';
@@ -42,6 +43,7 @@ class ScanScreen extends StatefulWidget {
     required this.ocr,
     required this.onShowList,
     this.onOpenSettings,
+    this.settings,
   });
 
   /// Nur der sichtbare Tab hält die Kamera offen.
@@ -52,6 +54,7 @@ class ScanScreen extends StatefulWidget {
   final TextRecognitionService ocr;
   final VoidCallback onShowList;
   final VoidCallback? onOpenSettings;
+  final AppSettings? settings;
 
   @override
   State<ScanScreen> createState() => _ScanScreenState();
@@ -611,6 +614,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               children: [
                 _toolbar(theme),
                 Expanded(child: _preview()),
+                _dataHint(theme),
                 _footer(theme),
               ],
             ),
@@ -812,6 +816,45 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             ),
             if (_status != null) const Center(child: CircularProgressIndicator()),
           ],
+        );
+      },
+    );
+  }
+
+  /// Solange für kein Spiel Kartendaten auf dem Gerät liegen, sucht der Scan
+  /// im Netz. Der Hinweis führt zu den Einstellungen und lässt sich wegtippen.
+  Widget _dataHint(ThemeData theme) {
+    final settings = widget.settings;
+    if (settings == null || widget.onOpenSettings == null) return const SizedBox.shrink();
+    final cards = widget.lookup.cards;
+    return ListenableBuilder(
+      listenable: Listenable.merge([cards, settings]),
+      builder: (context, _) {
+        if (settings.dataHintDismissed || Game.values.any(cards.loaded)) return const SizedBox.shrink();
+        return Material(
+          color: theme.colorScheme.surfaceContainerHigh,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+            child: Row(
+              children: [
+                Icon(Icons.download_for_offline_outlined, color: theme.colorScheme.primary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Mit Kartendaten auf dem Handy erkennt der Scan schneller und auch ohne Netz.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
+                  ),
+                ),
+                TextButton(onPressed: widget.onOpenSettings, child: const Text('Laden')),
+                IconButton(
+                  tooltip: 'Hinweis schließen',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: settings.dismissDataHint,
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
