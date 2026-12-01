@@ -22,6 +22,13 @@ import 'json_object_stream.dart';
 ///   danach nur noch neue Sets.
 /// - Yu-Gi-Oh: alle Karten von YGOPRODeck (gepackt wenige MB), neu nur wenn
 ///   die Datenversion sich geändert hat.
+/// Ein Paket der Kartendaten: ein Spiel in einer Sprache, mit der Größe des
+/// Downloads in MB. Englisch ist die Grundlage, Deutsch ergänzt die Namen.
+typedef DataPackage = ({Game game, bool german, int megabytes});
+
+/// Beschriftung eines Pakets, etwa „Magic Deutsch“.
+String packageLabel(DataPackage p) => '${p.game.label} ${p.german ? 'Deutsch' : 'Englisch'}';
+
 class CardData extends ChangeNotifier {
   CardData(this._db, this._api);
 
@@ -48,6 +55,31 @@ class CardData extends ChangeNotifier {
   /// Magic-Daten aus einer Fassung vor 0.7.0: Die Seltenheit der Drucke fehlt,
   /// bis die Daten einmal neu geladen sind.
   bool get magicRarityMissing => loaded(Game.magic) && _db.meta('cards_magic_rarity') == null;
+
+  /// Ungefähre Größe eines Downloads in MB, für den Hinweis vor dem Laden.
+  static int downloadMegabytes(Game g, {required bool german}) => switch ((g, german)) {
+        (Game.magic, false) => 81,
+        (Game.magic, true) => 408,
+        (Game.yugioh, false) => 4,
+        (Game.yugioh, true) => 25,
+      };
+
+  /// Was noch fehlt, bis alle Kartendaten beider Spiele in Englisch und
+  /// Deutsch vollständig auf dem Gerät liegen, in der Reihenfolge des Ladens
+  /// (erst die Grundlage, dann Deutsch). Dazu zählen auch Daten aus alten
+  /// Fassungen, denen etwas fehlt: die Seltenheit der Magic-Drucke und die
+  /// Bilder der deutschen Magic-Drucke.
+  List<DataPackage> get missingPackages => [
+        for (final g in Game.values) ...[
+          if (!loaded(g) || (g == Game.magic && magicRarityMissing))
+            (game: g, german: false, megabytes: downloadMegabytes(g, german: false)),
+          if (!germanLoaded(g) || (g == Game.magic && magicGermanImagesMissing))
+            (game: g, german: true, megabytes: downloadMegabytes(g, german: true)),
+        ],
+      ];
+
+  /// Lädt ein Paket, auch wenn es schon da ist (dann neu).
+  Future<void> loadPackage(DataPackage p) => p.german ? downloadGerman(p.game) : download(p.game);
 
   /// Messwerte des letzten vollständigen Magic-Downloads.
   Map<String, dynamic>? get magicTiming {

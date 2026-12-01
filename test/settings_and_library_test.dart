@@ -2,13 +2,16 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
 import 'package:tcg_collector/core/app_settings.dart';
 import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/cached_image.dart';
+import 'package:tcg_collector/core/keep_awake.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
+import 'package:tcg_collector/data/card_data.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/library/library_screen.dart';
@@ -86,6 +89,98 @@ void main() {
     await tester.scrollUntilVisible(find.text(appName), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text(appName), findsOneWidget);
     expect(find.text('Sicherung exportieren'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Alle Kartendaten: was noch fehlt, in der Reihenfolge des Ladens', () {
+    final cards = lookup.cards;
+    String names(List<DataPackage> list) => list.map(packageLabel).join(', ');
+    int total(List<DataPackage> list) => list.fold(0, (s, p) => s + p.megabytes);
+    // Frisch installiert: alles fehlt, erst die Grundlage, dann Deutsch.
+    expect(names(cards.missingPackages), 'Magic Englisch, Magic Deutsch, Yu-Gi-Oh Englisch, Yu-Gi-Oh Deutsch');
+    expect(total(cards.missingPackages), 81 + 408 + 4 + 25);
+
+    // Yu-Gi-Oh ist ganz geladen, Magic nur Englisch.
+    final now = DateTime(2026, 12, 1).toIso8601String();
+    db
+      ..setMeta('cards_yugioh_at', now)
+      ..setMeta('names_de_yugioh_at', now)
+      ..setMeta('cards_magic_at', now)
+      ..setMeta('cards_magic_rarity', '1');
+    expect(names(cards.missingPackages), 'Magic Deutsch');
+
+    // Daten aus alten Fassungen zählen als fehlend, bis sie neu geladen sind:
+    // deutsche Magic-Namen ohne Bilder, Magic-Drucke ohne Seltenheit.
+    db.setMeta('names_de_magic_at', now);
+    expect(names(cards.missingPackages), 'Magic Deutsch');
+    db.setMeta('names_de_magic_images', '1');
+    expect(cards.missingPackages, isEmpty);
+    db.db.execute("DELETE FROM meta WHERE key = 'cards_magic_rarity'");
+    expect(names(cards.missingPackages), 'Magic Englisch');
+  });
+
+  test('Der Bildschirm bleibt an, bis der letzte lange Vorgang fertig ist', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final calls = <bool>[];
+    const channel = MethodChannel('tcg_collector/wach');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.arguments as bool);
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    final first = KeepAwake.during(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    final second = KeepAwake.during(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await first;
+    expect(calls, [true], reason: 'der zweite Vorgang läuft noch');
+    expect(KeepAwake.active, isTrue);
+    await second;
+    expect(calls, [true, false]);
+    // Auch nach einem Fehler geht der Bildschirm wieder in den Normalzustand.
+    await expectLater(KeepAwake.during(() async => throw StateError('kein Netz')), throwsStateError);
+    expect(calls, [true, false, true, false]);
+    expect(KeepAwake.active, isFalse);
+  });
+
+  testWidgets('Einstellungen: alle Kartendaten laden fragt mit Liste und Größe nach', (tester) async {
+    await phone(tester);
+    final settings = AppSettings(db);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
+    ));
+    await tester.pump();
+    expect(find.text('Alle Kartendaten laden'), findsOneWidget);
+    expect(find.textContaining('Zusammen rund 518 MB.'), findsOneWidget);
+    await tester.tap(find.text('Alle Kartendaten laden'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alle Kartendaten laden?'), findsOneWidget);
+    expect(find.textContaining('• Magic Deutsch, rund 408 MB'), findsOneWidget);
+    expect(find.textContaining('• Yu-Gi-Oh Englisch, rund 4 MB'), findsOneWidget);
+    expect(find.textContaining('Zusammen rund 518 MB, am besten im WLAN'), findsOneWidget);
+    // Abbrechen lädt nichts.
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(lookup.cards.busy, isFalse);
+    expect(find.text('Alle Kartendaten laden'), findsOneWidget);
+
+    // Ist alles geladen, wird aus dem Knopf „aktualisieren“.
+    final now = DateTime(2026, 12, 1).toIso8601String();
+    for (final key in ['cards_magic_at', 'names_de_magic_at', 'cards_yugioh_at', 'names_de_yugioh_at']) {
+      db.setMeta(key, now);
+    }
+    db
+      ..setMeta('cards_magic_rarity', '1')
+      ..setMeta('names_de_magic_images', '1');
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.dark,
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
+    ));
+    await tester.pump();
+    expect(find.text('Alle Kartendaten aktualisieren'), findsOneWidget);
+    expect(find.text('Beide Spiele sind in Englisch und Deutsch geladen.'), findsOneWidget);
+    expect(find.text('Alle Kartendaten laden'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

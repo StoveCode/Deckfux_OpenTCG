@@ -9,6 +9,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
+import '../core/keep_awake.dart';
+import '../data/card_data.dart';
 import '../data/card_lookup.dart';
 import '../data/cardmarket_data.dart';
 import '../scan/frame_reading.dart';
@@ -56,6 +58,9 @@ class _Section extends StatelessWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   String? _error;
   bool _pricesBusy = false;
+
+  /// Läuft „Alle laden“ oder „Alle aktualisieren“, steht hier der Schritt.
+  String? _allStep;
 
   CardmarketData get _cm => widget.lookup.cardmarket;
 
@@ -117,12 +122,75 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _run(Future<void> Function() job, String what) async {
     setState(() => _error = null);
     try {
-      await job();
+      await KeepAwake.during(job);
       widget.lookup.clearCache();
     } catch (e) {
       if (mounted) setState(() => _error = '$what fehlgeschlagen: $e');
     }
     if (mounted) setState(() {});
+  }
+
+  /// Lädt in einem Zug alles, was an Kartendaten noch fehlt. Schlägt ein
+  /// Paket fehl, gehen die übrigen trotzdem weiter.
+  Future<void> _loadAll() async {
+    final cards = widget.lookup.cards;
+    final packages = cards.missingPackages;
+    if (packages.isEmpty) return;
+    final total = packages.fold<int>(0, (s, p) => s + p.megabytes);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Alle Kartendaten laden?'),
+        content: Text(
+          'Es fehlt noch:\n'
+          '${[for (final p in packages) '• ${packageLabel(p)}, rund ${p.megabytes} MB'].join('\n')}\n\n'
+          'Zusammen rund $total MB${total > 50 ? ', am besten im WLAN' : ''}. '
+          'Das dauert einige Minuten. Lass die App so lange offen, der Bildschirm bleibt von selbst an.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Laden')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _runAll([for (final p in packages) (packageLabel(p), () => cards.loadPackage(p))],
+        done: 'Alle Kartendaten sind geladen.', failed: 'Nicht geladen');
+  }
+
+  /// Holt für alles Geladene das Neueste: Karten beider Spiele, deutsche
+  /// Namen und die Preise von Cardmarket.
+  Future<void> _refreshAll() async {
+    final cards = widget.lookup.cards;
+    await _runAll([
+      for (final g in Game.values)
+        if (cards.loaded(g)) ('${g.label} Karten', () => cards.refreshNow(g)),
+      if (cards.germanLoaded(Game.yugioh)) ('Yu-Gi-Oh Deutsch', cards.refreshGerman),
+      for (final g in Game.values) ('${g.label} Preise', () => _cm.ensure(g, force: true)),
+    ], done: 'Alles ist auf dem neuesten Stand.', failed: 'Nicht aktualisiert');
+  }
+
+  Future<void> _runAll(List<(String, Future<void> Function())> steps,
+      {required String done, required String failed}) async {
+    final problems = <String>[];
+    setState(() => _error = null);
+    for (var i = 0; i < steps.length; i++) {
+      final (label, job) = steps[i];
+      if (!mounted) return;
+      setState(() => _allStep = 'Schritt ${i + 1} von ${steps.length}: $label');
+      try {
+        await KeepAwake.during(job);
+      } catch (e) {
+        problems.add('$label ($e)');
+      }
+    }
+    widget.lookup.clearCache();
+    if (!mounted) return;
+    setState(() {
+      _allStep = null;
+      _error = problems.isEmpty ? null : '$failed: ${problems.join(', ')}';
+    });
+    if (problems.isEmpty) _toast(done);
   }
 
   Future<void> _loadPrices(Game game) async {
@@ -176,9 +244,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const _Section('Kartendaten auf dem Handy'),
               const Text(
                 'Mit geladenen Kartendaten erkennt der Scan Karten schneller und ohne Netz. '
-                'Du wählst pro Spiel die Sprachen: Englisch ist die Grundlage mit allen Karten und Versionen, '
-                'Deutsch ergänzt die deutschen Namen. Wer Deutsch lädt, bekommt die Grundlage dazu.',
+                'Lade alles in einem Zug oder wähle darunter pro Spiel die Sprachen: Englisch ist die Grundlage '
+                'mit allen Karten und Versionen, Deutsch ergänzt die deutschen Namen. Wer Deutsch lädt, bekommt '
+                'die Grundlage dazu. Während des Ladens bleibt der Bildschirm an.',
               ),
+              const SizedBox(height: 10),
+              // Alles in einem Zug: laden, was fehlt, oder alles auffrischen.
+              Builder(builder: (context) {
+                final missing = cards.missingPackages;
+                final total = missing.fold<int>(0, (s, p) => s + p.megabytes);
+                final running = cards.busy || _pricesBusy || _allStep != null;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: missing.isEmpty
+                          ? OutlinedButton.icon(
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: const Text('Alle Kartendaten aktualisieren'),
+                              onPressed: running ? null : _refreshAll,
+                            )
+                          : FilledButton.icon(
+                              icon: const Icon(Icons.download, size: 18),
+                              label: const Text('Alle Kartendaten laden'),
+                              onPressed: running ? null : _loadAll,
+                            ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        _allStep != null
+                            ? '$_allStep${cards.status == null ? '' : '\n${cards.status}'}'
+                            : (missing.isEmpty
+                                ? 'Beide Spiele sind in Englisch und Deutsch geladen.'
+                                : 'Lädt alles, was noch fehlt: '
+                                    '${[for (final p in missing) packageLabel(p)].join(', ')}. '
+                                    'Zusammen rund $total MB.'),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                );
+              }),
               const SizedBox(height: 8),
               for (final g in Game.values)
                 Card(

@@ -22,8 +22,11 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 - **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
   Produktseite, zur Suche und zu den Wants.
 - **Einstellungen** (Zahnrad oben rechts): Darstellung hell, dunkel oder wie
-  das Gerät, Kartendaten und Preise je Spiel und Sprache laden und aktuell
-  halten, Sicherung als Datei (Bibliothek, Decks und Handel), Scan-Protokoll.
+  das Gerät, Kartendaten und Preise laden und aktuell halten, entweder alles
+  in einem Zug („Alle Kartendaten laden“, danach „Alle Kartendaten
+  aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens
+  bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks und
+  Handel), Scan-Protokoll.
 
 ## Aufbau
 

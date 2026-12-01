@@ -15,5 +15,19 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    // Lange Downloads der Kartendaten: Solange einer läuft, bleibt der
+    // Bildschirm an. Sonst sperrt sich das iPhone, und iOS hält die App an.
+    let awake = FlutterMethodChannel(
+      name: "tcg_collector/wach",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    awake.setMethodCallHandler { call, result in
+      if call.method == "set" {
+        UIApplication.shared.isIdleTimerDisabled = (call.arguments as? Bool) ?? false
+        result(nil)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }
