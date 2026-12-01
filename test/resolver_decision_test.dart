@@ -6,9 +6,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/data/card_search.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
@@ -41,7 +43,7 @@ void main() {
     // Magic: Karn in DMU als normale Fassung (1) und mit anderem Motiv (301).
     void print(String id, String name, String set, String number, int cm, {String rarity = 'rare'}) => db.db.execute(
           'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          [id, 'o-$name', name, name.toLowerCase(), 'en', set, 'Set $set', number, '2022-09-09', cm, 0, 1, 1.0, 2.0, rarity],
+          [id, 'o-$name', name, normName(name), 'en', set, 'Set $set', number, '2022-09-09', cm, 0, 1, 1.0, 2.0, rarity],
         );
     print('aa01', 'Karn, Living Legacy', 'dmu', '1', 101, rarity: 'mythic');
     print('aa02', 'Karn, Living Legacy', 'dmu', '301', 102, rarity: 'mythic');
@@ -61,13 +63,13 @@ void main() {
           {'image_url_small': 'https://example.invalid/$id.jpg'},
         ],
       };
-      db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [id, name, name.toLowerCase(), jsonEncode(json)]);
+      db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [id, name, normYgoName(name), jsonEncode(json)]);
       db.db.execute('INSERT INTO ygo_ids VALUES (?,?)', [id, id]);
       db.db.execute('INSERT INTO ygo_prints VALUES (?,?,?)', [id, 'Rise of Destiny', code]);
       if (german != null) {
-        db.db.execute("INSERT INTO ygo_names (name_norm, id, name) VALUES (?,?,?)", [german.toLowerCase(), id, german]);
+        db.db.execute("INSERT INTO ygo_names (name_norm, id, name) VALUES (?,?,?)", [normYgoName(german), id, german]);
       }
-      db.db.execute('INSERT INTO products VALUES (?,3,?,?,?,?,?)', [product, name, name.toLowerCase(), id, 500, '2005-01-01']);
+      db.db.execute('INSERT INTO products VALUES (?,3,?,?,?,?,?)', [product, name, normYgoName(name), id, 500, '2005-01-01']);
       db.db.execute('INSERT INTO prices (id_product, game, trend) VALUES (?,3,0.5)', [product]);
     }
 
@@ -175,6 +177,14 @@ void main() {
       await lookup.resolve(magic('Karn, Living Legacy', '1'));
       expect(calls, isEmpty);
     });
+  });
+
+  test('Bild zu einer Deckzeile aus einer eingefügten Liste', () {
+    final search = CardSearch(db, lookup);
+    expect(search.imageFor(Game.magic, 'Karn, Living Legacy'), 'https://cards.scryfall.io/small/front/a/a/aa01.jpg');
+    expect(search.imageFor(Game.yugioh, 'Harpie Lady 1'), 'https://example.invalid/91932350.jpg');
+    expect(search.imageFor(Game.magic, 'Gibt es nicht'), isNull);
+    expect(search.imageFor(Game.yugioh, 'Gibt es nicht'), isNull);
   });
 
   group('Yu-Gi-Oh', () {

@@ -71,6 +71,28 @@ class CardSearch {
     ];
   }
 
+  /// Bildadresse zur Karte mit dem englischen Namen [name] aus den lokalen
+  /// Daten, für Deckzeilen aus einer eingefügten Liste. Null ohne Daten.
+  String? imageFor(Game game, String name) {
+    if (game == Game.magic) {
+      final rows = _db.db.select(
+        "SELECT id FROM mtg_prints WHERE name_norm = ? AND lang = 'en' AND paper = 1 "
+        'ORDER BY released_at DESC LIMIT 1',
+        [normName(name)],
+      );
+      final id = rows.isEmpty ? '' : rows.first['id'] as String? ?? '';
+      return id.length < 2 ? null : 'https://cards.scryfall.io/small/front/${id[0]}/${id[1]}/$id.jpg';
+    }
+    final rows = _db.db.select('SELECT json FROM ygo_cards WHERE name_norm = ? LIMIT 1', [normYgoName(name)]);
+    if (rows.isEmpty) return null;
+    try {
+      final images = (jsonDecode(rows.first['json'] as String) as Map<String, dynamic>)['card_images'] as List?;
+      return (images?.firstOrNull as Map?)?['image_url_small'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Deutsche Namen zu englischen Kartennamen, für viele Karten in einem Zug.
   /// Karten, zu denen die Daten keinen deutschen Namen kennen, fehlen im
   /// Ergebnis.

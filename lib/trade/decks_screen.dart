@@ -199,6 +199,10 @@ class _DeckScreenState extends State<DeckScreen> {
   /// heißt: Die Daten kennen keinen.
   final Map<String, String?> _german = {};
 
+  /// Bilder zu Zeilen ohne eigenes Bild (aus einer eingefügten Liste), je
+  /// Karte einmal aus den lokalen Daten nachgeschlagen.
+  final Map<String, String?> _images = {};
+
   /// Blättert die Texte der Fußleiste, wenn sie bei großer Schrift nicht
   /// ganz hineinpassen.
   final ScrollController _barScroll = ScrollController();
@@ -232,6 +236,9 @@ class _DeckScreenState extends State<DeckScreen> {
     }
   }
 
+  String? _imageOf(DeckLine line) =>
+      line.card?.imageUrl ?? line.imageUrl ?? _images.putIfAbsent(line.name, () => _cardSearch.imageFor(_deck.game, line.name));
+
   Future<void> _search() => Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => DeckSearchScreen(
           store: _store,
@@ -250,7 +257,7 @@ class _DeckScreenState extends State<DeckScreen> {
           cardmarket: widget.cardmarket,
           deck: _deck,
           name: line.name,
-          imageUrl: line.imageUrl,
+          imageUrl: _imageOf(line),
           line: line,
         ),
       ));
@@ -513,6 +520,7 @@ class _DeckScreenState extends State<DeckScreen> {
                     final german = l.card?.printedName ?? _german[l.name];
                     return _LineTile(
                       line: l,
+                      imageUrl: _imageOf(l),
                       german: german == l.name ? null : german,
                       onTap: () => _lineSheet(l),
                       onQuantity: (n) => _store.setLineQuantity(l, n),
@@ -601,9 +609,16 @@ class _DeckScreenState extends State<DeckScreen> {
 /// Eine Zeile der Deckliste: Bild, Anzahl und Name, Version, Besitz, rechts
 /// Minus und Plus mit dem Preis darunter.
 class _LineTile extends StatelessWidget {
-  const _LineTile({required this.line, required this.german, required this.onTap, required this.onQuantity});
+  const _LineTile({
+    required this.line,
+    required this.imageUrl,
+    required this.german,
+    required this.onTap,
+    required this.onQuantity,
+  });
 
   final DeckLine line;
+  final String? imageUrl;
   final String? german;
   final VoidCallback onTap;
   final ValueChanged<int> onQuantity;
@@ -618,7 +633,7 @@ class _LineTile extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
         child: Row(
           children: [
-            CardImage(url: line.card?.imageUrl ?? line.imageUrl, width: 40),
+            CardImage(url: imageUrl, width: 40),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
