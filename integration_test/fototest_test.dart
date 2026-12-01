@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/data/local_names.dart';
 import 'package:tcg_collector/data/magic_resolver.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/art_decision.dart';
@@ -61,6 +62,11 @@ void main() {
       for (final g in Game.values) {
         if (!lookup.cards.loaded(g)) await lookup.cards.download(g);
       }
+    }
+    // Mit DEUTSCH=true zusätzlich die deutschen Magic-Daten: Dann dienen bei
+    // deutschen Karten die Bilder der deutschen Drucke als Vergleich.
+    if (const bool.fromEnvironment('DEUTSCH') && !lookup.cards.germanLoaded(Game.magic)) {
+      await lookup.cards.downloadGerman(Game.magic);
     }
     final ocr = TextRecognitionService();
     var nameOk = 0, idOk = 0, cardOk = 0, sure = 0, wrongSure = 0, n = 0;
@@ -157,6 +163,9 @@ void main() {
             'abrufe': result.requests,
             'text': result.summary,
             'anzeige': '${result.best?.printedName} / ${result.best?.name} / ${result.best?.language}',
+            'bild_deutsch': result.best?.imageUrl != null &&
+                result.best!.imageUrl ==
+                    LocalNames(appDb).germanMagicImage(result.best!.setCode, result.best!.collectorNumber),
             'schritte': result.steps,
             'bildvergleich': bild,
           })}');
