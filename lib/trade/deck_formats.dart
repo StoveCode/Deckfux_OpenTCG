@@ -4,6 +4,7 @@ import '../core/text_norm.dart';
 import '../data/api_client.dart';
 import '../data/app_db.dart';
 import '../scan/frame_reading.dart';
+import 'edh_brackets.dart';
 import 'trade_store.dart';
 
 /// Ein Format, in dem ein Deck gespielt wird, mit seinen Grundregeln.
@@ -19,6 +20,7 @@ class DeckFormat {
     this.scryfall,
     this.banlist = false,
     this.limitedBecomesOne = false,
+    this.note,
   });
 
   final String key;
@@ -43,6 +45,12 @@ class DeckFormat {
   /// Traditional: Verbotene Karten zählen als limitiert (eine erlaubt).
   final bool limitedBecomesOne;
 
+  /// Kurze Erklärung in der Auswahl.
+  final String? note;
+
+  /// EDH (Commander) kennt Brackets.
+  bool get hasBrackets => key == 'commander';
+
   static const List<DeckFormat> all = [
     DeckFormat('standard', 'Standard', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'standard'),
     DeckFormat('pioneer', 'Pioneer', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pioneer'),
@@ -50,7 +58,10 @@ class DeckFormat {
     DeckFormat('legacy', 'Legacy', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'legacy'),
     DeckFormat('vintage', 'Vintage', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'vintage'),
     DeckFormat('pauper', 'Pauper', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pauper'),
-    DeckFormat('commander', 'Commander', Game.magic, singleton: true, exactSize: 100, scryfall: 'commander'),
+    // Der Schlüssel bleibt „commander“, so heißt das Format bei Scryfall und
+    // in gespeicherten Decks. Gespielt wird es meist als EDH.
+    DeckFormat('commander', 'EDH', Game.magic,
+        singleton: true, exactSize: 100, scryfall: 'commander', note: 'Commander, 100 Karten, jede nur einmal, Brackets 1 bis 5'),
     DeckFormat('brawl', 'Brawl', Game.magic, singleton: true, exactSize: 100, scryfall: 'brawl'),
     DeckFormat('limited', 'Limited (Draft, Sealed)', Game.magic, minSize: 40),
     DeckFormat('advanced', 'Advanced (TCG)', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true),
@@ -106,11 +117,15 @@ class DeckRules {
   /// [legal]: Erlaubnis je Scryfall-Format für eine Magic-Karte, null wenn
   /// unbekannt. [ban]: Status in der Yu-Gi-Oh-Liste („Forbidden“,
   /// „Limited“, „Semi-Limited“), null wenn frei oder unbekannt.
+  /// [bracket] und [edh]: Bei EDH die gewählte Stufe und was das Deck für die
+  /// Brackets mitbringt.
   static List<DeckIssue> check(
     DeckFormat f,
     List<DeckLine> lines, {
     Map<String, String>? Function(String name)? legal,
     String? Function(String name)? ban,
+    CommanderBracket? bracket,
+    EdhReport? edh,
   }) {
     final issues = <DeckIssue>[];
     final total = lines.fold<int>(0, (s, l) => s + l.quantity);
@@ -154,6 +169,11 @@ class DeckRules {
       }
       if (max != null && n > max) {
         issues.add(DeckIssue('$name: $n Stück, erlaubt ${max == 1 ? 'eine' : max}.', card: name));
+      }
+    }
+    if (f.hasBrackets && bracket != null && edh != null) {
+      for (final (text, card) in edh.problems(bracket)) {
+        issues.add(DeckIssue(text, card: card));
       }
     }
     return issues;

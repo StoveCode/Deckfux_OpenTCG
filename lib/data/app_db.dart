@@ -38,6 +38,8 @@ class AppDb {
       'ALTER TABLE decks ADD COLUMN format TEXT',
       // Fehlende Karte wird als Proxy gespielt statt gekauft, seit 0.9.35.
       'ALTER TABLE deck_entries ADD COLUMN proxy INTEGER NOT NULL DEFAULT 0',
+      // Bracket eines EDH-Decks (1 bis 5), seit 0.9.36.
+      'ALTER TABLE decks ADD COLUMN bracket INTEGER',
     ]) {
       try {
         db.execute(column);

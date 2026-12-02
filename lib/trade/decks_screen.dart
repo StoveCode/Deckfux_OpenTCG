@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -16,6 +18,7 @@ import '../scan/scan_session.dart';
 import 'copy_dialogs.dart';
 import 'deck_formats.dart';
 import 'deck_search_screen.dart';
+import 'edh_brackets.dart';
 import 'trade_store.dart';
 
 /// Version einer Deckzeile in einer Zeile: Set, Code mit Nummer, Seltenheit.
@@ -119,8 +122,12 @@ class _DecksScreenState extends State<DecksScreen> {
 
   late final MagicColors _magicColors = MagicColors(widget.lookup.db, widget.lookup.api);
   late final YgoBanlist _ban = YgoBanlist(widget.lookup.db, widget.lookup.api);
+  late final EdhCheck _edh = EdhCheck(widget.lookup.db, widget.lookup.api);
   bool _loadingColors = false;
   bool _banAsked = false;
+
+  /// EDH-Decks, die in dieser Sitzung schon geprüft wurden.
+  final Set<int> _edhAsked = {};
 
   /// Formatfilter, null heißt alle.
   String? _format;
@@ -129,7 +136,15 @@ class _DecksScreenState extends State<DecksScreen> {
   List<DeckIssue> _issues(Deck d) {
     final f = DeckFormat.byKey(d.format);
     if (f == null) return const [];
-    return DeckRules.check(f, store.lines(d), legal: _magicColors.legalities, ban: _ban.status);
+    final lines = store.lines(d);
+    return DeckRules.check(
+      f,
+      lines,
+      legal: _magicColors.legalities,
+      ban: _ban.status,
+      bracket: CommanderBracket.of(d.bracket),
+      edh: f.hasBrackets ? _edh.report(d, lines) : null,
+    );
   }
 
   /// Holt Formate (Scryfall) und die Yu-Gi-Oh-Liste, wenn Decks sie brauchen.
@@ -148,6 +163,12 @@ class _DecksScreenState extends State<DecksScreen> {
           if (added && mounted) setState(() {});
         });
       }
+    }
+    for (final d in decks) {
+      if (DeckFormat.byKey(d.format)?.hasBrackets != true || !_edhAsked.add(d.id)) continue;
+      _edh.refresh(d, store.lines(d)).then((changed) {
+        if (changed && mounted) setState(() {});
+      });
     }
     if (!_banAsked && decks.any((d) => DeckFormat.byKey(d.format)?.banlist ?? false)) {
       _banAsked = true;
@@ -195,6 +216,7 @@ class _DecksScreenState extends State<DecksScreen> {
   Future<void> _create(BuildContext context) async {
     var game = Game.magic;
     String? format;
+    int? bracket;
     final name = TextEditingController();
     final list = TextEditingController();
     final ok = await showDialog<bool>(
@@ -230,6 +252,18 @@ class _DecksScreenState extends State<DecksScreen> {
                   ],
                   onChanged: (v) => setLocal(() => format = v),
                 ),
+                if (DeckFormat.byKey(format)?.hasBrackets ?? false) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<int?>(
+                    initialValue: bracket,
+                    decoration: const InputDecoration(labelText: 'Bracket'),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('Noch offen')),
+                      for (final b in CommanderBracket.all) DropdownMenuItem<int?>(value: b.number, child: Text(b.label)),
+                    ],
+                    onChanged: (v) => setLocal(() => bracket = v),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 TextField(
                   controller: list,
@@ -257,6 +291,7 @@ class _DecksScreenState extends State<DecksScreen> {
       name.text.trim().isEmpty ? 'Deck ${widget.store.decks.length + 1}' : name.text.trim(),
       ScanSession.parseText(list.text),
       format: format,
+      bracket: DeckFormat.byKey(format)?.hasBrackets ?? false ? bracket : null,
     );
     await _open(context, deck);
   }
@@ -684,7 +719,8 @@ class _DeckTile extends StatelessWidget {
                         Row(
                           children: [
                             Flexible(
-                              child: Text(f.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                              child: Text(deckFormatLabel(deck, f),
+                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
                             ),
                             if (issues > 0) ...[
                               const SizedBox(width: 6),
@@ -762,7 +798,32 @@ class _DeckScreenState extends State<DeckScreen> {
   late final CardSearch _cardSearch = CardSearch(widget.lookup.db, widget.lookup);
   late final MagicColors _colors = MagicColors(widget.lookup.db, widget.lookup.api);
   late final YgoBanlist _ban = YgoBanlist(widget.lookup.db, widget.lookup.api);
+  late final EdhCheck _edh = EdhCheck(widget.lookup.db, widget.lookup.api);
   bool _rulesAsked = false;
+
+  /// EDH: Die Kartenliste, für die zuletzt Commander Spellbook gefragt
+  /// wurde, und ob die Antwort noch aussteht.
+  String? _edhAskedFor;
+  bool _edhLoading = false;
+  Timer? _edhTimer;
+
+  /// Prüft ein EDH-Deck für die Brackets, eine Sekunde nach der letzten
+  /// Änderung der Karten, damit nicht jedes Plus eine Anfrage schickt.
+  void _checkEdh(DeckFormat? f, List<DeckLine> lines) {
+    if (f == null || !f.hasBrackets) return;
+    final key = EdhCheck.signature(lines);
+    if (key == _edhAskedFor) return;
+    final first = _edhAskedFor == null;
+    _edhAskedFor = key;
+    _edhTimer?.cancel();
+    _edhTimer = Timer(first ? Duration.zero : const Duration(seconds: 1), () {
+      _edhLoading = true;
+      _edh.refresh(_deck, _store.lines(_deck)).whenComplete(() {
+        _edhLoading = false;
+        if (mounted) setState(() {});
+      });
+    });
+  }
 
   /// Holt einmal, was die Formatprüfung braucht: Formate der Magic-Karten
   /// von Scryfall, die Yu-Gi-Oh-Liste von YGOPRODeck.
@@ -801,7 +862,12 @@ class _DeckScreenState extends State<DeckScreen> {
             children: [
               GroupCheck(title: 'Ohne Format', selected: _deck.format == null, onTap: () => Navigator.pop(context, '')),
               for (final f in DeckFormat.of(_deck.game))
-                GroupCheck(title: f.label, selected: _deck.format == f.key, onTap: () => Navigator.pop(context, f.key)),
+                GroupCheck(
+                  title: f.label,
+                  subtitle: f.note,
+                  selected: _deck.format == f.key,
+                  onTap: () => Navigator.pop(context, f.key),
+                ),
             ],
           ),
         ],
@@ -810,6 +876,82 @@ class _DeckScreenState extends State<DeckScreen> {
     if (picked == null) return;
     _store.setFormat(_deck, picked.isEmpty ? null : picked);
     _rulesAsked = false;
+    // Bei EDH gleich das Bracket, wenn noch keins gewählt ist.
+    if ((DeckFormat.byKey(picked)?.hasBrackets ?? false) && _deck.bracket == null && mounted) {
+      await _chooseBracket();
+    }
+  }
+
+  /// Bracket eines EDH-Decks: oben, was die Karten verlangen, darunter die
+  /// fünf Stufen mit ihren Regeln.
+  Future<void> _chooseBracket() async {
+    final lines = _store.lines(_deck);
+    final edh = _edh.report(_deck, lines);
+    final (min, why) = edh.estimate();
+    final notable = [for (final c in edh.combos) if (c.twoCard || c.extraTurns || c.landDenial) c];
+    final inDeck = {for (final l in lines) normName(EdhCheck.englishName(l))};
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SheetBody(
+        children: [
+          Group(
+            title: 'Nach den Karten',
+            footer: edh.checked
+                ? null
+                : _edhLoading
+                    ? 'Combos, Landzerstörung und Extrazüge werden gerade geprüft.'
+                    : 'Ohne Netz sind bisher nur die Game Changer geprüft.',
+            children: [
+              GroupRow(
+                title: 'Empfohlen: Bracket $min',
+                subtitle: why.isEmpty ? 'Nichts, was ein höheres Bracket verlangt.' : why.join('\n'),
+              ),
+              GroupRow(
+                title: 'Game Changer im Deck',
+                value: '${edh.gameChangers.length}',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => GameChangerScreen(list: _edh.gameChangers.list, inDeck: inDeck),
+                  ),
+                ),
+              ),
+              for (final c in notable.take(6))
+                GroupRow(
+                  title: c.cards.join(' + '),
+                  subtitle: [
+                    if (c.result.isNotEmpty) c.result,
+                    if (c.extraTurns) 'endlose Extrazüge',
+                    if (c.landDenial) 'sperrt Länder',
+                    if (c.twoCard) c.fast ? 'zwei Karten, früh möglich' : 'zwei Karten',
+                  ].join(' · '),
+                ),
+              if (notable.length > 6) GroupRow(title: 'und ${notable.length - 6} weitere Combos'),
+            ],
+          ),
+          Group(
+            title: 'Bracket',
+            footer: 'Regeln laut Wizards of the Coast (Commander Brackets, Beta, Stand Februar 2026). '
+                'Game Changer von Scryfall, Combos, Landzerstörung und Extrazüge von Commander Spellbook. '
+                'Eine Schätzung: Entscheidend ist, wie das Deck spielt.',
+            children: [
+              GroupCheck(title: 'Noch offen', selected: _deck.bracket == null, onTap: () => Navigator.pop(context, 0)),
+              for (final b in CommanderBracket.all)
+                GroupCheck(
+                  title: b.number == min ? '${b.label} (empfohlen)' : b.label,
+                  subtitle: '${b.intent} ${b.rules}'
+                      '${b.minTurns != null ? ' Spiele dauern meist mindestens ${b.minTurns} Züge.' : ''}',
+                  selected: _deck.bracket == b.number,
+                  onTap: () => Navigator.pop(context, b.number),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    _store.setBracket(_deck, picked == 0 ? null : picked);
   }
 
   /// Deutsche Namen der Karten im Deck, je Karte einmal nachgeschlagen. Null
@@ -828,6 +970,7 @@ class _DeckScreenState extends State<DeckScreen> {
 
   @override
   void dispose() {
+    _edhTimer?.cancel();
     super.dispose();
   }
 
@@ -1098,9 +1241,18 @@ class _DeckScreenState extends State<DeckScreen> {
         _lookUpGerman(lines);
         final format = DeckFormat.byKey(_deck.format);
         _loadRules(format, lines);
+        _checkEdh(format, lines);
+        final edh = format?.hasBrackets ?? false ? _edh.report(_deck, lines) : null;
         final issues = format == null
             ? const <DeckIssue>[]
-            : DeckRules.check(format, lines, legal: _colors.legalities, ban: _ban.status);
+            : DeckRules.check(
+                format,
+                lines,
+                legal: _colors.legalities,
+                ban: _ban.status,
+                bracket: CommanderBracket.of(_deck.bracket),
+                edh: edh,
+              );
         final missing = lines.fold<int>(0, (s, l) => s + l.toBuy);
         return Scaffold(
           appBar: AppBar(
@@ -1113,15 +1265,12 @@ class _DeckScreenState extends State<DeckScreen> {
                   'copy' => _copyList(lines),
                   'rename' => _rename(),
                   'format' => _chooseFormat(),
-                  'proxies' => _copyProxies(lines),
                   _ => _delete(),
                 },
                 itemBuilder: (context) => [
                   menuEntry('paste', Icons.playlist_add, 'Liste einfügen'),
                   menuEntry('copy', Icons.content_copy_outlined, 'Deckliste kopieren'),
                   menuEntry('buy', Icons.add_shopping_cart, 'Fehlende zum Kauf vormerken'),
-                  menuEntry('proxies', Icons.print_outlined, 'Proxys kopieren',
-                      enabled: lines.any((l) => l.proxies > 0)),
                   menuEntry('rename', Icons.edit_outlined, 'Umbenennen'),
                   menuEntry('format', Icons.rule, 'Format wählen'),
                   const PopupMenuDivider(),
@@ -1177,17 +1326,23 @@ class _DeckScreenState extends State<DeckScreen> {
                         store: _store,
                         issues: issues,
                         onFormat: _chooseFormat,
+                        edh: edh,
+                        edhLoading: _edhLoading,
+                        onBracket: _chooseBracket,
                       );
                     }
                     final l = lines[i - 1];
                     final german = l.card?.printedName ?? _german[l.name];
-                    final key = TradeStore.nameKey(_deck.game, l.name);
+                    final keys = {
+                      TradeStore.nameKey(_deck.game, l.name),
+                      TradeStore.nameKey(_deck.game, EdhCheck.englishName(l)),
+                    };
                     return _LineTile(
                       line: l,
                       imageUrl: _imageOf(l),
                       german: german == l.name ? null : german,
                       warning: issues
-                          .where((x) => x.card != null && TradeStore.nameKey(_deck.game, x.card!) == key)
+                          .where((x) => x.card != null && keys.contains(TradeStore.nameKey(_deck.game, x.card!)))
                           .map((x) => x.text)
                           .firstOrNull,
                       onTap: () => _lineSheet(l),
@@ -1201,9 +1356,11 @@ class _DeckScreenState extends State<DeckScreen> {
               child: Row(
                 children: [
                   Expanded(
-                    child: FilledButton(
-                      onPressed: missing == 0 ? null : () => _copyMissing(lines),
-                      child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Fehlende kopieren')),
+                    child: _CopySplitButton(
+                      toBuy: missing,
+                      proxies: lines.fold<int>(0, (a, l) => a + l.proxies),
+                      onWants: () => _copyMissing(lines),
+                      onProxies: () => _copyProxies(lines),
                     ),
                   ),
                   const SizedBox(width: Space.s),
@@ -1223,6 +1380,135 @@ class _DeckScreenState extends State<DeckScreen> {
   }
 }
 
+/// Format eines Decks für Kacheln, bei EDH mit Bracket: „EDH · Bracket 3“.
+String deckFormatLabel(Deck deck, DeckFormat f) {
+  final b = f.hasBrackets ? CommanderBracket.of(deck.bracket) : null;
+  return b == null ? f.label : '${f.label} · ${b.short}';
+}
+
+/// Die Game Changer von Wizards, mit Bild. Was im Deck steckt, steht oben.
+class GameChangerScreen extends StatelessWidget {
+  const GameChangerScreen({super.key, required this.list, this.inDeck = const {}});
+
+  final List<GameChanger> list;
+
+  /// Normalisierte Namen der Karten im Deck.
+  final Set<String> inDeck;
+
+  bool _has(GameChanger g) =>
+      inDeck.contains(normName(g.name)) || g.name.split(' // ').any((face) => inDeck.contains(normName(face)));
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final sorted = [...list.where(_has), ...list.where((g) => !_has(g))];
+    final count = list.where(_has).length;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Game Changer')),
+      body: list.isEmpty
+          ? const EmptyState('Die Liste ist noch nicht geladen. Sie kommt von Scryfall, sobald das Gerät online ist.')
+          : ListView.separated(
+              itemCount: sorted.length + 1,
+              separatorBuilder: (_, i) => i == 0 ? const SizedBox.shrink() : const Divider(height: 1, indent: 72),
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.m),
+                    child: Text(
+                      '${list.length} Karten auf der Liste von Wizards, $count davon im Deck. '
+                      'Bracket 1 und 2: keine, Bracket 3: bis zu drei, ab Bracket 4 beliebig viele. '
+                      'Die Liste kommt von Scryfall und wird täglich erneuert.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  );
+                }
+                final g = sorted[i - 1];
+                final has = _has(g);
+                return ListTile(
+                  leading: CardImage(url: g.image, width: 40),
+                  title: Text(g.name),
+                  trailing: has
+                      ? Text('im Deck', style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.tertiary))
+                      : null,
+                );
+              },
+            ),
+    );
+  }
+}
+
+/// „Fehlende kopieren“ mit einem kleinen Pfeil daneben. Der Knopf kopiert die
+/// Wants (was zu kaufen ist, ohne Proxys), über den Pfeil wählt man, ob die
+/// Wants oder die Proxys kopiert werden.
+class _CopySplitButton extends StatelessWidget {
+  const _CopySplitButton({
+    required this.toBuy,
+    required this.proxies,
+    required this.onWants,
+    required this.onProxies,
+  });
+
+  final int toBuy;
+  final int proxies;
+  final VoidCallback onWants;
+  final VoidCallback onProxies;
+
+  static const Radius _outer = Radius.circular(Corner.small);
+  static const Radius _inner = Radius.circular(4);
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              shape: const RoundedRectangleBorder(borderRadius: BorderRadius.horizontal(left: _outer, right: _inner)),
+            ),
+            onPressed: toBuy == 0 ? null : onWants,
+            child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Fehlende kopieren')),
+          ),
+        ),
+        const SizedBox(width: 2),
+        Builder(
+          builder: (context) => FilledButton(
+            key: const ValueKey('kopieren-wahl'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(44, 44),
+              padding: EdgeInsets.zero,
+              shape: const RoundedRectangleBorder(borderRadius: BorderRadius.horizontal(left: _inner, right: _outer)),
+            ),
+            onPressed: toBuy == 0 && proxies == 0 ? null : () => _choose(context),
+            child: const Icon(Icons.arrow_drop_down, semanticLabel: 'Was kopieren?'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _choose(BuildContext context) async {
+    final box = context.findRenderObject()! as RenderBox;
+    final overlay = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(topLeft & box.size, Offset.zero & overlay.size),
+      items: [
+        menuEntry('wants', Icons.add_shopping_cart, toBuy == 0 ? 'Fehlende für Wants' : 'Fehlende für Wants ($toBuy)',
+            enabled: toBuy > 0),
+        menuEntry('proxies', Icons.print_outlined, proxies == 0 ? 'Proxys (keine markiert)' : 'Proxys ($proxies)',
+            enabled: proxies > 0),
+      ],
+    );
+    switch (choice) {
+      case 'wants':
+        onWants();
+      case 'proxies':
+        onProxies();
+    }
+  }
+}
+
 /// Kopf eines Decks: Wert groß wie in der Bibliothek, daneben die
 /// Kartenzahl, darunter ein Balken, wie viel davon in der Bibliothek liegt.
 class _DeckHeader extends StatelessWidget {
@@ -1232,6 +1518,9 @@ class _DeckHeader extends StatelessWidget {
     required this.store,
     this.issues = const [],
     this.onFormat,
+    this.edh,
+    this.edhLoading = false,
+    this.onBracket,
   });
 
   final Deck deck;
@@ -1239,6 +1528,26 @@ class _DeckHeader extends StatelessWidget {
   final TradeStore store;
   final List<DeckIssue> issues;
   final VoidCallback? onFormat;
+
+  /// Bei EDH: was das Deck für die Brackets mitbringt.
+  final EdhReport? edh;
+  final bool edhLoading;
+  final VoidCallback? onBracket;
+
+  /// Eine Zeile zur Einschätzung: empfohlenes Bracket und warum.
+  static String edhSummary(EdhReport edh, bool loading) {
+    final (min, _) = edh.estimate();
+    final parts = [
+      'Empfohlen: Bracket $min',
+      if (edh.gameChangers.isNotEmpty) '${edh.gameChangers.length} Game Changer',
+      if (edh.twoCardCombos.isNotEmpty)
+        '${edh.twoCardCombos.length} ${edh.twoCardCombos.length == 1 ? 'Zwei-Karten-Combo' : 'Zwei-Karten-Combos'}',
+      if (edh.landDenial.isNotEmpty) 'Landzerstörung',
+      if (edh.extraTurns.isNotEmpty) '${edh.extraTurns.length} ${edh.extraTurns.length == 1 ? 'Extrazug' : 'Extrazüge'}',
+    ];
+    final tail = edh.checked ? '' : (loading ? ' (Combos werden geprüft)' : ' (Combos ungeprüft, ohne Netz)');
+    return '${parts.join(' · ')}$tail';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1311,32 +1620,51 @@ class _DeckHeader extends StatelessWidget {
             ),
           const SizedBox(height: Space.s),
           // Format: antippen wählt es; darunter, was nicht zu ihm passt.
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ActionChip(
-              avatar: Icon(
-                DeckFormat.byKey(deck.format) == null
-                    ? Icons.rule
-                    : issues.isEmpty
-                        ? Icons.check_circle_outline
-                        : Icons.warning_amber_rounded,
-                size: 18,
-                color: DeckFormat.byKey(deck.format) == null
-                    ? null
-                    : issues.isEmpty
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.tertiary,
+          Wrap(
+            spacing: Space.s,
+            runSpacing: Space.xs,
+            children: [
+              ActionChip(
+                avatar: Icon(
+                  DeckFormat.byKey(deck.format) == null
+                      ? Icons.rule
+                      : issues.isEmpty
+                          ? Icons.check_circle_outline
+                          : Icons.warning_amber_rounded,
+                  size: 18,
+                  color: DeckFormat.byKey(deck.format) == null
+                      ? null
+                      : issues.isEmpty
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.tertiary,
+                ),
+                label: Text(switch (DeckFormat.byKey(deck.format)) {
+                  null => 'Format wählen',
+                  final f when issues.isEmpty => '${f.label}: passt',
+                  final f => '${f.label}: ${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
+                }),
+                onPressed: onFormat,
+                // Die Tippfläche bleibt im Chip, sonst fängt er Tipps auf die erste Zeile ab.
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              label: Text(switch (DeckFormat.byKey(deck.format)) {
-                null => 'Format wählen',
-                final f when issues.isEmpty => '${f.label}: passt',
-                final f => '${f.label}: ${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
-              }),
-              onPressed: onFormat,
-              // Die Tippfläche bleibt im Chip, sonst fängt er Tipps auf die erste Zeile ab.
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
+              if (DeckFormat.byKey(deck.format)?.hasBrackets ?? false)
+                ActionChip(
+                  key: const ValueKey('bracket'),
+                  avatar: const Icon(Icons.signal_cellular_alt, size: 18),
+                  label: Text(CommanderBracket.of(deck.bracket)?.label ?? 'Bracket wählen'),
+                  onPressed: onBracket,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+            ],
           ),
+          if (edh != null)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: Text(
+                edhSummary(edh!, edhLoading),
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
           for (final x in issues.where((x) => x.card == null))
             Padding(
               padding: const EdgeInsets.only(top: Space.xs),

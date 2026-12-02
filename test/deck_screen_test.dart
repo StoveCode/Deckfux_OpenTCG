@@ -374,6 +374,101 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('EDH: Bracket wählen, Empfehlung nach den Karten, Game Changer als Hinweis', (tester) async {
+    // Die Liste der Game Changer liegt schon auf dem Gerät (sonst von Scryfall).
+    db.setMeta('mtg_game_changers', jsonEncode([
+      {'name': 'Rhystic Study', 'image': null},
+      {'name': 'Demonic Tutor', 'image': null},
+    ]));
+    db.setMeta('mtg_game_changers_at', DateTime.now().toIso8601String());
+    final deck = store.createDeck(Game.magic, 'Atraxa', const [(1, 'Rhystic Study'), (1, 'Sol Ring')],
+        format: 'commander');
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+
+    expect(find.textContaining('EDH: '), findsOneWidget);
+    expect(find.text('Bracket wählen'), findsOneWidget);
+    expect(find.textContaining('Empfohlen: Bracket 3 · 1 Game Changer'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('bracket')));
+    await tester.pumpAndSettle();
+    expect(find.text('Empfohlen: Bracket 3'), findsOneWidget);
+    expect(find.text('1 Game Changer'), findsOneWidget);
+    expect(find.text('Bracket 3 · Upgraded (empfohlen)'), findsOneWidget);
+    expect(find.textContaining('Bis zu drei Game Changer'), findsOneWidget);
+
+    // Liste der Game Changer: was im Deck ist, steht oben.
+    await tester.tap(find.text('Game Changer im Deck'));
+    await tester.pumpAndSettle();
+    expect(find.text('im Deck'), findsOneWidget);
+    expect(find.textContaining('2 Karten auf der Liste von Wizards, 1 davon im Deck.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    final core = find.text('Bracket 2 · Core');
+    await tester.ensureVisible(core);
+    await tester.tap(core);
+    await tester.pumpAndSettle();
+    expect(store.decks.single.bracket, 2);
+    expect(find.text('Bracket 2 · Core'), findsOneWidget, reason: 'der Chip zeigt das Bracket');
+    // Rhystic Study passt nicht zu Bracket 2: Hinweis an der Karte.
+    expect(find.text('Rhystic Study ist ein Game Changer, in Bracket 2 nicht vorgesehen.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('EDH: Kachel zeigt das Bracket', (tester) async {
+    store.createDeck(Game.magic, 'Atraxa', const [(1, 'Sol Ring')], format: 'commander', bracket: 5);
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
+        size: const Size(390, 844));
+    expect(find.text('EDH · cEDH'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Pfeil neben „Fehlende kopieren“ wählt zwischen Wants und Proxys', (tester) async {
+    final copied = clipboard(tester);
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck));
+
+    // Ohne markierte Proxys ist der Eintrag gesperrt.
+    await tester.tap(find.byKey(const ValueKey('kopieren-wahl')));
+    await tester.pumpAndSettle();
+    expect(find.text('Fehlende für Wants (4)'), findsOneWidget);
+    expect(find.text('Proxys (keine markiert)'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // Bone Archfiend als Proxy: fällt aus den Wants, steht in den Proxys.
+    final tile = find.ancestor(of: find.text('Bone Archfiend').first, matching: find.byType(InkWell)).first;
+    final proxy = find.descendant(of: tile, matching: find.text('Proxy'));
+    await tester.ensureVisible(proxy);
+    await tester.tap(proxy);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('kopieren-wahl')));
+    await tester.pumpAndSettle();
+    expect(find.text('Fehlende für Wants (2)'), findsOneWidget);
+    await tester.tap(find.text('Proxys (2)'));
+    await tester.pumpAndSettle();
+    expect(copied.last, '2 Bone Archfiend');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('kopieren-wahl')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fehlende für Wants (2)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nur Namen'));
+    await tester.pumpAndSettle();
+    expect(copied.last, '2 $_dingirsuName');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    // Im Menü oben steht „Proxys kopieren“ nicht mehr doppelt.
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('Proxys kopieren'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Deck: Fehlende kopieren fragt nach dem Set, Wants öffnet den Cardmarket-Tab', (tester) async {
     final copied = clipboard(tester);
     final deck = seededDeck();

@@ -11,7 +11,7 @@ void main() {
     final f = DeckFormat.byKey('commander')!;
     final issues = DeckRules.check(f, [line('Sol Ring', 2), line('Island', 40), line('Insel', 10), line('Counterspell', 1)]);
     expect(issues.map((i) => i.text), containsAll([
-      'Commander braucht genau 100 Karten, das Deck hat 53.',
+      'EDH braucht genau 100 Karten, das Deck hat 53.',
       'Sol Ring: 2 Stück, erlaubt eine.',
     ]));
     expect(issues.where((i) => i.card == 'Island'), isEmpty);

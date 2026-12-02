@@ -171,9 +171,10 @@ class GroupSwitch extends StatelessWidget {
 
 /// Auswahlzeile mit Haken, wie bei iOS für eine Wahl aus wenigen.
 class GroupCheck extends StatelessWidget {
-  const GroupCheck({super.key, required this.title, required this.selected, required this.onTap});
+  const GroupCheck({super.key, required this.title, required this.selected, required this.onTap, this.subtitle});
 
   final String title;
+  final String? subtitle;
   final bool selected;
   final VoidCallback onTap;
 
@@ -181,6 +182,7 @@ class GroupCheck extends StatelessWidget {
   Widget build(BuildContext context) {
     return GroupRow(
       title: title,
+      subtitle: subtitle,
       onTap: onTap,
       chevron: false,
       trailing: selected

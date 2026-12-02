@@ -10,13 +10,16 @@ import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 
 class Deck {
-  Deck(this.id, this.game, this.name, {this.format});
+  Deck(this.id, this.game, this.name, {this.format, this.bracket});
   final int id;
   final Game game;
   String name;
 
   /// Schlüssel des Formats (siehe `DeckFormat`), null heißt ohne Format.
   String? format;
+
+  /// Bracket eines EDH-Decks, 1 bis 5, null heißt nicht gewählt.
+  int? bracket;
 }
 
 /// Eine Zeile eines Decks mit Besitz und Preis. Eine Karte kann in einem Deck
@@ -160,13 +163,14 @@ class TradeStore extends ChangeNotifier {
 
   List<Deck> get decks => [
         for (final r in _db.db.select('SELECT * FROM decks ORDER BY id DESC'))
-          Deck(r['id'] as int, _game(r['game']), r['name'] as String, format: r['format'] as String?),
+          Deck(r['id'] as int, _game(r['game']), r['name'] as String,
+              format: r['format'] as String?, bracket: r['bracket'] as int?),
       ];
 
-  Deck createDeck(Game game, String name, List<(int, String)> cards, {String? format}) {
-    _db.db.execute('INSERT INTO decks (game, name, created_at, format) VALUES (?,?,?,?)',
-        [game.name, name, DateTime.now().toIso8601String(), format]);
-    final deck = Deck(_db.db.lastInsertRowId, game, name, format: format);
+  Deck createDeck(Game game, String name, List<(int, String)> cards, {String? format, int? bracket}) {
+    _db.db.execute('INSERT INTO decks (game, name, created_at, format, bracket) VALUES (?,?,?,?,?)',
+        [game.name, name, DateTime.now().toIso8601String(), format, bracket]);
+    final deck = Deck(_db.db.lastInsertRowId, game, name, format: format, bracket: bracket);
     addCards(deck, cards, notify: false);
     notifyListeners();
     return deck;
@@ -285,6 +289,12 @@ class TradeStore extends ChangeNotifier {
   void setFormat(Deck deck, String? format) {
     _db.db.execute('UPDATE decks SET format = ? WHERE id = ?', [format, deck.id]);
     deck.format = format;
+    notifyListeners();
+  }
+
+  void setBracket(Deck deck, int? bracket) {
+    _db.db.execute('UPDATE decks SET bracket = ? WHERE id = ?', [bracket, deck.id]);
+    deck.bracket = bracket;
     notifyListeners();
   }
 
@@ -522,6 +532,7 @@ class TradeStore extends ChangeNotifier {
               'game': d.game.name,
               'name': d.name,
               if (d.format != null) 'format': d.format,
+              if (d.bracket != null) 'bracket': d.bracket,
               'entries': [
                 for (final r in _db.db.select(
                   'SELECT name, quantity, version_key, card_json, image_url, proxy FROM deck_entries WHERE deck_id = ? ORDER BY id',
@@ -571,8 +582,14 @@ class TradeStore extends ChangeNotifier {
       if (decks != null) {
         if (replace) db.execute('DELETE FROM deck_entries; DELETE FROM decks;');
         for (final d in decks) {
-          db.execute('INSERT INTO decks (game, name, created_at, format) VALUES (?,?,?,?)',
-              [d['game'] == 'yugioh' ? 'yugioh' : 'magic', d['name']?.toString() ?? 'Deck', now, d['format']?.toString()]);
+          final bracket = d['bracket'] is int && (d['bracket'] as int) >= 1 && (d['bracket'] as int) <= 5 ? d['bracket'] : null;
+          db.execute('INSERT INTO decks (game, name, created_at, format, bracket) VALUES (?,?,?,?,?)', [
+            d['game'] == 'yugioh' ? 'yugioh' : 'magic',
+            d['name']?.toString() ?? 'Deck',
+            now,
+            d['format']?.toString(),
+            bracket,
+          ]);
           final id = db.lastInsertRowId;
           for (final e in ((d['entries'] as List?) ?? const []).whereType<Map<String, dynamic>>()) {
             final name = e['name']?.toString() ?? '';
