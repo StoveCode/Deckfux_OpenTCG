@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -441,6 +442,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        Group(
+          footer: 'Deckfux bleibt ohne Werbung und ohne Abo. Wer mag, gibt über Ko-fi einen Kaffee aus.',
+          children: [
+            GroupRow(
+              title: 'Deckfux unterstützen',
+              subtitle: 'ko-fi.com/stovecode',
+              leading: Icon(Icons.local_cafe_outlined, color: Theme.of(context).colorScheme.primary),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: _openKofi,
+            ),
+          ],
+        ),
         const Group(
           title: 'Quellen',
           footer: 'Ein privates Projekt, ohne Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
@@ -453,6 +466,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ];
+
+  /// Öffnet die Seite auf Ko-fi im Browser, nicht in der App.
+  Future<void> _openKofi() async {
+    final ok = await launchUrl(Uri.parse('https://ko-fi.com/stovecode'), mode: LaunchMode.externalApplication);
+    if (!ok) _toast('Der Browser ließ sich nicht öffnen.');
+  }
 
   /// Öffnet eine Unterseite. Sie baut sich mit dieser Seite neu.
   void _open(String title, List<Widget> Function() content) {

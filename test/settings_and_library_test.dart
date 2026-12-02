@@ -117,6 +117,8 @@ void main() {
     await open('Über $appName');
     expect(find.text(appName), findsOneWidget);
     expect(find.text('Scryfall'), findsOneWidget);
+    expect(find.text('Deckfux unterstützen'), findsOneWidget);
+    expect(find.text('ko-fi.com/stovecode'), findsOneWidget);
     await back();
     expect(tester.takeException(), isNull);
   });
