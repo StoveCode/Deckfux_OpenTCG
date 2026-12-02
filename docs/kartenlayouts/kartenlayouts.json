@@ -1,0 +1,5579 @@
+{
+ "titel": "Kartenlayouts für den Scan: Anker und Lesezonen je Kartentyp",
+ "stand": "2026-12-02 (abgeglichen mit App 0.9.11)",
+ "bericht": "https://claude.ai/artifact/F88gTCUkyM1dAWVsxpxqas",
+ "koordinaten": "Anteile der Karte als [links, oben, rechts, unten]; 0,0 ist die linke obere Kartenecke, 1,1 die rechte untere. Das sind die Rahmenkoordinaten der App (OcrLine), wenn die Karte den Rahmen genau füllt.",
+ "felder": {
+  "median": "mittlere Lage des Textes",
+  "streuung": "Spanne über die Stichprobe (5. bis 95. Perzentil, bei kleinen Stichproben kleinster bis größter Wert)",
+  "lesezone": "Streuung plus Zugabe für eine ungenau eingepasste Karte (Magic 0.030 quer, 0.015 hoch)",
+  "fokus": "Mitte des Textes. Als Schärfepunkt nur nutzen, wenn das ohne Nachstellen je Karte geht: Seit App 0.9.9 stellt der Scan bewusst nicht mehr je Karte scharf, weil das Bild pumpte",
+  "n": "Zahl der Bilder, auf denen das Feld gelesen wurde"
+ },
+ "magic": {
+  "quelle": "577 Scryfall-Scans (745 x 1040) von 528 Drucken in 86 Gruppen, gelesen mit RapidOCR und dem Katalogtext zugeordnet",
+  "rahmen": {
+   "1993": {
+    "titel": {
+     "n": 24,
+     "median": [
+      0.079,
+      0.039,
+      0.44,
+      0.079
+     ],
+     "streuung": [
+      0.066,
+      0.035,
+      0.612,
+      0.094
+     ],
+     "lesezone": [
+      0.036,
+      0.02,
+      0.642,
+      0.109
+     ],
+     "fokus": [
+      0.26,
+      0.059
+     ]
+    },
+    "typzeile": {
+     "n": 6,
+     "median": [
+      0.085,
+      0.56,
+      0.31,
+      0.595
+     ],
+     "streuung": [
+      0.079,
+      0.556,
+      0.413,
+      0.597
+     ],
+     "lesezone": [
+      0.049,
+      0.541,
+      0.443,
+      0.612
+     ],
+     "fokus": [
+      0.198,
+      0.578
+     ]
+    },
+    "fuss": "alt"
+   },
+   "1997": {
+    "titel": {
+     "n": 35,
+     "median": [
+      0.109,
+      0.047,
+      0.447,
+      0.088
+     ],
+     "streuung": [
+      0.101,
+      0.043,
+      0.609,
+      0.092
+     ],
+     "lesezone": [
+      0.071,
+      0.028,
+      0.639,
+      0.107
+     ],
+     "fokus": [
+      0.278,
+      0.068
+     ]
+    },
+    "typzeile": {
+     "n": 17,
+     "median": [
+      0.103,
+      0.56,
+      0.262,
+      0.593
+     ],
+     "streuung": [
+      0.1,
+      0.555,
+      0.403,
+      0.596
+     ],
+     "lesezone": [
+      0.07,
+      0.54,
+      0.433,
+      0.611
+     ],
+     "fokus": [
+      0.182,
+      0.577
+     ]
+    },
+    "fuss": "alt | klassisch | retro (nach Datum)"
+   },
+   "2003": {
+    "titel": {
+     "n": 60,
+     "median": [
+      0.09,
+      0.064,
+      0.456,
+      0.1
+     ],
+     "streuung": [
+      0.082,
+      0.061,
+      0.621,
+      0.105
+     ],
+     "lesezone": [
+      0.052,
+      0.046,
+      0.651,
+      0.12
+     ],
+     "fokus": [
+      0.273,
+      0.082
+     ]
+    },
+    "typzeile": {
+     "n": 58,
+     "median": [
+      0.097,
+      0.576,
+      0.46,
+      0.608
+     ],
+     "streuung": [
+      0.087,
+      0.573,
+      0.77,
+      0.612
+     ],
+     "lesezone": [
+      0.057,
+      0.558,
+      0.8,
+      0.627
+     ],
+     "fokus": [
+      0.279,
+      0.592
+     ]
+    },
+    "fuss": "modern"
+   },
+   "2015": {
+    "titel": {
+     "n": 75,
+     "median": [
+      0.085,
+      0.058,
+      0.489,
+      0.095
+     ],
+     "streuung": [
+      0.078,
+      0.054,
+      0.695,
+      0.099
+     ],
+     "lesezone": [
+      0.048,
+      0.039,
+      0.725,
+      0.114
+     ],
+     "fokus": [
+      0.287,
+      0.076
+     ]
+    },
+    "typzeile": {
+     "n": 72,
+     "median": [
+      0.085,
+      0.574,
+      0.498,
+      0.607
+     ],
+     "streuung": [
+      0.076,
+      0.571,
+      0.817,
+      0.612
+     ],
+     "lesezone": [
+      0.046,
+      0.556,
+      0.847,
+      0.627
+     ],
+     "fokus": [
+      0.291,
+      0.591
+     ]
+    },
+    "fuss": "m15"
+   }
+  },
+  "fuss": {
+   "alt": {
+    "gilt": "Rahmen 1993 ganz, Rahmen 1997 bis Stronghold (03/1998) und Sondersets bis 2000",
+    "nummer": null,
+    "copyright": {
+     "n": 22,
+     "median": [
+      0.101,
+      0.93,
+      0.608,
+      0.947
+     ],
+     "streuung": [
+      0.083,
+      0.927,
+      0.624,
+      0.953
+     ],
+     "lesezone": [
+      0.053,
+      0.912,
+      0.654,
+      0.968
+     ],
+     "fokus": [
+      0.354,
+      0.939
+     ]
+    },
+    "zeichner": {
+     "n": 32,
+     "median": [
+      0.094,
+      0.9,
+      0.441,
+      0.933
+     ],
+     "streuung": [
+      0.081,
+      0.893,
+      0.644,
+      0.952
+     ],
+     "lesezone": [
+      0.051,
+      0.878,
+      0.674,
+      0.967
+     ],
+     "fokus": [
+      0.268,
+      0.917
+     ]
+    },
+    "bilder": 34,
+    "hinweis": "Keine Sammlernummer und kein Set-Kürzel gedruckt. 1993/94 nur eine Zeile \"Illus. ...\", ab Fallen Empires (1994) darunter eine Copyright-Zeile. Der Scan soll hier nicht auf eine Nummer warten."
+   },
+   "klassisch": {
+    "gilt": "Rahmen 1997 ab Exodus (15.06.1998) bis 2003",
+    "nummer": {
+     "n": 26,
+     "median": [
+      0.665,
+      0.927,
+      0.732,
+      0.944
+     ],
+     "streuung": [
+      0.638,
+      0.923,
+      0.768,
+      0.946
+     ],
+     "lesezone": [
+      0.471,
+      0.907,
+      0.799,
+      0.963
+     ],
+     "fokus": [
+      0.699,
+      0.935
+     ],
+     "form": "nnn/ttt am Ende der zentrierten Copyright-Zeile"
+    },
+    "copyright": {
+     "n": 36,
+     "median": [
+      0.262,
+      0.927,
+      0.73,
+      0.944
+     ],
+     "streuung": [
+      0.103,
+      0.918,
+      0.769,
+      0.949
+     ],
+     "lesezone": [
+      0.073,
+      0.903,
+      0.799,
+      0.964
+     ],
+     "fokus": [
+      0.496,
+      0.935
+     ]
+    },
+    "zeichner": {
+     "n": 34,
+     "median": [
+      0.317,
+      0.896,
+      0.674,
+      0.927
+     ],
+     "streuung": [
+      0.099,
+      0.885,
+      0.708,
+      0.931
+     ],
+     "lesezone": [
+      0.069,
+      0.87,
+      0.738,
+      0.946
+     ],
+     "fokus": [
+      0.496,
+      0.911
+     ]
+    },
+    "bilder": 36,
+    "hinweis": "Zeichner- und Copyright-Zeile mittig, die Nummer ist das letzte Wort der Copyright-Zeile. Portal Three Kingdoms (1999) setzt linksbündig, Nummer dann bei 0,50 bis 0,58. Ohne Nummer trotz späterem Datum: Stronghold, Portal Second Age, Anthologies (1998), Battle Royale (1999), Starter 2000."
+   },
+   "retro": {
+    "gilt": "Rahmen 1997 auf Drucken ab 2014 (Retro-Rahmen)",
+    "nummer": {
+     "n": 14,
+     "median": [
+      0.655,
+      0.928,
+      0.694,
+      0.941
+     ],
+     "streuung": [
+      0.63,
+      0.926,
+      0.696,
+      0.947
+     ],
+     "lesezone": [
+      0.575,
+      0.911,
+      0.729,
+      0.965
+     ],
+     "fokus": [
+      0.674,
+      0.934
+     ],
+     "form": "nur Nummer, 3 oder 4 Stellen, am Ende der Copyright-Zeile"
+    },
+    "copyright": {
+     "n": 20,
+     "median": [
+      0.33,
+      0.927,
+      0.653,
+      0.942
+     ],
+     "streuung": [
+      0.245,
+      0.925,
+      0.724,
+      0.949
+     ],
+     "lesezone": [
+      0.215,
+      0.91,
+      0.754,
+      0.964
+     ],
+     "fokus": [
+      0.492,
+      0.934
+     ]
+    },
+    "zeichner": {
+     "n": 19,
+     "median": [
+      0.322,
+      0.896,
+      0.672,
+      0.928
+     ],
+     "streuung": [
+      0.248,
+      0.895,
+      0.707,
+      0.933
+     ],
+     "lesezone": [
+      0.218,
+      0.88,
+      0.737,
+      0.948
+     ],
+     "fokus": [
+      0.497,
+      0.912
+     ]
+    },
+    "bilder": 21,
+    "hinweis": "Wie klassisch, aber nur die Nummer ohne Gesamtzahl."
+   },
+   "modern": {
+    "gilt": "Rahmen 2003 (8. Edition 07/2003 bis Reise nach Nyx 05/2014)",
+    "nummer": {
+     "n": 87,
+     "median": [
+      0.542,
+      0.946,
+      0.609,
+      0.963
+     ],
+     "streuung": [
+      0.431,
+      0.943,
+      0.688,
+      0.965
+     ],
+     "lesezone": [
+      0.393,
+      0.924,
+      0.811,
+      0.983
+     ],
+     "fokus": [
+      0.576,
+      0.954
+     ],
+     "form": "nnn/ttt am Ende der linksbündigen Copyright-Zeile"
+    },
+    "nummer_langer_copyright_text": {
+     "n": 77,
+     "median": [
+      0.543,
+      0.946,
+      0.611,
+      0.962
+     ],
+     "streuung": [
+      0.528,
+      0.942,
+      0.718,
+      0.965
+     ],
+     "lesezone": [
+      0.498,
+      0.927,
+      0.748,
+      0.98
+     ],
+     "fokus": [
+      0.577,
+      0.954
+     ]
+    },
+    "nummer_kurzer_copyright_text": {
+     "n": 10,
+     "median": [
+      0.431,
+      0.946,
+      0.494,
+      0.963
+     ],
+     "streuung": [
+      0.426,
+      0.944,
+      0.509,
+      0.964
+     ],
+     "lesezone": [
+      0.396,
+      0.929,
+      0.539,
+      0.979
+     ],
+     "fokus": [
+      0.463,
+      0.954
+     ]
+    },
+    "copyright": {
+     "n": 95,
+     "median": [
+      0.099,
+      0.946,
+      0.607,
+      0.962
+     ],
+     "streuung": [
+      0.079,
+      0.943,
+      0.735,
+      0.965
+     ],
+     "lesezone": [
+      0.049,
+      0.928,
+      0.765,
+      0.98
+     ],
+     "fokus": [
+      0.353,
+      0.954
+     ]
+    },
+    "zeichner": {
+     "n": 95,
+     "median": [
+      0.141,
+      0.919,
+      0.357,
+      0.941
+     ],
+     "streuung": [
+      0.109,
+      0.914,
+      0.607,
+      0.945
+     ],
+     "lesezone": [
+      0.079,
+      0.899,
+      0.637,
+      0.96
+     ],
+     "fokus": [
+      0.249,
+      0.93
+     ]
+    },
+    "bilder": 103,
+    "hinweis": "Die Nummer ist das letzte Wort der Copyright-Zeile. Lage hängt vom Text davor ab: langer Text (\"1993-20xx Wizards of the Coast, Inc.\" oder \"LLC\", 2003 bis 2012) 0,53 bis 0,62; kurzer Text (\"20xx Wizards of the Coast\", ab Return to Ravnica 10/2012) 0,43 bis 0,51. Spielmarken dieses Rahmens weichen ab."
+   },
+   "m15": {
+    "gilt": "Rahmen 2015 (ab Magic 2015, 07/2014)",
+    "nummer": {
+     "n": 310,
+     "median": [
+      0.063,
+      0.935,
+      0.164,
+      0.951
+     ],
+     "streuung": [
+      0.059,
+      0.932,
+      0.179,
+      0.954
+     ],
+     "lesezone": [
+      0.029,
+      0.917,
+      0.209,
+      0.969
+     ],
+     "fokus": [
+      0.114,
+      0.943
+     ],
+     "form": "obere Zeile unten links: \"nnn/ttt R\" (bis 02/2023) oder \"R nnnn\" (ab 04/2023) oder nur \"nnn\""
+    },
+    "set_sprache": {
+     "n": 312,
+     "median": [
+      0.064,
+      0.954,
+      0.178,
+      0.968
+     ],
+     "streuung": [
+      0.06,
+      0.95,
+      0.183,
+      0.972
+     ],
+     "lesezone": [
+      0.03,
+      0.935,
+      0.213,
+      0.987
+     ],
+     "fokus": [
+      0.121,
+      0.961
+     ],
+     "form": "untere Zeile unten links: \"SET • EN\" bzw. \"SET • DE\"; Stern statt Punkt bei Foil-Sonderdrucken"
+    },
+    "copyright": {
+     "n": 325,
+     "median": [
+      0.622,
+      0.952,
+      0.933,
+      0.966
+     ],
+     "streuung": [
+      0.592,
+      0.934,
+      0.939,
+      0.972
+     ],
+     "lesezone": [
+      0.562,
+      0.919,
+      0.969,
+      0.987
+     ],
+     "fokus": [
+      0.778,
+      0.959
+     ]
+    },
+    "zeichner": {
+     "n": 281,
+     "median": [
+      0.185,
+      0.952,
+      0.386,
+      0.969
+     ],
+     "streuung": [
+      0.06,
+      0.949,
+      0.49,
+      0.972
+     ],
+     "lesezone": [
+      0.03,
+      0.934,
+      0.52,
+      0.987
+     ],
+     "fokus": [
+      0.285,
+      0.96
+     ]
+    },
+    "bilder": 332,
+    "hinweis": "Zwei Zeilen im schwarzen Rand unten links. Hinter der Nummer kann Text folgen (\"Story Spotlight\", \"FFI\"). The-List-Nachdrucke tragen Kürzel und Nummer des Ursprungssets und links davor ein Planeswalker-Symbol. Gedrucktes Kürzel kann vom Scryfall-Code abweichen (CM2 statt tcm2, AFC statt oafc). Copyright rechts ab 0,62, bei Kreaturen eine Zeile tiefer."
+   },
+   "future": {
+    "gilt": "Rahmen future (Blick in die Zukunft 2007 und Nachdrucke)",
+    "nummer": {
+     "n": 6,
+     "median": [
+      0.832,
+      0.928,
+      0.906,
+      0.947
+     ],
+     "streuung": [
+      0.71,
+      0.925,
+      0.908,
+      0.95
+     ],
+     "lesezone": [
+      0.642,
+      0.909,
+      0.938,
+      0.965
+     ],
+     "fokus": [
+      0.869,
+      0.938
+     ],
+     "form": "nnn/ttt am rechten Ende der Copyright-Zeile"
+    },
+    "copyright": {
+     "n": 9,
+     "median": [
+      0.337,
+      0.932,
+      0.906,
+      0.948
+     ],
+     "streuung": [
+      0.218,
+      0.925,
+      0.907,
+      0.95
+     ],
+     "lesezone": [
+      0.188,
+      0.91,
+      0.937,
+      0.965
+     ],
+     "fokus": [
+      0.622,
+      0.94
+     ]
+    },
+    "zeichner": {
+     "n": 9,
+     "median": [
+      0.651,
+      0.903,
+      0.905,
+      0.928
+     ],
+     "streuung": [
+      0.454,
+      0.901,
+      0.909,
+      0.933
+     ],
+     "lesezone": [
+      0.424,
+      0.886,
+      0.939,
+      0.948
+     ],
+     "fokus": [
+      0.778,
+      0.915
+     ]
+    },
+    "bilder": 9,
+    "hinweis": "Zeichner und Copyright rechtsbündig, Nummer am rechten Ende. Titel eingerückt (Beginn bei 0,18)."
+   }
+  },
+  "layouts": {
+   "adventure": {
+    "bilder": 8,
+    "hinweis": "Zweiter Titel links im Textfeld bei [0,083 0,634 0,272 0,666].",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 8,
+      "titel": {
+       "n": 8,
+       "median": [
+        0.086,
+        0.059,
+        0.631,
+        0.095
+       ],
+       "streuung": [
+        0.082,
+        0.053,
+        0.716,
+        0.097
+       ]
+      },
+      "titel2": {
+       "n": 8,
+       "median": [
+        0.083,
+        0.634,
+        0.272,
+        0.666
+       ],
+       "streuung": [
+        0.065,
+        0.633,
+        0.328,
+        0.671
+       ]
+      },
+      "typzeile": {
+       "n": 8,
+       "median": [
+        0.086,
+        0.574,
+        0.691,
+        0.607
+       ],
+       "streuung": [
+        0.082,
+        0.571,
+        0.856,
+        0.611
+       ]
+      },
+      "nummer": {
+       "n": 8,
+       "median": [
+        0.063,
+        0.934,
+        0.155,
+        0.95
+       ],
+       "streuung": [
+        0.06,
+        0.932,
+        0.168,
+        0.953
+       ]
+      },
+      "set_sprache": {
+       "n": 8,
+       "median": [
+        0.064,
+        0.954,
+        0.178,
+        0.967
+       ],
+       "streuung": [
+        0.061,
+        0.953,
+        0.183,
+        0.972
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "art_series": {
+    "bilder": 12,
+    "hinweis": "Kunstkarte: nur 2 von 12 Bildern mit Text, quer.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 12,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.857,
+        0.412,
+        0.909,
+        0.948
+       ],
+       "streuung": [
+        0.856,
+        0.322,
+        0.91,
+        0.948
+       ]
+      },
+      "nummer": {
+       "n": 2,
+       "median": [
+        0.85,
+        0.037,
+        0.954,
+        0.165
+       ],
+       "streuung": [
+        0.847,
+        0.036,
+        0.957,
+        0.171
+       ],
+       "gelesen_bei_drehung_grad": {
+        "90": 2
+       }
+      },
+      "fuss": "eigen"
+     }
+    }
+   },
+   "augment": {
+    "bilder": 3,
+    "hinweis": "Titel und Typzeile rechtsbündig.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 3,
+      "titel": {
+       "n": 3,
+       "median": [
+        0.725,
+        0.057,
+        0.988,
+        0.095
+       ],
+       "streuung": [
+        0.583,
+        0.057,
+        0.995,
+        0.096
+       ]
+      },
+      "typzeile": {
+       "n": 3,
+       "median": [
+        0.674,
+        0.576,
+        0.987,
+        0.607
+       ],
+       "streuung": [
+        0.634,
+        0.575,
+        0.988,
+        0.61
+       ]
+      },
+      "nummer": {
+       "n": 2,
+       "median": [
+        0.064,
+        0.936,
+        0.178,
+        0.951
+       ],
+       "streuung": [
+        0.064,
+        0.936,
+        0.179,
+        0.951
+       ]
+      },
+      "set_sprache": {
+       "n": 3,
+       "median": [
+        0.062,
+        0.953,
+        0.177,
+        0.971
+       ],
+       "streuung": [
+        0.062,
+        0.953,
+        0.179,
+        0.971
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "battle": {
+    "bilder": 12,
+    "hinweis": "Vorderseiten quer (Titel am linken Rand, x 0,05 bis 0,12), Rückseiten und Testdrucke aufrecht (7 von 12 Bildern). Die Fußzeile steht immer aufrecht unten links wie bei normalen Karten. Am Bild geprüft.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 12,
+      "titel": {
+       "n": 12,
+       "median": [
+        0.083,
+        0.073,
+        0.467,
+        0.115
+       ],
+       "streuung": [
+        0.058,
+        0.052,
+        0.785,
+        0.864
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 5,
+        "90": 1,
+        "270": 6
+       }
+      },
+      "typzeile": {
+       "n": 12,
+       "median": [
+        0.131,
+        0.591,
+        0.618,
+        0.639
+       ],
+       "streuung": [
+        0.076,
+        0.57,
+        0.748,
+        0.877
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 8,
+        "90": 3,
+        "270": 1
+       }
+      },
+      "nummer": {
+       "n": 10,
+       "median": [
+        0.062,
+        0.937,
+        0.159,
+        0.953
+       ],
+       "streuung": [
+        0.061,
+        0.933,
+        0.164,
+        0.954
+       ]
+      },
+      "set_sprache": {
+       "n": 10,
+       "median": [
+        0.064,
+        0.957,
+        0.18,
+        0.97
+       ],
+       "streuung": [
+        0.059,
+        0.953,
+        0.497,
+        0.976
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 9,
+        "90": 1
+       }
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "borderless": {
+    "bilder": 12,
+    "hinweis": "",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 12,
+      "titel": {
+       "n": 11,
+       "median": [
+        0.087,
+        0.06,
+        0.501,
+        0.097
+       ],
+       "streuung": [
+        0.085,
+        0.04,
+        0.789,
+        0.139
+       ]
+      },
+      "typzeile": {
+       "n": 11,
+       "median": [
+        0.087,
+        0.573,
+        0.569,
+        0.607
+       ],
+       "streuung": [
+        0.079,
+        0.069,
+        0.829,
+        0.662
+       ]
+      },
+      "nummer": {
+       "n": 12,
+       "median": [
+        0.063,
+        0.934,
+        0.162,
+        0.95
+       ],
+       "streuung": [
+        0.056,
+        0.909,
+        0.218,
+        0.956
+       ]
+      },
+      "set_sprache": {
+       "n": 11,
+       "median": [
+        0.065,
+        0.953,
+        0.177,
+        0.967
+       ],
+       "streuung": [
+        0.059,
+        0.95,
+        0.179,
+        0.974
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "case": {
+    "bilder": 6,
+    "hinweis": "Typzeile ganz unten (0,86 bis 0,89).",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 6,
+      "titel": {
+       "n": 6,
+       "median": [
+        0.086,
+        0.058,
+        0.711,
+        0.094
+       ],
+       "streuung": [
+        0.085,
+        0.056,
+        0.777,
+        0.097
+       ]
+      },
+      "typzeile": {
+       "n": 6,
+       "median": [
+        0.087,
+        0.856,
+        0.501,
+        0.886
+       ],
+       "streuung": [
+        0.086,
+        0.855,
+        0.504,
+        0.887
+       ]
+      },
+      "nummer": {
+       "n": 6,
+       "median": [
+        0.062,
+        0.932,
+        0.162,
+        0.951
+       ],
+       "streuung": [
+        0.062,
+        0.932,
+        0.168,
+        0.952
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.065,
+        0.954,
+        0.177,
+        0.966
+       ],
+       "streuung": [
+        0.065,
+        0.953,
+        0.179,
+        0.967
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "class": {
+    "bilder": 6,
+    "hinweis": "Typzeile ganz unten (0,86 bis 0,88).",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 6,
+      "titel": {
+       "n": 4,
+       "median": [
+        0.084,
+        0.057,
+        0.421,
+        0.095
+       ],
+       "streuung": [
+        0.081,
+        0.052,
+        0.695,
+        0.096
+       ]
+      },
+      "typzeile": {
+       "n": 6,
+       "median": [
+        0.089,
+        0.856,
+        0.513,
+        0.884
+       ],
+       "streuung": [
+        0.086,
+        0.236,
+        0.898,
+        0.888
+       ]
+      },
+      "nummer": {
+       "n": 6,
+       "median": [
+        0.063,
+        0.934,
+        0.165,
+        0.95
+       ],
+       "streuung": [
+        0.062,
+        0.932,
+        0.178,
+        0.953
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.064,
+        0.953,
+        0.179,
+        0.968
+       ],
+       "streuung": [
+        0.063,
+        0.953,
+        0.184,
+        0.971
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "double_faced_token": {
+    "bilder": 10,
+    "hinweis": "Jede Seite kann eine eigene Nummer und ein eigenes Set-Kürzel tragen. Darunter auch Hilfskarten ohne Titel. Im Rahmen 2003 hat das Messskript Stärke/Widerstand als Nummer gewertet; die echte Nummer steht als \"T1a\" am Ende der Copyright-Zeile.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 2,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.364,
+        0.058,
+        0.633,
+        0.096
+       ],
+       "streuung": [
+        0.35,
+        0.057,
+        0.648,
+        0.096
+       ]
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.097,
+        0.834,
+        0.446,
+        0.864
+       ],
+       "streuung": [
+        0.097,
+        0.832,
+        0.467,
+        0.864
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.802,
+        0.903,
+        0.875,
+        0.935
+       ],
+       "streuung": [
+        0.802,
+        0.903,
+        0.875,
+        0.935
+       ]
+      },
+      "fuss": "eigen"
+     },
+     "2015": {
+      "bilder": 8,
+      "titel": {
+       "n": 5,
+       "median": [
+        0.364,
+        0.06,
+        0.642,
+        0.099
+       ],
+       "streuung": [
+        0.157,
+        0.058,
+        0.842,
+        0.142
+       ]
+      },
+      "typzeile": {
+       "n": 4,
+       "median": [
+        0.085,
+        0.758,
+        0.612,
+        0.789
+       ],
+       "streuung": [
+        0.083,
+        0.688,
+        0.821,
+        0.863
+       ]
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.062,
+        0.936,
+        0.16,
+        0.951
+       ],
+       "streuung": [
+        0.059,
+        0.932,
+        0.177,
+        0.955
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.063,
+        0.955,
+        0.179,
+        0.969
+       ],
+       "streuung": [
+        0.06,
+        0.953,
+        0.179,
+        0.972
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "emblem": {
+    "bilder": 6,
+    "hinweis": "Titel mittig über die ganze Breite, Typzeile bei 0,69 bis 0,72.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.152,
+        0.102,
+        0.859,
+        0.13
+       ],
+       "streuung": [
+        0.152,
+        0.102,
+        0.859,
+        0.13
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.54,
+        0.946,
+        0.573,
+        0.962
+       ],
+       "streuung": [
+        0.54,
+        0.946,
+        0.573,
+        0.962
+       ]
+      },
+      "fuss": "modern"
+     },
+     "2015": {
+      "bilder": 5,
+      "titel": {
+       "n": 3,
+       "median": [
+        0.106,
+        0.059,
+        0.899,
+        0.096
+       ],
+       "streuung": [
+        0.098,
+        0.057,
+        0.914,
+        0.097
+       ]
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.085,
+        0.686,
+        0.249,
+        0.722
+       ],
+       "streuung": [
+        0.076,
+        0.685,
+        0.478,
+        0.732
+       ]
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.064,
+        0.936,
+        0.175,
+        0.95
+       ],
+       "streuung": [
+        0.053,
+        0.933,
+        0.177,
+        0.954
+       ]
+      },
+      "set_sprache": {
+       "n": 5,
+       "median": [
+        0.064,
+        0.955,
+        0.178,
+        0.969
+       ],
+       "streuung": [
+        0.059,
+        0.95,
+        0.179,
+        0.972
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "etched": {
+    "bilder": 4,
+    "hinweis": "",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 4,
+      "titel": {
+       "n": 4,
+       "median": [
+        0.085,
+        0.058,
+        0.627,
+        0.093
+       ],
+       "streuung": [
+        0.085,
+        0.055,
+        0.715,
+        0.098
+       ]
+      },
+      "typzeile": {
+       "n": 4,
+       "median": [
+        0.085,
+        0.573,
+        0.811,
+        0.607
+       ],
+       "streuung": [
+        0.085,
+        0.571,
+        0.842,
+        0.61
+       ]
+      },
+      "nummer": {
+       "n": 4,
+       "median": [
+        0.062,
+        0.934,
+        0.137,
+        0.95
+       ],
+       "streuung": [
+        0.06,
+        0.932,
+        0.168,
+        0.952
+       ]
+      },
+      "set_sprache": {
+       "n": 4,
+       "median": [
+        0.064,
+        0.954,
+        0.177,
+        0.967
+       ],
+       "streuung": [
+        0.059,
+        0.953,
+        0.179,
+        0.972
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "extendedart": {
+    "bilder": 6,
+    "hinweis": "",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 6,
+      "titel": {
+       "n": 6,
+       "median": [
+        0.085,
+        0.059,
+        0.501,
+        0.096
+       ],
+       "streuung": [
+        0.082,
+        0.055,
+        0.607,
+        0.099
+       ]
+      },
+      "typzeile": {
+       "n": 6,
+       "median": [
+        0.085,
+        0.58,
+        0.538,
+        0.612
+       ],
+       "streuung": [
+        0.079,
+        0.579,
+        0.635,
+        0.656
+       ]
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.062,
+        0.934,
+        0.164,
+        0.951
+       ],
+       "streuung": [
+        0.061,
+        0.933,
+        0.174,
+        0.953
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.064,
+        0.953,
+        0.179,
+        0.968
+       ],
+       "streuung": [
+        0.063,
+        0.953,
+        0.18,
+        0.97
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "flip": {
+    "bilder": 8,
+    "hinweis": "Zweiter Titel steht kopfüber am unteren Rand; Typzeile bei 0,26 bis 0,29.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 5,
+      "titel": {
+       "n": 5,
+       "median": [
+        0.087,
+        0.07,
+        0.491,
+        0.106
+       ],
+       "streuung": [
+        0.085,
+        0.069,
+        0.593,
+        0.107
+       ]
+      },
+      "titel2": {
+       "n": 5,
+       "median": [
+        0.309,
+        0.86,
+        0.914,
+        0.899
+       ],
+       "streuung": [
+        0.279,
+        0.857,
+        0.919,
+        0.903
+       ]
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.089,
+        0.264,
+        0.587,
+        0.295
+       ],
+       "streuung": [
+        0.085,
+        0.264,
+        0.64,
+        0.301
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 3,
+        "180": 2
+       }
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.543,
+        0.948,
+        0.611,
+        0.965
+       ],
+       "streuung": [
+        0.541,
+        0.945,
+        0.632,
+        0.966
+       ]
+      },
+      "fuss": "modern"
+     },
+     "2015": {
+      "bilder": 3,
+      "titel": {
+       "n": 3,
+       "median": [
+        0.383,
+        0.051,
+        0.605,
+        0.094
+       ],
+       "streuung": [
+        0.085,
+        0.043,
+        0.621,
+        0.1
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 2,
+        "180": 1
+       }
+      },
+      "titel2": {
+       "n": 3,
+       "median": [
+        0.397,
+        0.857,
+        0.62,
+        0.896
+       ],
+       "streuung": [
+        0.374,
+        0.842,
+        0.921,
+        0.908
+       ]
+      },
+      "typzeile": {
+       "n": 3,
+       "median": [
+        0.082,
+        0.125,
+        0.742,
+        0.161
+       ],
+       "streuung": [
+        0.082,
+        0.12,
+        0.746,
+        0.282
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 1,
+        "180": 2
+       }
+      },
+      "nummer": {
+       "n": 3,
+       "median": [
+        0.063,
+        0.936,
+        0.161,
+        0.951
+       ],
+       "streuung": [
+        0.062,
+        0.932,
+        0.181,
+        0.96
+       ]
+      },
+      "set_sprache": {
+       "n": 3,
+       "median": [
+        0.063,
+        0.955,
+        0.177,
+        0.969
+       ],
+       "streuung": [
+        0.059,
+        0.954,
+        0.179,
+        0.978
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "frame2003_modern": {
+    "bilder": 4,
+    "hinweis": "",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 4,
+      "titel": {
+       "n": 3,
+       "median": [
+        0.091,
+        0.064,
+        0.593,
+        0.1
+       ],
+       "streuung": [
+        0.089,
+        0.064,
+        0.595,
+        0.102
+       ]
+      },
+      "typzeile": {
+       "n": 3,
+       "median": [
+        0.099,
+        0.576,
+        0.471,
+        0.607
+       ],
+       "streuung": [
+        0.099,
+        0.575,
+        0.62,
+        0.611
+       ]
+      },
+      "nummer": {
+       "n": 2,
+       "median": [
+        0.542,
+        0.948,
+        0.604,
+        0.963
+       ],
+       "streuung": [
+        0.542,
+        0.948,
+        0.609,
+        0.963
+       ]
+      },
+      "fuss": "modern"
+     }
+    }
+   },
+   "front_card": {
+    "bilder": 6,
+    "hinweis": "Deckblatt (Jumpstart): Titel im unteren Drittel, keine Typzeile.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 6,
+      "titel": {
+       "n": 6,
+       "median": [
+        0.307,
+        0.711,
+        0.694,
+        0.759
+       ],
+       "streuung": [
+        0.172,
+        0.638,
+        0.827,
+        0.778
+       ]
+      },
+      "nummer": {
+       "n": 6,
+       "median": [
+        0.078,
+        0.935,
+        0.15,
+        0.948
+       ],
+       "streuung": [
+        0.043,
+        0.929,
+        0.163,
+        0.953
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.053,
+        0.953,
+        0.166,
+        0.967
+       ],
+       "streuung": [
+        0.041,
+        0.947,
+        0.179,
+        0.973
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "fullart": {
+    "bilder": 8,
+    "hinweis": "",
+    "je_rahmen": {
+     "1997": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.082,
+        0.057,
+        0.239,
+        0.1
+       ],
+       "streuung": [
+        0.082,
+        0.057,
+        0.239,
+        0.1
+       ]
+      },
+      "fuss": "keine Nummer gelesen"
+     },
+     "2015": {
+      "bilder": 7,
+      "titel": {
+       "n": 6,
+       "median": [
+        0.084,
+        0.085,
+        0.556,
+        0.115
+       ],
+       "streuung": [
+        0.078,
+        0.055,
+        0.666,
+        0.884
+       ]
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.091,
+        0.621,
+        0.597,
+        0.656
+       ],
+       "streuung": [
+        0.082,
+        0.575,
+        0.772,
+        0.889
+       ]
+      },
+      "nummer": {
+       "n": 6,
+       "median": [
+        0.063,
+        0.934,
+        0.16,
+        0.949
+       ],
+       "streuung": [
+        0.062,
+        0.933,
+        0.166,
+        0.952
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.064,
+        0.953,
+        0.178,
+        0.966
+       ],
+       "streuung": [
+        0.063,
+        0.947,
+        0.179,
+        0.973
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "future": {
+    "bilder": 8,
+    "hinweis": "Titel eingerückt, Zeichner/Copyright rechtsbündig.",
+    "je_rahmen": {
+     "future": {
+      "bilder": 8,
+      "titel": {
+       "n": 8,
+       "median": [
+        0.179,
+        0.064,
+        0.575,
+        0.102
+       ],
+       "streuung": [
+        0.176,
+        0.062,
+        0.859,
+        0.109
+       ]
+      },
+      "typzeile": {
+       "n": 8,
+       "median": [
+        0.125,
+        0.575,
+        0.553,
+        0.607
+       ],
+       "streuung": [
+        0.121,
+        0.573,
+        0.851,
+        0.612
+       ]
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.828,
+        0.928,
+        0.906,
+        0.947
+       ],
+       "streuung": [
+        0.672,
+        0.924,
+        0.908,
+        0.95
+       ]
+      },
+      "fuss": "future"
+     }
+    }
+   },
+   "gold_border": {
+    "bilder": 4,
+    "hinweis": "",
+    "je_rahmen": {
+     "1993": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.067,
+        0.034,
+        0.448,
+        0.086
+       ],
+       "streuung": [
+        0.067,
+        0.034,
+        0.448,
+        0.086
+       ]
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.078,
+        0.56,
+        0.235,
+        0.596
+       ],
+       "streuung": [
+        0.078,
+        0.56,
+        0.235,
+        0.596
+       ]
+      },
+      "fuss": "keine Nummer gelesen"
+     },
+     "1997": {
+      "bilder": 2,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.106,
+        0.044,
+        0.354,
+        0.087
+       ],
+       "streuung": [
+        0.099,
+        0.04,
+        0.454,
+        0.088
+       ]
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.105,
+        0.56,
+        0.312,
+        0.594
+       ],
+       "streuung": [
+        0.105,
+        0.56,
+        0.373,
+        0.595
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.663,
+        0.928,
+        0.726,
+        0.946
+       ],
+       "streuung": [
+        0.663,
+        0.928,
+        0.726,
+        0.946
+       ]
+      },
+      "fuss": "klassisch"
+     },
+     "2003": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.086,
+        0.062,
+        0.489,
+        0.099
+       ],
+       "streuung": [
+        0.086,
+        0.062,
+        0.489,
+        0.099
+       ]
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.089,
+        0.575,
+        0.254,
+        0.611
+       ],
+       "streuung": [
+        0.089,
+        0.575,
+        0.254,
+        0.611
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.543,
+        0.946,
+        0.606,
+        0.962
+       ],
+       "streuung": [
+        0.543,
+        0.946,
+        0.606,
+        0.962
+       ]
+      },
+      "fuss": "modern"
+     }
+    }
+   },
+   "host": {
+    "bilder": 3,
+    "hinweis": "Titel beginnt bei 0,17.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 3,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.167,
+        0.054,
+        0.587,
+        0.1
+       ],
+       "streuung": [
+        0.148,
+        0.053,
+        0.589,
+        0.101
+       ]
+      },
+      "typzeile": {
+       "n": 3,
+       "median": [
+        0.083,
+        0.572,
+        0.544,
+        0.607
+       ],
+       "streuung": [
+        0.079,
+        0.572,
+        0.545,
+        0.609
+       ]
+      },
+      "nummer": {
+       "n": 2,
+       "median": [
+        0.064,
+        0.936,
+        0.176,
+        0.951
+       ],
+       "streuung": [
+        0.064,
+        0.936,
+        0.177,
+        0.952
+       ]
+      },
+      "set_sprache": {
+       "n": 3,
+       "median": [
+        0.062,
+        0.954,
+        0.178,
+        0.97
+       ],
+       "streuung": [
+        0.062,
+        0.954,
+        0.179,
+        0.971
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "inverted": {
+    "bilder": 6,
+    "hinweis": "",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.09,
+        0.065,
+        0.409,
+        0.101
+       ],
+       "streuung": [
+        0.09,
+        0.065,
+        0.409,
+        0.101
+       ]
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.098,
+        0.644,
+        0.624,
+        0.674
+       ],
+       "streuung": [
+        0.098,
+        0.644,
+        0.624,
+        0.674
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.577,
+        0.945,
+        0.6,
+        0.963
+       ],
+       "streuung": [
+        0.577,
+        0.945,
+        0.6,
+        0.963
+       ]
+      },
+      "fuss": "eigen"
+     },
+     "2015": {
+      "bilder": 5,
+      "titel": {
+       "n": 5,
+       "median": [
+        0.086,
+        0.06,
+        0.624,
+        0.095
+       ],
+       "streuung": [
+        0.085,
+        0.048,
+        0.722,
+        0.097
+       ]
+      },
+      "typzeile": {
+       "n": 4,
+       "median": [
+        0.085,
+        0.575,
+        0.406,
+        0.607
+       ],
+       "streuung": [
+        0.083,
+        0.572,
+        0.724,
+        0.607
+       ]
+      },
+      "nummer": {
+       "n": 4,
+       "median": [
+        0.065,
+        0.933,
+        0.171,
+        0.95
+       ],
+       "streuung": [
+        0.062,
+        0.901,
+        0.898,
+        0.951
+       ]
+      },
+      "set_sprache": {
+       "n": 5,
+       "median": [
+        0.064,
+        0.953,
+        0.174,
+        0.969
+       ],
+       "streuung": [
+        0.061,
+        0.951,
+        0.179,
+        0.97
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "leveler": {
+    "bilder": 6,
+    "hinweis": "Textfeld in Streifen; Fußzeile wie Rahmen.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 3,
+      "titel": {
+       "n": 3,
+       "median": [
+        0.089,
+        0.065,
+        0.566,
+        0.098
+       ],
+       "streuung": [
+        0.087,
+        0.064,
+        0.701,
+        0.099
+       ]
+      },
+      "typzeile": {
+       "n": 3,
+       "median": [
+        0.101,
+        0.578,
+        0.671,
+        0.608
+       ],
+       "streuung": [
+        0.099,
+        0.576,
+        0.693,
+        0.608
+       ]
+      },
+      "nummer": {
+       "n": 2,
+       "median": [
+        0.534,
+        0.945,
+        0.604,
+        0.962
+       ],
+       "streuung": [
+        0.528,
+        0.944,
+        0.624,
+        0.963
+       ]
+      },
+      "fuss": "modern"
+     },
+     "2015": {
+      "bilder": 3,
+      "titel": {
+       "n": 3,
+       "median": [
+        0.089,
+        0.06,
+        0.685,
+        0.098
+       ],
+       "streuung": [
+        0.086,
+        0.059,
+        0.785,
+        0.133
+       ]
+      },
+      "typzeile": {
+       "n": 3,
+       "median": [
+        0.09,
+        0.573,
+        0.272,
+        0.607
+       ],
+       "streuung": [
+        0.085,
+        0.509,
+        0.632,
+        0.607
+       ]
+      },
+      "nummer": {
+       "n": 2,
+       "median": [
+        0.065,
+        0.935,
+        0.166,
+        0.949
+       ],
+       "streuung": [
+        0.064,
+        0.935,
+        0.178,
+        0.949
+       ]
+      },
+      "set_sprache": {
+       "n": 2,
+       "median": [
+        0.065,
+        0.954,
+        0.18,
+        0.968
+       ],
+       "streuung": [
+        0.064,
+        0.954,
+        0.18,
+        0.968
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "meld": {
+    "bilder": 6,
+    "hinweis": "Vorderseiten wie transform. Die verschmolzene Rückseite hat kein Symbol vor dem Titel; kleine Schrift rund 1 % höher. Am Prüfbogen gegengelesen.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 6,
+      "titel": {
+       "n": 6,
+       "median": [
+        0.162,
+        0.057,
+        0.723,
+        0.096
+       ],
+       "streuung": [
+        0.074,
+        0.05,
+        0.923,
+        0.103
+       ]
+      },
+      "typzeile": {
+       "n": 6,
+       "median": [
+        0.089,
+        0.575,
+        0.821,
+        0.606
+       ],
+       "streuung": [
+        0.085,
+        0.564,
+        0.925,
+        0.609
+       ]
+      },
+      "nummer": {
+       "n": 6,
+       "median": [
+        0.064,
+        0.935,
+        0.176,
+        0.95
+       ],
+       "streuung": [
+        0.056,
+        0.928,
+        0.191,
+        0.954
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.063,
+        0.952,
+        0.177,
+        0.968
+       ],
+       "streuung": [
+        0.056,
+        0.947,
+        0.181,
+        0.972
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "modal_dfc": {
+    "bilder": 16,
+    "hinweis": "Wie transform; Symbol mit einem (vorn) oder zwei (hinten) Dreiecken, beide Seiten können Manakosten haben. Am Prüfbogen gegengelesen.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 16,
+      "titel": {
+       "n": 15,
+       "median": [
+        0.164,
+        0.059,
+        0.686,
+        0.095
+       ],
+       "streuung": [
+        0.048,
+        0.047,
+        0.933,
+        0.105
+       ]
+      },
+      "typzeile": {
+       "n": 14,
+       "median": [
+        0.083,
+        0.575,
+        0.54,
+        0.608
+       ],
+       "streuung": [
+        0.072,
+        0.568,
+        0.875,
+        0.754
+       ]
+      },
+      "nummer": {
+       "n": 14,
+       "median": [
+        0.064,
+        0.935,
+        0.173,
+        0.95
+       ],
+       "streuung": [
+        0.036,
+        0.934,
+        0.181,
+        0.96
+       ]
+      },
+      "set_sprache": {
+       "n": 15,
+       "median": [
+        0.063,
+        0.954,
+        0.177,
+        0.969
+       ],
+       "streuung": [
+        0.059,
+        0.95,
+        0.179,
+        0.978
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "mutate": {
+    "bilder": 6,
+    "hinweis": "",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 6,
+      "titel": {
+       "n": 6,
+       "median": [
+        0.083,
+        0.057,
+        0.603,
+        0.094
+       ],
+       "streuung": [
+        0.082,
+        0.055,
+        0.921,
+        0.139
+       ]
+      },
+      "typzeile": {
+       "n": 6,
+       "median": [
+        0.083,
+        0.576,
+        0.67,
+        0.607
+       ],
+       "streuung": [
+        0.078,
+        0.572,
+        0.847,
+        0.691
+       ]
+      },
+      "nummer": {
+       "n": 6,
+       "median": [
+        0.061,
+        0.936,
+        0.135,
+        0.951
+       ],
+       "streuung": [
+        0.037,
+        0.903,
+        0.897,
+        0.953
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.061,
+        0.954,
+        0.179,
+        0.97
+       ],
+       "streuung": [
+        0.057,
+        0.953,
+        0.183,
+        0.972
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "planar": {
+    "bilder": 3,
+    "hinweis": "Übergroß und quer: alles um 90 Grad gedreht. Nummer gedreht am rechten Rand, je Druck an anderer Stelle (ohop y 0,36 bis 0,40, opca y 0,60 bis 0,66, pssc ohne Nummer); der Median trifft keine davon. Am Bild geprüft.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.058,
+        0.45,
+        0.104,
+        0.548
+       ],
+       "streuung": [
+        0.058,
+        0.45,
+        0.104,
+        0.548
+       ],
+       "gelesen_bei_drehung_grad": {
+        "270": 1
+       }
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.671,
+        0.387,
+        0.715,
+        0.61
+       ],
+       "streuung": [
+        0.671,
+        0.387,
+        0.715,
+        0.61
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.969,
+        0.366,
+        0.993,
+        0.395
+       ],
+       "streuung": [
+        0.969,
+        0.366,
+        0.993,
+        0.395
+       ],
+       "gelesen_bei_drehung_grad": {
+        "90": 1
+       }
+      },
+      "fuss": "eigen"
+     },
+     "2015": {
+      "bilder": 2,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.118,
+        0.32,
+        0.175,
+        0.554
+       ],
+       "streuung": [
+        0.064,
+        0.208,
+        0.239,
+        0.573
+       ],
+       "gelesen_bei_drehung_grad": {
+        "90": 2
+       }
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.466,
+        0.333,
+        0.511,
+        0.544
+       ],
+       "streuung": [
+        0.262,
+        0.27,
+        0.716,
+        0.606
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.96,
+        0.601,
+        0.98,
+        0.66
+       ],
+       "streuung": [
+        0.96,
+        0.601,
+        0.98,
+        0.66
+       ],
+       "gelesen_bei_drehung_grad": {
+        "90": 1
+       }
+      },
+      "set_sprache": {
+       "n": 1,
+       "median": [
+        0.96,
+        0.534,
+        0.98,
+        0.593
+       ],
+       "streuung": [
+        0.96,
+        0.534,
+        0.98,
+        0.593
+       ],
+       "gelesen_bei_drehung_grad": {
+        "90": 1
+       }
+      },
+      "fuss": "eigen"
+     }
+    }
+   },
+   "planeswalker": {
+    "bilder": 12,
+    "hinweis": "Titel rund 1,5 % höher. Bei vier Fähigkeiten steht die Typzeile höher (0,505 bis 0,545). Im Rahmen 2003 steht die Nummer weiter rechts (0,68 bis 0,76). Am Bild geprüft.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 3,
+      "titel": {
+       "n": 3,
+       "median": [
+        0.089,
+        0.05,
+        0.566,
+        0.083
+       ],
+       "streuung": [
+        0.085,
+        0.05,
+        0.587,
+        0.085
+       ]
+      },
+      "typzeile": {
+       "n": 3,
+       "median": [
+        0.101,
+        0.59,
+        0.53,
+        0.621
+       ],
+       "streuung": [
+        0.099,
+        0.587,
+        0.579,
+        0.624
+       ]
+      },
+      "nummer": {
+       "n": 3,
+       "median": [
+        0.682,
+        0.946,
+        0.763,
+        0.965
+       ],
+       "streuung": [
+        0.643,
+        0.946,
+        0.766,
+        0.967
+       ]
+      },
+      "fuss": "eigen"
+     },
+     "2015": {
+      "bilder": 9,
+      "titel": {
+       "n": 9,
+       "median": [
+        0.083,
+        0.042,
+        0.635,
+        0.08
+       ],
+       "streuung": [
+        0.081,
+        0.04,
+        0.923,
+        0.085
+       ]
+      },
+      "typzeile": {
+       "n": 9,
+       "median": [
+        0.087,
+        0.572,
+        0.78,
+        0.607
+       ],
+       "streuung": [
+        0.083,
+        0.505,
+        0.858,
+        0.609
+       ]
+      },
+      "nummer": {
+       "n": 9,
+       "median": [
+        0.063,
+        0.936,
+        0.175,
+        0.951
+       ],
+       "streuung": [
+        0.06,
+        0.934,
+        0.193,
+        0.954
+       ]
+      },
+      "set_sprache": {
+       "n": 9,
+       "median": [
+        0.063,
+        0.954,
+        0.178,
+        0.969
+       ],
+       "streuung": [
+        0.059,
+        0.953,
+        0.18,
+        0.972
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "prepare": {
+    "bilder": 6,
+    "hinweis": "Zweiter Titel rechts im Textfeld bei [0,519 0,636 0,748 0,666].",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 6,
+      "titel": {
+       "n": 6,
+       "median": [
+        0.085,
+        0.06,
+        0.532,
+        0.096
+       ],
+       "streuung": [
+        0.083,
+        0.059,
+        0.585,
+        0.14
+       ]
+      },
+      "titel2": {
+       "n": 5,
+       "median": [
+        0.519,
+        0.636,
+        0.748,
+        0.666
+       ],
+       "streuung": [
+        0.515,
+        0.635,
+        0.763,
+        0.671
+       ]
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.087,
+        0.576,
+        0.64,
+        0.605
+       ],
+       "streuung": [
+        0.086,
+        0.574,
+        0.698,
+        0.606
+       ]
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.062,
+        0.934,
+        0.16,
+        0.95
+       ],
+       "streuung": [
+        0.036,
+        0.933,
+        0.166,
+        0.952
+       ]
+      },
+      "set_sprache": {
+       "n": 5,
+       "median": [
+        0.064,
+        0.954,
+        0.178,
+        0.967
+       ],
+       "streuung": [
+        0.063,
+        0.953,
+        0.179,
+        0.968
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "prototype": {
+    "bilder": 6,
+    "hinweis": "",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 6,
+      "titel": {
+       "n": 6,
+       "median": [
+        0.084,
+        0.055,
+        0.533,
+        0.095
+       ],
+       "streuung": [
+        0.081,
+        0.054,
+        0.644,
+        0.097
+       ]
+      },
+      "typzeile": {
+       "n": 6,
+       "median": [
+        0.083,
+        0.576,
+        0.702,
+        0.606
+       ],
+       "streuung": [
+        0.082,
+        0.573,
+        0.842,
+        0.612
+       ]
+      },
+      "nummer": {
+       "n": 6,
+       "median": [
+        0.063,
+        0.939,
+        0.172,
+        0.953
+       ],
+       "streuung": [
+        0.055,
+        0.932,
+        0.178,
+        0.955
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.064,
+        0.958,
+        0.179,
+        0.971
+       ],
+       "streuung": [
+        0.059,
+        0.953,
+        0.179,
+        0.973
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "retro_modern": {
+    "bilder": 10,
+    "hinweis": "Rahmen 1997 auf neuen Drucken: Nummer ohne Gesamtzahl.",
+    "je_rahmen": {
+     "1997": {
+      "bilder": 10,
+      "titel": {
+       "n": 10,
+       "median": [
+        0.106,
+        0.047,
+        0.374,
+        0.09
+       ],
+       "streuung": [
+        0.098,
+        0.038,
+        0.62,
+        0.094
+       ]
+      },
+      "typzeile": {
+       "n": 10,
+       "median": [
+        0.101,
+        0.558,
+        0.296,
+        0.59
+       ],
+       "streuung": [
+        0.097,
+        0.556,
+        0.786,
+        0.594
+       ]
+      },
+      "nummer": {
+       "n": 4,
+       "median": [
+        0.652,
+        0.927,
+        0.694,
+        0.944
+       ],
+       "streuung": [
+        0.605,
+        0.926,
+        0.695,
+        0.946
+       ]
+      },
+      "fuss": "retro"
+     }
+    }
+   },
+   "reversible_card": {
+    "bilder": 10,
+    "hinweis": "Jede Seite ist eine vollständige normale Kartenvorderseite mit derselben Nummer. Am Prüfbogen gegengelesen.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 10,
+      "titel": {
+       "n": 10,
+       "median": [
+        0.085,
+        0.06,
+        0.472,
+        0.098
+       ],
+       "streuung": [
+        0.074,
+        0.059,
+        0.778,
+        0.895
+       ]
+      },
+      "typzeile": {
+       "n": 9,
+       "median": [
+        0.089,
+        0.574,
+        0.582,
+        0.609
+       ],
+       "streuung": [
+        0.066,
+        0.571,
+        0.903,
+        0.889
+       ]
+      },
+      "nummer": {
+       "n": 10,
+       "median": [
+        0.063,
+        0.934,
+        0.161,
+        0.95
+       ],
+       "streuung": [
+        0.046,
+        0.932,
+        0.167,
+        0.953
+       ]
+      },
+      "set_sprache": {
+       "n": 10,
+       "median": [
+        0.064,
+        0.953,
+        0.179,
+        0.967
+       ],
+       "streuung": [
+        0.047,
+        0.95,
+        0.188,
+        0.971
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "saga": {
+    "bilder": 10,
+    "hinweis": "Typzeile ganz unten (0,85 bis 0,89); Regeltext links, Bild hochkant rechts.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 10,
+      "titel": {
+       "n": 10,
+       "median": [
+        0.083,
+        0.057,
+        0.548,
+        0.096
+       ],
+       "streuung": [
+        0.081,
+        0.055,
+        0.758,
+        0.098
+       ]
+      },
+      "typzeile": {
+       "n": 10,
+       "median": [
+        0.085,
+        0.853,
+        0.504,
+        0.889
+       ],
+       "streuung": [
+        0.083,
+        0.851,
+        0.741,
+        0.892
+       ]
+      },
+      "nummer": {
+       "n": 10,
+       "median": [
+        0.063,
+        0.935,
+        0.161,
+        0.95
+       ],
+       "streuung": [
+        0.062,
+        0.933,
+        0.192,
+        0.952
+       ]
+      },
+      "set_sprache": {
+       "n": 10,
+       "median": [
+        0.064,
+        0.954,
+        0.178,
+        0.968
+       ],
+       "streuung": [
+        0.063,
+        0.952,
+        0.183,
+        0.971
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "scheme": {
+    "bilder": 3,
+    "hinweis": "Übergroß; Titel mittig. Nummer unten, je Druck verschieden: mittig am Ende der Copyright-Zeile (oarc), mittig mit Set-Kürzel davor (oe01), links als „0349 DSC • EN“ (dsc). Am Bild geprüft.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.255,
+        0.071,
+        0.744,
+        0.097
+       ],
+       "streuung": [
+        0.255,
+        0.071,
+        0.744,
+        0.097
+       ]
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.155,
+        0.662,
+        0.405,
+        0.683
+       ],
+       "streuung": [
+        0.155,
+        0.662,
+        0.405,
+        0.683
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.646,
+        0.941,
+        0.686,
+        0.956
+       ],
+       "streuung": [
+        0.646,
+        0.941,
+        0.686,
+        0.956
+       ]
+      },
+      "fuss": "eigen"
+     },
+     "2015": {
+      "bilder": 2,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.266,
+        0.074,
+        0.733,
+        0.102
+       ],
+       "streuung": [
+        0.219,
+        0.072,
+        0.778,
+        0.107
+       ]
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.127,
+        0.651,
+        0.269,
+        0.678
+       ],
+       "streuung": [
+        0.111,
+        0.65,
+        0.288,
+        0.679
+       ]
+      },
+      "nummer": {
+       "n": 2,
+       "median": [
+        0.244,
+        0.948,
+        0.33,
+        0.96
+       ],
+       "streuung": [
+        0.116,
+        0.936,
+        0.501,
+        0.97
+       ]
+      },
+      "set_sprache": {
+       "n": 1,
+       "median": [
+        0.26,
+        0.936,
+        0.371,
+        0.95
+       ],
+       "streuung": [
+        0.26,
+        0.936,
+        0.371,
+        0.95
+       ]
+      },
+      "fuss": "eigen"
+     }
+    }
+   },
+   "secret_lair": {
+    "bilder": 12,
+    "hinweis": "",
+    "je_rahmen": {
+     "1997": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.107,
+        0.05,
+        0.921,
+        0.091
+       ],
+       "streuung": [
+        0.107,
+        0.05,
+        0.921,
+        0.091
+       ]
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.098,
+        0.562,
+        0.47,
+        0.594
+       ],
+       "streuung": [
+        0.098,
+        0.562,
+        0.47,
+        0.594
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.666,
+        0.928,
+        0.699,
+        0.95
+       ],
+       "streuung": [
+        0.666,
+        0.928,
+        0.699,
+        0.95
+       ]
+      },
+      "fuss": "retro"
+     },
+     "2015": {
+      "bilder": 11,
+      "titel": {
+       "n": 10,
+       "median": [
+        0.085,
+        0.057,
+        0.401,
+        0.096
+       ],
+       "streuung": [
+        0.046,
+        0.0,
+        0.693,
+        0.681
+       ]
+      },
+      "typzeile": {
+       "n": 10,
+       "median": [
+        0.086,
+        0.576,
+        0.441,
+        0.607
+       ],
+       "streuung": [
+        0.05,
+        0.566,
+        0.95,
+        0.834
+       ]
+      },
+      "nummer": {
+       "n": 11,
+       "median": [
+        0.064,
+        0.935,
+        0.154,
+        0.95
+       ],
+       "streuung": [
+        0.056,
+        0.93,
+        0.16,
+        0.955
+       ]
+      },
+      "set_sprache": {
+       "n": 11,
+       "median": [
+        0.064,
+        0.953,
+        0.179,
+        0.968
+       ],
+       "streuung": [
+        0.056,
+        0.947,
+        0.18,
+        0.973
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "showcase": {
+    "bilder": 14,
+    "hinweis": "",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 14,
+      "titel": {
+       "n": 14,
+       "median": [
+        0.083,
+        0.057,
+        0.557,
+        0.093
+       ],
+       "streuung": [
+        0.059,
+        0.046,
+        0.929,
+        0.101
+       ]
+      },
+      "typzeile": {
+       "n": 14,
+       "median": [
+        0.085,
+        0.574,
+        0.465,
+        0.607
+       ],
+       "streuung": [
+        0.055,
+        0.559,
+        0.846,
+        0.628
+       ]
+      },
+      "nummer": {
+       "n": 14,
+       "median": [
+        0.063,
+        0.935,
+        0.157,
+        0.951
+       ],
+       "streuung": [
+        0.037,
+        0.932,
+        0.163,
+        0.954
+       ]
+      },
+      "set_sprache": {
+       "n": 14,
+       "median": [
+        0.064,
+        0.954,
+        0.179,
+        0.968
+       ],
+       "streuung": [
+        0.059,
+        0.952,
+        0.182,
+        0.972
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "silver_border": {
+    "bilder": 6,
+    "hinweis": "",
+    "je_rahmen": {
+     "1997": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.109,
+        0.046,
+        0.325,
+        0.087
+       ],
+       "streuung": [
+        0.109,
+        0.046,
+        0.325,
+        0.087
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.653,
+        0.922,
+        0.695,
+        0.939
+       ],
+       "streuung": [
+        0.653,
+        0.922,
+        0.695,
+        0.939
+       ]
+      },
+      "fuss": "klassisch"
+     },
+     "2003": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.083,
+        0.062,
+        0.411,
+        0.102
+       ],
+       "streuung": [
+        0.083,
+        0.062,
+        0.411,
+        0.102
+       ]
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.09,
+        0.575,
+        0.254,
+        0.61
+       ],
+       "streuung": [
+        0.09,
+        0.575,
+        0.254,
+        0.61
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.566,
+        0.939,
+        0.641,
+        0.962
+       ],
+       "streuung": [
+        0.566,
+        0.939,
+        0.641,
+        0.962
+       ]
+      },
+      "fuss": "modern"
+     },
+     "2015": {
+      "bilder": 4,
+      "titel": {
+       "n": 4,
+       "median": [
+        0.083,
+        0.057,
+        0.466,
+        0.096
+       ],
+       "streuung": [
+        0.083,
+        0.055,
+        0.72,
+        0.099
+       ]
+      },
+      "typzeile": {
+       "n": 4,
+       "median": [
+        0.082,
+        0.573,
+        0.575,
+        0.61
+       ],
+       "streuung": [
+        0.075,
+        0.57,
+        0.793,
+        0.612
+       ]
+      },
+      "nummer": {
+       "n": 4,
+       "median": [
+        0.063,
+        0.936,
+        0.176,
+        0.951
+       ],
+       "streuung": [
+        0.062,
+        0.935,
+        0.178,
+        0.952
+       ]
+      },
+      "set_sprache": {
+       "n": 4,
+       "median": [
+        0.062,
+        0.954,
+        0.179,
+        0.97
+       ],
+       "streuung": [
+        0.06,
+        0.953,
+        0.186,
+        0.971
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "split_1997": {
+    "bilder": 5,
+    "hinweis": "Zwei Hälften quer (von unten nach oben lesbar). Titel am linken Rand. Nummer gedreht am rechten Rand am Ende der Copyright-Zeile, einmal je Hälfte (untere Hälfte y 0,55 bis 0,62, obere y 0,07 bis 0,12). Kein Set-Kürzel. Am Bild geprüft.",
+    "je_rahmen": {
+     "1997": {
+      "bilder": 5,
+      "titel": {
+       "n": 5,
+       "median": [
+        0.055,
+        0.823,
+        0.114,
+        0.934
+       ],
+       "streuung": [
+        0.051,
+        0.795,
+        0.118,
+        0.935
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 2,
+        "90": 2,
+        "270": 1
+       }
+      },
+      "titel2": {
+       "n": 5,
+       "median": [
+        0.056,
+        0.327,
+        0.115,
+        0.453
+       ],
+       "streuung": [
+        0.047,
+        0.315,
+        0.126,
+        0.458
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 2,
+        "90": 3
+       }
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.489,
+        0.349,
+        0.54,
+        0.456
+       ],
+       "streuung": [
+        0.485,
+        0.342,
+        0.542,
+        0.457
+       ],
+       "gelesen_bei_drehung_grad": {
+        "90": 4,
+        "270": 1
+       }
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.903,
+        0.549,
+        0.931,
+        0.601
+       ],
+       "streuung": [
+        0.902,
+        0.07,
+        0.934,
+        0.623
+       ],
+       "gelesen_bei_drehung_grad": {
+        "90": 5
+       }
+      },
+      "fuss": "eigen"
+     }
+    }
+   },
+   "split_2003": {
+    "bilder": 5,
+    "hinweis": "Zwei Hälften quer (von unten nach oben lesbar). Titel am linken Rand. Nummer gedreht am rechten Rand am Ende der Copyright-Zeile, einmal je Hälfte (untere Hälfte y 0,60 bis 0,71, obere y 0,12 bis 0,23). Kein Set-Kürzel. Fünf-Teil-Karte unh 120 passt in kein Split-Muster. Am Bild geprüft.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 5,
+      "titel": {
+       "n": 5,
+       "median": [
+        0.076,
+        0.833,
+        0.133,
+        0.947
+       ],
+       "streuung": [
+        0.076,
+        0.446,
+        0.136,
+        0.949
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 2,
+        "90": 2,
+        "270": 1
+       }
+      },
+      "titel2": {
+       "n": 5,
+       "median": [
+        0.076,
+        0.331,
+        0.132,
+        0.464
+       ],
+       "streuung": [
+        0.076,
+        0.219,
+        0.138,
+        0.47
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 2,
+        "90": 2,
+        "270": 1
+       }
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.569,
+        0.361,
+        0.615,
+        0.466
+       ],
+       "streuung": [
+        0.53,
+        0.296,
+        0.619,
+        0.467
+       ],
+       "gelesen_bei_drehung_grad": {
+        "90": 5
+       }
+      },
+      "nummer": {
+       "n": 3,
+       "median": [
+        0.93,
+        0.647,
+        0.954,
+        0.702
+       ],
+       "streuung": [
+        0.922,
+        0.127,
+        0.958,
+        0.762
+       ],
+       "gelesen_bei_drehung_grad": {
+        "90": 2,
+        "270": 1
+       }
+      },
+      "fuss": "eigen"
+     }
+    }
+   },
+   "split_2015": {
+    "bilder": 5,
+    "hinweis": "Zwei Hälften quer, Titel quer am linken Rand; Fußzeile aufrecht unten links. Eine Karte (c16 239) mit Nummer quer am rechten Rand. Fünf-Teil-Karte und 75 passt in kein Split-Muster. Am Bild geprüft.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 5,
+      "titel": {
+       "n": 5,
+       "median": [
+        0.077,
+        0.759,
+        0.134,
+        0.896
+       ],
+       "streuung": [
+        0.072,
+        0.438,
+        0.145,
+        0.955
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 2,
+        "90": 2,
+        "270": 1
+       }
+      },
+      "titel2": {
+       "n": 5,
+       "median": [
+        0.078,
+        0.3,
+        0.134,
+        0.438
+       ],
+       "streuung": [
+        0.078,
+        0.207,
+        0.14,
+        0.468
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 2,
+        "90": 2,
+        "270": 1
+       }
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.549,
+        0.357,
+        0.583,
+        0.439
+       ],
+       "streuung": [
+        0.314,
+        0.2,
+        0.612,
+        0.468
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 1,
+        "90": 1,
+        "270": 3
+       }
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.064,
+        0.934,
+        0.164,
+        0.952
+       ],
+       "streuung": [
+        0.062,
+        0.873,
+        0.932,
+        0.956
+       ]
+      },
+      "set_sprache": {
+       "n": 5,
+       "median": [
+        0.065,
+        0.953,
+        0.179,
+        0.967
+       ],
+       "streuung": [
+        0.064,
+        0.872,
+        0.958,
+        0.971
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "split_aftermath": {
+    "bilder": 5,
+    "hinweis": "Obere Hälfte aufrecht, untere im Uhrzeigersinn gedreht (Titel am rechten Rand, von oben nach unten lesbar). Fußzeile aufrecht unten links. Am Bild geprüft.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 5,
+      "titel": {
+       "n": 5,
+       "median": [
+        0.079,
+        0.057,
+        0.27,
+        0.096
+       ],
+       "streuung": [
+        0.075,
+        0.053,
+        0.274,
+        0.102
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 2,
+        "90": 3
+       }
+      },
+      "titel2": {
+       "n": 5,
+       "median": [
+        0.859,
+        0.562,
+        0.91,
+        0.698
+       ],
+       "streuung": [
+        0.855,
+        0.56,
+        0.919,
+        0.735
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 3,
+        "90": 2
+       }
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.083,
+        0.356,
+        0.23,
+        0.387
+       ],
+       "streuung": [
+        0.077,
+        0.352,
+        0.241,
+        0.39
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 4,
+        "270": 1
+       }
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.063,
+        0.934,
+        0.167,
+        0.951
+       ],
+       "streuung": [
+        0.06,
+        0.932,
+        0.179,
+        0.953
+       ]
+      },
+      "set_sprache": {
+       "n": 5,
+       "median": [
+        0.064,
+        0.954,
+        0.179,
+        0.968
+       ],
+       "streuung": [
+        0.062,
+        0.953,
+        0.18,
+        0.972
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "split_room": {
+    "bilder": 5,
+    "hinweis": "Zwei Räume quer, Titel quer am linken Rand. Fußzeile aufrecht unten links („R 0118“, „DSK • EN“). Am Bild geprüft.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 5,
+      "titel": {
+       "n": 5,
+       "median": [
+        0.06,
+        0.664,
+        0.11,
+        0.895
+       ],
+       "streuung": [
+        0.058,
+        0.609,
+        0.116,
+        0.897
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 4,
+        "90": 1
+       }
+      },
+      "titel2": {
+       "n": 5,
+       "median": [
+        0.06,
+        0.173,
+        0.112,
+        0.439
+       ],
+       "streuung": [
+        0.058,
+        0.147,
+        0.113,
+        0.442
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 4,
+        "90": 1
+       }
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.553,
+        0.655,
+        0.591,
+        0.899
+       ],
+       "streuung": [
+        0.551,
+        0.654,
+        0.592,
+        0.899
+       ],
+       "gelesen_bei_drehung_grad": {
+        "0": 2,
+        "90": 3
+       }
+      },
+      "nummer": {
+       "n": 5,
+       "median": [
+        0.064,
+        0.935,
+        0.155,
+        0.95
+       ],
+       "streuung": [
+        0.062,
+        0.934,
+        0.165,
+        0.95
+       ]
+      },
+      "set_sprache": {
+       "n": 5,
+       "median": [
+        0.064,
+        0.953,
+        0.179,
+        0.968
+       ],
+       "streuung": [
+        0.063,
+        0.953,
+        0.179,
+        0.968
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "stamp_datestamped": {
+    "bilder": 6,
+    "hinweis": "",
+    "je_rahmen": {
+     "1997": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.107,
+        0.048,
+        0.482,
+        0.087
+       ],
+       "streuung": [
+        0.107,
+        0.048,
+        0.482,
+        0.087
+       ]
+      },
+      "fuss": "keine Nummer gelesen"
+     },
+     "2003": {
+      "bilder": 2,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.085,
+        0.062,
+        0.448,
+        0.101
+       ],
+       "streuung": [
+        0.085,
+        0.061,
+        0.514,
+        0.104
+       ]
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.099,
+        0.579,
+        0.411,
+        0.606
+       ],
+       "streuung": [
+        0.098,
+        0.579,
+        0.485,
+        0.606
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.561,
+        0.948,
+        0.632,
+        0.961
+       ],
+       "streuung": [
+        0.561,
+        0.948,
+        0.632,
+        0.961
+       ]
+      },
+      "fuss": "modern"
+     },
+     "2015": {
+      "bilder": 3,
+      "titel": {
+       "n": 3,
+       "median": [
+        0.082,
+        0.054,
+        0.569,
+        0.096
+       ],
+       "streuung": [
+        0.076,
+        0.044,
+        0.702,
+        0.096
+       ]
+      },
+      "typzeile": {
+       "n": 3,
+       "median": [
+        0.083,
+        0.572,
+        0.754,
+        0.608
+       ],
+       "streuung": [
+        0.082,
+        0.571,
+        0.783,
+        0.609
+       ]
+      },
+      "nummer": {
+       "n": 3,
+       "median": [
+        0.064,
+        0.936,
+        0.172,
+        0.95
+       ],
+       "streuung": [
+        0.063,
+        0.935,
+        0.178,
+        0.952
+       ]
+      },
+      "set_sprache": {
+       "n": 3,
+       "median": [
+        0.063,
+        0.955,
+        0.18,
+        0.969
+       ],
+       "streuung": [
+        0.063,
+        0.954,
+        0.182,
+        0.97
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "stamp_promopack": {
+    "bilder": 4,
+    "hinweis": "",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 4,
+      "titel": {
+       "n": 4,
+       "median": [
+        0.083,
+        0.059,
+        0.568,
+        0.097
+       ],
+       "streuung": [
+        0.083,
+        0.057,
+        0.617,
+        0.098
+       ]
+      },
+      "typzeile": {
+       "n": 4,
+       "median": [
+        0.085,
+        0.573,
+        0.383,
+        0.608
+       ],
+       "streuung": [
+        0.078,
+        0.571,
+        0.683,
+        0.61
+       ]
+      },
+      "nummer": {
+       "n": 4,
+       "median": [
+        0.064,
+        0.933,
+        0.167,
+        0.95
+       ],
+       "streuung": [
+        0.062,
+        0.933,
+        0.182,
+        0.951
+       ]
+      },
+      "set_sprache": {
+       "n": 4,
+       "median": [
+        0.064,
+        0.952,
+        0.179,
+        0.968
+       ],
+       "streuung": [
+        0.063,
+        0.95,
+        0.186,
+        0.969
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "stamp_serialized": {
+    "bilder": 4,
+    "hinweis": "",
+    "je_rahmen": {
+     "1997": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.113,
+        0.051,
+        0.439,
+        0.086
+       ],
+       "streuung": [
+        0.113,
+        0.051,
+        0.439,
+        0.086
+       ]
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.098,
+        0.557,
+        0.256,
+        0.592
+       ],
+       "streuung": [
+        0.098,
+        0.557,
+        0.256,
+        0.592
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.659,
+        0.928,
+        0.691,
+        0.946
+       ],
+       "streuung": [
+        0.659,
+        0.928,
+        0.691,
+        0.946
+       ]
+      },
+      "fuss": "retro"
+     },
+     "2015": {
+      "bilder": 3,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.087,
+        0.061,
+        0.646,
+        0.095
+       ],
+       "streuung": [
+        0.087,
+        0.06,
+        0.755,
+        0.095
+       ]
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.201,
+        0.575,
+        0.714,
+        0.607
+       ],
+       "streuung": [
+        0.087,
+        0.573,
+        0.851,
+        0.609
+       ]
+      },
+      "nummer": {
+       "n": 3,
+       "median": [
+        0.064,
+        0.934,
+        0.16,
+        0.95
+       ],
+       "streuung": [
+        0.06,
+        0.932,
+        0.161,
+        0.951
+       ]
+      },
+      "set_sprache": {
+       "n": 2,
+       "median": [
+        0.065,
+        0.953,
+        0.179,
+        0.966
+       ],
+       "streuung": [
+        0.065,
+        0.953,
+        0.179,
+        0.966
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "stamp_thelist": {
+    "bilder": 6,
+    "hinweis": "The-List-Nachdrucke: Rahmen, Kürzel und Nummer des Ursprungssets, kleines Planeswalker-Symbol unten links.",
+    "je_rahmen": {
+     "1997": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.102,
+        0.042,
+        0.243,
+        0.089
+       ],
+       "streuung": [
+        0.102,
+        0.042,
+        0.243,
+        0.089
+       ]
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.099,
+        0.557,
+        0.26,
+        0.596
+       ],
+       "streuung": [
+        0.099,
+        0.557,
+        0.26,
+        0.596
+       ]
+      },
+      "fuss": "keine Nummer gelesen"
+     },
+     "2003": {
+      "bilder": 2,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.092,
+        0.065,
+        0.575,
+        0.099
+       ],
+       "streuung": [
+        0.091,
+        0.064,
+        0.701,
+        0.099
+       ]
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.101,
+        0.576,
+        0.508,
+        0.606
+       ],
+       "streuung": [
+        0.101,
+        0.576,
+        0.65,
+        0.607
+       ]
+      },
+      "nummer": {
+       "n": 2,
+       "median": [
+        0.537,
+        0.947,
+        0.619,
+        0.963
+       ],
+       "streuung": [
+        0.53,
+        0.947,
+        0.626,
+        0.964
+       ]
+      },
+      "fuss": "modern"
+     },
+     "2015": {
+      "bilder": 2,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.158,
+        0.09,
+        0.616,
+        0.129
+       ],
+       "streuung": [
+        0.149,
+        0.086,
+        0.656,
+        0.132
+       ]
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.157,
+        0.503,
+        0.822,
+        0.541
+       ],
+       "streuung": [
+        0.157,
+        0.503,
+        0.844,
+        0.542
+       ]
+      },
+      "fuss": "keine Nummer gelesen"
+     },
+     "future": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.179,
+        0.067,
+        0.433,
+        0.103
+       ],
+       "streuung": [
+        0.179,
+        0.067,
+        0.433,
+        0.103
+       ]
+      },
+      "typzeile": {
+       "n": 1,
+       "median": [
+        0.124,
+        0.578,
+        0.292,
+        0.609
+       ],
+       "streuung": [
+        0.124,
+        0.578,
+        0.292,
+        0.609
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.873,
+        0.933,
+        0.905,
+        0.948
+       ],
+       "streuung": [
+        0.873,
+        0.933,
+        0.905,
+        0.948
+       ]
+      },
+      "fuss": "eigen"
+     }
+    }
+   },
+   "textless": {
+    "bilder": 8,
+    "hinweis": "",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 2,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.253,
+        0.044,
+        0.466,
+        0.084
+       ],
+       "streuung": [
+        0.089,
+        0.026,
+        0.572,
+        0.103
+       ]
+      },
+      "nummer": {
+       "n": 2,
+       "median": [
+        0.544,
+        0.944,
+        0.576,
+        0.962
+       ],
+       "streuung": [
+        0.543,
+        0.942,
+        0.577,
+        0.964
+       ]
+      },
+      "fuss": "modern"
+     },
+     "2015": {
+      "bilder": 6,
+      "titel": {
+       "n": 5,
+       "median": [
+        0.083,
+        0.057,
+        0.427,
+        0.099
+       ],
+       "streuung": [
+        0.081,
+        0.056,
+        0.587,
+        0.108
+       ]
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.085,
+        0.839,
+        0.77,
+        0.871
+       ],
+       "streuung": [
+        0.085,
+        0.835,
+        0.793,
+        0.874
+       ]
+      },
+      "nummer": {
+       "n": 6,
+       "median": [
+        0.065,
+        0.935,
+        0.161,
+        0.95
+       ],
+       "streuung": [
+        0.062,
+        0.933,
+        0.178,
+        0.96
+       ]
+      },
+      "set_sprache": {
+       "n": 6,
+       "median": [
+        0.065,
+        0.955,
+        0.179,
+        0.968
+       ],
+       "streuung": [
+        0.063,
+        0.953,
+        0.181,
+        0.98
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "token_2003": {
+    "bilder": 6,
+    "hinweis": "Titel mittig, Typzeile tiefer; Nummer am Ende der Copyright-Zeile.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 6,
+      "titel": {
+       "n": 6,
+       "median": [
+        0.352,
+        0.058,
+        0.647,
+        0.095
+       ],
+       "streuung": [
+        0.321,
+        0.056,
+        0.674,
+        0.097
+       ]
+      },
+      "typzeile": {
+       "n": 5,
+       "median": [
+        0.095,
+        0.835,
+        0.47,
+        0.863
+       ],
+       "streuung": [
+        0.093,
+        0.67,
+        0.478,
+        0.864
+       ]
+      },
+      "nummer": {
+       "n": 4,
+       "median": [
+        0.54,
+        0.945,
+        0.577,
+        0.962
+       ],
+       "streuung": [
+        0.423,
+        0.903,
+        0.869,
+        0.964
+       ]
+      },
+      "fuss": "modern"
+     }
+    }
+   },
+   "token_2015": {
+    "bilder": 12,
+    "hinweis": "Titel mittig, Typzeile tiefer (0,83 bis 0,86, mit Regeltext 0,69 bis 0,72).",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 12,
+      "titel": {
+       "n": 12,
+       "median": [
+        0.397,
+        0.057,
+        0.606,
+        0.098
+       ],
+       "streuung": [
+        0.145,
+        0.053,
+        0.856,
+        0.103
+       ]
+      },
+      "typzeile": {
+       "n": 12,
+       "median": [
+        0.085,
+        0.831,
+        0.601,
+        0.86
+       ],
+       "streuung": [
+        0.083,
+        0.575,
+        0.825,
+        0.864
+       ]
+      },
+      "nummer": {
+       "n": 11,
+       "median": [
+        0.064,
+        0.934,
+        0.175,
+        0.95
+       ],
+       "streuung": [
+        0.062,
+        0.902,
+        0.901,
+        0.953
+       ]
+      },
+      "set_sprache": {
+       "n": 11,
+       "median": [
+        0.064,
+        0.953,
+        0.178,
+        0.967
+       ],
+       "streuung": [
+        0.061,
+        0.95,
+        0.185,
+        0.971
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "token_old": {
+    "bilder": 5,
+    "hinweis": "Alte Spielmarken: Titel im unteren Teil, kaum Fußzeile.",
+    "je_rahmen": {
+     "1993": {
+      "bilder": 1,
+      "fuss": "keine Nummer gelesen"
+     },
+     "1997": {
+      "bilder": 4,
+      "titel": {
+       "n": 3,
+       "median": [
+        0.393,
+        0.663,
+        0.554,
+        0.699
+       ],
+       "streuung": [
+        0.224,
+        0.239,
+        0.778,
+        0.702
+       ]
+      },
+      "nummer": {
+       "n": 1,
+       "median": [
+        0.634,
+        0.923,
+        0.686,
+        0.94
+       ],
+       "streuung": [
+        0.634,
+        0.923,
+        0.686,
+        0.94
+       ]
+      },
+      "fuss": "eigen"
+     }
+    }
+   },
+   "transform_1997": {
+    "bilder": 8,
+    "hinweis": "Retro-Rahmen, Nummer ohne Gesamtzahl hinter der Copyright-Zeile. Kleines Dreieck vor dem Titel. Am Prüfbogen gegengelesen.",
+    "je_rahmen": {
+     "1997": {
+      "bilder": 8,
+      "titel": {
+       "n": 8,
+       "median": [
+        0.105,
+        0.051,
+        0.516,
+        0.089
+       ],
+       "streuung": [
+        0.069,
+        0.049,
+        0.618,
+        0.092
+       ]
+      },
+      "typzeile": {
+       "n": 6,
+       "median": [
+        0.105,
+        0.558,
+        0.477,
+        0.589
+       ],
+       "streuung": [
+        0.1,
+        0.557,
+        0.68,
+        0.59
+       ]
+      },
+      "nummer": {
+       "n": 8,
+       "median": [
+        0.655,
+        0.928,
+        0.694,
+        0.941
+       ],
+       "streuung": [
+        0.655,
+        0.927,
+        0.694,
+        0.941
+       ]
+      },
+      "fuss": "retro"
+     }
+    }
+   },
+   "transform_2003": {
+    "bilder": 10,
+    "hinweis": "Titel beginnt bei 0,17 hinter Sonne/Mond-Symbol. Nummer als \"176a/264\" (vorn a, hinten b) am Ende der Copyright-Zeile. Am Prüfbogen gegengelesen.",
+    "je_rahmen": {
+     "2003": {
+      "bilder": 10,
+      "titel": {
+       "n": 10,
+       "median": [
+        0.171,
+        0.065,
+        0.65,
+        0.099
+       ],
+       "streuung": [
+        0.166,
+        0.05,
+        0.728,
+        0.101
+       ]
+      },
+      "typzeile": {
+       "n": 10,
+       "median": [
+        0.116,
+        0.576,
+        0.586,
+        0.608
+       ],
+       "streuung": [
+        0.099,
+        0.575,
+        0.848,
+        0.62
+       ]
+      },
+      "nummer": {
+       "n": 8,
+       "median": [
+        0.556,
+        0.945,
+        0.638,
+        0.964
+       ],
+       "streuung": [
+        0.544,
+        0.942,
+        0.781,
+        0.968
+       ]
+      },
+      "fuss": "modern"
+     }
+    }
+   },
+   "transform_2015": {
+    "bilder": 20,
+    "hinweis": "Titel beginnt bei 0,16 hinter einem runden Symbol. Rückseiten ab 2024: Symbol oben rechts, Titel ab 0,08. Beide Seiten tragen dieselbe Nummer. Am Prüfbogen gegengelesen.",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 20,
+      "titel": {
+       "n": 20,
+       "median": [
+        0.164,
+        0.056,
+        0.654,
+        0.094
+       ],
+       "streuung": [
+        0.062,
+        0.039,
+        0.925,
+        0.103
+       ]
+      },
+      "typzeile": {
+       "n": 20,
+       "median": [
+        0.088,
+        0.574,
+        0.704,
+        0.608
+       ],
+       "streuung": [
+        0.082,
+        0.506,
+        0.903,
+        0.889
+       ]
+      },
+      "nummer": {
+       "n": 20,
+       "median": [
+        0.064,
+        0.935,
+        0.172,
+        0.95
+       ],
+       "streuung": [
+        0.036,
+        0.933,
+        0.191,
+        0.953
+       ]
+      },
+      "set_sprache": {
+       "n": 19,
+       "median": [
+        0.064,
+        0.954,
+        0.179,
+        0.968
+       ],
+       "streuung": [
+        0.061,
+        0.951,
+        0.188,
+        0.971
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "universes_beyond": {
+    "bilder": 8,
+    "hinweis": "",
+    "je_rahmen": {
+     "2015": {
+      "bilder": 8,
+      "titel": {
+       "n": 8,
+       "median": [
+        0.087,
+        0.059,
+        0.505,
+        0.097
+       ],
+       "streuung": [
+        0.083,
+        0.041,
+        0.767,
+        0.137
+       ]
+      },
+      "typzeile": {
+       "n": 8,
+       "median": [
+        0.086,
+        0.575,
+        0.687,
+        0.608
+       ],
+       "streuung": [
+        0.079,
+        0.566,
+        0.852,
+        0.613
+       ]
+      },
+      "nummer": {
+       "n": 7,
+       "median": [
+        0.063,
+        0.934,
+        0.165,
+        0.95
+       ],
+       "streuung": [
+        0.062,
+        0.932,
+        0.167,
+        0.963
+       ]
+      },
+      "set_sprache": {
+       "n": 8,
+       "median": [
+        0.064,
+        0.953,
+        0.179,
+        0.967
+       ],
+       "streuung": [
+        0.062,
+        0.951,
+        0.184,
+        0.983
+       ]
+      },
+      "fuss": "m15"
+     }
+    }
+   },
+   "vanguard": {
+    "bilder": 3,
+    "hinweis": "Übergroß; keine Nummer gedruckt (3 von 3). Am Bild geprüft.",
+    "je_rahmen": {
+     "1993": {
+      "bilder": 1,
+      "titel": {
+       "n": 1,
+       "median": [
+        0.371,
+        0.061,
+        0.624,
+        0.097
+       ],
+       "streuung": [
+        0.371,
+        0.061,
+        0.624,
+        0.097
+       ]
+      },
+      "fuss": "keine Nummer gelesen"
+     },
+     "2015": {
+      "bilder": 2,
+      "titel": {
+       "n": 2,
+       "median": [
+        0.14,
+        0.088,
+        0.478,
+        0.136
+       ],
+       "streuung": [
+        0.14,
+        0.088,
+        0.478,
+        0.136
+       ]
+      },
+      "typzeile": {
+       "n": 2,
+       "median": [
+        0.158,
+        0.506,
+        0.373,
+        0.549
+       ],
+       "streuung": [
+        0.158,
+        0.506,
+        0.373,
+        0.549
+       ]
+      },
+      "fuss": "keine Nummer gelesen"
+     }
+    }
+   }
+  },
+  "falsche_treffer": [
+   {
+    "was": "Stärke/Widerstandskraft, z. B. \"4/3\"",
+    "lage": [
+     0.8,
+     0.9,
+     0.9,
+     0.94
+    ],
+    "folge": "sieht aus wie Nummer/Gesamtzahl; das Messskript hat sie auf 6 Karten als Nummer gewertet. Im Rahmen 2015 ist ein Treffer rechts von 0,3 nie die Nummer."
+   },
+   {
+    "was": "Promos mit anderer gedruckter Nummer",
+    "beispiel": "pcel 6 druckt \"42/1138\", pcel 7 druckt \"1/1\"",
+    "folge": "Nummer allein führt nicht zum Katalogeintrag"
+   },
+   {
+    "was": "Masterpiece-Karten (mp2)",
+    "lage": [
+     0.107,
+     0.909,
+     0.218,
+     0.926
+    ],
+    "folge": "Zeile \"044/054 MPS•EN\" steht höher als der übliche Block"
+   }
+  ],
+  "typ_aus_katalog": {
+   "felder": "Scryfall-Felder frame und layout je Druck; die App-Tabelle mtg_prints speichert sie bisher nicht",
+   "kartennamen_gesamt": 35693,
+   "ein_fussmuster": 28668,
+   "zwei_fussmuster": 5156,
+   "drei_bis_sechs_fussmuster": 1869,
+   "ein_layout": 35592,
+   "zuordnung_frame_zu_fuss": {
+    "1993": "alt",
+    "1997 vor 1998-06-15": "alt",
+    "1997 ab 1998-06-15": "klassisch",
+    "1997 ab 2014-07": "retro",
+    "2003": "modern",
+    "2015": "m15",
+    "future": "future"
+   }
+  },
+  "titel_auf_sonderdrucken": "727 Papierdrucke (398 davon Secret Lair) tragen groß einen anderen Namen als den Kartennamen: Scryfall-Feld flavor_name, z. B. \"Yojimbo\" für Solitude (sld 7004). Die App liest dieses Feld nicht (geprüft in 0.9.11). Gezählt in default_cards vom 2026-12-01."
+ },
+ "yugioh": {
+  "anker": {
+   "beschreibung": "Große Schrift, die der erste Lesedurchgang sicher findet. Punkt = linke bzw. rechte Mitte der Zeile. Gemessen an 118 Katalogbildern, bei allen Rahmenarten außer Skill gleich.",
+   "titel_links": [
+    0.074,
+    0.079
+   ],
+   "typzeile_links": [
+    0.076,
+    0.767
+   ],
+   "atk_def_rechts": [
+    0.916,
+    0.926
+   ],
+   "link_zeile_rechts": [
+    0.923,
+    0.926
+   ],
+   "zauber_falle_kennzeile_rechts": [
+    0.899,
+    0.145
+   ],
+   "zauber_falle_erste_textzeile_links": [
+    0.075,
+    0.768
+   ]
+  },
+  "boxen": {
+   "titel": [
+    0.074,
+    0.056,
+    0.781,
+    0.102
+   ],
+   "typzeile": [
+    0.076,
+    0.756,
+    0.517,
+    0.778
+   ],
+   "atk_def_zeile": [
+    0.537,
+    0.915,
+    0.916,
+    0.937
+   ],
+   "zauber_falle_kennzeile": [
+    0.523,
+    0.13,
+    0.86,
+    0.161
+   ]
+  },
+  "bildfeld": {
+   "standard": [
+    0.1181,
+    0.1823,
+    0.8831,
+    0.7055
+   ],
+   "pendel": [
+    0.064,
+    0.1789,
+    0.9348,
+    0.6219
+   ],
+   "skill": [
+    0.0867,
+    0.1906,
+    0.9157,
+    0.7785
+   ]
+  },
+  "druckcode": {
+   "standard": {
+    "n": 4,
+    "median": [
+     0.713,
+     0.726,
+     0.896,
+     0.742
+    ],
+    "streuung": [
+     0.706,
+     0.72,
+     0.899,
+     0.744
+    ],
+    "lesezone": [
+     0.656,
+     0.7,
+     0.949,
+     0.764
+    ],
+    "fokus": [
+     0.804,
+     0.734
+    ],
+    "quelle": "4 Testfotos (MAMS, deutsch und englisch), Lage über 3 Anker bestimmt"
+   },
+   "link": {
+    "n": 1,
+    "median": [
+     0.638,
+     0.723,
+     0.825,
+     0.739
+    ],
+    "streuung": [
+     0.638,
+     0.723,
+     0.825,
+     0.739
+    ],
+    "lesezone": [
+     0.588,
+     0.703,
+     0.875,
+     0.759
+    ],
+    "fokus": [
+     0.732,
+     0.731
+    ],
+    "quelle": "1 Testfoto (MAMS-DE028)"
+   },
+   "skill": {
+    "n": 7,
+    "streuung": [
+     0.725,
+     0.717,
+     0.916,
+     0.761
+    ],
+    "lesezone": [
+     0.675,
+     0.697,
+     0.966,
+     0.781
+    ],
+    "fokus": [
+     0.82,
+     0.737
+    ],
+    "quelle": "7 Scans echter Skill-Karten bei YGOPRODeck"
+   },
+   "pendel": null,
+   "gemeinsame_lesezone": [
+    0.56,
+    0.69,
+    0.96,
+    0.775
+   ]
+  },
+  "kartencode": {
+   "n": 5,
+   "median": [
+    0.038,
+    0.953,
+    0.342,
+    0.973
+   ],
+   "streuung": [
+    0.036,
+    0.949,
+    0.347,
+    0.98
+   ],
+   "lesezone": [
+    0.006,
+    0.934,
+    0.377,
+    0.995
+   ],
+   "fokus": [
+    0.19,
+    0.963
+   ],
+   "form": "8 Ziffern, direkt dahinter \"1. Auflage\" bzw. \"1st Edition\" oder \"Limitierte Auflage\""
+  },
+  "copyright": {
+   "n": 5,
+   "median": [
+    0.434,
+    0.955,
+    0.9,
+    0.972
+   ],
+   "streuung": [
+    0.429,
+    0.953,
+    0.907,
+    0.977
+   ]
+  },
+  "rahmenarten": {
+   "standard": [
+    "effect",
+    "normal",
+    "fusion",
+    "synchro",
+    "xyz",
+    "ritual",
+    "spell",
+    "trap",
+    "token"
+   ],
+   "link": [
+    "link"
+   ],
+   "pendel": [
+    "effect_pendulum",
+    "normal_pendulum",
+    "fusion_pendulum",
+    "synchro_pendulum",
+    "xyz_pendulum",
+    "ritual_pendulum"
+   ],
+   "skill": [
+    "skill"
+   ]
+  },
+  "hinweis": "Die Katalogbilder von YGOPRODeck sind Nachbildungen ohne Druckcode und Kartencode. Die Lage der kleinen Schrift stammt aus 7 Testfotos (Set MAMS) und 7 Skill-Scans. Pendel: Druckcode nicht gemessen, dort beim heutigen breiten Ausschnitt bleiben. Zauber und Falle: gleiche Zone wie Standard (1 Foto, ungenauer eingepasst)."
+ }
+}
