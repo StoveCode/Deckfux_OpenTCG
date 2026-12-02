@@ -50,7 +50,32 @@ class QuantityStepper extends StatelessWidget {
 /// Lässt die Version eines Eintrags wählen. Gibt den Eintrag zurück, in dem
 /// die Karte danach liegt (bei gleicher Version in einem anderen Eintrag ist
 /// das jener), oder null, wenn nichts gewählt wurde.
-Future<SessionEntry?> chooseVersion(BuildContext context, ScanSession session, SessionEntry entry) async {
+///
+/// Mit [lookup] bekommen Yu-Gi-Oh-Versionen die heutige Beschriftung der
+/// Seltenheit, auch wenn die Karte mit einer älteren Fassung der App
+/// gescannt wurde.
+Future<SessionEntry?> chooseVersion(
+  BuildContext context,
+  ScanSession session,
+  SessionEntry entry, {
+  CardLookup? lookup,
+}) async {
+  var alternatives = entry.alternatives;
+  if (lookup != null && entry.card.game == Game.yugioh) {
+    try {
+      final fresh = await lookup.searchByName(Game.yugioh, entry.card.name);
+      final labels = {
+        for (final c in fresh.candidates)
+          if (c.cardmarketId != null && c.variant != null) c.cardmarketId!: c.variant!,
+      };
+      alternatives = [
+        for (final a in alternatives) labels[a.cardmarketId] == null ? a : a.copyWith(variant: labels[a.cardmarketId]),
+      ];
+    } catch (_) {
+      // Ohne Netz und ohne Kartendaten bleibt die gespeicherte Beschriftung.
+    }
+    if (!context.mounted) return null;
+  }
   final picked = await showModalBottomSheet<CardCandidate>(
     context: context,
     isScrollControlled: true,
@@ -60,7 +85,7 @@ Future<SessionEntry?> chooseVersion(BuildContext context, ScanSession session, S
       result: ScanResult(
         game: entry.card.game,
         confidence: Confidence.auswahl,
-        candidates: entry.alternatives,
+        candidates: alternatives,
         summary: 'Welche Version ist es? Die Wahl gilt künftig für diesen Druck.',
       ),
       readout: entry.shown.displayName,
@@ -283,7 +308,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           final canSwitch = e.alternatives.length > 1;
           Future<void> switchVersion() async {
             Navigator.pop(context);
-            await chooseVersion(this.context, _lib, e);
+            await chooseVersion(this.context, _lib, e, lookup: widget.lookup);
           }
 
           return SheetBody(

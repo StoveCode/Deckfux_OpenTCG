@@ -1195,7 +1195,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       onPressed: () async {
                         _pauseDepth++;
                         try {
-                          final now = await chooseVersion(_dark, session, last);
+                          final now = await chooseVersion(_dark, session, last, lookup: widget.lookup);
                           if (now != null && mounted) setState(() => _lastAdded = now);
                         } finally {
                           _pauseDepth--;
