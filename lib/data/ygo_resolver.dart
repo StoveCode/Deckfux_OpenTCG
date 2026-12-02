@@ -38,6 +38,17 @@ class YgoResolver {
   final AppDb _db;
   final CardmarketData _cm;
 
+  /// Zusätzliche Wege zum Druck, wenn der Kartencode die Karte bestimmt hat
+  /// (seit 0.9.31): ein Druckcode mit genau einem Lesefehler, und ein
+  /// Bruchstück mit Sprache und Nummer („8DE009“), das zu genau einem Druck
+  /// der Karte passt. Abschaltbar für den Vergleich im Druckcode-Versuch.
+  static bool extendedCodeMatch = true;
+
+  /// „Nur ein Set, dann direkt übernehmen“ (seit 0.9.28). Abschaltbar, um
+  /// im Versuch zu messen, wie oft der Druckcode allein den Druck bestimmt,
+  /// wie bei Karten mit Nachdrucken.
+  static bool singleSetRule = true;
+
   static const _base = 'https://db.ygoprodeck.com/api/v7';
   static const _stop = {
     'booster', 'box', 'display', 'case', 'structure', 'deck', 'starter', 'special', 'edition', 'the', 'of',
@@ -209,6 +220,9 @@ class YgoResolver {
 
   static final RegExp _lineLang = RegExp(r'^[^A-Z0-9]*(EN|DE|FR|IT|SP|PT|JP|KR)(?![A-Z])');
 
+  /// Sprache und dreistellige Nummer in einem Bruchstück des Druckcodes.
+  static final RegExp _langNumber = RegExp('(EN|DE|FR|IT|SP|PT)([0-9OQDIL]{3})(?![0-9])');
+
   /// Druck der Karte, auf den eine nur bruchstückhaft gelesene Druckcode-Zeile
   /// zeigt. Die Zeile muss mit dem Set-Kürzel eines Drucks dieser Karte
   /// beginnen, und was danach an Ziffern lesbar war, muss in dieser
@@ -235,6 +249,26 @@ class YgoResolver {
           if (digits[i] == read[at]) at++;
         }
         if (at == read.length) hits.putIfAbsent(e.key, () => line);
+      }
+    }
+    // Ohne Set-Kürzel: Sprache und Nummer allein („8DE009“, „DE0O9“), wenn
+    // genau ein Druck der Karte diese Nummer trägt.
+    if (hits.isEmpty && extendedCodeMatch) {
+      for (final line in lines) {
+        final flat = line.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
+        for (final m in _langNumber.allMatches(flat)) {
+          final digits = m.group(2)!.replaceAll(RegExp('[OQD]'), '0').replaceAll(RegExp('[IL]'), '1');
+          final fits = [
+            for (final e in prints.entries)
+              if (e.value.$3.replaceAll(RegExp('[^0-9]'), '') == digits) e.key,
+          ];
+          // Wie ein gelesener Code geschrieben, damit die Sprache unten gefunden
+          // wird. Die Buchstaben der Sprache sind in Bruchstücken oft verlesen
+          // (im Versuch „SP028“ statt „DE028“): Kennt der Kartentext die Sprache,
+          // gilt die.
+          final lang = textLang == null ? m.group(1) : '';
+          if (fits.length == 1) hits.putIfAbsent(fits.single, () => '${prints[fits.single]!.$1}-$lang$digits');
+        }
       }
     }
     if (hits.length != 1) return null;
@@ -441,6 +475,8 @@ class YgoResolver {
     var entries = sets;
     var codeMatched = false;
     var fuzzyCode = false;
+    // Der gelesene Code steht wörtlich so bei der Karte (nicht nur gedeutet).
+    var codeExact = false;
     if (code != null) {
       final byCode = sets.where((e) {
         final k = ygoCodeKey(e['set_code'] as String? ?? '');
@@ -449,14 +485,22 @@ class YgoResolver {
       if (byCode.isNotEmpty) {
         entries = byCode;
         codeMatched = true;
+        codeExact = true;
       } else if (_nearestByCode(sets, code) case final near?) {
         // Der Kartencode hat die Karte schon bestimmt. Ein Druckcode mit ein
         // oder zwei Lesefehlern (MANS-N039 statt MAMS-EN039) zeigt trotzdem
-        // auf das Set, übernommen wird dann aber nur nach Rückfrage.
+        // auf das Set, übernommen wird dann aber nur nach Rückfrage. Seit
+        // 0.9.31: Mit Kartencode und genau einem Lesefehler gilt er als
+        // gelesen, wenn er nur zu diesem einen Druck der Karte passt.
         entries = near;
         codeMatched = true;
-        fuzzyCode = true;
-        steps.add('Druckcode ${code.printed} als ${near.first['set_code']} gedeutet');
+        final k = ygoCodeKey(near.first['set_code'] as String? ?? '');
+        final oneOff = k != null &&
+            near.map((e) => e['set_code']).toSet().length == 1 &&
+            editDistance('${code.prefix}${code.tail}', '${k.$1}${k.$2}', max: 2) <= 1;
+        fuzzyCode = !(extendedCodeMatch && viaPasscode && oneOff);
+        steps.add('Druckcode ${code.printed} als ${near.first['set_code']} gedeutet'
+            '${fuzzyCode ? '' : ', ein Lesefehler, der Kartencode bestätigt'}');
       } else {
         steps.add('Druckcode ${code.printed} steht nicht bei dieser Karte');
       }
@@ -502,7 +546,8 @@ class YgoResolver {
       final ofSet = entries.where((e) => e['set_name'] == setName).toList();
       final english = ofSet.first['set_code'] as String?;
       final key = english == null ? null : ygoCodeKey(english);
-      final setCode = code != null && codeMatched
+      // Gedeutet: Am Treffer steht der Code aus den Daten, nicht der verlesene.
+      final setCode = code != null && codeExact
           ? code.printed
           : (key == null ? null : germanCodes['${key.$1}#${key.$2}']) ?? english;
       final map = metas.isEmpty ? null : await _expansion(setName, steps);
@@ -576,7 +621,7 @@ class YgoResolver {
     // übernehmen“). Kartencode und wörtlich gelesener Name bestimmen die
     // Karte zusammen sicher; mit nur einem davon zählt ein passendes Motiv als
     // zweiter Beleg.
-    final onlyPrint = code == null && cands.length == 1 && setNames.length == 1;
+    final onlyPrint = singleSetRule && code == null && cands.length == 1 && setNames.length == 1;
     if (onlyPrint && viaPasscode) {
       final second = _sameName(ocrName, card, similar: true)
           ? 'Titel'

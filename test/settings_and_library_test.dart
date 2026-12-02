@@ -80,6 +80,10 @@ void main() {
     for (final title in ['Darstellung', 'Scan', 'Kartendaten', 'Cardmarket-Preise', 'Sicherung', 'Scan-Protokoll', 'Über $appName']) {
       expect(find.text(title), findsOneWidget, reason: title);
     }
+    // Ganz unten die leise Bitte um einen Kaffee.
+    await tester.scrollUntilVisible(find.text('Ko-fi'), 100);
+    expect(find.textContaining('ohne Werbung und ohne Abo'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Darstellung'), -100);
     Future<void> open(String title) async {
       await tester.tap(find.text(title));
       await tester.pumpAndSettle();

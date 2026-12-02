@@ -175,6 +175,18 @@ Fokus) las fast keine Variante. Der Scan beginnt mit Schärfen, bleibt bei
 der Aufbereitung, die zuletzt gewirkt hat (gemerkt über den Neustart), und
 nimmt nach vier Bildern ohne Code die nächste. Magic bleibt ohne.
 
+Ende zu Ende gemessen (seit 0.9.31, `integration_test/druckcode_test.dart`):
+je Fall fünf Kamerabilder mit Rauschen und leicht verschobenem Rahmen,
+Abstimmung über die Bilder und Nachschlagen wie in der App, feste Saat.
+Mit abgeschalteter Ein-Set-Regel (der Druckcode muss den Druck allein
+bestimmen, wie bei Karten mit Nachdrucken): ohne Aufbereitung 15 von 35,
+Schärfen 15, mit dem Abgleich gegen die Drucke der Karte (ein Lesefehler mit
+Kartencode, Bruchstücke wie „8DE009“) Schärfen 18, Kontrast mit Schärfen
+dreifach 17, Wechsel der Aufbereitung von Bild zu Bild 14; keine Variante
+übernahm je einen falschen Druck. Mit der Ein-Set-Regel 19 von 35. Was
+fehlt, sind Bilder, in denen weder Kartencode noch Titel lesbar sind
+(halbe Größe und weich): Das holt keine Aufbereitung zurück.
+
 Der Fototest misst beides: `kennung_gelesen` und je Foto `fuellung` (Soll
 1,0, weil die Lage der Karte im Foto bekannt ist).
 

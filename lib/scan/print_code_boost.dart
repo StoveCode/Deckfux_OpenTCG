@@ -38,16 +38,19 @@ class PrintCodeBoost {
   /// Der Ausschnitt aus dem Kamerabild für [boost], aufbereitet. Gibt das
   /// Bild und den Ausschnitt in Bildpunkten zurück, damit gelesene Zeilen
   /// zurückgerechnet werden können.
-  static (GrayImage, Rect) prepare(FrameLuma luma, Rect frameInImage, Size image, Boost boost) {
+  static (GrayImage, Rect) prepare(FrameLuma luma, Rect frameInImage, Size image, Boost boost, {double maxScale = 2}) {
     final region = FinePrint.regionInImage(
       frameInImage,
       image,
       part: boost == Boost.codeStrip ? codeStrip : FinePrint.part,
     );
     // Der Streifen ist schmaler: auf rund 1600 Bildpunkte, höchstens vierfach.
-    final scale = boost == Boost.codeStrip
-        ? (region.width <= 0 ? 1.0 : (1600 / region.width).clamp(1.0, 4.0))
-        : null;
+    // Sonst wie bisher auf rund 1900 Bildpunkte, höchstens [maxScale]-fach.
+    final scale = region.width <= 0
+        ? 1.0
+        : boost == Boost.codeStrip
+            ? (1600 / region.width).clamp(1.0, 4.0)
+            : (1900 / region.width).clamp(1.0, maxScale);
     var gray = FinePrint.enlarge(luma, region, scale: scale);
     switch (boost) {
       case Boost.none:

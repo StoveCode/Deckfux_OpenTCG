@@ -632,9 +632,9 @@ void main() {
         ygoCodeLines: [Voted('8DE017', 1), Voted('INDEM DU1', 1)],
         textLang: 'DE',
       ));
+      // Seit 0.9.31 steht der Druck schon über das Bruchstück fest.
       expect(r.confidence, Confidence.sicher);
       expect(r.best!.setCode, 'RDS-DE017');
-      expect(r.summary, contains('Bruchstück'));
     });
 
     test('Sprache aus dem Druckcode: französische Karte bleibt französisch und ohne deutschen Namen', () async {
@@ -779,11 +779,37 @@ void main() {
       expect((await lookup.resolve(s(null))).best!.language, 'DE');
     });
 
-    test('gedeuteter Druckcode: Rückfrage, auch das Motiv macht daraus nichts Sicheres', () async {
+    // Seit 0.9.31: Mit Kartencode genügt ein Druckcode mit genau einem
+    // Lesefehler, wenn er nur zu einem Druck der Karte passt.
+    test('gedeuteter Druckcode mit Kartencode: ein Lesefehler gilt, zwei nicht', () async {
       // RDS-EN0I7 gibt es nicht, der Kartencode nennt die Karte.
-      final r = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', 'EN', '0I7'), passcode: '91932350'));
-      expect(r.confidence, isNot(Confidence.sicher));
-      expect(r.needsSecondProof, isFalse);
+      final one = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', 'EN', '0I7'), passcode: '91932350'));
+      expect(one.confidence, Confidence.sicher);
+      expect(one.best!.setCode, 'RDS-EN017');
+      lookup.clearCache();
+      final two = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDA', 'EN', '0I7'), passcode: '91932350'));
+      expect(two.confidence, isNot(Confidence.sicher));
+      expect(two.needsSecondProof, isFalse);
+      // Ohne Kartencode bleibt es bei der Rückfrage.
+      lookup.clearCache();
+      final noPasscode = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', 'EN', '0I7')));
+      expect(noPasscode.confidence, isNot(Confidence.sicher));
+    });
+
+    test('Bruchstück mit Sprache und Nummer: zählt nur, wenn genau ein Druck der Karte die Nummer trägt', () async {
+      ScanSnapshot frags(List<String> read, String passcode) => ScanSnapshot(
+            frames: 8,
+            game: Game.yugioh,
+            names: const [],
+            passcode: Voted(passcode, 5),
+            ygoCodeLines: [for (final l in read) Voted(l, 1)],
+          );
+      final ok = await lookup.resolve(frags(const ['3EN0I7', 'INDEM DU1'], '91932350'));
+      expect(ok.confidence, Confidence.sicher);
+      expect(ok.best!.setCode, 'RDS-EN017');
+      lookup.clearCache();
+      final wrong = await lookup.resolve(frags(const ['EN018'], '91932350'));
+      expect(wrong.confidence, isNot(Confidence.sicher), reason: 'Nummer 018 gehört nicht zu dieser Karte');
     });
   });
 }

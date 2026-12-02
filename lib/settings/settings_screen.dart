@@ -545,9 +545,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       () => _open('Über $appName', _about)),
                 ],
               ),
+              // Leise Bitte ganz unten, kein Banner (Stoves Wunsch vom 02.12.2026).
+              _KofiBubble(onTap: _openKofi),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Kleiner Hinweis auf Ko-fi am Ende der Einstellungen.
+class _KofiBubble extends StatelessWidget {
+  const _KofiBubble({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    return Material(
+      color: s.surfaceContainer,
+      shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.m),
+        child: Row(
+          children: [
+            Icon(Icons.local_cafe_outlined, color: s.primary),
+            const SizedBox(width: Space.m),
+            Expanded(
+              child: Text(
+                '$appName ist kostenlos, ohne Werbung und ohne Abo. Wenn dir die App hilft, '
+                'freue ich mich über einen Kaffee.',
+                style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
+              ),
+            ),
+            const SizedBox(width: Space.s),
+            FilledButton.tonal(
+              onPressed: onTap,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: Space.m),
+              ),
+              child: const Text('Ko-fi'),
+            ),
+          ],
+        ),
       ),
     );
   }
