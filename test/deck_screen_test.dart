@@ -255,7 +255,11 @@ void main() {
     for (final (n, c) in [('lightning bolt', 'R'), ('llanowar elves', 'G')]) {
       db.db.execute('INSERT INTO mtg_colors VALUES (?, ?)', [n, c]);
     }
-    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket));
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
+        size: const Size(400, 1400));
+    // Oben der Wert aller Decks, wie in der Bibliothek.
+    expect(find.text('Wert der Decks'), findsOneWidget);
+    expect(find.text('3 Decks'), findsOneWidget);
     for (final t in ['Alle', 'Burn', 'Gruul', 'Orcust']) {
       expect(find.text(t), findsOneWidget, reason: t);
     }

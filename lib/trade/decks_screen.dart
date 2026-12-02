@@ -205,6 +205,8 @@ class _DecksScreenState extends State<DecksScreen> {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // Oben groß der Wert, wie in der Bibliothek.
+                    _DecksHeader(lines: [for (final d in shown) store.lines(d)], decks: shown.length),
                     // Spiele nebeneinander, wie in der Bibliothek.
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -258,20 +260,30 @@ class _DecksScreenState extends State<DecksScreen> {
                                 // Je Spiel ein Abschnitt; unter „Alle“ mit Überschrift,
                                 // damit Magic und Yu-Gi-Oh getrennt bleiben.
                                 for (final g in Game.values)
-                                  if (shown.any((d) => d.game == g))
-                                    Group(
-                                      title: _game == null ? g.label : null,
-                                      children: [
-                                        for (final d in shown)
-                                          if (d.game == g)
-                                            _DeckRow(
-                                              deck: d,
-                                              lines: store.lines(d),
-                                              colors: d.game == Game.magic ? _deckColors(d) : null,
-                                              onTap: () => _open(context, d),
-                                            ),
-                                      ],
-                                    ),
+                                  if (shown.any((d) => d.game == g)) ...[
+                                    if (_game == null)
+                                      Padding(
+                                        // Bündig mit den Kacheln darunter.
+                                        padding: const EdgeInsets.fromLTRB(Space.xs, Space.xs, Space.xs, Space.s),
+                                        child: Text(
+                                          g.label,
+                                          style: theme.textTheme.labelLarge
+                                              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                                        ),
+                                      ),
+                                    for (final d in shown)
+                                      if (d.game == g)
+                                        Padding(
+                                          padding: const EdgeInsets.only(bottom: Space.m),
+                                          child: _DeckTile(
+                                            deck: d,
+                                            lines: store.lines(d),
+                                            colors: d.game == Game.magic ? _deckColors(d) : null,
+                                            onTap: () => _open(context, d),
+                                          ),
+                                        ),
+                                    const SizedBox(height: Space.s),
+                                  ],
                               ],
                             ),
                     ),
@@ -399,28 +411,64 @@ class ManaToggle extends StatelessWidget {
   }
 }
 
-/// Kleine Farbsymbole eines Magic-Decks.
-class _ColorDots extends StatelessWidget {
-  const _ColorDots(this.colors);
+/// Kopf der Deckübersicht: Wert der gezeigten Decks groß, daneben Zahl der
+/// Decks und was noch fehlt, im Aufbau wie der Kopf der Bibliothek.
+class _DecksHeader extends StatelessWidget {
+  const _DecksHeader({required this.lines, required this.decks});
 
-  final Set<String> colors;
+  final List<List<DeckLine>> lines;
+  final int decks;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final c in MagicColors.order)
-          if (colors.contains(c)) Padding(padding: const EdgeInsets.only(left: 3), child: ManaSymbol(c, size: 16)),
-      ],
+    final theme = Theme.of(context);
+    final all = [for (final l in lines) ...l];
+    final missing = all.fold<int>(0, (s, l) => s + l.missing);
+    final cost = TradeStore.missingCost(all);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.m),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Wert der Decks', style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(formatEuro(TradeStore.value(all)), style: theme.textTheme.displaySmall),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: Space.m),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text('$decks ${decks == 1 ? 'Deck' : 'Decks'}', style: theme.textTheme.bodyMedium),
+              if (missing > 0)
+                Text(
+                  '$missing fehlen${cost > 0 ? ', ab ${formatEuro(cost)}' : ''}',
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary),
+                )
+              else
+                Text('alles da', style: theme.textTheme.bodySmall),
+              const SizedBox(height: 6),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// Ein Deck in der Übersicht: die ersten Karten als kleiner Fächer, Name,
-/// Kartenzahl und was fehlt, rechts der Wert.
-class _DeckRow extends StatelessWidget {
-  const _DeckRow({required this.deck, required this.lines, required this.onTap, this.colors});
+/// Ein Deck in der Übersicht, als Kachel: vorn ein Fächer aus den drei
+/// teuersten Karten mit Bild, dahinter in den Farben des Decks getönt;
+/// daneben Name, Farben, Wert und wie viel schon da ist.
+class _DeckTile extends StatelessWidget {
+  const _DeckTile({required this.deck, required this.lines, required this.onTap, this.colors});
 
   final Deck deck;
   final List<DeckLine> lines;
@@ -432,77 +480,100 @@ class _DeckRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cards = lines.fold<int>(0, (s, l) => s + l.quantity);
-    final missing = lines.fold<int>(0, (s, l) => s + l.missing);
-    final images = [
+    final s = theme.colorScheme;
+    final cards = lines.fold<int>(0, (n, l) => n + l.quantity);
+    final missing = lines.fold<int>(0, (n, l) => n + l.missing);
+    final have = cards - missing;
+    // Die teuersten Karten mit Bild zuerst: Sie machen ein Deck aus.
+    final withImage = [
       for (final l in lines)
-        if ((l.card?.imageUrl ?? l.imageUrl) != null) (l.card?.imageUrl ?? l.imageUrl)!,
-    ].take(3).toList();
-    const width = 34.0;
-    const step = 12.0;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
-        child: Row(
-          children: [
-            SizedBox(
-              width: width + step * 2,
-              height: width * 88 / 63,
-              child: Stack(
-                children: [
-                  if (images.isEmpty)
-                    const Positioned(
-                      left: step,
-                      child: CardImage(url: null, width: width),
-                    ),
-                  for (var i = images.length - 1; i >= 0; i--)
-                    Positioned(
-                      left: step * i,
-                      child: CardImage(url: images[i], width: width),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: Space.m),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+        if ((l.card?.imageUrl ?? l.imageUrl) != null) l,
+    ]..sort((a, b) => (b.unitPrice ?? 0).compareTo(a.unitPrice ?? 0));
+    final images = [for (final l in withImage.take(3)) (l.card?.imageUrl ?? l.imageUrl)!];
+    final order = MagicColors.order.where((c) => colors?.contains(c) ?? false).toList();
+    // Getönt in der ersten Farbe des Decks; Yu-Gi-Oh und farblose Decks neutral.
+    final tint = order.isEmpty
+        ? s.surfaceContainerHighest
+        : ManaSymbol.fills[order.first]!.withValues(alpha: s.brightness == Brightness.dark ? 0.35 : 0.22);
+    const cardWidth = 64.0;
+    final cardHeight = cardWidth * 88 / 63;
+    return Material(
+      color: Group.groupColor(context),
+      shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Fächer aus bis zu drei Karten, ganz gezeigt, nicht beschnitten.
+              Container(
+                width: 132,
+                color: tint,
+                padding: const EdgeInsets.symmetric(vertical: Space.m),
+                alignment: Alignment.center,
+                child: SizedBox(
+                  width: 120,
+                  height: cardHeight + 8,
+                  child: Stack(
+                    alignment: Alignment.center,
                     children: [
-                      Flexible(
-                        child: Text(
-                          deck.name,
-                          style: theme.textTheme.titleSmall,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (colors != null && colors!.isNotEmpty) ...[const SizedBox(width: 4), _ColorDots(colors!)],
+                      if (images.isEmpty) const CardImage(url: null, width: cardWidth),
+                      for (final (i, angle, dx) in const [(2, 0.16, 26.0), (1, -0.16, -26.0)])
+                        if (images.length > i)
+                          Transform.translate(
+                            offset: Offset(dx, 4),
+                            child: Transform.rotate(angle: angle, child: CardImage(url: images[i], width: cardWidth * 0.9)),
+                          ),
+                      if (images.isNotEmpty) CardImage(url: images.first, width: cardWidth),
                     ],
                   ),
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(text: '$cards ${cards == 1 ? 'Karte' : 'Karten'} · '),
-                        missing == 0
-                            ? const TextSpan(text: 'vollständig')
-                            : TextSpan(
-                                text: '$missing fehlen',
-                                style: TextStyle(color: theme.colorScheme.tertiary),
-                              ),
-                      ],
-                    ),
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
+                ),
               ),
-            ),
-            Text(formatEuro(TradeStore.value(lines)), style: theme.textTheme.titleSmall),
-            const SizedBox(width: Space.xs),
-            Icon(Icons.chevron_right, size: 20, color: theme.colorScheme.onSurfaceVariant),
-          ],
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.m, Space.m, Space.m, Space.m),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(deck.name, style: theme.textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: Space.xs),
+                      if (order.isNotEmpty)
+                        Row(children: [
+                          for (final c in order)
+                            Padding(padding: const EdgeInsets.only(right: 4), child: ManaSymbol(c, size: 20)),
+                        ]),
+                      const Spacer(),
+                      const SizedBox(height: Space.s),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              missing == 0 ? '$cards ${cards == 1 ? 'Karte' : 'Karten'}, alles da' : '$have von $cards da',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                          Text(formatEuro(TradeStore.value(lines)), style: theme.textTheme.titleMedium),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: cards == 0 ? 0 : have / cards,
+                          minHeight: 5,
+                          color: missing == 0 ? s.primary : s.tertiary,
+                          backgroundColor: s.outlineVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

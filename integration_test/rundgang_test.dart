@@ -203,6 +203,14 @@ void main() {
     await closeSheet();
     await tap(find.text('Einkauf'));
     await station('handel-einkauf');
+    await tap(find.byTooltip('Karte zum Kauf suchen'));
+    await station('handel-suche');
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tap(find.byIcon(Icons.collections_bookmark_outlined));
+    await tap(find.byIcon(Icons.adaptive.more).first);
+    await tap(find.text('Geteilte Sammlungen'));
+    await station('geteilte');
     db.db.close();
   });
 }
