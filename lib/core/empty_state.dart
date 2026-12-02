@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 
 /// Leere Liste: der Fuchs und ein Satz, was hier hingehört.
 class EmptyState extends StatelessWidget {
-  const EmptyState(this.text, {super.key});
+  const EmptyState(this.text, {super.key, this.action, this.onAction});
 
   final String text;
+
+  /// Ein Knopf darunter, der weiterhilft (etwa „Filter zurücksetzen“).
+  final String? action;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +29,10 @@ class EmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
+            if (action != null && onAction != null) ...[
+              const SizedBox(height: 16),
+              OutlinedButton(onPressed: onAction, child: Text(action!)),
+            ],
           ],
         ),
       ),

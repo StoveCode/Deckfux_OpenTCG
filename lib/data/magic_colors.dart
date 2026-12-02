@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../core/text_norm.dart';
 import 'api_client.dart';
 import 'app_db.dart';
@@ -27,6 +29,36 @@ class MagicColors {
         for (final n in names) ...?of(n)?.replaceAll('?', '').split('').where((c) => c.isNotEmpty),
       };
 
+  /// Erlaubnis einer Karte je Format laut Scryfall („legal“, „not_legal“,
+  /// „banned“, „restricted“), null, wenn noch unbekannt.
+  Map<String, String>? legalities(String name) {
+    final key = normName(name);
+    if (_legal.containsKey(key)) return _legal[key];
+    final rows = _db.db.select('SELECT legal_json FROM mtg_legal WHERE name_norm = ?', [key]);
+    Map<String, String>? out;
+    if (rows.isNotEmpty) {
+      try {
+        out = (jsonDecode(rows.first['legal_json'] as String) as Map).cast<String, String>();
+      } catch (_) {}
+    }
+    // Nur Bekanntes merken: Was fehlt, kann gleich nachgeladen werden.
+    if (out != null) _legal[key] = out;
+    return out;
+  }
+
+  final Map<String, Map<String, String>> _legal = {};
+
+  /// Karten mit Farben, aber ohne Formate (aus Fassungen vor 0.9.35): Sie
+  /// werden noch einmal gefragt.
+  Future<bool> loadLegalities(Iterable<String> names) async {
+    final missing = [for (final n in {...names}) if (legalities(n) == null && of(n) != '?') n];
+    if (missing.isEmpty) return false;
+    for (final n in missing) {
+      _db.db.execute('DELETE FROM mtg_colors WHERE name_norm = ?', [normName(n)]);
+    }
+    return load(missing);
+  }
+
   /// Fragt Scryfall nach den Farben der Karten, die noch fehlen. Ohne Netz
   /// bleiben sie unbekannt. Rückgabe: ob neue Farben dazugekommen sind.
   Future<bool> load(Iterable<String> names) async {
@@ -45,9 +77,14 @@ class MagicColors {
               if (((c['color_identity'] as List?) ?? const []).contains(x)) x,
           ].join();
           final name = c['name'] as String? ?? '';
+          final legal = c['legalities'] is Map ? jsonEncode(c['legalities']) : null;
           // Unter dem Namen der Karte und, bei doppelseitigen, unter jeder Seite.
           for (final n in {name, ...name.split(' // ')}) {
             _db.db.execute('INSERT OR REPLACE INTO mtg_colors (name_norm, colors) VALUES (?,?)', [normName(n), colors]);
+            // Dieselbe Antwort nennt die Formate, in denen die Karte erlaubt ist.
+            if (legal != null) {
+              _db.db.execute('INSERT OR REPLACE INTO mtg_legal (name_norm, legal_json) VALUES (?,?)', [normName(n), legal]);
+            }
           }
           added = true;
         }

@@ -371,3 +371,71 @@ class MenuEntry extends StatelessWidget {
     );
   }
 }
+
+/// Filter, der eine Liste zur Wahl öffnet, im Aussehen eines Chips: mit
+/// Rahmen wie die übrigen Filter, hervorgehoben, sobald etwas gewählt ist.
+class MenuChip<T> extends StatelessWidget {
+  const MenuChip({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.allLabel,
+  });
+
+  /// Aufschrift, solange nichts gewählt ist.
+  final String label;
+  final T? value;
+  final List<(T, String)> items;
+  final ValueChanged<T?> onChanged;
+
+  /// Eintrag für „alle“ ganz oben; ohne Angabe fehlt er.
+  final String? allLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final selected = value != null;
+    final shown = selected ? items.where((i) => i.$1 == value).map((i) => i.$2).firstOrNull ?? label : label;
+    return PopupMenuButton<Object>(
+      tooltip: label,
+      onSelected: (v) => onChanged(v is _None ? null : v as T),
+      itemBuilder: (context) => [
+        if (allLabel != null) CheckedPopupMenuItem<Object>(value: const _None(), checked: !selected, child: Text(allLabel!)),
+        for (final (v, l) in items)
+          CheckedPopupMenuItem<Object>(value: v as Object, checked: v == value, child: Text(l)),
+      ],
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.only(left: 12, right: 6),
+        decoration: BoxDecoration(
+          color: selected ? s.secondaryContainer : null,
+          border: Border.all(color: selected ? s.secondaryContainer : s.outlineVariant),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: Text(
+                shown,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelLarge?.copyWith(color: selected ? s.onSecondaryContainer : s.onSurface),
+              ),
+            ),
+            Icon(Icons.arrow_drop_down, size: 20, color: s.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _None {
+  const _None();
+}
+

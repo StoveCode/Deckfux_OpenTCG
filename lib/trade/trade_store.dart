@@ -10,10 +10,13 @@ import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 
 class Deck {
-  Deck(this.id, this.game, this.name);
+  Deck(this.id, this.game, this.name, {this.format});
   final int id;
   final Game game;
   String name;
+
+  /// Schlüssel des Formats (siehe `DeckFormat`), null heißt ohne Format.
+  String? format;
 }
 
 /// Eine Zeile eines Decks mit Besitz und Preis. Eine Karte kann in einem Deck
@@ -29,6 +32,7 @@ class DeckLine {
     this.ownedOther = 0,
     this.owned = 0,
     this.unitPrice,
+    this.proxy = false,
   });
 
   final int id;
@@ -62,6 +66,15 @@ class DeckLine {
 
   int get missing => quantity > owned ? quantity - owned : 0;
   bool get isAnyVersion => card == null;
+
+  /// Was fehlt, wird als Proxy gespielt statt gekauft.
+  final bool proxy;
+
+  /// Fehlende Exemplare, die gekauft werden sollen (ohne Proxys).
+  int get toBuy => proxy ? 0 : missing;
+
+  /// Fehlende Exemplare, die als Proxy gespielt werden.
+  int get proxies => proxy ? missing : 0;
 }
 
 /// Stationen eines Verkaufs. Die App kann Bestellungen bei Cardmarket nicht
@@ -147,13 +160,13 @@ class TradeStore extends ChangeNotifier {
 
   List<Deck> get decks => [
         for (final r in _db.db.select('SELECT * FROM decks ORDER BY id DESC'))
-          Deck(r['id'] as int, _game(r['game']), r['name'] as String),
+          Deck(r['id'] as int, _game(r['game']), r['name'] as String, format: r['format'] as String?),
       ];
 
-  Deck createDeck(Game game, String name, List<(int, String)> cards) {
-    _db.db.execute('INSERT INTO decks (game, name, created_at) VALUES (?,?,?)',
-        [game.name, name, DateTime.now().toIso8601String()]);
-    final deck = Deck(_db.db.lastInsertRowId, game, name);
+  Deck createDeck(Game game, String name, List<(int, String)> cards, {String? format}) {
+    _db.db.execute('INSERT INTO decks (game, name, created_at, format) VALUES (?,?,?,?)',
+        [game.name, name, DateTime.now().toIso8601String(), format]);
+    final deck = Deck(_db.db.lastInsertRowId, game, name, format: format);
     addCards(deck, cards, notify: false);
     notifyListeners();
     return deck;
@@ -266,6 +279,12 @@ class TradeStore extends ChangeNotifier {
       if (!_db.db.autocommit) _db.db.execute('ROLLBACK');
       rethrow;
     }
+    notifyListeners();
+  }
+
+  void setFormat(Deck deck, String? format) {
+    _db.db.execute('UPDATE decks SET format = ? WHERE id = ?', [format, deck.id]);
+    deck.format = format;
     notifyListeners();
   }
 
@@ -407,6 +426,7 @@ class TradeStore extends ChangeNotifier {
               .fold(0, (sum, e) => sum + e.quantity),
           owned: have,
           unitPrice: card.price?.value,
+          proxy: (r['proxy'] as int? ?? 0) == 1,
         ));
       } else {
         // Was die festgelegten Versionen übrig lassen, teilen sich die Zeilen
@@ -420,6 +440,7 @@ class TradeStore extends ChangeNotifier {
           imageUrl: r['image_url'] as String?,
           owned: free,
           unitPrice: cheapest(deck.game, name),
+          proxy: (r['proxy'] as int? ?? 0) == 1,
         ));
       }
     }
@@ -427,7 +448,21 @@ class TradeStore extends ChangeNotifier {
   }
 
   static double value(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.quantity);
-  static double missingCost(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.missing);
+  /// Was die fehlenden Karten kosten, die gekauft werden sollen (Proxys nicht).
+  static double missingCost(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.toBuy);
+
+  /// Was die Proxys gekostet hätten.
+  static double proxySaving(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.proxies);
+
+  /// Fehlende Karte als Proxy spielen (oder wieder kaufen).
+  void setProxy(DeckLine line, bool on) {
+    _db.db.execute('UPDATE deck_entries SET proxy = ? WHERE id = ?', [on ? 1 : 0, line.id]);
+    notifyListeners();
+  }
+
+  /// Proxys als Text, eine Karte pro Zeile, zum Ausdrucken oder Bestellen.
+  static String proxyText(Iterable<DeckLine> lines, {bool withSet = false}) =>
+      _textRows(lines, (l) => l.proxies, withSet).join('\n');
 
   /// Textzeilen "Anzahl Name". Mit [withSet] nennt eine Zeile mit
   /// festgelegter Version ihr Set in Klammern, so wie Cardmarket es bei
@@ -451,7 +486,8 @@ class TradeStore extends ChangeNotifier {
   /// Fehlende Karten als Text, in Blöcken zu höchstens 150 Zeilen: So viele
   /// Einträge nimmt eine Wantslist bei Cardmarket.
   static List<String> missingBlocks(Iterable<DeckLine> lines, {int size = 150, bool withSet = false}) {
-    final rows = _textRows(lines, (l) => l.missing, withSet);
+    // Proxys gehören nicht auf die Wants.
+    final rows = _textRows(lines, (l) => l.toBuy, withSet);
     return [
       for (var i = 0; i < rows.length; i += size)
         rows.sublist(i, i + size > rows.length ? rows.length : i + size).join('\n'),
@@ -485,15 +521,17 @@ class TradeStore extends ChangeNotifier {
             {
               'game': d.game.name,
               'name': d.name,
+              if (d.format != null) 'format': d.format,
               'entries': [
                 for (final r in _db.db.select(
-                  'SELECT name, quantity, version_key, card_json, image_url FROM deck_entries WHERE deck_id = ? ORDER BY id',
+                  'SELECT name, quantity, version_key, card_json, image_url, proxy FROM deck_entries WHERE deck_id = ? ORDER BY id',
                   [d.id],
                 ))
                   {
                     'name': r['name'],
                     'quantity': r['quantity'],
                     'versionKey': r['version_key'],
+                    if ((r['proxy'] as int? ?? 0) == 1) 'proxy': true,
                     if (r['card_json'] != null) 'card': jsonDecode(r['card_json'] as String),
                     if (r['image_url'] != null) 'imageUrl': r['image_url'],
                   },
@@ -533,15 +571,15 @@ class TradeStore extends ChangeNotifier {
       if (decks != null) {
         if (replace) db.execute('DELETE FROM deck_entries; DELETE FROM decks;');
         for (final d in decks) {
-          db.execute('INSERT INTO decks (game, name, created_at) VALUES (?,?,?)',
-              [d['game'] == 'yugioh' ? 'yugioh' : 'magic', d['name']?.toString() ?? 'Deck', now]);
+          db.execute('INSERT INTO decks (game, name, created_at, format) VALUES (?,?,?,?)',
+              [d['game'] == 'yugioh' ? 'yugioh' : 'magic', d['name']?.toString() ?? 'Deck', now, d['format']?.toString()]);
           final id = db.lastInsertRowId;
           for (final e in ((d['entries'] as List?) ?? const []).whereType<Map<String, dynamic>>()) {
             final name = e['name']?.toString() ?? '';
             if (name.isEmpty) continue;
             db.execute(
-              'INSERT OR IGNORE INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url) '
-              'VALUES (?,?,?,?,?,?)',
+              'INSERT OR IGNORE INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url, proxy) '
+              'VALUES (?,?,?,?,?,?,?)',
               [
                 id,
                 name,
@@ -549,6 +587,7 @@ class TradeStore extends ChangeNotifier {
                 e['versionKey']?.toString() ?? '',
                 e['card'] is Map ? jsonEncode(e['card']) : null,
                 e['imageUrl']?.toString(),
+                e['proxy'] == true ? 1 : 0,
               ],
             );
           }

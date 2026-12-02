@@ -34,6 +34,10 @@ class AppDb {
       'ALTER TABLE mtg_prints ADD COLUMN rarity TEXT',
       // Verkauf oder Einkauf. Einträge aus Fassungen vor 0.9.0 sind Verkäufe.
       "ALTER TABLE sales ADD COLUMN kind TEXT NOT NULL DEFAULT 'verkauf'",
+      // Format eines Decks (Commander, Standard, Advanced …), seit 0.9.35.
+      'ALTER TABLE decks ADD COLUMN format TEXT',
+      // Fehlende Karte wird als Proxy gespielt statt gekauft, seit 0.9.35.
+      'ALTER TABLE deck_entries ADD COLUMN proxy INTEGER NOT NULL DEFAULT 0',
     ]) {
       try {
         db.execute(column);
@@ -75,6 +79,7 @@ CREATE TABLE IF NOT EXISTS prices (
   avg_foil REAL, low_foil REAL, trend_foil REAL);
 CREATE TABLE IF NOT EXISTS ygo_set_names (set_name TEXT PRIMARY KEY, names_json TEXT NOT NULL, db_version TEXT);
 CREATE TABLE IF NOT EXISTS mtg_colors (name_norm TEXT PRIMARY KEY, colors TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mtg_legal (name_norm TEXT PRIMARY KEY, legal_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cm_versions (id_product INTEGER PRIMARY KEY, version INTEGER, rarity TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ygo_set_map (
   set_name TEXT PRIMARY KEY, id_expansion INTEGER, ok INTEGER NOT NULL, catalogue TEXT);

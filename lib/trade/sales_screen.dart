@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_theme.dart';
+import '../core/cached_image.dart';
+import '../core/foil.dart';
 import '../core/grouped.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
@@ -47,7 +49,9 @@ class SalesScreen extends StatefulWidget {
 }
 
 class _SalesScreenState extends State<SalesScreen> {
-  String? _filter = 'vorgemerkt';
+  /// Status-Filter, null heißt alle. Anfangs alle: Die Chips zeigen mit
+  /// ihren Zahlen, was in welcher Station liegt.
+  String? _filter;
 
   /// Zeigt die Liste der Einkäufe statt der Verkäufe.
   bool _buying = false;
@@ -109,7 +113,7 @@ class _SalesScreenState extends State<SalesScreen> {
   static String _cards(int n) => '$n ${n == 1 ? 'Karte' : 'Karten'}';
 
   /// Karte suchen und in die angezeigte Liste vormerken.
-  Future<void> _searchCard() async {
+  Future<void> _searchCard({String? initial}) async {
     final search = _search;
     if (search == null) return;
     final buying = _buying;
@@ -120,8 +124,11 @@ class _SalesScreenState extends State<SalesScreen> {
         cardmarket: widget.cardmarket,
         purchase: buying,
         session: widget.session,
+        initialQuery: initial,
       ),
     ));
+    // Zurück in der Liste: die Suche leeren, das Vorgemerkte zeigen.
+    _query.clear();
     // Was eben vorgemerkt wurde, steht unter „Vorgemerkt“.
     if (mounted && _buying == buying) setState(() => _filter = 'vorgemerkt');
   }
@@ -265,24 +272,206 @@ class _SalesScreenState extends State<SalesScreen> {
     );
   }
 
+  /// Suche unter dem Umschalter: filtert die Liste und führt zu Karten,
+  /// die man noch vormerken möchte.
+  final TextEditingController _query = TextEditingController();
+
+  /// Mehrfachauswahl: lange drücken beginnt sie, Tippen nimmt dazu oder weg.
+  final Set<int> _selected = {};
+
+  bool get _selecting => _selected.isNotEmpty;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _toggle(Sale s) => setState(() => _selected.contains(s.id) ? _selected.remove(s.id) : _selected.add(s.id));
+
+  /// Status für alle gewählten Einträge. Bei angekommenen Einkäufen fragt
+  /// die App einmal für alle, ob sie in die Bibliothek sollen.
+  Future<void> _setStatusAll(List<Sale> picked, String status) async {
+    var toLibrary = false;
+    final arriving = [for (final s in picked) if (s.isPurchase && status == 'angekommen' && s.status != 'angekommen') s];
+    if (arriving.any(TradeStore.hasVersion)) {
+      final n = arriving.where(TradeStore.hasVersion).fold<int>(0, (a, s) => a + s.quantity);
+      final add = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('In die Bibliothek übernehmen?'),
+          content: Text('$n ${n == 1 ? 'Karte' : 'Karten'} mit festgelegter Version. '
+              'Wenn du die Lieferung lieber scannst, wähle Nein, sonst sind die Karten doppelt.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Nein, ich scanne')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Übernehmen')),
+          ],
+        ),
+      );
+      if (add == null) return;
+      toLibrary = add;
+    }
+    for (final s in picked) {
+      widget.store.setStatus(s, status, toLibrary: toLibrary && TradeStore.hasVersion(s));
+    }
+    if (!mounted) return;
+    setState(_selected.clear);
+    _toast('${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'}: ${saleStatusLabel(status)}.');
+  }
+
+  Future<void> _deleteAll(List<Sale> picked) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'} löschen?'),
+        content: const Text('Sie verschwinden aus der Liste. Die Bibliothek bleibt, wie sie ist.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Löschen')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    for (final s in picked) {
+      widget.store.deleteSale(s);
+    }
+    if (mounted) setState(_selected.clear);
+  }
+
+  Future<void> _copyList(List<Sale> list) async {
+    // Klartext mit Anzahl und englischem Namen, wie in der Bibliothek.
+    final lines = <String, int>{};
+    for (final s in list) {
+      lines[s.card.name] = (lines[s.card.name] ?? 0) + s.quantity;
+    }
+    await Clipboard.setData(ClipboardData(text: [for (final l in lines.entries) '${l.value} ${l.key}'].join('\n')));
+    _toast('${lines.length} ${lines.length == 1 ? 'Eintrag' : 'Einträge'} kopiert.');
+  }
+
+  static bool _matches(Sale s, String q) {
+    if (q.isEmpty) return true;
+    final n = q.toLowerCase();
+    return [s.card.name, s.card.germanName, s.card.printedName, s.card.setName, s.card.setCode, s.buyer, s.note]
+        .any((t) => t != null && t.toLowerCase().contains(n));
+  }
+
+  /// Etikett des Status: offen (Bernstein), wenn noch etwas zu tun ist.
+  static bool _open(String status) => const {'zu_verschicken', 'verkauft', 'bestellt', 'unterwegs'}.contains(status);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = theme.colorScheme;
     return ListenableBuilder(
-      listenable: widget.store,
+      listenable: Listenable.merge([widget.store, _query]),
       builder: (context, _) {
         final all = _buying ? widget.store.purchases : widget.store.sales;
-        final list = [for (final s in all) if (_filter == null || s.status == _filter) s];
-        int n(String st) => all.where((s) => s.status == st).length;
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('Handel'),
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(48),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
-                child: SizedBox(
-                  width: double.infinity,
+        final q = _query.text.trim();
+        final byStatus = [for (final x in all) if (_filter == null || x.status == _filter) x];
+        final list = [for (final x in byStatus) if (_matches(x, q)) x];
+        final picked = [for (final x in all) if (_selected.contains(x.id)) x];
+        int n(String st) => all.where((x) => x.status == st).length;
+        final cards = list.fold<int>(0, (a, x) => a + x.quantity);
+        final sum = list.fold<double>(0, (a, x) => a + x.sum);
+        return PopScope(
+          // Zurück beendet zuerst die Auswahl.
+          canPop: !_selecting,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _selecting) setState(_selected.clear);
+          },
+          child: Scaffold(
+            appBar: _selecting
+                ? AppBar(
+                    leading: IconButton(
+                      tooltip: 'Auswahl beenden',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => setState(_selected.clear),
+                    ),
+                    title: Text('${picked.length} ausgewählt'),
+                    actions: [
+                      IconButton(
+                        tooltip: 'Alle auswählen',
+                        icon: const Icon(Icons.select_all),
+                        onPressed: () => setState(() => _selected.addAll([for (final x in list) x.id])),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Status setzen',
+                        icon: const Icon(Icons.local_shipping_outlined),
+                        onSelected: (v) => _setStatusAll(picked, v),
+                        itemBuilder: (context) => [
+                          for (final (v, l) in _statuses) PopupMenuItem(value: v, child: Text(l)),
+                        ],
+                      ),
+                      PopupMenuButton<String>(
+                        onSelected: (v) => v == 'copy' ? _copyList(picked) : _deleteAll(picked),
+                        itemBuilder: (context) => [
+                          menuEntry('copy', Icons.content_copy_outlined, 'Auswahl kopieren'),
+                          const PopupMenuDivider(),
+                          menuEntry('delete', Icons.delete_outline, 'Auswahl löschen', destructive: true),
+                        ],
+                      ),
+                    ],
+                  )
+                : AppBar(
+                    title: const Text('Handel'),
+                    actions: [
+                      if (widget.onOpenSettings != null)
+                        IconButton(
+                          tooltip: 'Einstellungen',
+                          icon: const Icon(Icons.settings_outlined),
+                          onPressed: widget.onOpenSettings,
+                        ),
+                      // Wie in Bibliothek und Deck: Befehle im Menü, nicht als eigene Symbole.
+                      PopupMenuButton<String>(
+                        onSelected: (_) => _copyList(list),
+                        itemBuilder: (context) => [
+                          menuEntry('copy', Icons.content_copy_outlined, 'Liste kopieren', enabled: list.isNotEmpty),
+                        ],
+                      ),
+                    ],
+                  ),
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Oben groß die Summe der gezeigten Liste, wie Bibliothek und Decks.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.m),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _buying ? 'Summe der Einkäufe' : 'Summe der Verkäufe',
+                              style: theme.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant),
+                            ),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(formatEuro(sum), style: theme.textTheme.displaySmall),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(_cards(cards), style: theme.textTheme.bodyMedium),
+                          if (!_buying && n('zu_verschicken') > 0)
+                            Text('${n('zu_verschicken')} zu verschicken',
+                                style: theme.textTheme.bodySmall?.copyWith(color: s.tertiary))
+                          else if (_buying && n('unterwegs') > 0)
+                            Text('${n('unterwegs')} unterwegs', style: theme.textTheme.bodySmall?.copyWith(color: s.tertiary)),
+                          const SizedBox(height: 6),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                   child: SegmentedButton<bool>(
                     showSelectedIcon: false,
                     segments: const [
@@ -292,170 +481,246 @@ class _SalesScreenState extends State<SalesScreen> {
                     selected: {_buying},
                     onSelectionChanged: (v) => setState(() {
                       _buying = v.first;
-                      _filter = 'vorgemerkt';
+                      _filter = null;
+                      _selected.clear();
                     }),
                   ),
                 ),
-              ),
-            ),
-            actions: [
-              if (_search != null)
-                IconButton(
-                  tooltip: _buying ? 'Karte zum Kauf suchen' : 'Karte zum Verkauf suchen',
-                  icon: const Icon(Icons.search),
-                  onPressed: _searchCard,
+                // Suche: filtert die Liste; darunter der Weg, eine neue Karte vorzumerken.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
+                  child: TextField(
+                    controller: _query,
+                    decoration: InputDecoration(
+                      hintText: _buying ? 'Suchen oder Karte zum Kauf vormerken' : 'Suchen oder Karte zum Verkauf vormerken',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: q.isEmpty
+                          ? null
+                          : IconButton(tooltip: 'Eingabe löschen', icon: const Icon(Icons.close), onPressed: _query.clear),
+                      isDense: true,
+                    ),
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (v) => v.trim().isEmpty ? null : _searchCard(initial: v.trim()),
+                  ),
                 ),
-              if (widget.onOpenSettings != null)
-                IconButton(
-                  tooltip: 'Einstellungen',
-                  icon: const Icon(Icons.settings_outlined),
-                  onPressed: widget.onOpenSettings,
-                ),
-              // Wie in Bibliothek und Deck: Befehle im Menü, nicht als eigene Symbole.
-              PopupMenuButton<String>(
-                onSelected: (_) async {
-                  // Klartext mit Anzahl und englischem Namen, wie in der Bibliothek.
-                  final lines = <String, int>{};
-                  for (final s in list) {
-                    lines[s.card.name] = (lines[s.card.name] ?? 0) + s.quantity;
-                  }
-                  await Clipboard.setData(
-                    ClipboardData(text: [for (final l in lines.entries) '${l.value} ${l.key}'].join('\n')),
-                  );
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${lines.length} Einträge kopiert.')));
-                },
-                itemBuilder: (context) => [
-                  menuEntry('copy', Icons.content_copy_outlined, 'Liste kopieren', enabled: list.isNotEmpty),
-                ],
-              ),
-            ],
-          ),
-          body: Column(
-            children: [
-              // Ein Knopf für den Status statt einer Reihe von Chips: Sechs
-              // Stationen passten nicht in eine Zeile.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: PopupMenuButton<String?>(
-                    tooltip: 'Status',
-                    initialValue: _filter,
-                    position: PopupMenuPosition.under,
-                    onSelected: (v) => setState(() => _filter = v),
-                    itemBuilder: (context) => [
-                      CheckedPopupMenuItem<String?>(
-                        value: null,
-                        checked: _filter == null,
-                        child: Text('Alle (${all.length})'),
-                      ),
-                      for (final (v, l) in _statuses)
-                        CheckedPopupMenuItem<String?>(value: v, checked: _filter == v, child: Text('$l (${n(v)})')),
-                    ],
-                    child: Container(
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: Space.m),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: theme.colorScheme.outlineVariant),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _filter == null
-                                ? 'Alle (${all.length})'
-                                : '${_statuses.firstWhere((e) => e.$1 == _filter).$2} (${n(_filter!)})',
-                            style: theme.textTheme.labelLarge,
+                // Status als Chips mit Zahlen, wie die Filter der Bibliothek.
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.l),
+                  child: Row(
+                    children: [
+                      for (final (v, l) in [(null, 'Alle'), ..._statuses])
+                        Padding(
+                          padding: const EdgeInsets.only(right: Space.s),
+                          child: ChoiceChip(
+                            label: Text('$l ${v == null ? all.length : n(v)}'),
+                            selected: _filter == v,
+                            onSelected: (_) => setState(() => _filter = v),
                           ),
-                          const SizedBox(width: Space.xs),
-                          Icon(Icons.unfold_more, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: Space.s),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.l),
+                    children: [
+                      if (q.isNotEmpty && _search != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: Space.s),
+                          child: Material(
+                            color: s.secondaryContainer,
+                            shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+                            clipBehavior: Clip.antiAlias,
+                            child: ListTile(
+                              leading: Icon(_buying ? Icons.add_shopping_cart : Icons.sell_outlined, color: s.onSecondaryContainer),
+                              title: Text('„$q“ ${_buying ? 'zum Kauf' : 'zum Verkauf'} vormerken',
+                                  style: TextStyle(color: s.onSecondaryContainer)),
+                              subtitle: Text('Versionen mit Bild und Preis', style: TextStyle(color: s.onSecondaryContainer)),
+                              trailing: Icon(Icons.chevron_right, color: s.onSecondaryContainer),
+                              onTap: () => _searchCard(initial: q),
+                            ),
+                          ),
+                        ),
+                      if (list.isEmpty)
+                        SizedBox(
+                          height: 320,
+                          child: EmptyState(
+                            all.isNotEmpty
+                                ? (q.isNotEmpty ? 'Nichts in der Liste passt zu „$q“.' : 'Kein Eintrag mit diesem Status.')
+                                : _buying
+                                    ? 'Noch nichts vorgemerkt. Tippe oben den Namen einer Karte ein, oder öffne ein '
+                                        'Deck und wähle im Menü „Fehlende zum Kauf vormerken“.'
+                                    : 'Noch nichts vorgemerkt. Tippe oben den Namen einer Karte ein, oder tippe in der '
+                                        'Bibliothek auf eine Karte und wähle „Zum Verkauf vormerken“.',
+                            action: _filter != null && all.isNotEmpty && byStatus.isEmpty ? 'Alle zeigen' : null,
+                            onAction: () => setState(() => _filter = null),
+                          ),
+                        ),
+                      for (final x in list)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: Space.s),
+                          child: _TradeTile(
+                            sale: x,
+                            card: _shown(x),
+                            selected: _selected.contains(x.id),
+                            selecting: _selecting,
+                            statuses: _statuses,
+                            attention: _open(x.status),
+                            onTap: () => _selecting ? _toggle(x) : _edit(x),
+                            onLongPress: () => _toggle(x),
+                            onStatus: (v) => _setStatus(x, v),
+                          ),
+                        ),
+                      if (list.isNotEmpty && !_selecting)
+                        Padding(
+                          padding: const EdgeInsets.only(top: Space.xs),
+                          child: Text(
+                            'Lange drücken wählt mehrere Einträge aus.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            // Einkauf: die Liste für die Wants bei Cardmarket, wie bei den
+            // fehlenden Karten eines Decks.
+            bottomNavigationBar: _buying && !_selecting
+                ? Material(
+                    color: s.surfaceContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(Space.l, 10, Space.l, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: list.isEmpty ? null : () => _copyWants(list),
+                              child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Für Wants kopieren')),
+                            ),
+                          ),
+                          const SizedBox(width: Space.s),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => _openWants(list),
+                              child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Wants öffnen')),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: list.isEmpty
-                    ? EmptyState(
-                        all.isNotEmpty
-                            ? 'Kein Eintrag mit diesem Status.'
-                            : _buying
-                                ? 'Noch nichts vorgemerkt. Suche oben mit der Lupe eine Karte, oder öffne ein '
-                                    'Deck und wähle im Menü „Fehlende zum Kauf vormerken“.'
-                                : 'Noch nichts vorgemerkt. Suche oben mit der Lupe eine Karte, oder tippe in der '
-                                    'Bibliothek auf eine Karte und wähle „Zum Verkauf vormerken“.',
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.all(8),
-                        itemCount: list.length,
-                        separatorBuilder: (_, _) => const Divider(height: 4),
-                        itemBuilder: (context, i) {
-                          final s = list[i];
-                          return CandidateTile(
-                            card: _shown(s),
-                            onTap: () => _edit(s),
-                            subtitle: [
-                              '${s.quantity} × ${formatEuro(s.price)}',
-                              saleStatusLabel(s.status),
-                              if (s.buyer != null) s.buyer!,
-                            ].join(' · '),
-                            trailing: PopupMenuButton<String>(
-                              tooltip: 'Status ändern',
-                              icon: const Icon(Icons.local_shipping_outlined),
-                              onSelected: (v) => _setStatus(s, v),
-                              itemBuilder: (context) => [
-                                for (final (v, l) in _statuses) PopupMenuItem(value: v, child: Text(l)),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
+                  )
+                : null,
           ),
-          bottomNavigationBar: Material(
-            color: theme.colorScheme.surfaceContainer,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(Space.l, 10, Space.l, 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    '${_cards(list.fold<int>(0, (a, s) => a + s.quantity))} · Summe ${formatEuro(list.fold<double>(0, (a, s) => a + s.sum))}',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  // Einkauf: die Liste für die Wants bei Cardmarket, wie bei
-                  // den fehlenden Karten eines Decks.
-                  if (_buying) ...[
-                    const SizedBox(height: Space.s),
-                    Row(
+        );
+      },
+    );
+  }
+}
+
+/// Ein Eintrag im Handel als Kachel: Bild, Name, Version, Status als
+/// Etikett, rechts die Summe und der Knopf für den Status. In der
+/// Mehrfachauswahl ein Haken statt des Knopfs.
+class _TradeTile extends StatelessWidget {
+  const _TradeTile({
+    required this.sale,
+    required this.card,
+    required this.selected,
+    required this.selecting,
+    required this.statuses,
+    required this.attention,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onStatus,
+  });
+
+  final Sale sale;
+  final CardCandidate card;
+  final bool selected;
+  final bool selecting;
+  final List<(String, String)> statuses;
+  final bool attention;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final ValueChanged<String> onStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final shown = card.named(card.language ?? 'EN');
+    final version = [
+      if (card.setName.isNotEmpty) card.setName else 'beliebige Version',
+      ?card.setCode,
+    ].join(' · ');
+    return Material(
+      color: selected ? s.secondaryContainer : Group.groupColor(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: Corner.smallAll,
+        side: selected ? BorderSide(color: s.primary, width: 1.5) : BorderSide.none,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: Padding(
+          padding: const EdgeInsets.all(Space.s),
+          child: Row(
+            children: [
+              CardImage(url: card.imageUrl, width: 52),
+              const SizedBox(width: Space.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(shown.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
+                    Text(version, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: list.isEmpty ? null : () => _copyWants(list),
-                            child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Für Wants kopieren')),
-                          ),
-                        ),
-                        const SizedBox(width: Space.s),
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => _openWants(list),
-                            child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Wants öffnen')),
-                          ),
+                        Tag(saleStatusLabel(sale.status), attention: attention),
+                        Text(
+                          ['${sale.quantity} × ${formatEuro(sale.price)}', ?sale.buyer].join(' · '),
+                          style: theme.textTheme.bodySmall,
                         ),
                       ],
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(width: Space.s),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(formatEuro(sale.sum), style: theme.textTheme.titleMedium),
+                  if (selecting)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                          color: selected ? s.primary : s.onSurfaceVariant),
+                    )
+                  else
+                    PopupMenuButton<String>(
+                      tooltip: 'Status ändern',
+                      icon: const Icon(Icons.local_shipping_outlined),
+                      onSelected: onStatus,
+                      itemBuilder: (context) => [
+                        for (final (v, l) in statuses)
+                          CheckedPopupMenuItem(value: v, checked: v == sale.status, child: Text(l)),
+                      ],
+                    ),
                 ],
               ),
-            ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

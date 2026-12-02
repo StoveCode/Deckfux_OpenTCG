@@ -197,13 +197,13 @@ void main() {
     expect(find.text('Bone Archfiend'), findsOneWidget);
     expect(find.text('3×'), findsNWidgets(2));
     expect(find.text('Beliebige Version'), findsOneWidget);
-    expect(find.text('besitzt 1, fehlen 2'), findsOneWidget);
+    expect(find.text('1 von 3 da · 2 fehlen'), findsOneWidget);
     expect(find.text('ab 0,09 €'), findsOneWidget);
 
     expect(find.text(_dingirsuName), findsOneWidget);
     expect(find.text(_dingirsuGerman), findsOneWidget);
     expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
-    expect(find.text('besitzt 1 in dieser Version, 2 in anderen Versionen, fehlen 2'), findsOneWidget);
+    expect(find.text('1 von 3 in dieser Version da · 2 in anderen Versionen · 2 fehlen'), findsOneWidget);
     expect(find.text('Trend 4,29 €'), findsOneWidget);
 
     // Oben: Deckwert groß, Kartenzahl, Balken und was fehlt.
@@ -226,7 +226,7 @@ void main() {
     Navigator.of(tester.element(find.text('Im Deck'))).pop();
     await tester.pumpAndSettle();
     expect(find.text('4×'), findsOneWidget);
-    expect(find.text('besitzt 1, fehlen 3'), findsOneWidget);
+    expect(find.text('1 von 4 da · 3 fehlen'), findsOneWidget);
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Eine weniger'));
@@ -234,7 +234,7 @@ void main() {
     Navigator.of(tester.element(find.text('Im Deck'))).pop();
     await tester.pumpAndSettle();
     expect(find.text('2×'), findsOneWidget);
-    expect(find.text('besitzt 1 in dieser Version, 2 in anderen Versionen, fehlen 1'), findsOneWidget);
+    expect(find.text('1 von 2 in dieser Version da · 2 in anderen Versionen · 1 fehlen'), findsOneWidget);
     // Entfernen nimmt die Zeile aus dem Deck.
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
@@ -363,7 +363,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(DeckVersionPicker), findsNothing);
     expect(find.text('Magnificent Maestros · MAMS-EN077'), findsOneWidget);
-    expect(find.text('besitzt 1 in dieser Version, fehlen 2'), findsOneWidget);
+    expect(find.text('1 von 3 in dieser Version da · 2 fehlen'), findsOneWidget);
     expect(find.text('Trend 0,09 €'), findsOneWidget);
     final line = store.lines(deck).firstWhere((l) => l.name == 'Bone Archfiend');
     expect(line.card!.cardmarketId, 3);
@@ -756,6 +756,8 @@ void main() {
     expect(line.quantity, 3);
 
     // Auch die Wahl "Beliebige Version" gibt der Zeile den Namen der Karte.
+    await tester.ensureVisible(find.text('Schock'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Schock'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Version wählen'));
@@ -897,13 +899,13 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
     ));
-    // Verkauf: suchen, Version wählen, vormerken.
-    await tester.tap(find.byTooltip('Karte zum Verkauf suchen'));
-    await tester.pumpAndSettle();
-    // Nur Yu-Gi-Oh liegt auf dem Gerät: Die Suche beginnt dort.
-    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh')).selected, isTrue);
+    // Verkauf: in der Suchleiste tippen, vormerken, Version wählen.
     await tester.enterText(find.byType(TextField), 'abendst');
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.pumpAndSettle();
+    // Nur Yu-Gi-Oh liegt auf dem Gerät: Die Suche beginnt dort, mit dem getippten Text.
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh')).selected, isTrue);
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
     expect(find.text('beliebige Version'), findsNothing, reason: 'verkauft wird eine bestimmte Karte');
@@ -919,14 +921,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(_dingirsuGerman), findsNothing, reason: 'die Liste zeigt den englischen Namen');
     expect(find.textContaining('1 × 4,29 €'), findsOneWidget);
+    expect(find.text('Summe der Verkäufe'), findsOneWidget);
 
     // Einkauf: zweimal Plus heißt zwei Stück, beliebige Version geht auch.
     await tester.tap(find.text('Einkauf'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Karte zum Kauf suchen'));
-    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'ding');
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.tap(find.text('„ding“ zum Kauf vormerken'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
     expect(find.text('beliebige Version'), findsOneWidget);

@@ -553,4 +553,24 @@ void main() {
       expect(store.sales, hasLength(1));
     });
   });
+
+  test('Proxys: getrennt von den Wants, mit Preis gespart, in der Sicherung', () {
+    final deck = store.createDeck(Game.magic, 'Proxy', const [(4, 'Lightning Bolt'), (2, 'Counterspell')]);
+    var lines = store.lines(deck);
+    final bolt = lines.firstWhere((l) => l.name == 'Lightning Bolt');
+    store.setProxy(bolt, true);
+    lines = store.lines(deck);
+    final proxied = lines.firstWhere((l) => l.name == 'Lightning Bolt');
+    expect(proxied.proxy, isTrue);
+    expect(proxied.toBuy, 0);
+    expect(proxied.proxies, proxied.missing);
+    // Wants: nur was gekauft werden soll; Proxys als eigene Liste.
+    expect(TradeStore.missingBlocks(lines).single, isNot(contains('Lightning Bolt')));
+    expect(TradeStore.proxyText(lines), '${proxied.missing} Lightning Bolt');
+    // Die Sicherung trägt den Haken mit.
+    final backup = store.exportBackup();
+    final entry = ((backup['decks'] as List).first['entries'] as List).firstWhere((e) => e['name'] == 'Lightning Bolt');
+    expect(entry['proxy'], isTrue);
+  });
 }
+

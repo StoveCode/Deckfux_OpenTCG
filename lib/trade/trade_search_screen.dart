@@ -24,7 +24,11 @@ class TradeSearchScreen extends StatefulWidget {
     required this.purchase,
     this.session,
     this.game,
+    this.initialQuery,
   });
+
+  /// Text, mit dem die Suche beginnt (aus der Suchleiste im Handel).
+  final String? initialQuery;
 
   final TradeStore store;
   final CardSearch search;
@@ -56,6 +60,18 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
   bool _failed = false;
 
   bool get _local => widget.search.hasLocal(_game);
+
+  @override
+  void initState() {
+    super.initState();
+    final q = widget.initialQuery?.trim();
+    if (q != null && q.isNotEmpty) {
+      _text.text = q;
+      _apply(q);
+      // Ohne Vorschläge aus den Daten gleich im Netz suchen.
+      if (_suggestions.isEmpty && q.length >= 2) WidgetsBinding.instance.addPostFrameCallback((_) => _submit());
+    }
+  }
 
   @override
   void dispose() {

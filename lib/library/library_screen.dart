@@ -155,6 +155,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   ScanSession get _lib => widget.session;
 
+  final TextEditingController _search = TextEditingController();
+
+  /// Gilt gerade ein Filter (Spiel, Set oder Suche)?
+  bool get _anyFilter => _game != null || _set != null || _query.isNotEmpty;
+
+  void _resetFilters() {
+    _search.clear();
+    setState(() {
+      _game = null;
+      _set = null;
+      _query = '';
+    });
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   late final SharedStore _shared = SharedStore(widget.lookup.db);
   static const String _ownerKey = 'teilen_name';
 
@@ -715,6 +735,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                 child: TextField(
+                  controller: _search,
                   decoration: const InputDecoration(
                     hintText: 'Name suchen, deutsch oder englisch',
                     prefixIcon: Icon(Icons.search),
@@ -753,18 +774,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                       ),
                     if (sets.length > 1)
-                      DropdownButton<String?>(
+                      MenuChip<String>(
+                        label: 'Alle Sets',
+                        allLabel: 'Alle Sets',
                         value: _set,
-                        hint: const Text('Alle Sets'),
-                        underline: const SizedBox.shrink(),
-                        isDense: true,
-                        borderRadius: Corner.smallAll,
-                        style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurface),
-                        items: [
-                          const DropdownMenuItem<String?>(value: null, child: Text('Alle Sets')),
-                          for (final s in sets) DropdownMenuItem<String?>(value: s, child: Text(s)),
-                        ],
+                        items: [for (final s in sets) (s, s)],
                         onChanged: (v) => setState(() => _set = v),
+                      ),
+                    // Sobald ein Filter gilt: alles mit einem Tipp zurück.
+                    if (_anyFilter)
+                      Padding(
+                        padding: const EdgeInsets.only(left: Space.s),
+                        child: ActionChip(
+                          avatar: const Icon(Icons.filter_alt_off_outlined, size: 18),
+                          label: const Text('Zurücksetzen'),
+                          onPressed: _resetFilters,
+                        ),
                       ),
                   ],
                 ),
@@ -782,9 +807,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               Expanded(
                 child: list.isEmpty
-                    ? EmptyState(_lib.entries.isEmpty
-                        ? 'Noch keine Karte in der Bibliothek.\nScanne Karten oder füge eine Liste ein.'
-                        : 'Kein Eintrag passt zum Filter.')
+                    ? EmptyState(
+                        _lib.entries.isEmpty
+                            ? 'Noch keine Karte in der Bibliothek.\nScanne Karten oder füge eine Liste ein.'
+                            : 'Kein Eintrag passt zum Filter.',
+                        action: _anyFilter ? 'Filter zurücksetzen' : null,
+                        onAction: _resetFilters,
+                      )
                     : album
                         ? _Album(groups: groups, onTap: _openGroup)
                         : ListView.separated(

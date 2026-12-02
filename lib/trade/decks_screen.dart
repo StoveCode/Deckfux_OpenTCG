@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
+import '../core/text_norm.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/cached_image.dart';
@@ -13,6 +14,7 @@ import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 import 'copy_dialogs.dart';
+import 'deck_formats.dart';
 import 'deck_search_screen.dart';
 import 'trade_store.dart';
 
@@ -33,14 +35,19 @@ String deckVersionText(DeckLine line) {
 
 /// Besitz einer Deckzeile in Worten. Bei festgelegter Version zählt nur
 /// diese Version, andere Versionen der Karte werden zur Auskunft genannt.
+///
+/// Immer im Verhältnis zur Zahl im Deck: „4 von 6 da · 2 fehlen“. Nur
+/// „besitzt 4“ neben „fehlen 2“ las sich wie ein Widerspruch (Stove,
+/// 02.12.2026, bei 6 Inseln im Deck und 4 in der Bibliothek).
 String deckOwnedText(DeckLine line) {
-  if (line.missing == 0) return 'vorhanden';
-  if (line.isAnyVersion) return 'besitzt ${line.owned}, fehlen ${line.missing}';
+  final have = line.quantity - line.missing;
+  if (line.missing == 0) return line.quantity == 1 ? 'da' : 'alle ${line.quantity} da';
+  if (line.isAnyVersion) return '$have von ${line.quantity} da · ${line.missing} fehlen';
   return [
-    'besitzt ${line.ownedExact} in dieser Version',
+    '$have von ${line.quantity} in dieser Version da',
     if (line.ownedOther > 0) '${line.ownedOther} in anderen Versionen',
-    'fehlen ${line.missing}',
-  ].join(', ');
+    '${line.missing} fehlen',
+  ].join(' · ');
 }
 
 /// Preis einer Deckzeile: der Trend der festgelegten Version, sonst der
@@ -81,8 +88,74 @@ class _DecksScreenState extends State<DecksScreen> {
   /// Farbfilter für Magic: Ein Deck bleibt, wenn es alle gewählten Farben enthält.
   final Set<String> _colors = {};
 
+  /// Suche über die Lupe oben: Name des Decks oder eine Karte darin,
+  /// deutsch oder englisch. Null heißt: Die Suche ist zu.
+  String? _query;
+  final TextEditingController _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  bool _matches(Deck d, String q) {
+    if (q.isEmpty) return true;
+    final n = normName(q);
+    if (normName(d.name).contains(n)) return true;
+    for (final l in store.lines(d)) {
+      if ([l.name, l.card?.name, l.card?.germanName, l.card?.printedName]
+          .any((t) => t != null && normName(t).contains(n))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _closeSearch() {
+    _search.clear();
+    setState(() => _query = null);
+  }
+
   late final MagicColors _magicColors = MagicColors(widget.lookup.db, widget.lookup.api);
+  late final YgoBanlist _ban = YgoBanlist(widget.lookup.db, widget.lookup.api);
   bool _loadingColors = false;
+  bool _banAsked = false;
+
+  /// Formatfilter, null heißt alle.
+  String? _format;
+
+  /// Regelverstöße eines Decks in seinem Format, leer ohne Format.
+  List<DeckIssue> _issues(Deck d) {
+    final f = DeckFormat.byKey(d.format);
+    if (f == null) return const [];
+    return DeckRules.check(f, store.lines(d), legal: _magicColors.legalities, ban: _ban.status);
+  }
+
+  /// Holt Formate (Scryfall) und die Yu-Gi-Oh-Liste, wenn Decks sie brauchen.
+  void _loadRules(Iterable<Deck> decks) {
+    final magic = [
+      for (final d in decks)
+        if (d.game == Game.magic && DeckFormat.byKey(d.format)?.scryfall != null)
+          for (final l in store.lines(d)) _englishName(l),
+    ];
+    if (magic.isNotEmpty && !_loadingColors) {
+      final unknown = magic.where((n) => _magicColors.legalities(n) == null).toSet();
+      if (unknown.isNotEmpty) {
+        _loadingColors = true;
+        _magicColors.loadLegalities(unknown).then((added) {
+          _loadingColors = false;
+          if (added && mounted) setState(() {});
+        });
+      }
+    }
+    if (!_banAsked && decks.any((d) => DeckFormat.byKey(d.format)?.banlist ?? false)) {
+      _banAsked = true;
+      _ban.ensure().then((changed) {
+        if (changed && mounted) setState(() {});
+      });
+    }
+  }
 
   TradeStore get store => widget.store;
 
@@ -121,6 +194,7 @@ class _DecksScreenState extends State<DecksScreen> {
 
   Future<void> _create(BuildContext context) async {
     var game = Game.magic;
+    String? format;
     final name = TextEditingController();
     final list = TextEditingController();
     final ok = await showDialog<bool>(
@@ -136,11 +210,25 @@ class _DecksScreenState extends State<DecksScreen> {
                   showSelectedIcon: false,
                   segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
                   selected: {game},
-                  onSelectionChanged: (s) => setLocal(() => game = s.first),
+                  onSelectionChanged: (s) => setLocal(() {
+                    game = s.first;
+                    format = null;
+                  }),
                 ),
                 TextField(
                   controller: name,
                   decoration: const InputDecoration(labelText: 'Name des Decks'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String?>(
+                  key: ValueKey(game),
+                  initialValue: format,
+                  decoration: const InputDecoration(labelText: 'Format'),
+                  items: [
+                    const DropdownMenuItem<String?>(value: null, child: Text('Ohne Format')),
+                    for (final f in DeckFormat.of(game)) DropdownMenuItem<String?>(value: f.key, child: Text(f.label)),
+                  ],
+                  onChanged: (v) => setLocal(() => format = v),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -168,6 +256,7 @@ class _DecksScreenState extends State<DecksScreen> {
       game,
       name.text.trim().isEmpty ? 'Deck ${widget.store.decks.length + 1}' : name.text.trim(),
       ScanSession.parseText(list.text),
+      format: format,
     );
     await _open(context, deck);
   }
@@ -180,17 +269,41 @@ class _DecksScreenState extends State<DecksScreen> {
       builder: (context, _) {
         final decks = store.decks;
         _loadColors(decks);
+        _loadRules(decks);
+        final formats = [for (final f in DeckFormat.all) if (decks.any((d) => d.format == f.key)) f];
         final showColors = _game != Game.yugioh && decks.any((d) => d.game == Game.magic);
         final shown = [
           for (final d in decks)
             if ((_game == null || d.game == _game) &&
-                (_colors.isEmpty || (d.game == Game.magic && _deckColors(d).containsAll(_colors))))
+                (_colors.isEmpty || (d.game == Game.magic && _deckColors(d).containsAll(_colors))) &&
+                (_format == null || d.format == _format) &&
+                _matches(d, _query ?? ''))
               d,
         ];
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Decks'),
+            // Mit offener Suche steht das Feld an Stelle des Titels.
+            title: _query == null
+                ? const Text('Decks')
+                : TextField(
+                    controller: _search,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      hintText: 'Deck oder Karte darin',
+                      border: InputBorder.none,
+                      filled: false,
+                    ),
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
             actions: [
+              if (_query == null)
+                IconButton(
+                  tooltip: 'Decks durchsuchen',
+                  icon: const Icon(Icons.search),
+                  onPressed: () => setState(() => _query = ''),
+                )
+              else
+                IconButton(tooltip: 'Suche schließen', icon: const Icon(Icons.close), onPressed: _closeSearch),
               IconButton(tooltip: 'Neues Deck', icon: const Icon(Icons.add), onPressed: () => _create(context)),
               if (widget.onOpenSettings != null)
                 IconButton(
@@ -222,8 +335,20 @@ class _DecksScreenState extends State<DecksScreen> {
                                 onSelected: (_) => setState(() {
                                   _game = g;
                                   if (g == Game.yugioh) _colors.clear();
+                                  if (g != null && DeckFormat.byKey(_format)?.game != g) _format = null;
                                 }),
                               ),
+                            ),
+                          if (formats.isNotEmpty)
+                            MenuChip<String>(
+                              label: 'Alle Formate',
+                              allLabel: 'Alle Formate',
+                              value: _format,
+                              items: [
+                                for (final f in formats)
+                                  if (_game == null || f.game == _game) (f.key, f.label),
+                              ],
+                              onChanged: (v) => setState(() => _format = v),
                             ),
                         ],
                       ),
@@ -253,7 +378,20 @@ class _DecksScreenState extends State<DecksScreen> {
                       ),
                     Expanded(
                       child: shown.isEmpty
-                          ? const EmptyState('Kein Deck passt zum Filter.')
+                          ? EmptyState(
+                              (_query ?? '').isNotEmpty
+                                  ? 'Kein Deck heißt so oder enthält eine Karte mit diesem Namen.'
+                                  : 'Kein Deck passt zum Filter.',
+                              action: 'Filter zurücksetzen',
+                              onAction: () {
+                                _closeSearch();
+                                setState(() {
+                                  _game = null;
+                                  _format = null;
+                                  _colors.clear();
+                                });
+                              },
+                            )
                           : ListView(
                               padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.xl),
                               children: [
@@ -279,6 +417,7 @@ class _DecksScreenState extends State<DecksScreen> {
                                             deck: d,
                                             lines: store.lines(d),
                                             colors: d.game == Game.magic ? _deckColors(d) : null,
+                                            issues: _issues(d).length,
                                             onTap: () => _open(context, d),
                                           ),
                                         ),
@@ -468,11 +607,14 @@ class _DecksHeader extends StatelessWidget {
 /// teuersten Karten mit Bild, dahinter in den Farben des Decks getönt;
 /// daneben Name, Farben, Wert und wie viel schon da ist.
 class _DeckTile extends StatelessWidget {
-  const _DeckTile({required this.deck, required this.lines, required this.onTap, this.colors});
+  const _DeckTile({required this.deck, required this.lines, required this.onTap, this.colors, this.issues = 0});
 
   final Deck deck;
   final List<DeckLine> lines;
   final VoidCallback onTap;
+
+  /// Zahl der Regelverstöße im Format des Decks.
+  final int issues;
 
   /// Farben eines Magic-Decks, bei Yu-Gi-Oh null.
   final Set<String>? colors;
@@ -538,6 +680,19 @@ class _DeckTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(deck.name, style: theme.textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      if (DeckFormat.byKey(deck.format) case final f?)
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(f.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                            ),
+                            if (issues > 0) ...[
+                              const SizedBox(width: 6),
+                              Icon(Icons.warning_amber_rounded, size: 16, color: s.tertiary),
+                              Text(' $issues', style: theme.textTheme.bodySmall?.copyWith(color: s.tertiary)),
+                            ],
+                          ],
+                        ),
                       const SizedBox(height: Space.xs),
                       if (order.isNotEmpty)
                         Row(children: [
@@ -605,6 +760,57 @@ class DeckScreen extends StatefulWidget {
 
 class _DeckScreenState extends State<DeckScreen> {
   late final CardSearch _cardSearch = CardSearch(widget.lookup.db, widget.lookup);
+  late final MagicColors _colors = MagicColors(widget.lookup.db, widget.lookup.api);
+  late final YgoBanlist _ban = YgoBanlist(widget.lookup.db, widget.lookup.api);
+  bool _rulesAsked = false;
+
+  /// Holt einmal, was die Formatprüfung braucht: Formate der Magic-Karten
+  /// von Scryfall, die Yu-Gi-Oh-Liste von YGOPRODeck.
+  void _loadRules(DeckFormat? f, List<DeckLine> lines) {
+    if (f == null || _rulesAsked) return;
+    _rulesAsked = true;
+    if (f.scryfall != null) {
+      final names = [
+        for (final l in lines)
+          if (_colors.legalities(l.card?.name ?? l.name) == null) l.card?.name ?? l.name,
+      ];
+      if (names.isNotEmpty) {
+        _colors.loadLegalities(names).then((added) {
+          if (added && mounted) setState(() {});
+        });
+      }
+    }
+    if (f.banlist) {
+      _ban.ensure().then((changed) {
+        if (changed && mounted) setState(() {});
+      });
+    }
+  }
+
+  Future<void> _chooseFormat() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SheetBody(
+        children: [
+          Group(
+            title: 'Format',
+            footer: 'Die App prüft Anzahl je Karte, Größe des Decks und, wo bekannt, welche Karten erlaubt sind. '
+                'Sie warnt nur, sie verbietet nichts.',
+            children: [
+              GroupCheck(title: 'Ohne Format', selected: _deck.format == null, onTap: () => Navigator.pop(context, '')),
+              for (final f in DeckFormat.of(_deck.game))
+                GroupCheck(title: f.label, selected: _deck.format == f.key, onTap: () => Navigator.pop(context, f.key)),
+            ],
+          ),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    _store.setFormat(_deck, picked.isEmpty ? null : picked);
+    _rulesAsked = false;
+  }
 
   /// Deutsche Namen der Karten im Deck, je Karte einmal nachgeschlagen. Null
   /// heißt: Die Daten kennen keinen.
@@ -683,13 +889,13 @@ class _DeckScreenState extends State<DeckScreen> {
   void _planPurchase(List<DeckLine> lines) {
     var cards = 0;
     for (final l in lines) {
-      if (l.missing <= 0) continue;
+      if (l.toBuy <= 0) continue;
       _store.planPurchase(
         l.card ?? CardCandidate(game: _deck.game, name: l.name, setName: '', imageUrl: _imageOf(l)),
-        quantity: l.missing,
+        quantity: l.toBuy,
         price: l.unitPrice,
       );
-      cards += l.missing;
+      cards += l.toBuy;
     }
     _toast(
       cards == 0
@@ -797,7 +1003,7 @@ class _DeckScreenState extends State<DeckScreen> {
 
   Future<void> _copyMissing(List<DeckLine> lines) async {
     var withSet = false;
-    if (lines.any((l) => l.missing > 0 && !l.isAnyVersion)) {
+    if (lines.any((l) => l.toBuy > 0 && !l.isAnyVersion)) {
       final answer = await askWithSet(context);
       if (answer == null) return;
       withSet = answer;
@@ -809,6 +1015,15 @@ class _DeckScreenState extends State<DeckScreen> {
     if (index == null) return;
     await Clipboard.setData(ClipboardData(text: blocks[index]));
     _toast('Fehlende Karten kopiert. Auf Cardmarket unter Wants einfügen.');
+  }
+
+  /// Die Proxys als Liste, getrennt von den Wants.
+  Future<void> _copyProxies(List<DeckLine> lines) async {
+    final text = TradeStore.proxyText(lines);
+    if (text.isEmpty) return _toast('Keine Karte ist als Proxy markiert.');
+    await Clipboard.setData(ClipboardData(text: text));
+    final n = lines.fold<int>(0, (a, l) => a + l.proxies);
+    _toast('$n ${n == 1 ? 'Proxy' : 'Proxys'} kopiert.');
   }
 
   Future<void> _paste() async {
@@ -881,7 +1096,12 @@ class _DeckScreenState extends State<DeckScreen> {
       builder: (context, _) {
         final lines = _store.lines(_deck);
         _lookUpGerman(lines);
-        final missing = lines.fold<int>(0, (s, l) => s + l.missing);
+        final format = DeckFormat.byKey(_deck.format);
+        _loadRules(format, lines);
+        final issues = format == null
+            ? const <DeckIssue>[]
+            : DeckRules.check(format, lines, legal: _colors.legalities, ban: _ban.status);
+        final missing = lines.fold<int>(0, (s, l) => s + l.toBuy);
         return Scaffold(
           appBar: AppBar(
             title: Text(_deck.name),
@@ -892,13 +1112,18 @@ class _DeckScreenState extends State<DeckScreen> {
                   'buy' => _planPurchase(lines),
                   'copy' => _copyList(lines),
                   'rename' => _rename(),
+                  'format' => _chooseFormat(),
+                  'proxies' => _copyProxies(lines),
                   _ => _delete(),
                 },
                 itemBuilder: (context) => [
                   menuEntry('paste', Icons.playlist_add, 'Liste einfügen'),
                   menuEntry('copy', Icons.content_copy_outlined, 'Deckliste kopieren'),
                   menuEntry('buy', Icons.add_shopping_cart, 'Fehlende zum Kauf vormerken'),
+                  menuEntry('proxies', Icons.print_outlined, 'Proxys kopieren',
+                      enabled: lines.any((l) => l.proxies > 0)),
                   menuEntry('rename', Icons.edit_outlined, 'Umbenennen'),
+                  menuEntry('format', Icons.rule, 'Format wählen'),
                   const PopupMenuDivider(),
                   menuEntry('delete', Icons.delete_outline, 'Deck löschen', destructive: true),
                 ],
@@ -945,14 +1170,28 @@ class _DeckScreenState extends State<DeckScreen> {
                   itemCount: lines.length + 1,
                   separatorBuilder: (_, i) => i == 0 ? const SizedBox.shrink() : const Divider(height: 1, indent: 72),
                   itemBuilder: (context, i) {
-                    if (i == 0) return _DeckHeader(deck: _deck, lines: lines, store: _store);
+                    if (i == 0) {
+                      return _DeckHeader(
+                        deck: _deck,
+                        lines: lines,
+                        store: _store,
+                        issues: issues,
+                        onFormat: _chooseFormat,
+                      );
+                    }
                     final l = lines[i - 1];
                     final german = l.card?.printedName ?? _german[l.name];
+                    final key = TradeStore.nameKey(_deck.game, l.name);
                     return _LineTile(
                       line: l,
                       imageUrl: _imageOf(l),
                       german: german == l.name ? null : german,
+                      warning: issues
+                          .where((x) => x.card != null && TradeStore.nameKey(_deck.game, x.card!) == key)
+                          .map((x) => x.text)
+                          .firstOrNull,
                       onTap: () => _lineSheet(l),
+                      onProxy: (on) => _store.setProxy(l, on),
                     );
                   },
                 ),
@@ -987,11 +1226,19 @@ class _DeckScreenState extends State<DeckScreen> {
 /// Kopf eines Decks: Wert groß wie in der Bibliothek, daneben die
 /// Kartenzahl, darunter ein Balken, wie viel davon in der Bibliothek liegt.
 class _DeckHeader extends StatelessWidget {
-  const _DeckHeader({required this.deck, required this.lines, required this.store});
+  const _DeckHeader({
+    required this.deck,
+    required this.lines,
+    required this.store,
+    this.issues = const [],
+    this.onFormat,
+  });
 
   final Deck deck;
   final List<DeckLine> lines;
   final TradeStore store;
+  final List<DeckIssue> issues;
+  final VoidCallback? onFormat;
 
   @override
   Widget build(BuildContext context) {
@@ -1044,9 +1291,15 @@ class _DeckHeader extends StatelessWidget {
           Text(
             missing == 0
                 ? 'Du besitzt alle Karten.'
-                : '$have von $cards in der Bibliothek · $missing fehlen, zusammen '
-                      '${formatEuro(TradeStore.missingCost(lines))}'
-                      '${lines.any((l) => l.missing > 0 && !l.isAnyVersion) ? ' (gewählte Versionen, sonst die günstigsten)' : ''}',
+                : [
+                    '$have von $cards in der Bibliothek · $missing fehlen',
+                    if (lines.any((l) => l.toBuy > 0))
+                      'zu kaufen für ${formatEuro(TradeStore.missingCost(lines))}'
+                          '${lines.any((l) => l.toBuy > 0 && !l.isAnyVersion) ? ' (gewählte Versionen, sonst die günstigsten)' : ''}',
+                    if (lines.any((l) => l.proxies > 0))
+                      '${lines.fold<int>(0, (a, l) => a + l.proxies)} als Proxy, spart '
+                          '${formatEuro(TradeStore.proxySaving(lines))}',
+                  ].join(' · '),
             style: theme.textTheme.bodySmall,
           ),
           if (unpriced > 0)
@@ -1055,6 +1308,39 @@ class _DeckHeader extends StatelessWidget {
                   ? 'Für Magic-Preise bitte in den Einstellungen die Magic-Kartendaten laden.'
                   : '$unpriced ${unpriced == 1 ? 'Karte' : 'Karten'} ohne Preis.',
               style: theme.textTheme.bodySmall,
+            ),
+          const SizedBox(height: Space.s),
+          // Format: antippen wählt es; darunter, was nicht zu ihm passt.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ActionChip(
+              avatar: Icon(
+                DeckFormat.byKey(deck.format) == null
+                    ? Icons.rule
+                    : issues.isEmpty
+                        ? Icons.check_circle_outline
+                        : Icons.warning_amber_rounded,
+                size: 18,
+                color: DeckFormat.byKey(deck.format) == null
+                    ? null
+                    : issues.isEmpty
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.tertiary,
+              ),
+              label: Text(switch (DeckFormat.byKey(deck.format)) {
+                null => 'Format wählen',
+                final f when issues.isEmpty => '${f.label}: passt',
+                final f => '${f.label}: ${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
+              }),
+              onPressed: onFormat,
+              // Die Tippfläche bleibt im Chip, sonst fängt er Tipps auf die erste Zeile ab.
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+          for (final x in issues.where((x) => x.card == null))
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: Text(x.text, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary)),
             ),
         ],
       ),
@@ -1065,12 +1351,25 @@ class _DeckHeader extends StatelessWidget {
 /// Eine Zeile der Deckliste: Bild, Name, Version, Besitz, rechts Anzahl und
 /// Preis. Die Anzahl ändert sich im Blatt beim Antippen.
 class _LineTile extends StatelessWidget {
-  const _LineTile({required this.line, required this.imageUrl, required this.german, required this.onTap});
+  const _LineTile({
+    required this.line,
+    required this.imageUrl,
+    required this.german,
+    required this.onTap,
+    this.warning,
+    this.onProxy,
+  });
 
   final DeckLine line;
   final String? imageUrl;
   final String? german;
   final VoidCallback onTap;
+
+  /// Kleiner Knopf „Proxy“: Fehlendes wird als Proxy gespielt statt gekauft.
+  final ValueChanged<bool>? onProxy;
+
+  /// Regelverstoß dieser Karte im Format des Decks.
+  final String? warning;
 
   @override
   Widget build(BuildContext context) {
@@ -1092,11 +1391,26 @@ class _LineTile extends StatelessWidget {
                   if (german != null) Text(german!, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
                   Text(deckVersionText(line), maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
                   Text(
-                    deckOwnedText(line),
+                    line.proxies > 0 ? '${deckOwnedText(line)} · als Proxy' : deckOwnedText(line),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: line.missing > 0 ? small?.copyWith(color: theme.colorScheme.tertiary) : small,
+                    style: line.toBuy > 0 ? small?.copyWith(color: theme.colorScheme.tertiary) : small,
                   ),
+                  if (warning != null)
+                    Row(
+                      children: [
+                        Icon(Icons.warning_amber_rounded, size: 14, color: theme.colorScheme.tertiary),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            warning!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: small?.copyWith(color: theme.colorScheme.tertiary, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -1105,10 +1419,72 @@ class _LineTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text('${line.quantity}×', style: theme.textTheme.titleMedium),
+                // Preis je Karte, und was die fehlenden kosten: Daran sieht
+                // man, was man lieber als Proxy spielt.
                 Text(deckPriceText(line), style: small?.copyWith(color: theme.colorScheme.onSurface)),
+                if (line.missing > 0 && line.unitPrice != null)
+                  Text(
+                    line.proxy
+                        ? 'spart ${formatEuro(line.unitPrice! * line.missing)}'
+                        : 'fehlt für ${formatEuro(line.unitPrice! * line.missing)}',
+                    style: small?.copyWith(
+                      color: line.proxy ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.tertiary,
+                    ),
+                  ),
+                if (onProxy != null && (line.missing > 0 || line.proxy))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: _ProxyButton(on: line.proxy, onChanged: onProxy!),
+                  ),
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Kleiner Umschalter „Proxy“ an einer Deckzeile.
+class _ProxyButton extends StatelessWidget {
+  const _ProxyButton({required this.on, required this.onChanged});
+
+  final bool on;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      toggled: on,
+      label: on ? 'Proxy, antippen zum Kaufen' : 'Als Proxy spielen',
+      excludeSemantics: true,
+      child: Material(
+        color: on ? s.secondaryContainer : Colors.transparent,
+        shape: StadiumBorder(side: BorderSide(color: on ? s.secondaryContainer : s.outlineVariant)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onChanged(!on),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(on ? Icons.check : Icons.content_copy_outlined,
+                    size: 14, color: on ? s.onSecondaryContainer : s.onSurfaceVariant),
+                const SizedBox(width: 4),
+                Text(
+                  'Proxy',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: on ? s.onSecondaryContainer : s.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
