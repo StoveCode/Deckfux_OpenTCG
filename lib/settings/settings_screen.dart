@@ -48,9 +48,18 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Leise Überschrift über einer Trennlinie: Die Abschnitte gliedern die
+    // Seite, sie sollen nicht mit den Einträgen um Aufmerksamkeit ringen.
     return Padding(
-      padding: EdgeInsets.only(top: first ? 0 : 28, bottom: 6),
-      child: Text(title, style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.primary)),
+      padding: EdgeInsets.only(top: first ? Space.s : Space.xl, bottom: Space.s),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!first) const Divider(),
+          if (!first) const SizedBox(height: Space.l),
+          Text(title, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        ],
+      ),
     );
   }
 }
@@ -239,7 +248,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const Padding(
                 padding: EdgeInsets.only(top: 6),
-                child: Text('Der Scan bleibt immer dunkel, damit die Karte im Bild gut zu sehen ist.'),
+                child: Text('Der Scan bleibt immer dunkel.'),
               ),
               const _Section('Scan'),
               ListenableBuilder(
@@ -248,9 +257,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Kamera in 4K'),
                   subtitle: const Text(
-                    'Doppelte Auflösung für sehr kleine Schrift. Das macht das Handy warm und den Scan '
-                    'langsamer. Wird es zu warm oder ruckelt das Bild, schaltet die App von selbst auf die '
-                    'normale Auflösung zurück und sagt Bescheid.',
+                    'Liest sehr kleine Schrift besser, macht das Handy aber warm. Wird es zu warm, '
+                    'schaltet die App selbst zurück.',
                   ),
                   value: widget.settings.scanHighRes,
                   onChanged: (v) => widget.settings.scanHighRes = v,
@@ -261,20 +269,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 builder: (context, _) => SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Yu-Gi-Oh: Seltenheit abfragen'),
-                  subtitle: const Text(
-                    'Die Seltenheit steht nicht auf der Karte. Gibt es einen Druck in mehreren, fragt der Scan '
-                    'nach. Aus: Er nimmt die häufigste und günstigste, ohne zu fragen.',
-                  ),
+                  subtitle: const Text('Aus: Der Scan nimmt die häufigste Seltenheit, ohne zu fragen.'),
                   value: widget.settings.ygoAskRarity,
                   onChanged: (v) => widget.settings.ygoAskRarity = v,
                 ),
               ),
               const _Section('Kartendaten auf dem Handy'),
               const Text(
-                'Mit geladenen Kartendaten erkennt der Scan Karten schneller und ohne Netz. '
-                'Lade alles in einem Zug oder wähle darunter pro Spiel die Sprachen: Englisch ist die Grundlage '
-                'mit allen Karten und Versionen, Deutsch ergänzt die deutschen Namen. Wer Deutsch lädt, bekommt '
-                'die Grundlage dazu. Während des Ladens bleibt der Bildschirm an.',
+                'Damit erkennt der Scan Karten schneller und ohne Netz. Englisch enthält alle Karten '
+                'und Versionen, Deutsch ergänzt die deutschen Namen.',
               ),
               const SizedBox(height: 10),
               // Alles in einem Zug: laden, was fehlt, oder alles auffrischen.
@@ -344,13 +347,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           spacing: 8,
                           children: [
                             if (!cards.loaded(g))
-                              FilledButton(
+                              OutlinedButton(
                                 onPressed: cards.busy ? null : () => _run(() => cards.download(g), 'Download'),
                                 child: const Text('Englisch laden'),
                               )
                             else ...[
                               if (g == Game.magic && cards.magicRarityMissing)
-                                FilledButton.tonal(
+                                OutlinedButton(
                                   onPressed: cards.busy ? null : () => _run(() => cards.download(g), 'Download'),
                                   child: const Text('Neu laden'),
                                 ),
@@ -387,7 +390,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           spacing: 8,
                           children: [
                             if (!cards.germanLoaded(g))
-                              FilledButton(
+                              OutlinedButton(
                                 onPressed: cards.busy ? null : () => _run(() => cards.downloadGerman(g), 'Download'),
                                 child: const Text('Deutsch laden'),
                               )
@@ -398,7 +401,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   child: const Text('Aktualisieren'),
                                 ),
                               if (g == Game.magic && cards.magicGermanImagesMissing)
-                                FilledButton.tonal(
+                                OutlinedButton(
                                   onPressed: cards.busy ? null : () => _run(() => cards.downloadGerman(g), 'Download'),
                                   child: const Text('Neu laden'),
                                 ),
@@ -434,10 +437,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               const _Section('Cardmarket-Preise'),
-              const Text(
-                'Die Preise kommen einmal täglich als Datei von Cardmarket. Als Preis gilt der Trend. '
-                'Die App lädt sie beim Start von selbst.',
-              ),
+              const Text('Cardmarket stellt die Preise einmal täglich bereit. Als Preis gilt der Trend.'),
               for (final g in Game.values)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -459,13 +459,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               const _Section('Sicherung'),
               const Text(
-                'Bibliothek, Decks und Handel in einer Datei. Zum Aufheben, oder um auf ein anderes Handy umzuziehen.',
+                'Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
               ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
                 children: [
-                  FilledButton.tonalIcon(
+                  OutlinedButton.icon(
                     icon: const Icon(Icons.ios_share, size: 18),
                     label: const Text('Sicherung exportieren'),
                     onPressed: _exportBackup,
@@ -479,9 +479,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const _Section('Scan-Protokoll'),
               const Text(
-                'Die letzten Scans mit Lesezeit, Suchzeit und dem Weg der Zuordnung. '
-                'Wenn ein Scan langsam oder falsch war: kopieren und weitergeben. '
-                'Das Protokoll bleibt auf dem Gerät, bis du es kopierst.',
+                'Die letzten Scans mit Lesezeit und Zuordnung. War ein Scan falsch: kopieren und weitergeben.',
               ),
               ListenableBuilder(
                 listenable: ScanLog.instance,

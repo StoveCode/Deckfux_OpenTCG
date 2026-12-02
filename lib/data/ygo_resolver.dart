@@ -18,7 +18,9 @@ import 'models.dart';
 
 /// Set-Kürzel, Sprachteil und Nummernteil eines Druckcodes aus den Daten.
 (String, String, String)? ygoCodeParts(String code) {
-  final m = RegExp(r'^([A-Z0-9]+)-([A-Z]{0,2})(\d+[A-Z]?|[A-Z]\d+)$').firstMatch(code.toUpperCase().trim());
+  // Der Nummernteil ist eine Zahl (028), ein Buchstabe mit Zahl (B01) oder
+  // bei Sondereditionen zwei Buchstaben mit Zahl (SE1 in BOSH-ENSE1).
+  final m = RegExp(r'^([A-Z0-9]+)-([A-Z]{0,2})(\d+[A-Z]?|[A-Z]{1,2}\d+)$').firstMatch(code.toUpperCase().trim());
   return m == null ? null : (m.group(1)!, m.group(2)!, m.group(3)!);
 }
 
@@ -510,6 +512,8 @@ class YgoResolver {
     // erschienen ist, und ob eine Seltenheit ohne Frage angenommen wurde.
     var onlySetGerman = const <String>[];
     var assumed = false;
+    // Mindestens eine Version, deren Seltenheit Cardmarket noch nicht gezeigt hat.
+    var rarityOpen = false;
     // Mit lokalen Daten kostet ein Set keinen Abruf, dann kommen alle in Frage.
     final maxSets = _local ? (setLimit ?? 60) : 6;
     for (final setName in setNames.take(maxSets)) {
@@ -567,6 +571,17 @@ class YgoResolver {
       final ranked = named.where((r) => _rarityRank(r) >= 0).toList()..sort(byRank);
       final paired = products.length > 1 && ranked.length == products.length && named.length == products.length;
       final germanKnown = german == null ? const <String>[] : german.$2;
+      // Seltenheiten, die Cardmarket selbst zu Produkten zeigt: gemerkt, als
+      // der Nutzer die Seite in der App geöffnet hat (`cm_versions`).
+      final seen = <int, String>{
+        if (priced.length > 1)
+          for (final r in _db.db.select(
+            'SELECT id_product, rarity FROM cm_versions WHERE id_product IN (${priced.map((p) => p.$1).join(',')})',
+          ))
+            r['id_product'] as int: r['rarity'] as String,
+      };
+      final seenNorm = {for (final r in seen.values) r.toLowerCase()};
+      if (seen.isNotEmpty) steps.add('Von Cardmarket gemerkt: ${seen.length} von ${priced.length} Versionen');
       if (setNames.length == 1) onlySetGerman = germanKnown;
       // Häufigste Seltenheit, in der es diesen Druck gibt.
       final possible = (germanKnown.isNotEmpty ? germanKnown : named).where((r) => _rarityRank(r) >= 0).toList()
@@ -574,13 +589,18 @@ class YgoResolver {
       final lowest = possible.firstOrNull;
       String variantOf(int i) {
         if (priced.length == 1) return (germanRarities.isNotEmpty ? germanRarities : shown).join(' / ');
-        if (paired) {
+        final known = seen[priced[i].$1];
+        if (known != null) return '$known (laut Cardmarket)';
+        // Eine Schätzung, die Cardmarket schon einem anderen Produkt
+        // zuschreibt, fällt weg.
+        if (paired && !seenNorm.contains(ranked[i].toLowerCase())) {
           final foreign = germanKnown.isNotEmpty && !germanKnown.contains(ranked[i]);
           return '${ranked[i]} (geschätzt${foreign ? ', auf Deutsch nicht bekannt' : ''})';
         }
-        if (i == 0 && lowest != null) return '$lowest (geschätzt)';
-        return 'Version ${i + 1} von ${priced.length}${lowest != null ? ' (seltener)' : ''}';
+        if (i == 0 && lowest != null && !seenNorm.contains(lowest.toLowerCase())) return '$lowest (geschätzt)';
+        return 'Version ${i + 1} von ${priced.length}, Seltenheit offen';
       }
+      if (priced.length > 1 && priced.any((p) => !seen.containsKey(p.$1))) rarityOpen = true;
 
       CardCandidate candidate(int i, String variant) => CardCandidate(
             game: Game.yugioh,
@@ -600,8 +620,15 @@ class YgoResolver {
         // Die Seltenheit wird nicht abgefragt: Es gilt die häufigste dieses
         // Drucks. Welches Produkt das ist, sagt die Zuordnung nach Preis,
         // sonst ist es das günstigste.
-        final at = paired && lowest != null && ranked.contains(lowest) ? ranked.indexOf(lowest) : 0;
-        final rarity = paired ? ranked[at] : lowest;
+        final bySeen = lowest == null
+            ? -1
+            : priced.indexWhere((p) => seen[p.$1]?.toLowerCase() == lowest.toLowerCase());
+        final at = bySeen >= 0
+            ? bySeen
+            : paired && lowest != null && ranked.contains(lowest)
+                ? ranked.indexOf(lowest)
+                : 0;
+        final rarity = bySeen >= 0 ? seen[priced[at].$1] : (paired ? ranked[at] : lowest);
         cands.add(candidate(at, rarity == null ? 'Günstigste von ${priced.length} Versionen (angenommen)' : '$rarity (angenommen)'));
         assumed = true;
         steps.add('Seltenheit nicht abgefragt (Einstellung): ${rarity ?? 'günstigste Version'} von ${priced.length} Versionen genommen');
@@ -641,7 +668,8 @@ class YgoResolver {
     }
     final inGerman = germanRarities.isNotEmpty ? germanRarities.toList() : onlySetGerman;
     final rarityHint = 'Die Seltenheit steht nicht auf der Karte, bitte wählen.'
-        '${inGerman.isEmpty ? '' : ' Auf Deutsch gibt es diesen Druck als ${inGerman.join(', ')}.'}';
+        '${inGerman.isEmpty ? '' : ' Auf Deutsch gibt es diesen Druck als ${inGerman.join(', ')}.'}'
+        '${rarityOpen ? ' Der Pfeil zeigt eine Version auf Cardmarket, die App merkt sich dann ihre Seltenheit.' : ''}';
     final String summary;
     if (codeMatched) {
       summary = cands.length == 1

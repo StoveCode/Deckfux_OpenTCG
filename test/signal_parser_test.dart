@@ -177,6 +177,72 @@ void main() {
     });
   });
 
+  group('Lagen aus der Layout-Vorgabe (kartenlayouts.json)', () {
+    test('Magic ab 2015: nur die Nummer unten links, ohne Gesamtzahl', () {
+      final r = SignalParser.parse([
+        l('Sheoldred, the Apocalypse', 0.08, 0.06, w: 0.5),
+        l('Legendary Creature — Phyrexian Praetor', 0.08, 0.575, w: 0.5),
+        l('290', 0.063, 0.935, w: 0.06, h: 0.016),
+        l('M', 0.14, 0.935, w: 0.02, h: 0.016),
+        l('DMU • EN', 0.064, 0.954, w: 0.11, h: 0.014),
+        l('4/5', 0.82, 0.905, w: 0.08),
+      ]);
+      expect(r.game, Game.magic);
+      expect(r.collector, const CollectorInfo('290'));
+      expect(r.setCode, 'DMU');
+    });
+
+    test('Magic ab 2015: Stärke rechts unten ist keine Nummer', () {
+      final r = SignalParser.parse([
+        l('Llanowar Elves', 0.08, 0.06, w: 0.4),
+        l('Creature — Elf Druid', 0.08, 0.575, w: 0.4),
+        l('1', 0.84, 0.935, w: 0.02, h: 0.016),
+      ], forced: Game.magic);
+      expect(r.collector, isNull);
+    });
+
+    test('Retro-Rahmen auf neuen Drucken: Nummer am Ende der Copyright-Zeile', () {
+      final r = SignalParser.parse([
+        l('Counterspell', 0.1, 0.05, w: 0.3),
+        l('Illus. Mark Poole', 0.32, 0.896, w: 0.35),
+        l('™ & © 2021 Wizards of the Coast 465', 0.33, 0.928, w: 0.36),
+      ]);
+      expect(r.collector, const CollectorInfo('465'));
+    });
+
+    test('Retro-Rahmen: Nummer als eigene Zeile rechts neben der Copyright-Zeile', () {
+      final r = SignalParser.parse([
+        l('Counterspell', 0.1, 0.05, w: 0.3),
+        l('™ & © 2021 Wizards of the Coast', 0.33, 0.928, w: 0.3),
+        l('465', 0.655, 0.928, w: 0.04),
+      ]);
+      expect(r.collector, const CollectorInfo('465'));
+    });
+
+    test('Alte Copyright-Zeile mit Jahresspanne: keine Nummer, auch wenn © als C gelesen wird', () {
+      final r = SignalParser.parse([
+        l('Grenzlandwaldläufer', 0.1, 0.05, w: 0.4),
+        l('& C 1993-2011 Wizards of the Coast LLC', 0.1, 0.946, w: 0.5),
+      ], forced: Game.magic);
+      expect(r.collector, isNull);
+    });
+
+    test('Yu-Gi-Oh: Druckcode einer Sonderedition', () {
+      final r = SignalParser.parse([
+        l('BOSH-ENSE1', 0.71, 0.726, w: 0.19),
+        l('12345678', 0.04, 0.955, w: 0.2),
+      ]);
+      expect(r.ygoSetCode?.printed, 'BOSH-ENSE1');
+      final de = SignalParser.parse([l('BLVO-DESP1', 0.71, 0.726, w: 0.19), l('12345678', 0.04, 0.955, w: 0.2)]);
+      expect(de.ygoSetCode?.printed, 'BLVO-DESP1');
+    });
+
+    test('Yu-Gi-Oh: T statt 7 im Nummernteil', () {
+      final r = SignalParser.parse([l('MAMS-DEOTT', 0.71, 0.726, w: 0.19), l('25784595', 0.04, 0.955, w: 0.2)]);
+      expect(r.ygoSetCode?.printed, 'MAMS-DE077');
+    });
+  });
+
   test('Yu-Gi-Oh: Druckcode mit Lücke zwischen Sprache und Nummer', () {
     final r = SignalParser.parse([
       l('KNOCHEN-ERZUNTERWELTLER', 0.08, 0.05, w: 0.6),

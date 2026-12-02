@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'cardmarket/cardmarket_tab.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
-import 'core/foil.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
 import 'scan/scan_screen.dart';
@@ -74,6 +73,10 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _cardmarket.onShowTab = () => setState(() => _tab = 4);
+    _cardmarket.onVersionSeen = (id, version, rarity) {
+      widget.db.db.execute('INSERT OR REPLACE INTO cm_versions VALUES (?,?,?)', [id, version, rarity]);
+      _lookup.clearCache();
+    };
     // Preise und Katalog im Hintergrund vorladen, damit der erste Scan nicht wartet.
     // Danach die Werte der Bibliothek mit den neuen Preisen einlesen.
     _lookup.warmUp().then((_) => _session.reload());
@@ -147,7 +150,7 @@ class _HomeShellState extends State<HomeShell> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const FoilLine(),
+            const Divider(height: 1),
             NavigationBar(
               selectedIndex: _tab,
               onDestinationSelected: (i) => setState(() => _tab = i),

@@ -7,7 +7,7 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 ## Was die App kann
 
 - **Scan:** Karte in den Rahmen halten. Ist sie sicher erkannt, liegt sie
-  sofort in der Bibliothek (Rahmen und Meldung in der Folienkante), sonst steht die Auswahl mit
+  sofort in der Bibliothek (grüner Rahmen und Meldung), sonst steht die Auswahl mit
   Set und Seltenheit da. Deutsche und englische Karten. Der Zoom stellt sich
   selbst so ein, dass die Karte den Rahmen füllt, und die Kamera stellt von
   selbst auf die Karte scharf.
@@ -45,11 +45,23 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 
 ## Aussehen, Name und Symbol
 
-Farben, Schrift und Formen stehen in `lib/core/app_theme.dart`: Grund in
-Filzgrün und Papierweiß, Beträge in Gold, Überschriften und Kartennamen in
-Zilla Slab (`assets/fonts`, SIL Open Font License). Die Folienkante aus
-`lib/core/foil.dart` steht nur dort, wo die App sicher ist oder wo es um den
-Wert geht. Der Scan ist immer dunkel.
+Farben, Schrift, Abstände und Ecken stehen in `lib/core/app_theme.dart`
+und gelten für alle Seiten:
+
+- Farben mit fester Bedeutung: Filzgrün für alles, was man antippen kann oder
+  was ausgewählt und sicher ist; Bernstein für das, was offen ist (unsichere
+  Erkennung, ungeprüfte Version, fehlende Deckkarten); Rot nur für Fehler.
+  Beträge in der Textfarbe, kräftig. Keine Verläufe, keine Schatten.
+- Schrift: Zilla Slab (`assets/fonts`, SIL Open Font License) nur in
+  Seitentiteln und beim Wert der Sammlung, alles andere in der Schrift des
+  Systems.
+- Abstände 4, 8, 12, 16, 24 (`Space`), Rand der Seiten 16. Ein Eckenradius
+  von 12 für Knöpfe, Felder, Karten und Kacheln, 20 für Blätter und Dialoge
+  (`Corner`). Knöpfe 44 hoch: gefüllt für die Hauptaktion, umrandet für
+  alles daneben.
+- Schilder (`Tag` in `lib/core/foil.dart`) für Stückzahl, Foil und Offenes.
+
+Der Scan ist immer dunkel.
 
 Der Name steht an drei Stellen: `appName` in `lib/core/app_theme.dart`,
 `android:label` in `android/app/src/main/AndroidManifest.xml` und
@@ -94,6 +106,10 @@ Immer eine Auswahl bleiben:
   keiner Quelle. Gibt es so viele Produkte wie Seltenheiten, sind sie nach
   Preis zugeordnet und als geschätzt gekennzeichnet. Sonst trägt nur das
   günstigste Produkt einen Namen: den der häufigsten Seltenheit des Drucks.
+  Öffnet man eine Version über den Pfeil auf Cardmarket, steht die Seltenheit
+  in der Adresse, zu der Cardmarket weiterleitet (…-V2-Starlight-Rare). Die
+  App merkt sie sich (`cm_versions`) und zeigt sie von da an mit dem Zusatz
+  „laut Cardmarket“; Versionen ohne Beleg heißen „Seltenheit offen“.
   In den Einstellungen lässt sich die Frage abschalten („Yu-Gi-Oh: Seltenheit
   abfragen“). Dann nimmt der Scan die häufigste Seltenheit, vermerkt sie als
   angenommen und sagt das in der Meldung. Die Suche von Hand zeigt immer alle.

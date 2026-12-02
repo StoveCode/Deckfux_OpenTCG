@@ -254,7 +254,7 @@ class _SalesScreenState extends State<SalesScreen> {
             children: [
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: Space.l),
                 child: Row(
                   children: [
                     for (final (v, l) in _statuses)

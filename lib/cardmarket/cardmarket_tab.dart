@@ -22,6 +22,17 @@ class CardmarketUrls {
   static Uri search(Game game, String name) => Uri.parse('$_base/${game.cardmarketPath}/Products/Search')
       .replace(queryParameters: {'searchString': name});
 
+  /// Version und Seltenheit aus der Adresse einer Yu-Gi-Oh-Produktseite.
+  /// Cardmarket hängt sie an den Namen, wenn es mehrere Versionen gibt:
+  /// …/Products/Singles/Justice-Hunters/LollipoYummy-V1-Ultra-Rare.
+  static (int, String)? versionOf(Uri url) {
+    if (!url.path.contains('/YuGiOh/Products/Singles/')) return null;
+    final m = RegExp(r'-V(\d{1,2})-([A-Za-z][A-Za-z0-9-]*)$').firstMatch(url.pathSegments.last);
+    if (m == null) return null;
+    final rarity = m.group(2)!.split('-').where((w) => w.isNotEmpty).join(' ').replaceAll('Collectors ', "Collector's ");
+    return (int.parse(m.group(1)!), rarity);
+  }
+
   static Uri wants(Game game) => Uri.parse('$_base/${game.cardmarketPath}/Wants');
   static Uri purchases(Game game) => Uri.parse('$_base/${game.cardmarketPath}/Orders/Purchases');
   static Uri sales(Game game) => Uri.parse('$_base/${game.cardmarketPath}/Orders/Sales');
@@ -33,6 +44,10 @@ class CardmarketNavigator extends ChangeNotifier {
 
   /// Wird von der App gesetzt und wechselt auf den Cardmarket-Tab.
   VoidCallback? onShowTab;
+
+  /// Meldet, welche Version und Seltenheit Cardmarket zu einer Produktnummer
+  /// zeigt. Das steht in keiner Datei von Cardmarket, nur auf der Seite.
+  void Function(int idProduct, int version, String rarity)? onVersionSeen;
 
   /// Geht im eingebetteten Browser eine Seite zurück, falls möglich.
   Future<bool> Function()? goBack;
@@ -67,6 +82,10 @@ class _CardmarketTabState extends State<CardmarketTab> {
   Game _game = Game.magic;
   bool _loadedOnce = false;
 
+  /// Die App hat eine Produktseite über ihre Nummer geöffnet und wartet auf
+  /// die Adresse, zu der Cardmarket weiterleitet.
+  int? _awaitingProduct;
+
   @override
   void initState() {
     super.initState();
@@ -79,10 +98,13 @@ class _CardmarketTabState extends State<CardmarketTab> {
             _current = Uri.tryParse(url) ?? _current;
           }),
           onProgress: (p) => setState(() => _progress = p),
-          onPageFinished: (url) => setState(() {
-            _progress = 100;
-            _current = Uri.tryParse(url) ?? _current;
-          }),
+          onPageFinished: (url) {
+            setState(() {
+              _progress = 100;
+              _current = Uri.tryParse(url) ?? _current;
+            });
+            _noteVersion(_current);
+          },
           onNavigationRequest: (r) {
             // Mail-, Telefon- und App-Links kann die eingebettete Seite nicht öffnen.
             final u = Uri.tryParse(r.url);
@@ -126,7 +148,20 @@ class _CardmarketTabState extends State<CardmarketTab> {
     }
   }
 
+  /// Leitet Cardmarket eine über ihre Nummer geöffnete Produktseite auf die
+  /// Adresse mit Version und Seltenheit weiter, merkt sich die App beides.
+  /// Solange noch die Adresse mit der Nummer offen ist (etwa die
+  /// Browserprüfung von Cardmarket), wartet sie weiter.
+  void _noteVersion(Uri url) {
+    final id = _awaitingProduct;
+    if (id == null || url.queryParameters['idProduct'] == '$id') return;
+    _awaitingProduct = null;
+    final v = CardmarketUrls.versionOf(url);
+    if (v != null) widget.navigator.onVersionSeen?.call(id, v.$1, v.$2);
+  }
+
   void _load(Uri url) {
+    _awaitingProduct = int.tryParse(url.queryParameters['idProduct'] ?? '');
     _loadedOnce = true;
     setState(() {
       _current = url;

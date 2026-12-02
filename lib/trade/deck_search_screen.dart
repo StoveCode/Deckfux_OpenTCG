@@ -303,7 +303,7 @@ class _Notice extends StatelessWidget {
           Text(text, textAlign: TextAlign.center),
           if (onRetry != null) ...[
             const SizedBox(height: 12),
-            FilledButton.tonal(onPressed: onRetry, child: const Text('Erneut versuchen')),
+            OutlinedButton(onPressed: onRetry, child: const Text('Erneut versuchen')),
           ],
         ],
       ),
@@ -633,7 +633,7 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                     const SizedBox(height: 4),
                     Text(
                       cheapest == null ? 'kein Preis' : 'ab ${formatEuro(cheapest)}',
-                      style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.tertiary),
+                      style: cheapest == null ? theme.textTheme.bodySmall : theme.textTheme.titleSmall,
                     ),
                   ],
                 ),

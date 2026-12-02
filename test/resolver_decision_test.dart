@@ -711,13 +711,37 @@ void main() {
         expect(r.confidence, Confidence.auswahl);
         expect([for (final c in r.candidates) c.variant], [
           'Ultra Rare (geschätzt)',
-          'Version 2 von 4 (seltener)',
-          'Version 3 von 4 (seltener)',
-          'Version 4 von 4 (seltener)',
+          'Version 2 von 4, Seltenheit offen',
+          'Version 3 von 4, Seltenheit offen',
+          'Version 4 von 4, Seltenheit offen',
         ]);
         expect(r.candidates.first.cardmarketId, 9101);
         expect(r.summary, contains('Die Seltenheit steht nicht auf der Karte'));
         expect(r.summary, contains('Auf Deutsch gibt es diesen Druck als Ultra Rare, Starlight Rare'));
+        expect(r.summary, contains('die App merkt sich dann ihre Seltenheit'));
+      });
+
+      test('Was Cardmarket zu einer Version gezeigt hat, steht dran und verdrängt die Schätzung', () async {
+        db.db.execute("INSERT INTO cm_versions VALUES (9101, 1, 'Ultra Rare'), (9103, 3, 'Starlight Rare')");
+        final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
+        expect([for (final c in r.candidates) c.variant], [
+          'Ultra Rare (laut Cardmarket)',
+          'Version 2 von 4, Seltenheit offen',
+          'Starlight Rare (laut Cardmarket)',
+          'Version 4 von 4, Seltenheit offen',
+        ]);
+        // Cardmarket nennt eine andere Seltenheit als die Schätzung: Die Schätzung fällt weg.
+        db.db.execute("UPDATE cm_versions SET rarity = 'Grand Master Rare' WHERE id_product = 9101");
+        db.db.execute("INSERT INTO cm_versions VALUES (9102, 2, 'Ultra Rare')");
+        lookup.clearCache();
+        final moved = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
+        expect(moved.candidates[0].variant, 'Grand Master Rare (laut Cardmarket)');
+        expect(moved.candidates[1].variant, 'Ultra Rare (laut Cardmarket)');
+        // Abfrage aus: Genommen wird das Produkt, das Cardmarket als häufigste Seltenheit zeigt.
+        db.setMeta('ygo_ask_rarity', '0');
+        final assumed = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
+        expect(assumed.candidates.single.cardmarketId, 9102);
+        expect(assumed.candidates.single.variant, 'Ultra Rare (angenommen)');
       });
 
       test('Ohne Druckcode, Karte nur in einem Set: Die Meldung fragt nach der Seltenheit, nicht nach dem Set', () async {

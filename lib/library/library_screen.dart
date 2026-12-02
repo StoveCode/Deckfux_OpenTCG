@@ -398,7 +398,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           appBar: AppBar(
             title: const Text('Bibliothek'),
             actions: [
-              IconButton(tooltip: 'Kopieren', icon: const Icon(Icons.copy), onPressed: () => _copy('name')),
               if (widget.settings != null)
                 IconButton(
                   tooltip: album ? 'Als Liste zeigen' : 'Als Album zeigen',
@@ -413,6 +412,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
+                  'name' => _copy('name'),
                   'code' => _copy('code'),
                   'cardmarket' => _copy('cardmarket'),
                   'text' => _importText(),
@@ -420,6 +420,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   _ => _clear(),
                 },
                 itemBuilder: (context) => const [
+                  PopupMenuItem(value: 'name', child: Text('Kopieren')),
                   PopupMenuItem(value: 'code', child: Text('Kopieren mit Set-Kürzel')),
                   PopupMenuItem(value: 'cardmarket', child: Text('Kopieren im Cardmarket-Format')),
                   PopupMenuItem(value: 'text', child: Text('Kartenliste einfügen')),
@@ -436,7 +437,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               // Der Wert steht oben und groß: Er ist das, was man von seiner
               // Sammlung als Erstes wissen will.
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.m),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -451,7 +452,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerLeft,
-                            child: FoilText(formatEuro(ScanSession.valueOf(list)), style: theme.textTheme.displaySmall),
+                            child: Text(formatEuro(ScanSession.valueOf(list)), style: theme.textTheme.displaySmall),
                           ),
                         ],
                       ),
@@ -460,7 +461,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text('$qty ${qty == 1 ? 'Karte' : 'Karten'}', style: theme.textTheme.titleSmall),
+                        Text('$qty ${qty == 1 ? 'Karte' : 'Karten'}', style: theme.textTheme.bodyMedium),
                         if (paid > 0) Text('bezahlt ${formatEuro(paid)}', style: theme.textTheme.bodySmall),
                         if (list.any((e) => e.unitValue == null))
                           Text('teils ohne Preis', style: theme.textTheme.bodySmall),
@@ -471,7 +472,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                 child: TextField(
                   decoration: const InputDecoration(
                     hintText: 'Name suchen, deutsch oder englisch',
@@ -483,7 +484,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: Space.l - 4),
                 child: Row(
                   children: [
                     // Vorn, damit die Sortierung auch bei vielen Filtern im Bild bleibt.
@@ -498,7 +499,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ],
                         child: const Padding(
                           padding: EdgeInsets.fromLTRB(4, 8, 12, 8),
-                          child: Icon(Icons.sort),
+                          child: Icon(Icons.sort, size: 22),
                         ),
                       ),
                     for (final g in <Game?>[null, ...Game.values])
@@ -516,8 +517,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         hint: const Text('Alle Sets'),
                         underline: const SizedBox.shrink(),
                         isDense: true,
-                        borderRadius: BorderRadius.circular(14),
-                        style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                        borderRadius: Corner.smallAll,
+                        style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurface),
                         items: [
                           const DropdownMenuItem<String?>(value: null, child: Text('Alle Sets')),
                           for (final s in sets) DropdownMenuItem<String?>(value: s, child: Text(s)),
@@ -546,9 +547,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     : album
                         ? _Album(entries: list, onTap: _edit)
                         : ListView.separated(
-                        padding: const EdgeInsets.all(8),
+                        padding: const EdgeInsets.fromLTRB(Space.s, Space.s, Space.s, Space.l),
                         itemCount: list.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 2),
+                        separatorBuilder: (_, _) => const SizedBox(height: Space.xs),
                         itemBuilder: (context, i) {
                           final e = list[i];
                           return CandidateTile(
@@ -593,7 +594,7 @@ class _Album extends StatelessWidget {
         const gap = 10.0;
         final width = (constraints.maxWidth - 24 - gap * (columns - 1)) / columns;
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+          padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.l),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: gap,
@@ -619,46 +620,19 @@ class _Album extends StatelessWidget {
                         Positioned(
                           top: 5,
                           right: 5,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.inverseSurface,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-                              child: Text(
-                                '${e.quantity}×',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12,
-                                  color: theme.colorScheme.onInverseSurface,
-                                ),
-                              ),
-                            ),
-                          ),
+                          child: Tag('${e.quantity}×'),
                         ),
                       if (e.foil) const Positioned(left: 5, bottom: 5, child: FoilTag()),
                       if (e.versionOpen)
                         Positioned(
                           right: 5,
                           bottom: 5,
-                          child: Tooltip(
-                            message: 'Version ungeprüft',
-                            child: CircleAvatar(
-                              radius: 10,
-                              backgroundColor: theme.colorScheme.tertiaryContainer,
-                              child: Icon(Icons.question_mark, size: 13, color: theme.colorScheme.onTertiaryContainer),
-                            ),
-                          ),
+                          child: const Tooltip(message: 'Version ungeprüft', child: Tag('?', attention: true)),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    formatEuro(e.unitValue),
-                    maxLines: 1,
-                    style: theme.textTheme.titleSmall?.copyWith(fontSize: 15, color: theme.colorScheme.tertiary),
-                  ),
+                  const SizedBox(height: Space.xs),
+                  Text(formatEuro(e.unitValue), maxLines: 1, style: theme.textTheme.labelLarge),
                 ],
               ),
               ),

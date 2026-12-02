@@ -253,4 +253,14 @@ void main() {
     expect(find.byTooltip('Als Liste zeigen'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  test('Cardmarket-Adresse einer Yu-Gi-Oh-Version nennt Version und Seltenheit', () {
+    Uri u(String last) => Uri.parse('https://www.cardmarket.com/de/YuGiOh/Products/Singles/Justice-Hunters/$last');
+    expect(CardmarketUrls.versionOf(u('LollipoYummy-V1-Ultra-Rare')), (1, 'Ultra Rare'));
+    expect(CardmarketUrls.versionOf(u('Borreload-Liberator-Dragon-V12-Quarter-Century-Secret-Rare')),
+        (12, 'Quarter Century Secret Rare'));
+    expect(CardmarketUrls.versionOf(u('Dark-Magician-V3-Collectors-Rare')), (3, "Collector's Rare"));
+    expect(CardmarketUrls.versionOf(u('Pot-of-Greed')), isNull, reason: 'nur eine Version');
+    expect(CardmarketUrls.versionOf(Uri.parse('https://www.cardmarket.com/de/Magic/Products/Singles/X/Y-V1-Rare')), isNull);
+  });
 }

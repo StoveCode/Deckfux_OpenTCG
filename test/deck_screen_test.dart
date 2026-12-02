@@ -291,15 +291,16 @@ void main() {
     expect(find.text('Im Deck: 3'), findsOneWidget);
     expect(find.text('Tippe auf die Version, die im Deck stehen soll.'), findsOneWidget);
     // Nur Versionen dieser Karte, ohne Schätzung auch ohne Hinweis.
-    expect(find.text('Magnificent Maestros · MAMS-EN077 · Common'), findsOneWidget);
+    expect(find.text('Magnificent Maestros · MAMS-EN077'), findsOneWidget);
+    expect(find.textContaining('Common'), findsWidgets);
     expect(find.textContaining('MAMS-EN036'), findsNothing);
     expect(find.text(_estimateHint), findsNothing);
-    expect(find.text('besitzt 1'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'· besitzt 1$')), findsOneWidget);
     // Im Wahlmodus gibt es kein Hinzufügen.
     expect(find.byTooltip('Zum Deck hinzufügen'), findsNothing);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Magnificent Maestros · MAMS-EN077 · Common'));
+    await tester.tap(find.text('Magnificent Maestros · MAMS-EN077'));
     await tester.pumpAndSettle();
     expect(find.byType(DeckVersionPicker), findsNothing);
     expect(find.text('Magnificent Maestros · MAMS-EN077 · Common'), findsOneWidget);
@@ -432,9 +433,10 @@ void main() {
     expect(find.text('Beliebige Version'), findsOneWidget);
     expect(find.text('besitzt 3 insgesamt'), findsOneWidget);
     expect(find.text('ab 0,06 €'), findsOneWidget);
-    expect(find.text('Magnificent Maestros · MAMS-EN036 · Ultra Rare (geschätzt)'), findsOneWidget);
+    expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
+    expect(find.textContaining('Ultra Rare (geschätzt)'), findsWidgets);
     expect(find.text('Trend 4,29 €'), findsOneWidget);
-    expect(find.text('besitzt 1'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'· besitzt 1$')), findsOneWidget);
     expect(find.textContaining('MAMS-EN077'), findsNothing);
     // Hinzufügen gibt es für die beliebige Version und für jede der beiden Versionen.
     expect(find.byTooltip('Zum Deck hinzufügen'), findsNWidgets(3));
@@ -562,7 +564,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(DeckVersionPicker), findsOneWidget);
     expect(find.text('Wall of Omens'), findsWidgets);
-    expect(find.text('Rise of the Eldrazi · ROE 53 · Uncommon'), findsOneWidget);
+    expect(find.text('Rise of the Eldrazi · ROE 53'), findsOneWidget);
+    expect(find.text('Uncommon'), findsWidgets);
     expect(find.text(_estimateHint), findsNothing);
     await tester.tap(find.byTooltip('Zum Deck hinzufügen').last);
     await tester.pump();
@@ -679,10 +682,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Zu dieser Karte wurde keine Version gefunden.'), findsNothing);
-    expect(find.text('Magic 2010 · M10 146 · Common'), findsOneWidget);
+    expect(find.text('Magic 2010 · M10 146'), findsOneWidget);
+    expect(find.text('Common'), findsWidgets);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Magic 2010 · M10 146 · Common'));
+    await tester.tap(find.text('Magic 2010 · M10 146'));
     await tester.pumpAndSettle();
     expect(find.byType(DeckVersionPicker), findsNothing);
     expect(find.text('3 Lightning Bolt'), findsOneWidget);
@@ -709,7 +713,7 @@ void main() {
     lookup.byName['Lightning Bolt'] = [magic('Lightning Bolt', 'Blitzschlag', 146)];
     await tester.tap(find.text('Version wählen'));
     await tester.pumpAndSettle();
-    expect(find.text('Magic 2010 · M10 146 · Common'), findsOneWidget);
+    expect(find.text('Magic 2010 · M10 146'), findsOneWidget);
     expect(find.textContaining('wurde die Karte'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -824,7 +828,8 @@ void main() {
       ..candidates = [_dingirsu(1)];
     await tester.tap(find.text('Erneut versuchen'));
     await tester.pumpAndSettle();
-    expect(find.text('Magnificent Maestros · MAMS-EN036 · Ultra Rare (geschätzt)'), findsOneWidget);
+    expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
+    expect(find.text('Ultra Rare (geschätzt)'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

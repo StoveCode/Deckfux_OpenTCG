@@ -1019,11 +1019,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                         duration: const Duration(milliseconds: 500),
                         builder: (context, alpha, _) => DecoratedBox(
                           decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [for (final c in Foil.bright) c.withValues(alpha: alpha)],
-                            ),
+                            color: const Color(0xFF6FE3C1).withValues(alpha: alpha * 0.6),
                             borderRadius: BorderRadius.circular(frame.width * 0.045),
                           ),
                         ),
@@ -1049,7 +1045,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 key: const ValueKey('zoom'),
                 right: 8,
                 top: 8,
-                child: FilledButton.tonal(
+                child: OutlinedButton(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(52, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1065,7 +1061,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               top: _maxZoom > 1.4 ? 50 : 8,
               child: Tooltip(
                 message: _autoFocus ? 'Autofokus ist an' : 'Autofokus ist aus',
-                child: FilledButton.tonal(
+                child: OutlinedButton(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(52, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1250,8 +1246,8 @@ class AddedBanner extends StatelessWidget {
       if ((card.variant ?? '').isNotEmpty) card.variant!,
       formatEuro(entry.unitValue),
     ].join(' · ');
-    // Die Folienkante sagt: sicher erkannt und übernommen.
-    return FoilBorder(
+    // Der grüne Rand sagt: sicher erkannt und übernommen.
+    return AccentBox(
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Row(
@@ -1311,10 +1307,10 @@ class _FramePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
     if (added) {
-      // Übernommen: der ganze Rahmen in der Folienkante.
+      // Übernommen: der ganze Rahmen in Grün.
       line
-        ..strokeWidth = 6
-        ..shader = const SweepGradient(colors: [...Foil.bright, Color(0xFF6FE3C1)]).createShader(frame);
+        ..strokeWidth = 5
+        ..color = const Color(0xFF6FE3C1);
       canvas.drawRRect(card, line);
       return;
     }

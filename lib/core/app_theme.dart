@@ -10,11 +10,29 @@ const appTagline = 'Scanner und Sammlung für MTG & YGO';
 
 /// Version, wie sie in den Einstellungen steht. Ein Test hält sie mit der
 /// pubspec.yaml gleich.
-const appVersion = '0.9.11';
+const appVersion = '0.9.12';
 
 /// Schrift für Überschriften, Kartennamen und Beträge: eine Serifenbetonte,
 /// wie auf Karteikarten. Fließtext bleibt in der Schrift des Systems.
 const slabFont = 'ZillaSlab';
+
+/// Abstände der App. Alles, was Luft braucht, nimmt einen dieser Werte.
+class Space {
+  Space._();
+  static const double xs = 4, s = 8, m = 12, l = 16, xl = 24;
+
+  /// Rand links und rechts auf jeder Seite.
+  static const page = EdgeInsets.symmetric(horizontal: l);
+}
+
+/// Eckenradius der App: einer für alles Kleine (Knöpfe, Felder, Karten,
+/// Kacheln), einer für große Flächen, die von unten oder in die Mitte
+/// kommen (Blätter, Dialoge).
+class Corner {
+  Corner._();
+  static const double small = 12, large = 20;
+  static final smallAll = BorderRadius.circular(small);
+}
 
 /// Beschriftung eines Segments, die nie umbricht. Wird es eng (schmales
 /// Handy, breitere Schrift des Systems), schrumpft sie, statt in zwei Zeilen
@@ -30,9 +48,11 @@ class SegmentLabel extends StatelessWidget {
   }
 }
 
-/// Das Aussehen der App. Grund ist der Filz eines Spieltischs, die Schrift
-/// hat die Farbe von warmem Papier, Beträge stehen in Gold. Dazu kommt die
-/// Folienkante aus `foil.dart` als Zeichen für alles, was sicher erkannt ist.
+/// Das Aussehen der App: warmes Papier, Filzgrün für alles, was man
+/// antippen kann oder was ausgewählt ist, Bernstein für das, was offen ist
+/// und Aufmerksamkeit braucht, Rot nur für Fehler. Die Serifenschrift steht
+/// nur in Seitentiteln und beim Wert der Sammlung, alles andere in der
+/// Schrift des Systems. Keine Verläufe, keine Schatten.
 class AppTheme {
   AppTheme._();
 
@@ -105,17 +125,25 @@ class AppTheme {
           letterSpacing: 0,
           height: 1.2,
         );
+    TextStyle sans(TextStyle? from, double size, FontWeight weight, {double height = 1.3}) =>
+        (from ?? const TextStyle()).copyWith(fontSize: size, fontWeight: weight, letterSpacing: 0, height: height);
     final t = base.textTheme;
     final text = t.copyWith(
-      displaySmall: slab(t.displaySmall, 36, FontWeight.w700),
-      headlineMedium: slab(t.headlineMedium, 28, FontWeight.w700),
-      headlineSmall: slab(t.headlineSmall, 23, FontWeight.w700),
-      titleLarge: slab(t.titleLarge, 21, FontWeight.w600),
-      titleMedium: slab(t.titleMedium, 18, FontWeight.w600),
-      titleSmall: slab(t.titleSmall, 16, FontWeight.w600),
-      bodySmall: t.bodySmall?.copyWith(color: s.onSurfaceVariant),
+      displaySmall: slab(t.displaySmall, 34, FontWeight.w700),
+      headlineMedium: slab(t.headlineMedium, 26, FontWeight.w700),
+      headlineSmall: slab(t.headlineSmall, 24, FontWeight.w700),
+      titleLarge: sans(t.titleLarge, 18, FontWeight.w600),
+      titleMedium: sans(t.titleMedium, 16, FontWeight.w600),
+      titleSmall: sans(t.titleSmall, 15, FontWeight.w600),
+      bodyLarge: sans(t.bodyLarge, 16, FontWeight.w400, height: 1.4),
+      bodyMedium: sans(t.bodyMedium, 14, FontWeight.w400, height: 1.4),
+      bodySmall: sans(t.bodySmall, 12.5, FontWeight.w400, height: 1.35).copyWith(color: s.onSurfaceVariant),
+      labelLarge: sans(t.labelLarge, 14, FontWeight.w600),
+      labelMedium: sans(t.labelMedium, 12.5, FontWeight.w600),
     );
-    final rounded12 = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+    final rounded = RoundedRectangleBorder(borderRadius: Corner.smallAll);
+    const buttonSize = Size(64, 44);
+    const buttonPadding = EdgeInsets.symmetric(horizontal: Space.l);
     return base.copyWith(
       textTheme: text,
       scaffoldBackgroundColor: s.surface,
@@ -128,10 +156,11 @@ class AppTheme {
         titleTextStyle: text.headlineSmall?.copyWith(color: s.onSurface),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: s.surfaceContainerLow,
+        backgroundColor: s.surface,
         elevation: 0,
         height: 66,
         indicatorColor: s.primaryContainer,
+        indicatorShape: rounded,
         iconTheme: WidgetStateProperty.resolveWith(
           (st) => IconThemeData(
             color: st.contains(WidgetState.selected) ? s.onPrimaryContainer : s.onSurfaceVariant,
@@ -146,21 +175,28 @@ class AppTheme {
         ),
       ),
       cardTheme: CardThemeData(
-        color: s.surfaceContainerLow,
+        color: s.surfaceContainerLowest,
         elevation: 0,
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: s.outlineVariant),
-        ),
+        margin: const EdgeInsets.symmetric(vertical: Space.xs),
+        shape: RoundedRectangleBorder(borderRadius: Corner.smallAll, side: BorderSide(color: s.outlineVariant)),
+      ),
+      listTileTheme: ListTileThemeData(
+        contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
+        titleTextStyle: text.titleSmall?.copyWith(color: s.onSurface),
+        subtitleTextStyle: text.bodySmall,
+        shape: rounded,
+      ),
+      switchTheme: SwitchThemeData(
+        trackOutlineColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? null : s.outline),
       ),
       chipTheme: ChipThemeData(
-        shape: const StadiumBorder(),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         side: BorderSide(color: s.outlineVariant),
         backgroundColor: s.surface,
         selectedColor: s.primaryContainer,
         showCheckmark: false,
-        labelStyle: TextStyle(color: s.onSurface, fontWeight: FontWeight.w600),
+        labelStyle: text.labelLarge?.copyWith(color: s.onSurface),
+        padding: const EdgeInsets.symmetric(horizontal: Space.xs),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: SegmentedButton.styleFrom(
@@ -168,53 +204,69 @@ class AppTheme {
           selectedForegroundColor: s.onPrimaryContainer,
           foregroundColor: s.onSurfaceVariant,
           side: BorderSide(color: s.outlineVariant),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: text.labelLarge,
+          shape: rounded,
+          minimumSize: const Size(0, 40),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(shape: rounded12, textStyle: const TextStyle(fontWeight: FontWeight.w700)),
+        style: FilledButton.styleFrom(shape: rounded, minimumSize: buttonSize, padding: buttonPadding, textStyle: text.labelLarge),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(shape: rounded12, side: BorderSide(color: s.outline)),
+        style: OutlinedButton.styleFrom(
+          shape: rounded,
+          minimumSize: buttonSize,
+          padding: buttonPadding,
+          side: BorderSide(color: s.outlineVariant),
+          foregroundColor: s.primary,
+          textStyle: text.labelLarge,
+        ),
       ),
-      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(shape: rounded12)),
+      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(shape: rounded, textStyle: text.labelLarge)),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: s.primary,
         foregroundColor: s.onPrimary,
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        elevation: 0,
+        focusElevation: 0,
+        hoverElevation: 0,
+        highlightElevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: s.surfaceContainerHigh,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+        fillColor: s.surfaceContainer,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
+        border: OutlineInputBorder(borderRadius: Corner.smallAll, borderSide: BorderSide.none),
+        enabledBorder: OutlineInputBorder(borderRadius: Corner.smallAll, borderSide: BorderSide.none),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: Corner.smallAll,
           borderSide: BorderSide(color: s.primary, width: 1.5),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: s.surfaceContainerLow,
         modalBackgroundColor: s.surfaceContainerLow,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Corner.large))),
+        showDragHandle: true,
       ),
       // Heller als die Eingabefelder, damit die sich im Dialog abheben.
       dialogTheme: DialogThemeData(
         backgroundColor: s.surfaceContainerLow,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(Corner.large),
           side: BorderSide(color: s.outlineVariant),
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: s.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: rounded,
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        shape: rounded12,
+        shape: rounded,
       ),
+      iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(foregroundColor: s.onSurfaceVariant)),
       dividerTheme: DividerThemeData(color: s.outlineVariant, thickness: 1, space: 1),
     );
   }

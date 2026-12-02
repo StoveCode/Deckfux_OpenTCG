@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_theme.dart';
 import '../core/cached_image.dart';
 import '../core/foil.dart';
 import '../data/models.dart';
@@ -39,10 +40,9 @@ class CandidateTile extends StatelessWidget {
         '${card.setCode} ${card.collectorNumber}'
       else if (card.setCode != null)
         card.setCode!,
-      if (card.variant != null) card.variant!,
     ].join(' · ');
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: Corner.smallAll,
       side: selected ? BorderSide(color: theme.colorScheme.primary, width: 1.5) : BorderSide.none,
     );
     return Material(
@@ -71,12 +71,20 @@ class CandidateTile extends StatelessWidget {
                     ),
                     if (card.otherName != null) Text(card.otherName!, style: theme.textTheme.bodySmall),
                     Text(details, style: theme.textTheme.bodySmall),
-                    if (subtitle != null && subtitle!.isNotEmpty) Text(subtitle!, style: theme.textTheme.bodySmall),
+                    // Die Version steht in eigener, dunklerer Zeile: Bei Yu-Gi-Oh
+                    // ist sie oft das Einzige, worin sich die Treffer
+                    // unterscheiden. Angaben zum Exemplar folgen dahinter.
+                    if ((card.variant ?? '').isNotEmpty)
+                      Text.rich(TextSpan(children: [
+                        TextSpan(text: card.variant!, style: TextStyle(color: theme.colorScheme.onSurface)),
+                        if (subtitle != null && subtitle!.isNotEmpty) TextSpan(text: ' · $subtitle'),
+                      ]), style: theme.textTheme.bodySmall)
+                    else if (subtitle != null && subtitle!.isNotEmpty)
+                      Text(subtitle!, style: theme.textTheme.bodySmall),
                     if (card.note != null)
                       Text(card.note!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
-                    const SizedBox(height: 4),
-                    // Der Hauptpreis steht in Gold und in der Schrift der
-                    // Überschriften, die Nebenpreise klein daneben.
+                    const SizedBox(height: Space.xs),
+                    // Der Hauptpreis kräftig, die Nebenpreise klein daneben.
                     Wrap(
                       spacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
@@ -89,7 +97,9 @@ class CandidateTile extends StatelessWidget {
                                   : price?.value == null
                                       ? 'kein Preis'
                                       : 'Trend ${formatEuro(price!.value)}',
-                          style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.tertiary),
+                          style: card.cardmarketId != null && (price?.value != null || (foil && price?.foilValue != null))
+                              ? theme.textTheme.titleSmall
+                              : theme.textTheme.bodySmall,
                         ),
                         if (card.cardmarketId != null && (price?.low != null || price?.foilValue != null))
                           Text(
@@ -171,28 +181,35 @@ class _ResultSheetState extends State<ResultSheet> {
     };
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.m),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.circle, size: 12, color: color),
-                const SizedBox(width: 8),
-                Text(label, style: theme.textTheme.titleMedium),
+                Icon(Icons.circle, size: 10, color: color),
+                const SizedBox(width: Space.s),
+                Expanded(child: Text(label, style: theme.textTheme.titleMedium)),
+                if (widget.onManualSearch != null)
+                  TextButton.icon(
+                    onPressed: widget.onManualSearch,
+                    icon: const Icon(Icons.search, size: 18),
+                    label: const Text('Von Hand'),
+                  ),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: Space.xs),
             Text(r.summary),
+            const SizedBox(height: Space.xs),
             Text('Gelesen: ${widget.readout}', style: theme.textTheme.bodySmall),
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.s),
             if (r.candidates.isNotEmpty)
               Flexible(
                 child: ListView.separated(
                   shrinkWrap: true,
                   itemCount: r.candidates.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 4),
+                  separatorBuilder: (_, _) => const SizedBox(height: Space.xs),
                   itemBuilder: (context, i) => CandidateTile(
                     card: r.candidates[i],
                     selected: _selected == i,
@@ -202,23 +219,20 @@ class _ResultSheetState extends State<ResultSheet> {
                   ),
                 ),
               ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 4,
+            const SizedBox(height: Space.m),
+            Row(
               children: [
-                if (widget.onManualSearch != null)
-                  TextButton(onPressed: widget.onManualSearch, child: const Text('Von Hand suchen')),
-                TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Verwerfen')),
-                FilledButton(
-                  onPressed: _selected == null ? null : () => Navigator.of(context).pop(r.candidates[_selected!]),
-                  child: const Text('Übernehmen'),
+                Expanded(
+                  child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Verwerfen')),
+                ),
+                const SizedBox(width: Space.s),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _selected == null ? null : () => Navigator.of(context).pop(r.candidates[_selected!]),
+                    child: const Text('Übernehmen'),
+                  ),
                 ),
               ],
-              ),
             ),
           ],
         ),

@@ -15,7 +15,9 @@ import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/cardmarket_data.dart';
 import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/main.dart';
+import 'package:tcg_collector/scan/result_sheet.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/trade/trade_store.dart';
@@ -67,6 +69,50 @@ void main() {
 
     await tester.pumpWidget(TcgCollectorApp(db: db));
     await station('scan');
+    // Die Rückfrage nach der Version, wie nach einem Yu-Gi-Oh-Scan.
+    CardCandidate kalli(String variant, int id, double trend) => CardCandidate(
+          game: Game.yugioh,
+          name: 'Borreload Liberator Dragon',
+          printedName: 'Kalliberlade-Befreierdrache',
+          germanName: 'Kalliberlade-Befreierdrache',
+          language: 'DE',
+          setName: 'Magnificent Maestros',
+          setCode: 'MAMS-DE016',
+          variant: variant,
+          cardmarketId: id,
+          price: PriceInfo(trend: trend, low: trend * 0.7),
+        );
+    showModalBottomSheet<void>(
+      context: tester.element(find.byType(NavigationBar)),
+      isScrollControlled: true,
+      builder: (_) => Theme(
+        data: AppTheme.dark,
+        child: Builder(
+          builder: (context) => Material(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            child: ResultSheet(
+              result: ScanResult(
+                game: Game.yugioh,
+                confidence: Confidence.auswahl,
+                summary: 'Karte und Set stehen fest. Die Seltenheit steht nicht auf der Karte, bitte wählen. '
+                    'Auf Deutsch gibt es diesen Druck als Ultra Rare, Starlight Rare.',
+                candidates: [
+                  kalli('Ultra Rare (laut Cardmarket)', 11, 0.02),
+                  kalli('Version 2 von 4, Seltenheit offen', 12, 10.16),
+                  kalli('Starlight Rare (laut Cardmarket)', 13, 71),
+                ],
+              ),
+              readout: 'KALLIBERLADE-BEFREIERDRACHE · Code 27096833 · MAMS-DE016',
+              onOpenCardmarket: (_) {},
+              onManualSearch: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await station('auswahl');
+    Navigator.of(tester.element(find.byType(ResultSheet))).pop();
+    await tester.pump(const Duration(milliseconds: 600));
     await tap(find.byTooltip('Einstellungen'));
     await station('einstellungen');
     await tester.drag(find.byType(ListView).hitTestable().first, const Offset(0, -2500));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_theme.dart';
+import '../core/foil.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/cached_image.dart';
@@ -174,7 +175,6 @@ class _DeckCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final cards = lines.fold<int>(0, (s, l) => s + l.quantity);
     final missing = lines.fold<int>(0, (s, l) => s + l.missing);
     final images = [
@@ -217,24 +217,9 @@ class _DeckCard extends StatelessWidget {
                       style: theme.textTheme.bodySmall,
                     ),
                     const SizedBox(height: 6),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: missing == 0 ? scheme.primaryContainer : scheme.tertiaryContainer,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        child: Text(
-                          missing == 0
-                              ? 'Alles vorhanden'
-                              : '$missing fehlen · ${formatEuro(TradeStore.missingCost(lines))}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: missing == 0 ? scheme.onPrimaryContainer : scheme.onTertiaryContainer,
-                          ),
-                        ),
-                      ),
+                    Tag(
+                      missing == 0 ? 'Alles vorhanden' : '$missing fehlen · ${formatEuro(TradeStore.missingCost(lines))}',
+                      attention: missing > 0,
                     ),
                   ],
                 ),
@@ -580,10 +565,10 @@ class _DeckScreenState extends State<DeckScreen> {
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(52),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                 child: Material(
-                  color: theme.colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(22),
+                  color: theme.colorScheme.surfaceContainer,
+                  borderRadius: Corner.smallAll,
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: _search,
@@ -754,7 +739,7 @@ class _LineTile extends StatelessWidget {
                     deckOwnedText(line),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: line.missing > 0 ? small?.copyWith(color: theme.colorScheme.error) : small,
+                    style: line.missing > 0 ? small?.copyWith(color: theme.colorScheme.tertiary) : small,
                   ),
                 ],
               ),
@@ -768,9 +753,9 @@ class _LineTile extends StatelessWidget {
                   padding: const EdgeInsets.only(right: 8),
                   child: Text(
                     deckPriceText(line),
-                    // Gold wie alle Beträge, aber so klein wie die Nachbarzeilen:
+                    // Kräftig wie alle Beträge, aber so klein wie die Nachbarzeilen:
                     // Bei großer Schrift muss die Zeile neben die Knöpfe passen.
-                    style: small?.copyWith(fontWeight: FontWeight.w700, color: theme.colorScheme.tertiary),
+                    style: small?.copyWith(fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
                   ),
                 ),
               ],

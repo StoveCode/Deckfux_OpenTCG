@@ -15,8 +15,13 @@ class SignalParser {
 
   /// Druckcode wie MAMS-DE028, LOB-G001, SDK-001 oder BOSH-ENSE1.
   static final RegExp _ygoSet = RegExp(
-    '(?<![A-Z0-9])([A-Z0-9]{2,5}) ?[-‐-―_] ?($_ygoLangs)? ?([A-Z]{0,2}[0-9OILSBZ]{2,3})(?![A-Z0-9])',
+    '(?<![A-Z0-9])([A-Z0-9]{2,5}) ?[-‐-―_] ?($_ygoLangs)? ?([A-Z]{0,2}[0-9OILSBZT]{2,3}|$_ygoSpecial[0-9I])(?![A-Z0-9])',
   );
+
+  /// Nummernteil von Sondereditionen: zwei Buchstaben und eine Ziffer, etwa
+  /// SE1 in BOSH-ENSE1 oder SP1 in BLVO-DESP1. Die Liste stammt aus den
+  /// Druckcodes von YGOPRODeck und yaml-yugi (552 von 73.625 Codes).
+  static const _ygoSpecial = '(?:SE|SP|DE|AS|BS|SV|PP|CS|AE|GV|PL|SS)';
 
   static final RegExp _passcode = RegExp(r'(?<![0-9A-Za-z])([0-9OoIlSBZ]{8})(?![0-9A-Za-z])');
 
@@ -51,8 +56,18 @@ class SignalParser {
   );
 
   /// Seltenheit mit Nummer ohne Gesamtzahl auf Karten ab 2023, zum Beispiel "U 0123".
-  static final RegExp _rarityNumber = RegExp(r'^[^A-Za-z0-9]*[CURMLTSP] ([0-9]{3,4})(?![0-9/])');
+  static final RegExp _rarityNumber = RegExp(r'^[^A-Za-z0-9]*[CURMLTSP] ([0-9]{3,4})(?![0-9/‐-―-])');
   static final RegExp _context = RegExp(r'wizards|coast|llc|©|\(c\)', caseSensitive: false);
+
+  /// Copyright-Zeile mit einem einzelnen Jahr, an deren Ende die Nummer ohne
+  /// Gesamtzahl steht: "™ & © 2021 Wizards of the Coast 465". So drucken
+  /// neue Karten im alten Rahmen (Retro-Rahmen). Vor der Nummer steht ein
+  /// Wort, keine zweite Zahl.
+  static final RegExp _copyrightNumber =
+      RegExp(r'(?<![0-9])(20[0-9]{2})(?![0-9]).*[A-Za-z.,]\s*([0-9]{1,4})[^A-Za-z0-9]*$');
+
+  /// Nur eine Nummer, ein bis drei Stellen: "290", "008".
+  static final RegExp _bareNumber = RegExp(r'^[^A-Za-z0-9]*([0-9OoQ]{1,3})[^A-Za-z0-9]*$');
 
   /// Vierstellige Nummer mit führender Null, mit oder ohne Buchstaben davor.
   static final RegExp _paddedNumber = RegExp(r'^[^A-Za-z0-9]*(?:[A-Z] ?)?([0OoQ][0-9OoQ]{3})(?![0-9/A-Za-z])');
@@ -184,13 +199,17 @@ class SignalParser {
         // Treffer nur mit zweistelligem Sprachteil.
         if (text.length > 16 && lang.length < 2) continue;
         if (!RegExp('[A-Z]').hasMatch(prefix)) continue;
-        if (RegExp(r'^[0-9O][0-9OILSBZ]{2}$').hasMatch(tail)) {
-          tail = _toDigits(tail);
+        if (RegExp('^$_ygoSpecial[0-9I]\$').hasMatch(tail)) {
+          // Sonderedition: Die Buchstaben gehören zur Nummer.
+          tail = tail.substring(0, 2) + _toDigits(tail.substring(2));
+        } else if (RegExp(r'^[0-9O][0-9OILSBZT]{2}$').hasMatch(tail)) {
+          // Die Folienschrift lässt eine 7 wie ein T aussehen (MAMS-DEOTT).
+          tail = _toDigits(tail.replaceAll('T', '7'));
         } else if (RegExp(r'^[A-Z][0-9]{2}$').hasMatch(tail)) {
           // Speed-Duel-Codes wie SGX1-ENB01: Der Buchstabe gehört zur Nummer.
         } else {
-          final head = tail.replaceAll(RegExp(r'[0-9OILSBZ]+$'), '');
-          tail = head + _toDigits(tail.substring(head.length));
+          final head = tail.replaceAll(RegExp(r'[0-9OILSBZT]+$'), '');
+          tail = head + _toDigits(tail.substring(head.length).replaceAll('T', '7'));
         }
         if (!RegExp('[0-9]').hasMatch(tail)) continue;
         // Die Nummer im Druckcode hat höchstens drei Stellen. Vier Ziffern
@@ -255,8 +274,30 @@ class SignalParser {
       final m = RegExp(r'^[^A-Za-z0-9]*([0-9]{1,4}) ?/ ?([0-9]{1,4}) [CURMLTSP](?![A-Za-z])').firstMatch(l.text);
       if (m != null) return CollectorInfo(_trimZeros(m.group(1)!), int.parse(m.group(2)!));
     }
-    // 3. Karten ab 2023: "U 0123" ohne Gesamtzahl.
+    // Neue Karten im alten Rahmen (Retro, gedruckt ab 2015): Die Nummer steht
+    // ohne Gesamtzahl am Ende der Copyright-Zeile, die nur ein Jahr nennt.
+    // Alte Karten nennen dort eine Jahresspanne oder Nummer/Gesamtzahl.
     for (final l in bottom) {
+      if (!_context.hasMatch(l.text) || _yearRange.hasMatch(l.text) || _pair.hasMatch(l.text)) continue;
+      final m = _copyrightNumber.firstMatch(l.text);
+      if (m != null && int.parse(m.group(1)!) >= 2015 && int.parse(m.group(2)!) > 0 && m.group(2) != m.group(1)) {
+        return CollectorInfo(_trimZeros(m.group(2)!));
+      }
+      // Dieselbe Nummer, von der Texterkennung als eigene Zeile abgetrennt:
+      // rechts neben der Copyright-Zeile, auf gleicher Höhe.
+      if (_singleNewYear(l.text)) {
+        for (final n in bottom) {
+          if (identical(n, l) || (n.cy - l.cy).abs() > 0.015 || n.left < l.right - 0.03 || n.left > 0.8) continue;
+          final digits = _bare(n.text);
+          if (digits != null) return CollectorInfo(_trimZeros(digits));
+        }
+      }
+    }
+    // 3. Karten ab 2023: "U 0123" ohne Gesamtzahl. Nicht in der
+    //    Copyright-Zeile: Wird © als C gelesen, sähe "& C 1993-2011" sonst
+    //    wie Seltenheit und Nummer aus.
+    for (final l in bottom) {
+      if (_context.hasMatch(l.text)) continue;
       final m = _rarityNumber.firstMatch(l.text);
       if (m != null && l.left < 0.5) return CollectorInfo(_trimZeros(m.group(1)!));
     }
@@ -285,7 +326,33 @@ class SignalParser {
       final m = _lastPair(l.text, minTotal: 30);
       if (m != null) return m;
     }
+    // 5. Nur die Nummer, unten links in der oberen der zwei Zeilen ("290",
+    //    "008"): Showcase-, randlose und Commander-Karten im Rahmen ab 2015
+    //    drucken keine Gesamtzahl, und der Seltenheitsbuchstabe daneben kommt
+    //    oft als eigene Zeile an. Die Stelle ist an 310 Karten gemessen
+    //    (kartenlayouts.json, Muster m15): links bis 0,21, Höhe 0,93 bis
+    //    0,95. Darunter (ab 0,957) steht bei Yu-Gi-Oh der Kartencode.
+    for (final l in bottom) {
+      if (l.left > 0.21 || l.right > 0.32 || l.cy < 0.915 || l.cy > 0.957) continue;
+      final digits = _bare(l.text);
+      if (digits != null) return CollectorInfo(_trimZeros(digits));
+    }
     return null;
+  }
+
+  /// Ziffern einer Zeile, die nur aus einer ein- bis dreistelligen Nummer
+  /// besteht. O und Q zählen als Null, wenn auch eine echte Ziffer dabei ist.
+  static String? _bare(String text) {
+    final m = _bareNumber.firstMatch(text.trim());
+    if (m == null || !RegExp('[0-9]').hasMatch(m.group(1)!)) return null;
+    final digits = m.group(1)!.replaceAll(RegExp('[OoQ]'), '0');
+    return int.parse(digits) > 0 ? digits : null;
+  }
+
+  /// Nennt die Copyright-Zeile ein einzelnes Jahr ab 2015 und sonst keine Zahl?
+  static bool _singleNewYear(String text) {
+    final numbers = RegExp('[0-9]+').allMatches(text).map((m) => m.group(0)!).toList();
+    return numbers.length == 1 && numbers.single.length == 4 && int.parse(numbers.single) >= 2015 && int.parse(numbers.single) < 2100;
   }
 
   static CollectorInfo? _lastPair(String text, {required int minTotal}) {
