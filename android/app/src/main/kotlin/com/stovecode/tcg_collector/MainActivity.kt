@@ -43,6 +43,9 @@ class MainActivity : FlutterActivity() {
                     }
                     // Den Nahbereich des Autofokus stellt nur das iPhone ein.
                     "nahfokus" -> result.success(null)
+                    // Schärfe von Hand: Das Kamera-Plugin unter Android gibt
+                    // die Linse nicht frei. Dort gibt es nur das Antippen.
+                    "linse" -> result.success(false)
                     else -> result.notImplemented()
                 }
             }

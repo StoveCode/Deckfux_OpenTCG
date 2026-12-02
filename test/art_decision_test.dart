@@ -118,6 +118,22 @@ void main() {
       expect(r.confidence, Confidence.auswahl);
     });
 
+    test('etwas schwächeres Motiv, aber sehr großer Abstand (Wald, 02.12.2026): sicher', () {
+      final r = ArtDecision.ranked(
+        result(Confidence.auswahl, [card(1), card(2)]),
+        ranking([0.60, -0.08], 1),
+        listLimit: 40,
+      );
+      expect(r.confidence, Confidence.sicher);
+      // Schwach und knapp bleibt es eine Auswahl.
+      final weak = ArtDecision.ranked(
+        result(Confidence.auswahl, [card(1), card(2)]),
+        ranking([0.56, 0.20], 1),
+        listLimit: 40,
+      );
+      expect(weak.confidence, Confidence.auswahl);
+    });
+
     test('zu geringer Abstand zum nächsten Motiv: Auswahl', () {
       final r = ArtDecision.ranked(
         result(Confidence.auswahl, [card(1), card(2)]),

@@ -458,6 +458,24 @@ class TradeStore extends ChangeNotifier {
     ];
   }
 
+  /// Einkäufe als Text für die Wants bei Cardmarket: "Anzahl Name", mit
+  /// [withSet] und bekannter Version das Set in Klammern. Gleiche Zeilen
+  /// werden zusammengezählt, Blöcke zu höchstens [size] Zeilen.
+  static List<String> wantBlocks(Iterable<Sale> list, {bool withSet = false, int size = 150}) {
+    final rows = <String, int>{};
+    for (final s in list) {
+      if (s.quantity <= 0) continue;
+      final set = withSet ? s.card.setName : '';
+      final text = set.isEmpty ? s.card.name : '${s.card.name} ($set)';
+      rows[text] = (rows[text] ?? 0) + s.quantity;
+    }
+    final lines = [for (final r in rows.entries) '${r.value} ${r.key}'];
+    return [
+      for (var i = 0; i < lines.length; i += size)
+        lines.sublist(i, i + size > lines.length ? lines.length : i + size).join('\n'),
+    ];
+  }
+
   // --- Sicherung ----------------------------------------------------------
 
   /// Decks und Handel für die Sicherungsdatei der Bibliothek.
@@ -629,6 +647,35 @@ class TradeStore extends ChangeNotifier {
     final price = id == null ? null : _cm.price(c.game, id);
     return price == null ? c : c.copyWith(price: price);
   }
+
+  /// Aus der Suche im Handel: eine Karte mehr zum Kauf ([purchase]) oder
+  /// zum Verkauf vorgemerkt. Steht sie dort schon als vorgemerkt, wächst die
+  /// Stückzahl, sonst kommt ein Eintrag mit dem Trend als Preis dazu. Gibt
+  /// die neue Stückzahl zurück.
+  int addFromSearch(CardCandidate card, {required bool purchase}) {
+    final now = DateTime.now().toIso8601String();
+    for (final s in purchase ? purchases : sales) {
+      if (s.status != 'vorgemerkt' || !_samePurchase(s.card, card)) continue;
+      _db.db.execute('UPDATE sales SET quantity = quantity + 1, updated_at = ? WHERE id = ?', [now, s.id]);
+      notifyListeners();
+      return s.quantity + 1;
+    }
+    _db.db.execute(
+      'INSERT INTO sales (card_json, quantity, price, status, created_at, updated_at, kind) VALUES (?,?,?,?,?,?,?)',
+      [
+        jsonEncode(card.toJson()), 1, _priced(card).price?.value ?? card.price?.value, 'vorgemerkt', now, now,
+        purchase ? 'einkauf' : 'verkauf',
+      ],
+    );
+    notifyListeners();
+    return 1;
+  }
+
+  /// Wie viele Exemplare dieser Karte stehen schon als vorgemerkt in der Liste?
+  int planned(CardCandidate card, {required bool purchase}) => [
+        for (final s in purchase ? purchases : sales)
+          if (s.status == 'vorgemerkt' && _samePurchase(s.card, card)) s.quantity,
+      ].fold(0, (a, b) => a + b);
 
   /// Merkt eine Karte zum Verkauf vor. Der Preisvorschlag ist der Trend.
   void offer(SessionEntry entry, {int quantity = 1}) {

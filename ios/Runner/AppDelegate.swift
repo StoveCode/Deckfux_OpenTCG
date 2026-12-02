@@ -48,6 +48,28 @@ import UIKit
           }
         }
         result(nil)
+      case "linse":
+        // Schärfe von Hand: Ohne Zahl fragt die App, ob die Kamera das
+        // kann; mit einer Zahl von 0 (ganz nah) bis 1 (fern) steht die Linse
+        // danach fest. Der Autofokus der App ist dann aus.
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+          device.isLockingFocusWithCustomLensPositionSupported
+        else {
+          result(false)
+          return
+        }
+        guard let position = call.arguments as? Double else {
+          result(true)
+          return
+        }
+        do {
+          try device.lockForConfiguration()
+          device.setFocusModeLocked(lensPosition: Float(min(max(position, 0), 1)), completionHandler: nil)
+          device.unlockForConfiguration()
+          result(true)
+        } catch {
+          result(false)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }

@@ -12,6 +12,7 @@ import '../data/card_search.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
+import 'copy_dialogs.dart';
 import 'deck_search_screen.dart';
 import 'trade_store.dart';
 
@@ -711,29 +712,11 @@ class _DeckScreenState extends State<DeckScreen> {
 
   /// Fragt, ob das Set der festgelegten Versionen mit in den Text soll.
   /// Null heißt: abgebrochen.
-  Future<bool?> _askWithSet() => showDialog<bool>(
-    context: context,
-    builder: (context) => SimpleDialog(
-      title: const Text('Wie kopieren?'),
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
-          child: Text(
-            'Mit Set steht bei jeder festgelegten Version das Set in Klammern. Cardmarket sucht die Karte '
-            'dann in diesem Set. Seltenheit und Sonderversion bitte dort prüfen.',
-          ),
-        ),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context, false), child: const Text('Nur Namen')),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context, true), child: const Text('Mit Set')),
-      ],
-    ),
-  );
-
   Future<void> _copyList(List<DeckLine> lines) async {
     if (lines.isEmpty) return _toast('Das Deck ist leer.');
     var withSet = false;
     if (lines.any((l) => !l.isAnyVersion)) {
-      final answer = await _askWithSet();
+      final answer = await askWithSet(context);
       if (answer == null) return;
       withSet = answer;
     }
@@ -744,32 +727,15 @@ class _DeckScreenState extends State<DeckScreen> {
   Future<void> _copyMissing(List<DeckLine> lines) async {
     var withSet = false;
     if (lines.any((l) => l.missing > 0 && !l.isAnyVersion)) {
-      final answer = await _askWithSet();
+      final answer = await askWithSet(context);
       if (answer == null) return;
       withSet = answer;
     }
     final blocks = TradeStore.missingBlocks(lines, withSet: withSet);
     if (blocks.isEmpty) return _toast('Es fehlt nichts.');
-    var index = 0;
-    if (blocks.length > 1) {
-      if (!mounted) return;
-      // Eine Wantslist bei Cardmarket fasst 150 Einträge.
-      final picked = await showDialog<int>(
-        context: context,
-        builder: (context) => SimpleDialog(
-          title: const Text('Welchen Block kopieren?'),
-          children: [
-            for (var i = 0; i < blocks.length; i++)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, i),
-                child: Text('Block ${i + 1} von ${blocks.length} (bis zu 150 Zeilen)'),
-              ),
-          ],
-        ),
-      );
-      if (picked == null) return;
-      index = picked;
-    }
+    if (!mounted) return;
+    final index = await pickBlock(context, blocks.length);
+    if (index == null) return;
     await Clipboard.setData(ClipboardData(text: blocks[index]));
     _toast('Fehlende Karten kopiert. Auf Cardmarket unter Wants einfügen.');
   }

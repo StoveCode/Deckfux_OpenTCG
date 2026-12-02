@@ -1,0 +1,445 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../cardmarket/cardmarket_tab.dart';
+import '../core/app_theme.dart';
+import '../core/cached_image.dart';
+import '../data/card_search.dart';
+import '../data/models.dart';
+import '../scan/frame_reading.dart';
+import '../scan/result_sheet.dart';
+import '../scan/scan_session.dart';
+import 'deck_search_screen.dart';
+import 'trade_store.dart';
+
+/// Karte suchen und zum Kauf oder Verkauf vormerken, aus dem Tab Handel.
+/// Aufgebaut wie die Suche der Decks: erst der Name, dann die Version.
+class TradeSearchScreen extends StatefulWidget {
+  const TradeSearchScreen({
+    super.key,
+    required this.store,
+    required this.search,
+    required this.cardmarket,
+    required this.purchase,
+    this.session,
+    this.game,
+  });
+
+  final TradeStore store;
+  final CardSearch search;
+  final CardmarketNavigator cardmarket;
+
+  /// Einkauf (sonst Verkauf).
+  final bool purchase;
+
+  /// Für „besitzt n“ an den Treffern.
+  final ScanSession? session;
+
+  /// Spiel zu Beginn. Ohne Angabe das Spiel mit Kartendaten, sonst Magic.
+  final Game? game;
+
+  @override
+  State<TradeSearchScreen> createState() => _TradeSearchScreenState();
+}
+
+class _TradeSearchScreenState extends State<TradeSearchScreen> {
+  final TextEditingController _text = TextEditingController();
+  final FocusNode _focus = FocusNode();
+  Timer? _debounce;
+  late Game _game = widget.game ??
+      (!widget.search.hasLocal(Game.magic) && widget.search.hasLocal(Game.yugioh) ? Game.yugioh : Game.magic);
+  String _query = '';
+  List<CardSuggestion> _suggestions = const [];
+  String? _searching;
+  String? _message;
+  bool _failed = false;
+
+  bool get _local => widget.search.hasLocal(_game);
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _apply(String value) {
+    _query = value.trim();
+    _message = null;
+    _failed = false;
+    _suggestions = _local ? widget.search.suggest(_game, _query) : const [];
+  }
+
+  void _onChanged(String value) {
+    _debounce?.cancel();
+    if (_searching != null && value.trim() != _searching) setState(() => _searching = null);
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _apply(value));
+    });
+  }
+
+  void _setGame(Game g) {
+    if (g == _game) return;
+    setState(() {
+      _game = g;
+      _searching = null;
+      _apply(_text.text);
+    });
+  }
+
+  /// Suche über die Suchtaste, für Spiele ohne Kartendaten und für Namen
+  /// ohne Vorschlag.
+  Future<void> _submit() async {
+    final text = _text.text.trim();
+    if (_searching == text) return;
+    _debounce?.cancel();
+    setState(() {
+      _searching = null;
+      _apply(text);
+    });
+    if (text.length < 2 || _suggestions.isNotEmpty) return;
+    final game = _game;
+    setState(() => _searching = text);
+    (String, List<CardCandidate>)? found;
+    var failed = false;
+    try {
+      found = await widget.search.find(game, text);
+    } catch (_) {
+      failed = true;
+    }
+    if (!mounted || _searching != text || _game != game) return;
+    setState(() {
+      _searching = null;
+      if (failed) {
+        _failed = true;
+        _message = 'Die Suche ist fehlgeschlagen. Besteht eine Internetverbindung?';
+      } else if (found == null) {
+        _message = 'Zu „$text“ gibt es keinen Treffer.';
+      }
+    });
+    if (found != null) await _open(found.$1, versions: found.$2);
+  }
+
+  Future<void> _open(String name, {String? imageUrl, List<CardCandidate>? versions}) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => TradeVersionPicker(
+        store: widget.store,
+        search: widget.search,
+        cardmarket: widget.cardmarket,
+        purchase: widget.purchase,
+        session: widget.session,
+        game: _game,
+        name: name,
+        imageUrl: imageUrl,
+        versions: versions,
+      ),
+    ));
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    // Bereit für die nächste Karte: Tippen ersetzt den alten Text.
+    _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length);
+    _focus.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: TextField(
+          controller: _text,
+          focusNode: _focus,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: widget.purchase ? 'Karte zum Kauf, deutsch oder englisch' : 'Karte zum Verkauf, deutsch oder englisch',
+            border: InputBorder.none,
+          ),
+          onChanged: _onChanged,
+          onSubmitted: (_) => _submit(),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Eingabe löschen',
+            icon: const Icon(Icons.close),
+            onPressed: () {
+              _text.clear();
+              setState(() => _apply(''));
+              _focus.requestFocus();
+            },
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(48),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final g in Game.values)
+                      Padding(
+                        padding: const EdgeInsets.only(right: Space.s),
+                        child: ChoiceChip(label: Text(g.label), selected: _game == g, onSelected: (_) => _setGame(g)),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      body: _body(context),
+    );
+  }
+
+  Widget _body(BuildContext context) {
+    final theme = Theme.of(context);
+    if (_searching != null) return const _Notice(text: 'Suche Karte …', busy: true);
+    if (_message != null) return _Notice(text: _message!, onRetry: _failed ? _submit : null);
+    if (_suggestions.isEmpty) {
+      return _Notice(
+        text: !_local
+            ? 'Vorschläge beim Tippen brauchen die Kartendaten für ${_game.label}. Ohne sie findet die App eine '
+                'Karte, wenn du den vollständigen Namen eingibst und die Suchtaste drückst.'
+            : _query.length < 2
+                ? 'Tippe mindestens zwei Buchstaben. Gesucht wird in deutschen und englischen Namen.'
+                : 'Kein Vorschlag zu „$_query“. Mit der Suchtaste sucht die App auch im Netz.',
+      );
+    }
+    return ListView.separated(
+      key: ValueKey('$_game $_query'),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      itemCount: _suggestions.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, i) {
+        final s = _suggestions[i];
+        return InkWell(
+          onTap: () => _open(s.name, imageUrl: s.imageUrl),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Space.m, 6, Space.s, 6),
+            child: Row(
+              children: [
+                CardImage(url: s.imageUrl, width: 36),
+                const SizedBox(width: Space.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
+                      if (s.german != null && s.german != s.name)
+                        Text(s.german!, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Die Versionen einer Karte. Plus merkt eine vor; steht sie schon in der
+/// Liste, wächst die Stückzahl. Beim Einkauf gibt es auch „Beliebige
+/// Version“.
+class TradeVersionPicker extends StatefulWidget {
+  const TradeVersionPicker({
+    super.key,
+    required this.store,
+    required this.search,
+    required this.cardmarket,
+    required this.purchase,
+    required this.game,
+    required this.name,
+    this.session,
+    this.imageUrl,
+    this.versions,
+  });
+
+  final TradeStore store;
+  final CardSearch search;
+  final CardmarketNavigator cardmarket;
+  final bool purchase;
+  final Game game;
+  final String name;
+  final ScanSession? session;
+  final String? imageUrl;
+  final List<CardCandidate>? versions;
+
+  @override
+  State<TradeVersionPicker> createState() => _TradeVersionPickerState();
+}
+
+class _TradeVersionPickerState extends State<TradeVersionPicker> {
+  List<CardCandidate>? _versions;
+  bool _failed = false;
+
+  String? get _preview => widget.imageUrl ?? _versions?.firstOrNull?.imageUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _versions = widget.versions;
+    if (_versions == null) _load();
+  }
+
+  Future<void> _load() async {
+    if (_failed) setState(() => _failed = false);
+    try {
+      final v = await widget.search.versions(widget.game, widget.name);
+      if (mounted) setState(() => _versions = v);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  void _add(CardCandidate card) {
+    final n = widget.store.addFromSearch(card, purchase: widget.purchase);
+    final where = card.setName.isEmpty ? 'beliebige Version' : card.setName;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text('${card.name} ($where) ${widget.purchase ? 'zum Kauf' : 'zum Verkauf'} vorgemerkt'
+            '${n > 1 ? ', jetzt $n×' : ''}.'),
+      ));
+  }
+
+  Widget _trailing(CardCandidate card) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          IconButton.filledTonal(
+            tooltip: widget.purchase ? 'Zum Kauf vormerken' : 'Zum Verkauf vormerken',
+            icon: const Icon(Icons.add),
+            onPressed: () => _add(card),
+          ),
+          IconButton(
+            tooltip: 'Auf Cardmarket ansehen',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.open_in_new),
+            onPressed: () => showOnCardmarket(
+              context,
+              widget.cardmarket,
+              card.cardmarketId != null
+                  ? CardmarketUrls.product(widget.game, card.cardmarketId!)
+                  : CardmarketUrls.search(widget.game, widget.name),
+            ),
+          ),
+        ],
+      );
+
+  String? _note(CardCandidate card, int owned) {
+    final planned = widget.store.planned(card, purchase: widget.purchase);
+    return [
+      if (planned > 0) 'vorgemerkt $planned',
+      if (owned > 0) 'besitzt $owned',
+    ].join(' · ').nullIfEmpty;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final key = TradeStore.nameKey(widget.game, widget.name);
+    final owned = [
+      for (final e in widget.session?.entries ?? const <SessionEntry>[])
+        if (e.card.game == widget.game && TradeStore.nameKey(widget.game, e.card.name) == key) e,
+    ];
+    final any = CardCandidate(game: widget.game, name: widget.name, setName: '', imageUrl: _preview);
+    return ListenableBuilder(
+      listenable: widget.store,
+      builder: (context, _) {
+        final versions = _versions;
+        return Scaffold(
+          appBar: AppBar(
+            title: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  widget.purchase ? 'Zum Kauf vormerken' : 'Zum Verkauf vormerken',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(Space.s),
+            children: [
+              // Kaufen geht auch ohne festgelegte Version; verkauft wird eine
+              // bestimmte Karte.
+              if (widget.purchase)
+                CandidateTile(
+                  card: any,
+                  subtitle: _note(any, owned.fold(0, (s, e) => s + e.quantity)),
+                  trailing: _trailing(any),
+                ),
+              if (versions == null)
+                _failed
+                    ? _Notice(
+                        text: 'Die Versionen ließen sich nicht laden. Besteht eine Internetverbindung?',
+                        onRetry: _load,
+                        fill: false,
+                      )
+                    : const _Notice(text: 'Lade Versionen …', busy: true, fill: false)
+              else if (versions.isEmpty)
+                const _Notice(text: 'Zu dieser Karte wurde keine Version gefunden.', fill: false)
+              else
+                for (final v in versions)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Space.xs),
+                    child: CandidateTile(
+                      card: v,
+                      subtitle: _note(
+                        v,
+                        owned.where((e) => ScanSession.sameCard(e.card, v)).fold(0, (s, e) => s + e.quantity),
+                      ),
+                      trailing: _trailing(v),
+                    ),
+                  ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+extension on String {
+  String? get nullIfEmpty => isEmpty ? null : this;
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.text, this.busy = false, this.onRetry, this.fill = true});
+
+  final String text;
+  final bool busy;
+  final VoidCallback? onRetry;
+  final bool fill;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = Padding(
+      padding: const EdgeInsets.all(Space.xl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (busy) ...[const CircularProgressIndicator(), const SizedBox(height: Space.m)],
+          Text(text, textAlign: TextAlign.center),
+          if (onRetry != null) ...[
+            const SizedBox(height: Space.m),
+            OutlinedButton(onPressed: onRetry, child: const Text('Erneut versuchen')),
+          ],
+        ],
+      ),
+    );
+    return fill ? Center(child: SingleChildScrollView(child: body)) : Center(child: body);
+  }
+}

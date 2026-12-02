@@ -15,6 +15,7 @@ import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/trade/deck_search_screen.dart';
 import 'package:tcg_collector/trade/decks_screen.dart';
+import 'package:tcg_collector/trade/sales_screen.dart';
 import 'package:tcg_collector/trade/trade_store.dart';
 
 /// Liefert feste Versionen statt im Netz zu suchen.
@@ -880,6 +881,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
     expect(find.textContaining('Ultra Rare'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Handel: Karte suchen und zum Kauf und zum Verkauf vormerken', (tester) async {
+    library.add(_dingirsu(1));
+    lookup.candidates = [_dingirsu(1), _dingirsu(2)];
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
+    ));
+    // Verkauf: suchen, Version wählen, vormerken.
+    await tester.tap(find.byTooltip('Karte zum Verkauf suchen'));
+    await tester.pumpAndSettle();
+    // Nur Yu-Gi-Oh liegt auf dem Gerät: Die Suche beginnt dort.
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh')).selected, isTrue);
+    await tester.enterText(find.byType(TextField), 'abendst');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text(_dingirsuName));
+    await tester.pumpAndSettle();
+    expect(find.text('beliebige Version'), findsNothing, reason: 'verkauft wird eine bestimmte Karte');
+    expect(find.text('besitzt 1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Zum Verkauf vormerken').first);
+    await tester.pump();
+    expect(find.textContaining('zum Verkauf vorgemerkt'), findsOneWidget);
+    expect(store.sales.single.card.cardmarketId, 1);
+    expect(store.sales.single.price, 4.29);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text(_dingirsuGerman), findsNothing, reason: 'die Liste zeigt den englischen Namen');
+    expect(find.textContaining('1 × 4,29 €'), findsOneWidget);
+
+    // Einkauf: zweimal Plus heißt zwei Stück, beliebige Version geht auch.
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Karte zum Kauf suchen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'ding');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text(_dingirsuName));
+    await tester.pumpAndSettle();
+    expect(find.text('beliebige Version'), findsOneWidget);
+    await tester.tap(find.byTooltip('Zum Kauf vormerken').at(2));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Zum Kauf vormerken').at(2));
+    await tester.pump();
+    expect(find.textContaining('jetzt 2×'), findsOneWidget);
+    expect(find.textContaining('vorgemerkt 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Zum Kauf vormerken').first);
+    await tester.pump();
+    expect(store.purchases, hasLength(2));
+    expect(store.purchases.firstWhere((p) => p.card.cardmarketId == 2).quantity, 2);
+    expect(store.sales, hasLength(1), reason: 'der Einkauf landet nicht im Verkauf');
     expect(tester.takeException(), isNull);
   });
 }

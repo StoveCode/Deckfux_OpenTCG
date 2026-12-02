@@ -41,11 +41,15 @@ class ArtRanking {
   /// So eindeutig, dass die Karte ohne Rückfrage übernommen werden kann.
   /// Gilt nur, wenn zu jedem Treffer ein Vergleichsbild vorlag: Ein Treffer
   /// ohne Bild (kein Netz, Zeit abgelaufen) könnte dasselbe Motiv zeigen.
+  ///
+  /// Zwei Wege: ein starkes Motiv mit deutlichem Abstand, oder ein etwas
+  /// schwächeres mit sehr großem Abstand zu allen anderen. Den zweiten Fall
+  /// fand Stove beim Scan eines Walds (02.12.2026): richtiges Motiv 0,60,
+  /// das andere -0,08, trotzdem kam die Auswahl.
   bool get decisive =>
       order.every((s) => s.score != null) &&
       sameArt == 1 &&
-      best >= ArtMatcher.strong &&
-      nextOther <= best - 0.35;
+      ((best >= ArtMatcher.strong && nextOther <= best - 0.35) || (best >= 0.55 && nextOther <= best - 0.5));
 }
 
 /// Sortiert die Treffer eines Scans danach, wie gut ihre Abbildung zur Karte

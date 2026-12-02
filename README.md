@@ -10,7 +10,11 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
   sofort in der Bibliothek (grüner Rahmen und Meldung), sonst steht die Auswahl mit
   Set (bei Magic mit Seltenheit) da. Deutsche und englische Karten. Der Zoom stellt sich
   selbst so ein, dass die Karte den Rahmen füllt, und die Kamera stellt von
-  selbst auf die Karte scharf.
+  selbst auf die Karte scharf. Ein Knopf oben rechts („Auto 2,5× · AF“) öffnet
+  das Feld für Zoom (Regler, Auto-Zoom als eigener Schalter), Schärfe
+  (Autofokus an oder fest, auf dem iPhone auch von Hand) und Helligkeit.
+  Zwei Finger zoomen, Antippen stellt an der Stelle scharf (Quadrat als
+  Rückmeldung).
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
@@ -23,6 +27,8 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 - **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
   angekommen) und Einkauf (vorgemerkt, bestellt, unterwegs, angekommen). Die
   App kauft und verkauft nicht selbst, der Status wird von Hand gepflegt.
+  Die Einkaufsliste lässt sich für die Wants bei Cardmarket kopieren (je
+  Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen).
 - **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
   Produktseite, zur Suche und zu den Wants.
 - **Einstellungen** (Zahnrad oben rechts): Darstellung hell, dunkel oder wie
@@ -96,7 +102,10 @@ einer Version führen:
   Sprachdaten), oder Name, Nummer und Gesamtzahl. Bei doppelseitigen und
   Abenteuer-Karten genügt der Name der gelesenen Seite.
 - Yu-Gi-Oh: Kartencode plus Druckcode, oder Druckcode plus Name, und das Set
-  führt genau ein Cardmarket-Produkt. Ohne gelesenen Druckcode nie. Der
+  führt genau ein Cardmarket-Produkt. Ohne gelesenen Druckcode nur, wenn es
+  die Karte überhaupt nur in einem Set gibt (Stoves Vorgabe vom 02.12.2026):
+  dann Kartencode plus Titel (kleine Lesefehler erlaubt) oder plus ein
+  Bruchstück wie „DE009“ aus MAMS-DE009. Der
   Druckcode ist sehr klein. Kennt der Kartencode die Karte, genügt deshalb ein
   einziges Bild mit dem Code oder eine Zeile, die mit dem Set-Kürzel eines
   Drucks dieser Karte beginnt und deren Ziffern zu dessen Nummer passen
@@ -145,8 +154,8 @@ Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
   und stellt nach, bis die Karte den Rahmen füllt. Auf dem iPhone bleibt er
   zwischen 2,2- und 3,5-fach: Darunter wäre die Karte für die Hauptkamera
   zu nah zum Scharfstellen, darüber rechnet die Kamera nur noch hoch.
-  Er hat einen eigenen Schalter neben dem Autofokus („Zoom 2,5×“ an,
-  „Zoom aus“); ist er aus, wählt ein Knopf daneben die feste Stufe.
+  Er ist ein eigener Schalter im Feld für Zoom und Schärfe; wer den Regler
+  bewegt oder mit zwei Fingern zoomt, schaltet ihn damit aus.
 
 Der Fototest misst beides: `kennung_gelesen` und je Foto `fuellung` (Soll
 1,0, weil die Lage der Karte im Foto bekannt ist).
@@ -193,6 +202,15 @@ Kamera, zum Ansehen auf einem Gerät oder im iOS-Simulator (der Test wartet
 an jeder Station, Bildschirmfotos macht man von außen):
 
     flutter test integration_test/rundgang_test.dart -d <gerät>
+
+Stresstest: alles schnell und durcheinander, wie es ein Mensch tun könnte
+(Tabs im Takt, Kamera an und aus, Blätter und Menüs, App in den Hintergrund,
+zum Schluss ein Zufallslauf mit rund 400 Schritten). Er sammelt jede
+Meldung von Flutter und nennt den Abschnitt. Im Android-Emulator vorher die
+Kamera erlauben (`adb shell pm grant com.stovecode.tcg_collector
+android.permission.CAMERA`), sonst steht die Frage danach im Weg:
+
+    flutter test integration_test/stresstest_test.dart -d <gerät>
 
 Fototest mit ML Kit auf Gerät oder Emulator (Fotos liegen in den
 Projektdateien, lokal unter `fototest/fotos/`):

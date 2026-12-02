@@ -71,6 +71,9 @@ class _CardmarketTabState extends State<CardmarketTab> {
   Game _game = Game.magic;
   bool _loadedOnce = false;
 
+  /// Seite, die nach ERR_CACHE_MISS frisch geholt wurde (gegen Schleifen).
+  Uri? _refetched;
+
   @override
   void initState() {
     super.initState();
@@ -84,6 +87,7 @@ class _CardmarketTabState extends State<CardmarketTab> {
           }),
           onProgress: (p) => setState(() => _progress = p),
           onPageFinished: (url) {
+            _refetched = null;
             setState(() {
               _progress = 100;
               _current = Uri.tryParse(url) ?? _current;
@@ -99,9 +103,20 @@ class _CardmarketTabState extends State<CardmarketTab> {
             return NavigationDecision.navigate;
           },
           onWebResourceError: (e) {
-            if (e.isForMainFrame ?? true) {
-              setState(() => _error = e.description);
+            if (!(e.isForMainFrame ?? true)) return;
+            // Zurück auf eine Seite, die nach einem Formular kam (etwa nach
+            // der Prüfung von Cardmarket oder der Anmeldung): Android lädt sie
+            // nicht erneut ab und meldet ERR_CACHE_MISS. Dann wird sie
+            // einfach frisch geholt, einmal je Seite.
+            if (e.description.contains('ERR_CACHE_MISS')) {
+              final url = Uri.tryParse(e.url ?? '') ?? _current;
+              if (_refetched != url) {
+                _refetched = url;
+                _web.loadRequest(url);
+                return;
+              }
             }
+            setState(() => _error = e.description);
           },
         ),
       );

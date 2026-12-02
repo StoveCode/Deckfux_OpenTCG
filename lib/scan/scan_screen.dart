@@ -18,6 +18,7 @@ import '../data/models.dart';
 import 'art_decision.dart';
 import 'art_matcher.dart';
 import 'auto_zoom.dart';
+import 'camera_controls.dart';
 import 'fine_print.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
@@ -106,8 +107,38 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Mit welcher Einstellung zur Auflösung die Kamera gerade läuft.
   bool _wantHighRes = false;
 
-  static const List<double> _zoomSteps = [1, 1.5, 2, 2.5, 3];
   static const String _zoomKey = 'scan_zoom';
+
+  /// So lange darf die Kamera zum Starten oder Freigeben brauchen.
+  static const Duration _cameraWait = Duration(seconds: 8);
+
+  /// Stellung der Linse bei Schärfe von Hand (nur iPhone), 0 nah bis 1 fern.
+  static const String _lensKey = 'scan_lens';
+
+  /// Das Feld für Zoom, Schärfe und Helligkeit ist offen.
+  bool _panel = false;
+
+  /// Kann die Kamera von Hand scharfgestellt werden, und wo steht die Linse?
+  bool _lensOk = false;
+  double? _lens;
+
+  /// Belichtungskorrektur in Blendenstufen und ihre Grenzen.
+  double _exposure = 0;
+  double _minExposure = 0;
+  double _maxExposure = 0;
+
+  /// Wo zuletzt zum Scharfstellen getippt wurde, für die Rückmeldung im Bild.
+  Offset? _focusMark;
+  int _focusMarkCount = 0;
+  Timer? _focusMarkTimer;
+
+  /// Zoom beim Beginn einer Geste mit zwei Fingern.
+  double? _pinchBase;
+
+  /// Ein Zoom, der noch an die Kamera geht, und ob gerade einer unterwegs ist:
+  /// Regler und Finger liefern schneller neue Werte, als die Kamera folgt.
+  double? _zoomWanted;
+  bool _zoomSending = false;
   /// Automatischer Zoom an oder aus, ein eigener Schalter neben dem
   /// Autofokus. Ohne Eintrag: an. (Bis 0.9.21 hieß der Schlüssel
   /// scan_zoom_mode und hing am Zoom-Knopf; der alte Wert gilt nicht mehr.)
@@ -205,6 +236,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     widget.session.removeListener(_onSession);
     widget.settings?.removeListener(_onSettings);
     _flashTimer?.cancel();
+    _focusMarkTimer?.cancel();
     _camera?.dispose();
     super.dispose();
   }
@@ -232,8 +264,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _start() async {
     if (_starting || _camera != null) return;
     _starting = true;
-    // Eine noch laufende Freigabe der Kamera erst abwarten.
-    await _stopping;
+    // Eine noch laufende Freigabe der Kamera erst abwarten, aber nicht ewig:
+    // Hängt sie, soll der neue Start es trotzdem versuchen.
+    await _stopping?.timeout(_cameraWait, onTimeout: () {});
     if (!mounted || !widget.active) {
       _starting = false;
       return;
@@ -241,7 +274,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     setState(() => _cameraError = null);
     CameraController? controller;
     try {
-      final cameras = await availableCameras();
+      final cameras = await availableCameras().timeout(_cameraWait);
       if (cameras.isEmpty) throw CameraException('NoCamera', 'Keine Kamera gefunden.');
       // Die Hauptkamera, nicht Tele oder Ultraweitwinkel.
       final backs = cameras.where((c) => c.lensDirection == CameraLensDirection.back).toList();
@@ -260,7 +293,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         controller = CameraController(back, ResolutionPreset.ultraHigh,
             enableAudio: false, fps: 15, imageFormatGroup: format);
         try {
-          await controller.initialize();
+          await controller.initialize().timeout(_cameraWait);
+        } on TimeoutException {
+          rethrow;
         } on CameraException catch (e) {
           if (e.code.contains('AccessDenied')) rethrow;
           try {
@@ -272,7 +307,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       }
       if (controller == null) {
         controller = CameraController(back, ResolutionPreset.veryHigh, enableAudio: false, imageFormatGroup: format);
-        await controller.initialize();
+        await controller.initialize().timeout(_cameraWait);
       }
       await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
       if (!mounted || !widget.active) {
@@ -292,7 +327,23 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         zoom = 1;
       }
       _autoFocus = widget.lookup.db.meta(_focusKey) != '0';
+      _lensOk = Platform.isIOS && await DeviceState.lensSupported();
+      _lens = _lensOk ? double.tryParse(widget.lookup.db.meta(_lensKey) ?? '') : null;
       await _applyFocus(controller);
+      var minExposure = 0.0;
+      var maxExposure = 0.0;
+      try {
+        minExposure = await controller.getMinExposureOffset();
+        maxExposure = await controller.getMaxExposureOffset();
+        // Die Helligkeit gilt nur, solange die Kamera läuft.
+        await controller.setExposureOffset(0);
+      } catch (_) {
+        minExposure = maxExposure = 0;
+      }
+      if (!mounted || !widget.active) {
+        await controller.dispose();
+        return;
+      }
       await controller.startImageStream(_onImage);
       _aggregator.reset();
       _frameTimes.clear();
@@ -302,10 +353,28 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         _zoom = zoom;
         _maxZoom = maxZoom;
         _highResActive = high;
+        _exposure = 0;
+        _minExposure = minExposure;
+        _maxExposure = maxExposure;
+        _zoomWanted = null;
       });
+    } on TimeoutException {
+      // Die Kamera antwortet nicht, etwa weil eine andere App sie hält oder
+      // sie nach schnellem Wechsel der Tabs noch nicht frei ist. Statt eines
+      // Kreises ohne Ende gibt es einen Hinweis und einen neuen Versuch.
+      final stale = controller;
+      if (stale != null) unawaited(stale.dispose().catchError((Object _) {}));
+      if (!mounted) return;
+      setState(() => _cameraError =
+          'Die Kamera antwortet nicht. Vielleicht benutzt sie gerade eine andere App; schließe sie und versuche es noch einmal.');
     } on CameraException catch (e) {
       await controller?.dispose();
       if (!mounted) return;
+      // Die Frage nach der Kamera steht noch offen (etwa nach schnellem
+      // Wechsel der Tabs während der Abfrage): kein Fehler, der Kreis bleibt.
+      // Sobald die Abfrage beantwortet ist, kommt die App zurück in den
+      // Vordergrund und startet die Kamera von selbst.
+      if (e.code == 'CameraPermissionsRequestOngoing') return;
       setState(() {
         _cameraError = e.code.contains('AccessDenied')
             ? 'Die App braucht die Kamera, um Karten zu lesen. Bitte erlaube den Zugriff in den Einstellungen.'
@@ -708,23 +777,40 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
     // iPhone: Autofokus auf den Nahbereich beschränken, da liegen die Karten.
     await DeviceState.nearFocus(_autoFocus);
+    // Schärfe von Hand: die zuletzt eingestellte Stellung der Linse.
+    if (!_autoFocus && _lensOk && _lens != null) await DeviceState.setLens(_lens!);
   }
 
-  Future<void> _toggleFocus() async {
+  /// Autofokus an (die Kamera stellt laufend scharf) oder aus (die Schärfe
+  /// bleibt fest, auf dem iPhone auch von Hand einstellbar).
+  Future<void> _setAutoFocus(bool on) async {
+    final controller = _camera;
+    if (controller == null || on == _autoFocus) return;
+    setState(() => _autoFocus = on);
+    widget.lookup.db.setMeta(_focusKey, on ? '1' : '0');
+    await _applyFocus(controller);
+  }
+
+  /// Schärfe von Hand (iPhone): Die Linse folgt dem Regler.
+  void _setLens(double v) {
+    if (!_lensOk || _autoFocus) return;
+    setState(() => _lens = v);
+    DeviceState.setLens(v);
+  }
+
+  void _saveLens(double v) => widget.lookup.db.setMeta(_lensKey, v.toStringAsFixed(3));
+
+  /// Helligkeit: Belichtungskorrektur, solange die Kamera läuft.
+  Future<void> _setExposure(double v) async {
     final controller = _camera;
     if (controller == null) return;
-    setState(() => _autoFocus = !_autoFocus);
-    widget.lookup.db.setMeta(_focusKey, _autoFocus ? '1' : '0');
-    await _applyFocus(controller);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        duration: const Duration(seconds: 4),
-        content: Text(_autoFocus
-            ? 'Autofokus an: Die Kamera stellt laufend selbst scharf.'
-            : 'Autofokus aus: Die Schärfe bleibt, wie sie jetzt ist. Tippe ins Bild, um einmal scharfzustellen.'),
-      ));
+    final value = v.clamp(_minExposure, _maxExposure);
+    setState(() => _exposure = value);
+    try {
+      await controller.setExposureOffset(value);
+    } catch (_) {
+      // Dann bleibt die Belichtung, wie sie ist.
+    }
   }
 
   /// Überwacht in 4K, ob das Handy mitkommt. Wird es zu warm oder dauert das
@@ -761,60 +847,68 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (mounted && widget.active) await _start();
   }
 
+  /// Größter Zoom von Hand. Darüber rechnet die Kamera nur noch hoch, und
+  /// eine Karte passt aus Armlänge ohnehin bei 3- bis 4-fach in den Rahmen.
+  double get _manualMax => _maxZoom.clamp(1.0, 5.0);
+
   /// Schalter für den automatischen Zoom. An: Der Zoom stellt sich so ein,
-  /// dass die Karte den Rahmen füllt. Aus: Der Zoom bleibt fest, die Stufe
-  /// wählt der Zoom-Knopf daneben.
-  Future<void> _toggleAutoZoom() async {
+  /// dass die Karte den Rahmen füllt. Aus: Der Zoom bleibt, wo er ist, und
+  /// lässt sich mit dem Regler oder zwei Fingern einstellen.
+  Future<void> _setAutoZoom(bool auto) async {
     final controller = _camera;
-    if (controller == null) return;
-    final auto = !_autoZoom;
-    final next = auto ? _autoBase.clamp(1.0, _maxZoom) : _zoom;
-    try {
-      if (auto) await controller.setZoomLevel(next);
-      widget.lookup.db.setMeta(_zoomModeKey, auto ? '1' : '0');
-      if (!auto) widget.lookup.db.setMeta(_zoomKey, '$next');
-      _aggregator.reset();
-      if (!mounted) return;
-      setState(() {
-        _autoZoom = auto;
-        _zoom = next;
-        _zoomTrend = 0;
-        _distanceHint = null;
-      });
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(
-          duration: const Duration(seconds: 4),
-          content: Text(auto
-              ? 'Auto-Zoom an: Der Zoom stellt sich so ein, dass die Karte den Rahmen füllt.'
-              : 'Auto-Zoom aus: Der Zoom bleibt bei ${_zoomLabel(next)}. Die Stufe wählst du mit dem Knopf daneben.'),
-        ));
-    } catch (_) {
-      // Die Kamera bleibt beim bisherigen Zoom.
-    }
+    if (controller == null || auto == _autoZoom) return;
+    widget.lookup.db.setMeta(_zoomModeKey, auto ? '1' : '0');
+    if (!auto) widget.lookup.db.setMeta(_zoomKey, '$_zoom');
+    _aggregator.reset();
+    setState(() {
+      _autoZoom = auto;
+      _zoomTrend = 0;
+      _distanceHint = null;
+    });
+    if (auto) _sendZoom(_autoBase.clamp(1.0, _maxZoom));
   }
 
-  /// Der Zoom-Knopf bei festem Zoom: die festen Stufen der Reihe nach.
-  Future<void> _cycleZoom() async {
-    final controller = _camera;
-    if (controller == null || _autoZoom) return;
-    final steps = _zoomSteps.where((z) => z <= _maxZoom + 0.01).toList();
-    if (steps.length < 2) return;
-    final at = steps.indexWhere((z) => (z - _zoom).abs() < 0.01);
-    final next = steps[(at + 1) % steps.length];
+  /// Zoom von Hand, über den Regler oder mit zwei Fingern. Schaltet den
+  /// Auto-Zoom aus, sonst stellte der ihn gleich wieder zurück.
+  void _zoomTo(double z) {
+    if (_camera == null) return;
+    final target = (z * 10).round() / 10;
+    if (_autoZoom) {
+      widget.lookup.db.setMeta(_zoomModeKey, '0');
+      _autoZoom = false;
+      _zoomTrend = 0;
+      _distanceHint = null;
+    }
+    _sendZoom(target.clamp(1.0, _manualMax));
+  }
+
+  /// Merkt sich den Zoom von Hand für den nächsten Start.
+  void _saveZoom() {
+    if (!_autoZoom) widget.lookup.db.setMeta(_zoomKey, '${_zoomWanted ?? _zoom}');
+    _aggregator.reset();
+  }
+
+  /// Schickt den Zoom an die Kamera. Kommen schneller neue Werte, als die
+  /// Kamera folgt, gilt nur der jeweils letzte.
+  Future<void> _sendZoom(double z) async {
+    _zoomWanted = z;
+    if (mounted) setState(() => _zoom = z);
+    if (_zoomSending) return;
+    _zoomSending = true;
     try {
-      await controller.setZoomLevel(next);
-      widget.lookup.db.setMeta(_zoomKey, '$next');
-      _aggregator.reset();
-      if (mounted) {
-        setState(() {
-          _zoom = next;
-          _zoomTrend = 0;
-          _distanceHint = null;
-        });
+      while (_zoomWanted != null) {
+        final controller = _camera;
+        final next = _zoomWanted!;
+        _zoomWanted = null;
+        if (controller == null) break;
+        try {
+          await controller.setZoomLevel(next);
+        } catch (_) {
+          // Die Kamera bleibt beim bisherigen Zoom.
+        }
       }
-    } catch (_) {
-      // Die Kamera bleibt beim bisherigen Zoom.
+    } finally {
+      _zoomSending = false;
     }
   }
 
@@ -860,6 +954,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _focusAt(Offset inView) async {
     final controller = _camera;
     if (controller == null || _viewSize.isEmpty) return;
+    // Rückmeldung an der getippten Stelle.
+    _focusMarkTimer?.cancel();
+    setState(() {
+      _focusMark = inView;
+      _focusMarkCount++;
+    });
+    _focusMarkTimer = Timer(const Duration(milliseconds: 1300), () {
+      if (mounted) setState(() => _focusMark = null);
+    });
     // Die Vorschau zeigt das Bild formatfüllend: Der Punkt wird auf das ganze
     // Kamerabild umgerechnet.
     final preview = controller.value.previewSize;
@@ -878,8 +981,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
-  static String _zoomLabel(double z) =>
-      '${z == z.roundToDouble() ? z.toStringAsFixed(0) : z.toStringAsFixed(1).replaceAll('.', ',')}×';
+  static String _zoomLabel(double z) => zoomLabel(z);
+
+  /// Aufschrift des Knopfs für Zoom und Schärfe, etwa „Auto 2,5× · AF“.
+  String get _cameraLabel {
+    final zoom = _maxZoom >= 1.4 ? (_autoZoom ? 'Auto ${_zoomLabel(_zoom)}' : _zoomLabel(_zoom)) : null;
+    return [?zoom, _autoFocus ? 'AF' : 'MF'].join(' · ');
+  }
 
   Future<void> _toggleTorch() async {
     final controller = _camera;
@@ -1045,8 +1153,21 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapUp: (d) => _focusAt(d.localPosition),
+              // Zwei Finger zoomen, wie in der Kamera-App.
+              onScaleStart: (d) => _pinchBase = d.pointerCount >= 2 ? _zoom : null,
+              onScaleUpdate: (d) {
+                if (d.pointerCount < 2 || _maxZoom < 1.4) return;
+                _pinchBase ??= _zoom;
+                _zoomTo(_pinchBase! * d.scale);
+              },
+              onScaleEnd: (_) {
+                if (_pinchBase != null) _saveZoom();
+                _pinchBase = null;
+              },
               child: CustomPaint(painter: _FramePainter(frame, _snapshot?.game != null, _flash != null)),
             ),
+            if (_focusMark != null)
+              FocusMarker(key: ValueKey('fokus$_focusMarkCount'), at: _focusMark!, bounds: view),
             // Das Aufblitzen steht immer im Baum, nur sein Inhalt wechselt: So
             // behalten die folgenden Teile (Meldung, Zoomknopf) ihren Platz und
             // ihren Zustand, wenn es kommt und geht.
@@ -1084,76 +1205,35 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            // Autofokus und Zoom nebeneinander oben rechts, über dem Rahmen.
+            // Ein Knopf oben rechts für Zoom, Schärfe und Helligkeit. Er
+            // zeigt, was gerade gilt; ein Tippen öffnet das Feld unten im Bild.
             Positioned(
               right: 8,
               top: 8,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Tooltip(
-                    key: const ValueKey('autofokus'),
-                    message: _autoFocus ? 'Autofokus ist an' : 'Autofokus ist aus',
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(52, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        backgroundColor: _autoFocus ? Colors.black38 : Colors.black54,
-                        foregroundColor: _autoFocus ? null : Colors.white70,
-                      ),
-                      onPressed: _toggleFocus,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(_autoFocus ? Icons.center_focus_strong : Icons.lock_outline, size: 16),
-                          const SizedBox(width: 4),
-                          Text(_autoFocus ? 'AF' : 'AF aus'),
-                        ],
-                      ),
-                    ),
+              child: Tooltip(
+                message: 'Zoom und Schärfe',
+                child: OutlinedButton(
+                  key: const ValueKey('kamera'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(52, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    backgroundColor: _panel ? Theme.of(context).colorScheme.primaryContainer : Colors.black38,
+                    foregroundColor: _panel ? Theme.of(context).colorScheme.onPrimaryContainer : null,
                   ),
-                  if (_maxZoom > 1.4) ...[
-                    const SizedBox(width: 8),
-                    // Auto-Zoom an oder aus, aufgebaut wie der AF-Knopf.
-                    Tooltip(
-                      message: _autoZoom ? 'Auto-Zoom ist an' : 'Auto-Zoom ist aus',
-                      child: OutlinedButton(
-                        key: const ValueKey('autozoom'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(52, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          backgroundColor: _autoZoom ? Colors.black38 : Colors.black54,
-                          foregroundColor: _autoZoom ? null : Colors.white70,
-                        ),
-                        onPressed: _toggleAutoZoom,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(_autoZoom ? Icons.zoom_in_map : Icons.lock_outline, size: 16),
-                            const SizedBox(width: 4),
-                            Text(_autoZoom ? 'Zoom ${_zoomLabel(_zoom)}' : 'Zoom aus'),
-                          ],
-                        ),
-                      ),
-                    ),
-                    // Bei festem Zoom: die Stufe.
-                    if (!_autoZoom) ...[
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        key: const ValueKey('zoom'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(52, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          backgroundColor: Colors.black38,
-                        ),
-                        onPressed: _cycleZoom,
-                        child: Text(_zoomLabel(_zoom)),
-                      ),
+                  onPressed: () => setState(() => _panel = !_panel),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(_autoFocus ? Icons.center_focus_strong : Icons.center_focus_weak, size: 16),
+                      const SizedBox(width: 6),
+                      Text(_cameraLabel),
                     ],
-                  ],
-                ],
+                  ),
+                ),
               ),
             ),
+            // Unter dem offenen Feld für Zoom und Schärfe schiene der Text durch.
+            if (!_panel)
             Positioned(
               left: frame.left,
               right: view.width - frame.right,
@@ -1172,6 +1252,30 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
+            if (_panel)
+              Positioned(
+                left: 8,
+                right: 8,
+                bottom: 8,
+                child: CameraPanel(
+                  zoom: _zoom,
+                  maxZoom: _maxZoom < 1.4 ? 1 : _manualMax,
+                  autoZoom: _autoZoom,
+                  onAutoZoom: _setAutoZoom,
+                  onZoom: _zoomTo,
+                  onZoomEnd: (_) => _saveZoom(),
+                  autoFocus: _autoFocus,
+                  onAutoFocus: _setAutoFocus,
+                  lens: _lens,
+                  onLens: _lensOk ? _setLens : null,
+                  onLensEnd: _lensOk ? _saveLens : null,
+                  exposure: _exposure,
+                  minExposure: _minExposure,
+                  maxExposure: _maxExposure,
+                  onExposure: _setExposure,
+                  onClose: () => setState(() => _panel = false),
+                ),
+              ),
             if (_status != null) const Center(child: CircularProgressIndicator()),
           ],
         );

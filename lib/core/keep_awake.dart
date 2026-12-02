@@ -27,6 +27,25 @@ class DeviceState {
       // Ohne die Gegenstelle bleibt der Autofokus, wie er ist.
     }
   }
+
+  /// Kann die Kamera von Hand scharfgestellt werden? Bisher nur auf dem
+  /// iPhone; unter Android gibt das Kamera-Plugin die Linse nicht frei.
+  static Future<bool> lensSupported() async {
+    try {
+      return await _channel.invokeMethod<bool>('linse') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Stellt die Linse fest ein: 0 ganz nah, 1 fern.
+  static Future<bool> setLens(double position) async {
+    try {
+      return await _channel.invokeMethod<bool>('linse', position) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 /// Hält den Bildschirm an, solange etwas Langes läuft, etwa der Download der

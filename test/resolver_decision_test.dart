@@ -591,14 +591,50 @@ void main() {
       expect(r.needsSecondProof, isTrue);
     });
 
-    test('ohne gelesenen Druckcode steht das Set nicht fest: Das Motiv darf nichts bestätigen', () async {
+    // Stoves Vorgabe vom 02.12.2026: Gibt es die Karte nur in einem Set, wird
+    // sie ohne Rückfrage übernommen, auch ohne gelesenen Druckcode.
+    test('ohne gelesenen Druckcode, aber nur ein Set: Kartencode und Titel genügen', () async {
+      final both = await lookup.resolve(ygo('HARPIE LADY 1', passcode: '91932350'));
+      expect(both.confidence, Confidence.sicher);
+      expect(both.summary, contains('nur in einem Set'));
+      // Ein kleiner Lesefehler im Titel schadet nicht, die Karte steht über den Kartencode fest.
+      lookup.clearCache();
+      final typo = await lookup.resolve(ygo('HARPIE LADV 1', passcode: '91932350'));
+      expect(typo.confidence, Confidence.sicher);
+      // Der deutsche Titel aus den Daten zählt genauso.
+      lookup.clearCache();
+      final german = await lookup.resolve(ygo('HARPYIE 1', passcode: '91932350'));
+      expect(german.confidence, Confidence.sicher);
+      expect(german.best!.language, 'DE');
+    });
+
+    test('ohne gelesenen Druckcode, nur ein Set, ein Beleg: Das Motiv darf bestätigen', () async {
       final byPasscode = await lookup.resolve(ygo(null, passcode: '91932350'));
       expect(byPasscode.confidence, Confidence.auswahl);
       expect(byPasscode.candidates, hasLength(1));
-      expect(byPasscode.needsSecondProof, isFalse);
+      expect(byPasscode.needsSecondProof, isTrue);
       final byTitle = await lookup.resolve(ygo('HARPIE LADY 1'));
       expect(byTitle.confidence, Confidence.auswahl);
-      expect(byTitle.needsSecondProof, isFalse);
+      expect(byTitle.needsSecondProof, isTrue);
+      // Ein fremder Titel bestätigt nichts.
+      lookup.clearCache();
+      final other = await lookup.resolve(ygo('MIND WIPE', passcode: '91932350'));
+      expect(other.confidence, isNot(Confidence.sicher));
+    });
+
+    test('ohne gelesenen Druckcode, nur ein Set: ein Bruchstück wie „DE017“ bestätigt den Kartencode', () async {
+      db.db.execute("INSERT INTO ygo_prints_de VALUES (91932350, 'RDS-DE017', 'Rise of Destiny', 'Common')");
+      final r = await lookup.resolve(ScanSnapshot(
+        frames: 8,
+        game: Game.yugioh,
+        names: const [],
+        passcode: Voted('91932350', 5),
+        ygoCodeLines: [Voted('8DE017', 1), Voted('INDEM DU1', 1)],
+        textLang: 'DE',
+      ));
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.setCode, 'RDS-DE017');
+      expect(r.summary, contains('Bruchstück'));
     });
 
     test('Sprache aus dem Druckcode: französische Karte bleibt französisch und ohne deutschen Namen', () async {

@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
 import 'package:tcg_collector/data/api_client.dart';
@@ -62,5 +63,58 @@ void main() {
     expect(library.entries.single.buyPrice, 60);
     expect(store.purchases.single.status, 'angekommen');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einkauf: Liste für die Wants kopieren, je Spiel und mit Set', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
+    final cm = CardmarketData(db, ApiClient());
+    final store = TradeStore(db, cm, ScanSession(db, cm));
+    store.planPurchase(
+      const CardCandidate(game: Game.magic, name: 'Lightning Bolt', setName: 'Magic 2010', cardmarketId: 11),
+      quantity: 3,
+    );
+    store.planPurchase(const CardCandidate(game: Game.magic, name: 'Counterspell', setName: ''), quantity: 2);
+    store.planPurchase(
+      const CardCandidate(game: Game.yugioh, name: 'Dark Magician', setName: 'Legend of Blue Eyes White Dragon'),
+    );
+    await tester.pumpWidget(MaterialApp(home: SalesScreen(store: store, cardmarket: CardmarketNavigator())));
+    // Im Verkauf gibt es den Knopf nicht.
+    expect(find.text('Für Wants kopieren'), findsNothing);
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Für Wants kopieren'));
+    await tester.pumpAndSettle();
+    // Beide Spiele in der Liste: Cardmarket führt Wants je Spiel.
+    expect(find.text('Für welches Spiel?'), findsOneWidget);
+    await tester.tap(find.text('Magic (5 Karten)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mit Set'));
+    await tester.pumpAndSettle();
+    expect(copied, isNotNull);
+    expect(copied!.split('\n'), unorderedEquals(['3 Lightning Bolt (Magic 2010)', '2 Counterspell']));
+    expect(find.textContaining('2 Zeilen kopiert'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Wants in Blöcken zu 150 Zeilen, gleiche Karten zusammengezählt', () {
+    final db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
+    final cm = CardmarketData(db, ApiClient());
+    final store = TradeStore(db, cm, ScanSession(db, cm));
+    for (var i = 0; i < 160; i++) {
+      store.planPurchase(CardCandidate(game: Game.magic, name: 'Karte $i', setName: ''));
+    }
+    final blocks = TradeStore.wantBlocks(store.purchases);
+    expect(blocks.length, 2);
+    expect(blocks.first.split('\n').length, 150);
+    expect(blocks.last.split('\n').length, 10);
   });
 }

@@ -93,7 +93,8 @@ class CandidateTile extends StatelessWidget {
                       children: [
                         Text(
                           card.cardmarketId == null
-                              ? 'kein Cardmarket-Produkt'
+                              // Nur mit dem Namen vorgemerkt (Einkauf aus einem Deck): keine Version, kein Fehler.
+                              ? (card.setName.isEmpty ? 'beliebige Version' : 'kein Cardmarket-Produkt')
                               : foil && price?.foilValue != null
                                   ? 'Foil-Trend ${formatEuro(price!.foilValue)}'
                                   : price?.value == null

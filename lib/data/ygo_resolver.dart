@@ -189,6 +189,8 @@ class YgoResolver {
       steps,
       done,
       textLang: s.textLang,
+      viaPasscode: viaPasscode,
+      codeLines: [for (final v in s.ygoCodeLines) v.value],
     );
     if ((guessedCode || similarName) && result.candidates.isNotEmpty) {
       // Nur ein gedeuteter Druckcode oder ein ähnlicher Titel trägt diesen
@@ -411,6 +413,8 @@ class YgoResolver {
     ScanResult Function(Confidence, List<CardCandidate>, String) done, {
     int? setLimit,
     String? textLang,
+    bool viaPasscode = false,
+    List<String> codeLines = const [],
   }) async {
     final name = card['name'] as String;
     // Deutsche Karte? Dann kommt der deutsche Name aus den Daten, nie aus
@@ -566,6 +570,24 @@ class YgoResolver {
     if (single && _nameConfirms(ocrName, card, code!, steps)) {
       return done(Confidence.sicher, cands, 'Druckcode und Name passen zu genau einem Druck.');
     }
+    // Ohne gelesenen Druckcode, aber die Karte gibt es nur in einem Set, und
+    // Cardmarket führt sie dort als ein Produkt: Dann steht der Druck fest
+    // (Stoves Vorgabe vom 02.12.2026, „wenn nur ein Set, dann direkt
+    // übernehmen“). Kartencode und wörtlich gelesener Name bestimmen die
+    // Karte zusammen sicher; mit nur einem davon zählt ein passendes Motiv als
+    // zweiter Beleg.
+    final onlyPrint = code == null && cands.length == 1 && setNames.length == 1;
+    if (onlyPrint && viaPasscode) {
+      final second = _sameName(ocrName, card, similar: true)
+          ? 'Titel'
+          : _fragmentFits(codeLines, cands.first.setCode)
+              ? 'Bruchstück des Druckcodes'
+              : null;
+      if (second != null) {
+        steps.add('Kartencode und $second passen, nur ein Set');
+        return done(Confidence.sicher, cands, 'Kartencode und $second passen, und es gibt die Karte nur in einem Set.');
+      }
+    }
     final result = done(
       Confidence.auswahl,
       cands,
@@ -583,7 +605,32 @@ class YgoResolver {
     // Motiv im Bild zählt als zweiter Beleg für die Karte. Ohne gelesenen
     // oder mit gedeutetem Druckcode gilt das nicht, das Motiv sagt nichts
     // über das Set.
-    return single ? result.awaitingSecondProof() : result;
+    return single || onlyPrint ? result.awaitingSecondProof() : result;
+  }
+
+  /// Gleicht der gelesene Titel einem Namen der Karte, englisch oder aus den
+  /// deutschen Daten? Mit [similar] genügt ein kleiner Lesefehler
+  /// („KETEN“ statt „KETTEN“): Die Karte steht dann schon über den
+  /// Kartencode fest, der Titel bestätigt sie nur.
+  bool _sameName(String? read, Map<String, dynamic> card, {bool similar = false}) {
+    if (read == null) return false;
+    final want = normYgoName(read);
+    if (want.isEmpty) return false;
+    final own = [
+      card['name'] as String,
+      for (final r in _db.db.select('SELECT name FROM ygo_names WHERE id = ?', [card['id'] as int])) r['name'] as String,
+    ];
+    if (own.any((n) => normYgoName(n) == want)) return true;
+    return similar && own.any((n) => nameSimilarity(read, n) >= 0.85);
+  }
+
+  /// Steht in einer bruchstückhaft gelesenen Zeile der Teil des Druckcodes
+  /// nach dem Bindestrich, etwa „DE009“ aus MAMS-DE009 in „8DE009“?
+  static bool _fragmentFits(List<String> lines, String? setCode) {
+    if (setCode == null || !setCode.contains('-')) return false;
+    final tail = setCode.split('-').last.toUpperCase();
+    if (tail.length < 4) return false;
+    return lines.any((l) => l.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '').contains(tail));
   }
 
   /// Sprache der Karte nach dem Sprachteil des Druckcodes. Alte Karten

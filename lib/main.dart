@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'cardmarket/cardmarket_tab.dart';
@@ -36,6 +37,7 @@ class TcgCollectorApp extends StatefulWidget {
 
 class _TcgCollectorAppState extends State<TcgCollectorApp> {
   late final AppSettings _settings = AppSettings(widget.db);
+  final _SnackBarOnPageChange _snacks = _SnackBarOnPageChange();
 
   @override
   Widget build(BuildContext context) {
@@ -47,10 +49,37 @@ class _TcgCollectorAppState extends State<TcgCollectorApp> {
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: _settings.themeMode,
+        navigatorObservers: [_snacks],
         home: HomeShell(db: widget.db, settings: _settings),
       ),
     );
   }
+}
+
+/// Nimmt eine Meldung unten weg, sobald eine Seite auf- oder zugeht. Sonst
+/// fliegt sie als Hero von Seite zu Seite, und bei schnellem Hin und Her
+/// verheddert sich das (der Stresstest fand das, Flutter meldet es nur in der
+/// Testfassung). Dialoge und Blätter lassen sie stehen.
+class _SnackBarOnPageChange extends NavigatorObserver {
+  void _clear(Route<dynamic>? route) {
+    if (route is! PageRoute) return;
+    final context = navigator?.context;
+    if (context == null) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    void run() => messenger.removeCurrentSnackBar();
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => run());
+    } else {
+      run();
+    }
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => _clear(route);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _clear(route);
 }
 
 class HomeShell extends StatefulWidget {
@@ -162,7 +191,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             cardmarket: _cardmarket,
             onOpenSettings: _openSettings,
           ),
-          SalesScreen(store: _trade, cardmarket: _cardmarket, onOpenSettings: _openSettings),
+          SalesScreen(
+            store: _trade,
+            cardmarket: _cardmarket,
+            onOpenSettings: _openSettings,
+            lookup: _lookup,
+            session: _session,
+          ),
           CardmarketTab(navigator: _cardmarket, active: _tab == 4),
         ],
       ),

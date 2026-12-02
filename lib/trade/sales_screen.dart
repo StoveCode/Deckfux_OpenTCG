@@ -5,8 +5,15 @@ import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
+import '../data/card_lookup.dart';
+import '../data/card_search.dart';
 import '../data/models.dart';
+import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
+import '../scan/scan_session.dart';
+import 'copy_dialogs.dart';
+import 'deck_search_screen.dart';
+import 'trade_search_screen.dart';
 import 'trade_store.dart';
 
 /// Handel in zwei Listen. Verkauf: vorgemerkte Karten mit Preisvorschlag und
@@ -15,11 +22,25 @@ import 'trade_store.dart';
 /// eingestellt wird auf Cardmarket selbst, der Status wird hier von Hand
 /// gepflegt.
 class SalesScreen extends StatefulWidget {
-  const SalesScreen({super.key, required this.store, required this.cardmarket, this.onOpenSettings});
+  const SalesScreen({
+    super.key,
+    required this.store,
+    required this.cardmarket,
+    this.onOpenSettings,
+    this.lookup,
+    this.session,
+  });
 
   final TradeStore store;
   final CardmarketNavigator cardmarket;
   final VoidCallback? onOpenSettings;
+
+  /// Für Bilder zu Einkäufen, die nur mit dem Namen vorgemerkt sind, und für
+  /// die Suche nach Karten zum Vormerken.
+  final CardLookup? lookup;
+
+  /// Bibliothek, für „besitzt n“ in der Suche.
+  final ScanSession? session;
 
   @override
   State<SalesScreen> createState() => _SalesScreenState();
@@ -32,6 +53,19 @@ class _SalesScreenState extends State<SalesScreen> {
   bool _buying = false;
 
   List<(String, String)> get _statuses => _buying ? purchaseStatuses : saleStatuses;
+
+  late final CardSearch? _search = widget.lookup == null ? null : CardSearch(widget.lookup!.db, widget.lookup!);
+  final Map<String, String?> _images = {};
+
+  /// Die Karte mit Bild: Einkäufe, die ein Deck nur mit dem Namen vorgemerkt
+  /// hat, tragen keins. Dann kommt es aus den Kartendaten auf dem Gerät.
+  CardCandidate _shown(Sale s) {
+    final card = s.card;
+    final search = _search;
+    if (card.imageUrl != null || search == null) return card;
+    final url = _images.putIfAbsent('${card.game.name}|${card.name}', () => search.imageFor(card.game, card.name));
+    return url == null ? card : card.copyWith(imageUrl: url);
+  }
 
   /// Setzt den Status. Kommt ein Einkauf an, fragt die App, ob die Karten in
   /// die Bibliothek sollen: Wer die Lieferung ohnehin scannt, hätte sie sonst
@@ -74,6 +108,69 @@ class _SalesScreenState extends State<SalesScreen> {
 
   static String _cards(int n) => '$n ${n == 1 ? 'Karte' : 'Karten'}';
 
+  /// Karte suchen und in die angezeigte Liste vormerken.
+  Future<void> _searchCard() async {
+    final search = _search;
+    if (search == null) return;
+    final buying = _buying;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => TradeSearchScreen(
+        store: widget.store,
+        search: search,
+        cardmarket: widget.cardmarket,
+        purchase: buying,
+        session: widget.session,
+      ),
+    ));
+    // Was eben vorgemerkt wurde, steht unter „Vorgemerkt“.
+    if (mounted && _buying == buying) setState(() => _filter = 'vorgemerkt');
+  }
+
+  static Map<Game, int> _perGame(List<Sale> list) {
+    final counts = <Game, int>{};
+    for (final s in list) {
+      counts[s.card.game] = (counts[s.card.game] ?? 0) + s.quantity;
+    }
+    return counts;
+  }
+
+  /// Kopiert die angezeigten Einkäufe für die Wants bei Cardmarket: je
+  /// Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen.
+  Future<void> _copyWants(List<Sale> list) async {
+    if (list.isEmpty) return _toast('In dieser Liste ist nichts zum Kopieren.');
+    final game = await pickGame(context, _perGame(list));
+    if (game == null || !mounted) return;
+    final mine = [for (final s in list) if (s.card.game == game) s];
+    var withSet = false;
+    if (mine.any(TradeStore.hasVersion)) {
+      final answer = await askWithSet(context);
+      if (answer == null || !mounted) return;
+      withSet = answer;
+    }
+    final blocks = TradeStore.wantBlocks(mine, withSet: withSet);
+    final index = await pickBlock(context, blocks.length);
+    if (index == null || !mounted) return;
+    await Clipboard.setData(ClipboardData(text: blocks[index]));
+    if (!mounted) return;
+    final rows = blocks[index].split('\n').length;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('$rows ${rows == 1 ? 'Zeile' : 'Zeilen'} kopiert. Auf Cardmarket unter Wants einfügen.'),
+        action: SnackBarAction(
+          label: 'Wants öffnen',
+          onPressed: () => showOnCardmarket(context, widget.cardmarket, CardmarketUrls.wants(game)),
+        ),
+      ));
+  }
+
+  Future<void> _openWants(List<Sale> list) async {
+    final counts = _perGame(list);
+    final game = counts.isEmpty ? Game.magic : await pickGame(context, counts);
+    if (game == null || !mounted) return;
+    showOnCardmarket(context, widget.cardmarket, CardmarketUrls.wants(game));
+  }
+
   Future<void> _edit(Sale s) async {
     final price = TextEditingController(text: s.price?.toStringAsFixed(2).replaceAll('.', ',') ?? '');
     final buyer = TextEditingController(text: s.buyer ?? '');
@@ -85,7 +182,7 @@ class _SalesScreenState extends State<SalesScreen> {
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => SheetBody(
           children: [
-            CandidateTile(card: s.card),
+            CandidateTile(card: _shown(s)),
             const SizedBox(height: Space.m),
             Group(
               children: [
@@ -202,6 +299,12 @@ class _SalesScreenState extends State<SalesScreen> {
               ),
             ),
             actions: [
+              if (_search != null)
+                IconButton(
+                  tooltip: _buying ? 'Karte zum Kauf suchen' : 'Karte zum Verkauf suchen',
+                  icon: const Icon(Icons.search),
+                  onPressed: _searchCard,
+                ),
               if (widget.onOpenSettings != null)
                 IconButton(
                   tooltip: 'Einstellungen',
@@ -280,10 +383,10 @@ class _SalesScreenState extends State<SalesScreen> {
                         all.isNotEmpty
                             ? 'Kein Eintrag mit diesem Status.'
                             : _buying
-                                ? 'Noch nichts vorgemerkt. Öffne ein Deck und wähle im Menü '
-                                    '„Fehlende zum Kauf vormerken“ oder tippe auf eine Zeile.'
-                                : 'Noch nichts vorgemerkt. Tippe in der Bibliothek auf eine Karte und '
-                                    'wähle „Zum Verkauf vormerken“.',
+                                ? 'Noch nichts vorgemerkt. Suche oben mit der Lupe eine Karte, oder öffne ein '
+                                    'Deck und wähle im Menü „Fehlende zum Kauf vormerken“.'
+                                : 'Noch nichts vorgemerkt. Suche oben mit der Lupe eine Karte, oder tippe in der '
+                                    'Bibliothek auf eine Karte und wähle „Zum Verkauf vormerken“.',
                       )
                     : ListView.separated(
                         padding: const EdgeInsets.all(8),
@@ -292,7 +395,7 @@ class _SalesScreenState extends State<SalesScreen> {
                         itemBuilder: (context, i) {
                           final s = list[i];
                           return CandidateTile(
-                            card: s.card,
+                            card: _shown(s),
                             onTap: () => _edit(s),
                             subtitle: [
                               '${s.quantity} × ${formatEuro(s.price)}',
@@ -316,10 +419,38 @@ class _SalesScreenState extends State<SalesScreen> {
           bottomNavigationBar: Material(
             color: theme.colorScheme.surfaceContainer,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Text(
-                '${_cards(list.fold<int>(0, (a, s) => a + s.quantity))} · Summe ${formatEuro(list.fold<double>(0, (a, s) => a + s.sum))}',
-                style: theme.textTheme.titleSmall,
+              padding: const EdgeInsets.fromLTRB(Space.l, 10, Space.l, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${_cards(list.fold<int>(0, (a, s) => a + s.quantity))} · Summe ${formatEuro(list.fold<double>(0, (a, s) => a + s.sum))}',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  // Einkauf: die Liste für die Wants bei Cardmarket, wie bei
+                  // den fehlenden Karten eines Decks.
+                  if (_buying) ...[
+                    const SizedBox(height: Space.s),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: list.isEmpty ? null : () => _copyWants(list),
+                            child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Für Wants kopieren')),
+                          ),
+                        ),
+                        const SizedBox(width: Space.s),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _openWants(list),
+                            child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Wants öffnen')),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
               ),
             ),
           ),

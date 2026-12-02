@@ -172,18 +172,31 @@ class CardmarketData {
 
 /// Liest eine Cardmarket-Datei in die Datenbank ein. Läuft in einem eigenen
 /// Isolate, damit die Oberfläche flüssig bleibt. Gibt `createdAt` zurück.
+///
+/// Gelesen wird zuerst in eine eigene, vorübergehende Datei. Das Zerlegen der
+/// Datei dauert auf dem Handy Sekunden; hielte der Import so lange die
+/// Datenbank fest, müsste jede Änderung in der Oberfläche warten (der Stresstest
+/// fand so „database is locked“ beim Ändern eines Status). Übernommen wird am
+/// Ende in kurzen Abschnitten.
 Future<String?> importCardmarketFile(String dbPath, String filePath, CmFile file, int game) async {
   final db = AppDb.openAt(dbPath);
+  final stage = File('$filePath.einlesen');
+  if (stage.existsSync()) stage.deleteSync();
   try {
     final table = switch (file) {
       CmFile.prices => 'prices',
       CmFile.singles => 'products',
       CmFile.sealed => 'sealed',
     };
+    db.execute('ATTACH DATABASE ? AS stage', [stage.path]);
+    db.execute('PRAGMA stage.journal_mode=OFF');
+    db.execute('PRAGMA stage.synchronous=OFF');
+    // Dieselben Spalten in derselben Reihenfolge wie die Tabelle.
+    db.execute('CREATE TABLE stage.rows AS SELECT * FROM main.$table WHERE 0');
     final PreparedStatement stmt = switch (file) {
-      CmFile.prices => db.prepare('INSERT OR REPLACE INTO prices VALUES (?,?,?,?,?,?,?,?,?,?,?)'),
-      CmFile.singles => db.prepare('INSERT OR REPLACE INTO products VALUES (?,?,?,?,?,?,?)'),
-      CmFile.sealed => db.prepare('INSERT OR REPLACE INTO sealed VALUES (?,?,?,?)'),
+      CmFile.prices => db.prepare('INSERT INTO stage.rows VALUES (?,?,?,?,?,?,?,?,?,?,?)'),
+      CmFile.singles => db.prepare('INSERT INTO stage.rows VALUES (?,?,?,?,?,?,?)'),
+      CmFile.sealed => db.prepare('INSERT INTO stage.rows VALUES (?,?,?,?)'),
     };
     final norm = game == 3 ? normYgoName : normName;
     // Jedes Preisfeld kann fehlen, auch ganze Gruppen (zum Beispiel alle Foil-Felder).
@@ -204,22 +217,60 @@ Future<String?> importCardmarketFile(String dbPath, String filePath, CmFile file
           stmt.execute([id, game, o['idExpansion'], (o['name'] ?? '').toString()]);
       }
     });
-    db.execute('BEGIN IMMEDIATE');
+    // Ohne IMMEDIATE: Diese Schreibvorgänge treffen nur die eigene Datei und
+    // sperren die Datenbank der App nicht.
+    db.execute('BEGIN');
     try {
-      db.execute('DELETE FROM $table WHERE game = ?', [game]);
       await for (final chunk in File(filePath).openRead()) {
         stream.add(chunk);
       }
       if (stream.count == 0) throw const FormatException('Datei ohne Einträge');
       db.execute('COMMIT');
     } catch (_) {
-      db.execute('ROLLBACK');
+      if (!db.autocommit) db.execute('ROLLBACK');
       rethrow;
     } finally {
       stmt.close();
     }
+    // Übernehmen in Abschnitten: Jeder hält die Datenbank nur einen Moment.
+    // Der Katalog von Magic hat über 100.000 Zeilen; in einem Zug gelöscht
+    // und neu geschrieben, wartete die Oberfläche im Emulator über 10
+    // Sekunden. So sieht die App jederzeit einen vollständigen Stand: jede
+    // Zeile alt oder schon neu, nie fehlend.
+    void step(String sql, [List<Object?> args = const []]) {
+      db.execute('BEGIN IMMEDIATE');
+      try {
+        db.execute(sql, args);
+        db.execute('COMMIT');
+      } catch (_) {
+        if (!db.autocommit) db.execute('ROLLBACK');
+        rethrow;
+      }
+    }
+
+    final total = db.select('SELECT MAX(rowid) AS n FROM stage.rows').first['n'] as int? ?? 0;
+    const chunk = 4000;
+    for (var from = 0; from < total; from += chunk) {
+      step('INSERT OR REPLACE INTO main.$table SELECT * FROM stage.rows WHERE rowid > ? AND rowid <= ?',
+          [from, from + chunk]);
+      // Zwischen den Abschnitten kommen andere Verbindungen zum Zug.
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    // Was Cardmarket nicht mehr führt, fällt heraus (meist nur wenige Zeilen).
+    db.execute('CREATE INDEX stage.rows_id ON rows (id_product)');
+    step('DELETE FROM main.$table WHERE game = ? AND id_product NOT IN (SELECT id_product FROM stage.rows)', [game]);
     return stream.headerValue('createdAt');
   } finally {
+    try {
+      db.execute('DETACH DATABASE stage');
+    } catch (_) {
+      // Nicht angehängt, weil der Import vorher scheiterte.
+    }
     db.close();
+    try {
+      if (stage.existsSync()) stage.deleteSync();
+    } catch (_) {
+      // Bleibt im Zwischenspeicher liegen und wird beim nächsten Mal ersetzt.
+    }
   }
 }
