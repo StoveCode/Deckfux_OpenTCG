@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
 import '../core/cached_image.dart';
 import '../core/grouped.dart';
 import '../core/text_norm.dart';
+import '../data/api_client.dart';
 import '../data/card_search.dart';
 import '../data/magic_colors.dart';
 import '../scan/frame_reading.dart';
@@ -13,9 +16,46 @@ import 'trade_store.dart';
 /// Bilder der Karten, die aus der Suche kommen.
 typedef CommanderChoice = (List<String>, Map<String, String?>);
 
-/// Commander eines EDH-Decks wählen: oben die Suche über alle Magic-Karten,
-/// ohne Suche die legendären Kreaturen aus dem Deck als Vorschlag. Bis zu
-/// zwei Commander (Partner, Hintergrund).
+/// Sucht bei Scryfall nur unter Karten, die Commander sein können
+/// („is:commander“: legendäre Kreaturen, Planeswalker mit „can be your
+/// commander“, Hintergründe, legendäre Fahrzeuge …). So sind auch Karten
+/// aus Sets dabei, die in den Daten auf dem Gerät noch fehlen.
+class CommanderSearch {
+  CommanderSearch(this._api);
+
+  final ApiClient _api;
+
+  /// Treffer zu [query]; [alsoNames] sind englische Namen, die die Suche
+  /// auf dem Gerät zu einem deutschen Text gefunden hat. Null heißt: kein Netz.
+  Future<List<CardSuggestion>?> find(String query, {List<String> alsoNames = const []}) async {
+    final words = query.replaceAll('"', ' ').trim();
+    final names = [for (final n in alsoNames.take(6)) '!"${n.replaceAll('"', '')}"'];
+    final q = 'is:commander (${[words, ...names].join(' or ')})';
+    try {
+      final res = await _api.getJson(
+        Uri.https('api.scryfall.com', '/cards/search', {'q': q, 'unique': 'cards', 'order': 'edhrec'}),
+        nullOn400: true,
+      ) as Map<String, dynamic>?;
+      // 404: nichts gefunden.
+      if (res == null) return const [];
+      return [
+        for (final c in (res['data'] as List? ?? const []).cast<Map<String, dynamic>>().take(40))
+          CardSuggestion(
+            name: c['name'] as String? ?? '',
+            imageUrl: ((c['image_uris'] as Map?) ??
+                    ((c['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['image_uris'] as Map?))?['normal']
+                as String?,
+          ),
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Commander eines EDH-Decks wählen: oben die Suche über alle Karten, die
+/// Commander sein können, ohne Suche die passenden Karten aus dem Deck als
+/// Vorschlag. Bis zu zwei Commander (Partner, Hintergrund).
 class CommanderPickerScreen extends StatefulWidget {
   const CommanderPickerScreen({
     super.key,
@@ -23,10 +63,12 @@ class CommanderPickerScreen extends StatefulWidget {
     required this.search,
     required this.colors,
     required this.imageOf,
+    required this.online,
   });
 
   final List<DeckLine> lines;
   final CardSearch search;
+  final CommanderSearch online;
   final MagicColors colors;
   final String? Function(DeckLine line) imageOf;
 
@@ -41,6 +83,39 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
   List<CardSuggestion> _hits = const [];
   bool _loadingTypes = true;
 
+  /// Treffer von Scryfall; null, solange nichts da ist oder ohne Netz.
+  List<CardSuggestion>? _online;
+  bool _searching = false;
+  bool _offline = false;
+  Timer? _debounce;
+  int _asked = 0;
+
+  void _onQuery(String q) {
+    // Auf dem Gerät sofort, nur Karten, die nach den bekannten Typen
+    // Commander sein können; bei Scryfall kurz nach dem letzten Tippen.
+    final local = widget.search.suggest(Game.magic, q);
+    setState(() {
+      _hits = [for (final h in local) if (widget.colors.mayLead(h.name)) h];
+      _online = null;
+      _searching = q.trim().length >= 2;
+    });
+    _debounce?.cancel();
+    if (q.trim().length < 2) return;
+    final ticket = ++_asked;
+    _debounce = Timer(const Duration(milliseconds: 350), () async {
+      final found = await widget.online.find(q, alsoNames: [
+        for (final h in local)
+          if (h.german != null) h.name,
+      ]);
+      if (!mounted || ticket != _asked) return;
+      setState(() {
+        _searching = false;
+        _offline = found == null;
+        _online = found;
+      });
+    });
+  }
+
   static String _english(DeckLine l) => l.card?.name ?? l.name;
 
   @override
@@ -54,6 +129,7 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _text.dispose();
     super.dispose();
   }
@@ -114,7 +190,7 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
                 prefixIcon: Icon(Icons.search),
                 hintText: 'Commander suchen',
               ),
-              onChanged: (q) => setState(() => _hits = widget.search.suggest(Game.magic, q)),
+              onChanged: _onQuery,
             ),
           ),
           if (picked.isNotEmpty)
@@ -128,18 +204,25 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
           if (query.length >= 2)
             Group(
               title: 'Suche',
-              footer: _hits.isEmpty ? 'Keine Karte gefunden. Sind die Magic-Kartendaten geladen?' : null,
+              footer: _searching
+                  ? 'Sucht bei Scryfall …'
+                  : _offline
+                      ? 'Ohne Netz: nur Karten auf dem Gerät, von denen schon bekannt ist, dass sie Commander sein können.'
+                      : (_online ?? _hits).isEmpty
+                          ? 'Keine Karte gefunden, die Commander sein kann.'
+                          : 'Nur Karten, die Commander sein können (laut Scryfall).',
               children: [
-                for (final h in _hits.take(30)) _row(h.name, h.german == h.name ? null : h.german, h.imageUrl),
+                for (final h in (_online ?? _hits).take(40))
+                  _row(h.name, h.german == null || h.german == h.name ? null : h.german, h.imageUrl),
               ],
             )
           else
             Group(
-              title: 'Legendär im Deck',
+              title: 'Im Deck, kann Commander sein',
               footer: _loadingTypes && legends.isEmpty
                   ? 'Die Kartentypen kommen gerade von Scryfall.'
                   : legends.isEmpty
-                      ? 'Im Deck steht keine legendäre Kreatur. Suche oben nach deinem Commander, er kommt dann ins Deck.'
+                      ? 'Im Deck steht keine Karte, die Commander sein kann. Suche oben nach deinem Commander, er kommt dann ins Deck.'
                       : 'Für Partner oder Hintergrund zwei antippen.',
               children: [
                 for (final l in legends)

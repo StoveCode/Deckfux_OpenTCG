@@ -15,6 +15,7 @@ import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/trade/deck_search_screen.dart';
 import 'package:tcg_collector/trade/decks_screen.dart';
+import 'package:tcg_collector/trade/new_deck_screen.dart';
 import 'package:tcg_collector/trade/sales_screen.dart';
 import 'package:tcg_collector/trade/trade_store.dart';
 
@@ -212,7 +213,7 @@ void main() {
     expect(find.text('6 Karten'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.textContaining('4 fehlen'), findsOneWidget);
-    expect(find.text('Fehlende kopieren'), findsOneWidget);
+    expect(find.text('Kopieren'), findsOneWidget);
     expect(find.text('Wants öffnen'), findsOneWidget);
     expect(find.text('Karte suchen'), findsOneWidget);
 
@@ -434,7 +435,8 @@ void main() {
       ('Krenko, Mob Boss', 'Legendary Creature — Goblin Warrior', 'R'),
       ('Sol Ring', 'Artifact', ''),
     ]) {
-      db.db.execute('INSERT INTO mtg_types VALUES (?, ?)', [normName(name), type]);
+      db.db.execute('INSERT INTO mtg_types (name_norm, type_line, lead) VALUES (?, ?, ?)',
+          [normName(name), type, type.startsWith('Legendary Creature') ? 1 : 0]);
       db.db.execute('INSERT INTO mtg_colors VALUES (?, ?)', [normName(name), colors]);
     }
     final deck = store.createDeck(Game.magic, 'Goblins', const [(1, 'Sol Ring'), (1, 'Krenko, Mob Boss')],
@@ -451,7 +453,7 @@ void main() {
       ),
       size: const Size(390, 844),
     );
-    expect(find.text('Legendär im Deck'), findsOneWidget);
+    expect(find.text('Im Deck, kann Commander sein'), findsOneWidget);
     expect(find.text('Sol Ring'), findsNothing, reason: 'nur Legendäres als Vorschlag');
     await tester.tap(find.text('Krenko, Mob Boss'));
     await tester.pumpAndSettle();
@@ -466,6 +468,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Neues Deck: eigene Seite mit Format, Bracket und Liste; Commander aus der Liste erkannt', (tester) async {
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
+        size: const Size(390, 844));
+    await tester.tap(find.byTooltip('Neues Deck'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NewDeckScreen), findsOneWidget);
+    expect(find.text('Bracket'), findsNothing, reason: 'nur bei EDH');
+
+    await tester.enterText(find.byType(TextField).first, 'Goblins');
+    await tester.tap(find.text('Format'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('EDH').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('EDH').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Bracket'), findsOneWidget);
+    await tester.tap(find.text('Bracket'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Bracket 2 · Core').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bracket 2 · Core').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('deckliste')), 'Commander\n1 Krenko, Mob Boss (M13) 139\n\nDeck\n1 Sol Ring (C21) 263');
+    await tester.pumpAndSettle();
+    expect(find.text('5 Zeilen'), findsOneWidget);
+    await tester.tap(find.text('Anlegen'));
+    await tester.pumpAndSettle();
+
+    final deck = store.decks.first;
+    expect(deck.name, 'Goblins');
+    expect(deck.format, 'commander');
+    expect(deck.bracket, 2);
+    final lines = store.lines(deck);
+    expect([for (final l in lines) l.name], ['Krenko, Mob Boss', 'Sol Ring']);
+    expect(lines.first.commander, isTrue);
+    // Der Commander stand in der Liste: Das Deck fragt nicht erst nach ihm.
+    expect(find.byType(DeckScreen), findsOneWidget);
+    expect(find.text('Commander suchen'), findsNothing);
+    expect(tester.takeException(), isNull);
+    // Abrufe bei Scryfall warten ihren Abstand ab; danach ist nichts mehr offen.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('EDH: Kachel zeigt das Bracket', (tester) async {
     store.createDeck(Game.magic, 'Atraxa', const [(1, 'Sol Ring')], format: 'commander', bracket: 5);
     await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
@@ -474,18 +521,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Deck: Pfeil neben „Fehlende kopieren“ wählt zwischen Wants und Proxys', (tester) async {
+  testWidgets('Deck: „Kopieren“ klappt auf, Wants oder Proxys wählen, danach wieder zu', (tester) async {
     final copied = clipboard(tester);
     final deck = seededDeck();
     await open(tester, deckScreen(deck));
 
     // Ohne markierte Proxys ist der Eintrag gesperrt.
-    await tester.tap(find.byKey(const ValueKey('kopieren-wahl')));
+    await tester.tap(find.byKey(const ValueKey('kopieren')));
     await tester.pumpAndSettle();
-    expect(find.text('Fehlende für Wants (4)'), findsOneWidget);
-    expect(find.text('Proxys (keine markiert)'), findsOneWidget);
-    await tester.tapAt(const Offset(10, 10));
+    expect(find.text('Schließen'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('kopieren-wants')), matching: find.text('4 Karten')),
+        findsOneWidget);
+    expect(find.text('keine markiert'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('kopieren')));
     await tester.pumpAndSettle();
+    expect(find.text('Fehlende für Wants'), findsNothing, reason: 'zugeklappt');
 
     // Bone Archfiend als Proxy: fällt aus den Wants, steht in den Proxys.
     final tile = find.ancestor(of: find.text('Bone Archfiend').first, matching: find.byType(InkWell)).first;
@@ -494,18 +544,20 @@ void main() {
     await tester.tap(proxy);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('kopieren-wahl')));
+    await tester.tap(find.byKey(const ValueKey('kopieren')));
     await tester.pumpAndSettle();
-    expect(find.text('Fehlende für Wants (2)'), findsOneWidget);
-    await tester.tap(find.text('Proxys (2)'));
+    expect(find.descendant(of: find.byKey(const ValueKey('kopieren-wants')), matching: find.text('2 Karten')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('kopieren-proxys')));
     await tester.pumpAndSettle();
     expect(copied.last, '2 Bone Archfiend');
+    expect(find.text('Kopieren'), findsOneWidget, reason: 'nach der Wahl wieder klein');
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('kopieren-wahl')));
+    await tester.tap(find.byKey(const ValueKey('kopieren')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Fehlende für Wants (2)'));
+    await tester.tap(find.byKey(const ValueKey('kopieren-wants')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Nur Namen'));
     await tester.pumpAndSettle();
@@ -513,10 +565,11 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    // Im Menü oben steht „Proxys kopieren“ nicht mehr doppelt.
+    // Im Menü oben steht Kopieren nicht mehr doppelt.
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
     expect(find.text('Proxys kopieren'), findsNothing);
+    expect(find.text('Deckliste kopieren'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -525,7 +578,9 @@ void main() {
     final deck = seededDeck();
     await open(tester, deckScreen(deck));
 
-    await tester.tap(find.text('Fehlende kopieren'));
+    await tester.tap(find.byKey(const ValueKey('kopieren')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kopieren-wants')));
     await tester.pumpAndSettle();
     expect(find.text('Nur Namen'), findsOneWidget);
     // Der Text nennt nur das Set. Die Rückfrage verspricht darum keine genaue Version.
@@ -538,7 +593,9 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Fehlende kopieren'));
+    await tester.tap(find.byKey(const ValueKey('kopieren')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kopieren-wants')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Nur Namen'));
     await tester.pumpAndSettle();
@@ -551,7 +608,11 @@ void main() {
     expect(find.text('Liste einfügen'), findsOneWidget);
     expect(find.text('Umbenennen'), findsOneWidget);
     expect(find.text('Deck löschen'), findsOneWidget);
-    await tester.tap(find.text('Deckliste kopieren'));
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kopieren')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kopieren-liste')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mit Set'));
     await tester.pumpAndSettle();
@@ -944,7 +1005,7 @@ void main() {
     expect(find.textContaining('1 Karte ohne Preis'), findsOneWidget);
     // Die Fußleiste hat nur noch die Knöpfe; der Kopf scrollt mit der Liste.
     expect(tester.getSize(find.byType(ListView)).height, greaterThan(180));
-    expect(find.text('Fehlende kopieren').hitTestable(), findsOneWidget);
+    expect(find.text('Kopieren').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Wants öffnen'));
     await tester.pumpAndSettle();
     expect(tabShown, 1);

@@ -54,18 +54,38 @@ class MagicColors {
     return rows.isEmpty ? null : rows.first['type_line'] as String;
   }
 
-  /// Kann Commander sein: legendäre Kreatur, dazu legendäre Planeswalker
-  /// und Hintergründe (für Partner). Eine Auswahlhilfe, keine Regelprüfung.
-  bool mayLead(String name) {
-    final t = typeLine(name);
-    if (t == null || !t.contains('Legendary')) return false;
-    return t.contains('Creature') || t.contains('Planeswalker') || t.contains('Background');
+  /// Kann Commander sein, null, wenn noch unbekannt.
+  bool? leads(String name) {
+    final rows = _db.db.select('SELECT lead FROM mtg_types WHERE name_norm = ?', [normName(name)]);
+    final v = rows.isEmpty ? null : rows.first['lead'] as int?;
+    return v == null ? null : v == 1;
+  }
+
+  bool mayLead(String name) => leads(name) ?? false;
+
+  /// Ob eine Karte (als Kartenobjekt von Scryfall) Commander sein kann:
+  /// legendäre Kreatur oder Hintergrund, legendäres Fahrzeug oder Raumschiff
+  /// mit Stärke, oder „can be your commander“ im Text; nicht, wenn sie im
+  /// Commander verboten ist. Nachgebaut nach „is:commander“ von Scryfall,
+  /// das die Suche online selbst fragt.
+  static bool canLead(Map<String, dynamic> c) {
+    final status = (c['legalities'] as Map?)?['commander'];
+    if (status == 'banned' || status == 'not_legal') return false;
+    final faces = (c['card_faces'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+    final front = faces.isEmpty ? c : faces.first;
+    final type = (front['type_line'] ?? c['type_line'] ?? '') as String;
+    final text = [c['oracle_text'], for (final f in faces) f['oracle_text']].whereType<String>().join('\n');
+    if (text.contains('can be your commander')) return true;
+    if (!type.contains('Legendary')) return false;
+    if (type.contains('Creature') || type.contains('Background')) return true;
+    return (type.contains('Vehicle') || type.contains('Spacecraft')) && (front['power'] ?? c['power']) != null;
   }
 
   /// Holt die Typen der Karten, die noch fehlen (aus Fassungen vor 0.9.37
-  /// kennt die App nur Farben). Rückgabe: ob neue dazugekommen sind.
+  /// kennt die App nur Farben, vor 0.9.38 nicht, wer Commander sein kann).
+  /// Rückgabe: ob neue dazugekommen sind.
   Future<bool> loadTypes(Iterable<String> names) async {
-    final missing = [for (final n in {...names}) if (typeLine(n) == null && of(n) != '?') n];
+    final missing = [for (final n in {...names}) if (leads(n) == null && of(n) != '?') n];
     if (missing.isEmpty) return false;
     for (final n in missing) {
       _db.db.execute('DELETE FROM mtg_colors WHERE name_norm = ?', [normName(n)]);
@@ -105,6 +125,7 @@ class MagicColors {
           final legal = c['legalities'] is Map ? jsonEncode(c['legalities']) : null;
           final type = c['type_line'] as String? ??
               ((c['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['type_line'] as String?);
+          final lead = canLead(c) ? 1 : 0;
           // Unter dem Namen der Karte und, bei doppelseitigen, unter jeder Seite.
           for (final n in {name, ...name.split(' // ')}) {
             _db.db.execute('INSERT OR REPLACE INTO mtg_colors (name_norm, colors) VALUES (?,?)', [normName(n), colors]);
@@ -115,7 +136,10 @@ class MagicColors {
             // Und den Typ, etwa „Legendary Creature — Elf Druid“: Daran
             // erkennt die App, wer Commander sein kann.
             if (type != null) {
-              _db.db.execute('INSERT OR REPLACE INTO mtg_types (name_norm, type_line) VALUES (?,?)', [normName(n), type]);
+              _db.db.execute(
+                'INSERT OR REPLACE INTO mtg_types (name_norm, type_line, lead) VALUES (?,?,?)',
+                [normName(n), type, lead],
+              );
             }
           }
           added = true;

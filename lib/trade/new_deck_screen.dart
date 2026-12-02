@@ -1,0 +1,166 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/app_theme.dart';
+import '../core/grouped.dart';
+import '../scan/frame_reading.dart';
+import 'deck_formats.dart';
+import 'edh_brackets.dart';
+
+/// Was auf der Seite „Neues Deck“ gewählt wurde.
+class NewDeck {
+  const NewDeck({required this.game, required this.name, this.format, this.bracket, this.list = ''});
+
+  final Game game;
+  final String name;
+  final String? format;
+  final int? bracket;
+
+  /// Eingefügte Deckliste, leer, wenn keine.
+  final String list;
+}
+
+/// Neues Deck anlegen: Spiel, Name, Format (bei EDH das Bracket) und, wer
+/// schon eine hat, die Deckliste. Aufgebaut wie die Einstellungen.
+class NewDeckScreen extends StatefulWidget {
+  const NewDeckScreen({super.key, required this.suggestedName});
+
+  /// Name, wenn keiner eingegeben wird, etwa „Deck 25“.
+  final String suggestedName;
+
+  @override
+  State<NewDeckScreen> createState() => _NewDeckScreenState();
+}
+
+class _NewDeckScreenState extends State<NewDeckScreen> {
+  final TextEditingController _name = TextEditingController();
+  final TextEditingController _list = TextEditingController();
+  Game _game = Game.magic;
+
+  /// Leer heißt ohne Format (ein Menü kann null nicht wählen).
+  String _format = '';
+  int _bracket = 0;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _list.dispose();
+    super.dispose();
+  }
+
+  bool get _edh => DeckFormat.byKey(_format)?.hasBrackets ?? false;
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (text.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('In der Zwischenablage steht kein Text.')));
+      return;
+    }
+    setState(() => _list.text = _list.text.trim().isEmpty ? text : '${_list.text.trimRight()}\n$text');
+  }
+
+  void _done() => Navigator.pop(
+        context,
+        NewDeck(
+          game: _game,
+          name: _name.text.trim().isEmpty ? widget.suggestedName : _name.text.trim(),
+          format: _format.isEmpty ? null : _format,
+          bracket: _edh && _bracket > 0 ? _bracket : null,
+          list: _list.text,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final lines = _list.text.trim().isEmpty ? 0 : '\n'.allMatches(_list.text.trim()).length + 1;
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          tooltip: 'Abbrechen',
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('Neues Deck'),
+        actions: [TextButton(onPressed: _done, child: const Text('Anlegen'))],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.xl),
+        children: [
+          SegmentedButton<Game>(
+            showSelectedIcon: false,
+            segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
+            selected: {_game},
+            onSelectionChanged: (sel) => setState(() {
+              _game = sel.first;
+              _format = '';
+              _bracket = 0;
+            }),
+          ),
+          const SizedBox(height: Space.l),
+          Group(
+            footer: _format.isEmpty
+                ? 'Mit Format prüft die App Größe, Anzahl je Karte und erlaubte Karten. Sie warnt nur.'
+                : DeckFormat.byKey(_format)?.note,
+            children: [
+              GroupField(label: 'Name', controller: _name, hint: widget.suggestedName),
+              GroupMenu<String>(
+                label: 'Format',
+                value: _format,
+                items: [
+                  ('', 'Ohne Format'),
+                  for (final f in DeckFormat.of(_game)) (f.key, f.label),
+                ],
+                onChanged: (v) => setState(() {
+                  _format = v;
+                  if (!_edh) _bracket = 0;
+                }),
+              ),
+              if (_edh)
+                GroupMenu<int>(
+                  label: 'Bracket',
+                  value: _bracket,
+                  items: [
+                    (0, 'Noch offen'),
+                    for (final b in CommanderBracket.all) (b.number, b.label),
+                  ],
+                  onChanged: (v) => setState(() => _bracket = v),
+                ),
+            ],
+          ),
+          Group(
+            title: 'Deckliste, wenn du schon eine hast',
+            footer: 'Eine Karte pro Zeile, etwa „4 Llanowar Elves“. Exporte von Arena, Moxfield, Archidekt und MTGO '
+                'gehen auch${_edh ? ', der Commander wird darin erkannt. Sonst fragt das Deck danach' : ''}.',
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
+                child: TextField(
+                  key: const ValueKey('deckliste'),
+                  controller: _list,
+                  minLines: 5,
+                  maxLines: 12,
+                  onChanged: (_) => setState(() {}),
+                  style: theme.textTheme.bodyMedium,
+                  decoration: const InputDecoration.collapsed(hintText: '4 Llanowar Elves\n2 Wall of Omens\n…'),
+                ),
+              ),
+              GroupRow(
+                leading: Icon(Icons.content_paste, size: 22, color: theme.colorScheme.primary),
+                title: 'Aus der Zwischenablage einfügen',
+                value: lines == 0 ? null : '$lines ${lines == 1 ? 'Zeile' : 'Zeilen'}',
+                action: true,
+                onTap: _paste,
+              ),
+            ],
+          ),
+          FilledButton(onPressed: _done, child: const Text('Deck anlegen')),
+        ],
+      ),
+    );
+  }
+}

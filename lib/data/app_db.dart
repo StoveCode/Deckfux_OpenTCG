@@ -42,6 +42,8 @@ class AppDb {
       'ALTER TABLE decks ADD COLUMN bracket INTEGER',
       // Commander eines EDH-Decks (bei Partnern zwei Zeilen), seit 0.9.37.
       'ALTER TABLE deck_entries ADD COLUMN commander INTEGER NOT NULL DEFAULT 0',
+      // Kann die Karte Commander sein (1/0), seit 0.9.38; leer heißt unbekannt.
+      'ALTER TABLE mtg_types ADD COLUMN lead INTEGER',
     ]) {
       try {
         db.execute(column);

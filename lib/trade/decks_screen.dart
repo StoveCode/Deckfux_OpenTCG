@@ -20,6 +20,7 @@ import 'copy_dialogs.dart';
 import 'deck_formats.dart';
 import 'deck_search_screen.dart';
 import 'edh_brackets.dart';
+import 'new_deck_screen.dart';
 import 'trade_store.dart';
 
 /// Version einer Deckzeile in einer Zeile: Set, Code mit Nummer, Seltenheit.
@@ -227,90 +228,26 @@ class _DecksScreenState extends State<DecksScreen> {
   Set<String> _deckColors(Deck d) => _magicColors.ofDeck([for (final l in store.lines(d)) _englishName(l)]);
 
   Future<void> _create(BuildContext context) async {
-    var game = Game.magic;
-    String? format;
-    int? bracket;
-    final name = TextEditingController();
-    final list = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('Neues Deck'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SegmentedButton<Game>(
-                  showSelectedIcon: false,
-                  segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
-                  selected: {game},
-                  onSelectionChanged: (s) => setLocal(() {
-                    game = s.first;
-                    format = null;
-                  }),
-                ),
-                TextField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Name des Decks'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String?>(
-                  key: ValueKey(game),
-                  initialValue: format,
-                  decoration: const InputDecoration(labelText: 'Format'),
-                  items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('Ohne Format')),
-                    for (final f in DeckFormat.of(game)) DropdownMenuItem<String?>(value: f.key, child: Text(f.label)),
-                  ],
-                  onChanged: (v) => setLocal(() => format = v),
-                ),
-                if (DeckFormat.byKey(format)?.hasBrackets ?? false) ...[
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<int?>(
-                    initialValue: bracket,
-                    decoration: const InputDecoration(labelText: 'Bracket'),
-                    items: [
-                      const DropdownMenuItem<int?>(value: null, child: Text('Noch offen')),
-                      for (final b in CommanderBracket.all) DropdownMenuItem<int?>(value: b.number, child: Text(b.label)),
-                    ],
-                    onChanged: (v) => setLocal(() => bracket = v),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                TextField(
-                  controller: list,
-                  maxLines: 7,
-                  decoration: const InputDecoration(
-                    hintText:
-                        'Deckliste, wenn du schon eine hast. Eine Karte pro Zeile\n'
-                        '4 Llanowar Elves\n2 Wall of Omens',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Anlegen')),
-          ],
-        ),
+    final spec = await Navigator.of(context).push<NewDeck>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => NewDeckScreen(suggestedName: 'Deck ${widget.store.decks.length + 1}'),
       ),
     );
-    if (ok != true || !context.mounted) return;
+    if (spec == null || !context.mounted) return;
+    final format = spec.format;
     final deck = widget.store.createDeck(
-      game,
-      name.text.trim().isEmpty ? 'Deck ${widget.store.decks.length + 1}' : name.text.trim(),
-      ScanSession.parseText(list.text),
+      spec.game,
+      spec.name,
+      ScanSession.parseText(spec.list),
       format: format,
-      bracket: DeckFormat.byKey(format)?.hasBrackets ?? false ? bracket : null,
+      bracket: spec.bracket,
     );
     // EDH: Steht der Commander in der Liste (Arena, Moxfield, MTGO …), gilt
     // er gleich; sonst fragt das Deck nach ihm.
     var askCommander = false;
     if (DeckFormat.byKey(format)?.hasBrackets ?? false) {
-      final leaders = ScanSession.commandersIn(list.text);
+      final leaders = ScanSession.commandersIn(spec.list);
       if (leaders.isNotEmpty) widget.store.setCommanders(deck, leaders);
       askCommander = leaders.isEmpty;
     }
@@ -1056,6 +993,7 @@ class _DeckScreenState extends State<DeckScreen> {
           search: _cardSearch,
           colors: _colors,
           imageOf: _imageOf,
+          online: CommanderSearch(widget.lookup.api),
         ),
       ),
     );
@@ -1374,13 +1312,11 @@ class _DeckScreenState extends State<DeckScreen> {
                 onSelected: (v) => switch (v) {
                   'paste' => _paste(),
                   'buy' => _planPurchase(lines),
-                  'copy' => _copyList(lines),
                   'rename' => _rename(),
                   _ => _delete(),
                 },
                 itemBuilder: (context) => [
                   menuEntry('paste', Icons.playlist_add, 'Liste einfügen'),
-                  menuEntry('copy', Icons.content_copy_outlined, 'Deckliste kopieren'),
                   menuEntry('buy', Icons.add_shopping_cart, 'Fehlende zum Kauf vormerken'),
                   const PopupMenuDivider(),
                   menuEntry('rename', Icons.edit_outlined, 'Umbenennen'),
@@ -1462,29 +1398,14 @@ class _DeckScreenState extends State<DeckScreen> {
                     );
                   },
                 ),
-          bottomNavigationBar: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _CopySplitButton(
-                      toBuy: missing,
-                      proxies: lines.fold<int>(0, (a, l) => a + l.proxies),
-                      onWants: () => _copyMissing(lines),
-                      onProxies: () => _copyProxies(lines),
-                    ),
-                  ),
-                  const SizedBox(width: Space.s),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => showOnCardmarket(context, widget.cardmarket, CardmarketUrls.wants(_deck.game)),
-                      child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Wants öffnen')),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          bottomNavigationBar: _CopyBar(
+            toBuy: missing,
+            proxies: lines.fold<int>(0, (a, l) => a + l.proxies),
+            cards: lines.fold<int>(0, (a, l) => a + l.quantity),
+            onWants: () => _copyMissing(lines),
+            onProxies: () => _copyProxies(lines),
+            onList: () => _copyList(lines),
+            onOpenWants: () => showOnCardmarket(context, widget.cardmarket, CardmarketUrls.wants(_deck.game)),
           ),
         );
       },
@@ -1553,75 +1474,122 @@ class GameChangerScreen extends StatelessWidget {
   }
 }
 
-/// „Fehlende kopieren“ mit einem kleinen Pfeil daneben. Der Knopf kopiert die
-/// Wants (was zu kaufen ist, ohne Proxys), über den Pfeil wählt man, ob die
-/// Wants oder die Proxys kopiert werden.
-class _CopySplitButton extends StatelessWidget {
-  const _CopySplitButton({
+/// Fußleiste eines Decks: „Kopieren“ klappt nach oben auf und zeigt, was
+/// sich kopieren lässt (Wants, Proxys, ganze Liste); nach der Wahl klappt
+/// sie wieder zu. Daneben geht es zu den Wants bei Cardmarket.
+class _CopyBar extends StatefulWidget {
+  const _CopyBar({
     required this.toBuy,
     required this.proxies,
+    required this.cards,
     required this.onWants,
     required this.onProxies,
+    required this.onList,
+    required this.onOpenWants,
   });
 
   final int toBuy;
   final int proxies;
+  final int cards;
   final VoidCallback onWants;
   final VoidCallback onProxies;
+  final VoidCallback onList;
+  final VoidCallback onOpenWants;
 
-  static const Radius _outer = Radius.circular(Corner.small);
-  static const Radius _inner = Radius.circular(4);
+  @override
+  State<_CopyBar> createState() => _CopyBarState();
+}
+
+class _CopyBarState extends State<_CopyBar> {
+  bool _open = false;
+
+  void _pick(VoidCallback action) {
+    setState(() => _open = false);
+    action();
+  }
+
+  String _count(int n) => '$n ${n == 1 ? 'Karte' : 'Karten'}';
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: FilledButton(
-            style: FilledButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: BorderRadius.horizontal(left: _outer, right: _inner)),
-            ),
-            onPressed: toBuy == 0 ? null : onWants,
-            child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Fehlende kopieren')),
+    final s = Theme.of(context).colorScheme;
+    Widget option(String key, IconData icon, String title, String value, int n, VoidCallback action) => GroupRow(
+          key: ValueKey('kopieren-$key'),
+          leading: Icon(icon, size: 22, color: n > 0 ? s.primary : s.onSurface.withValues(alpha: 0.38)),
+          title: title,
+          value: value,
+          action: true,
+          onTap: n > 0 ? () => _pick(action) : null,
+        );
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.bottomCenter,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_open) ...[
+                Material(
+                  color: Group.groupColor(context),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: Corner.smallAll,
+                    side: BorderSide(color: s.outlineVariant),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      option('wants', Icons.add_shopping_cart, 'Fehlende für Wants', _count(widget.toBuy), widget.toBuy,
+                          widget.onWants),
+                      Divider(height: 1, indent: Space.l + 22 + Space.m, color: s.outlineVariant),
+                      option(
+                        'proxys',
+                        Icons.print_outlined,
+                        'Proxys',
+                        widget.proxies == 0 ? 'keine markiert' : _count(widget.proxies),
+                        widget.proxies,
+                        widget.onProxies,
+                      ),
+                      Divider(height: 1, indent: Space.l + 22 + Space.m, color: s.outlineVariant),
+                      option('liste', Icons.format_list_bulleted, 'Ganze Deckliste', _count(widget.cards), widget.cards,
+                          widget.onList),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: Space.s),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      key: const ValueKey('kopieren'),
+                      onPressed: widget.cards == 0 ? null : () => setState(() => _open = !_open),
+                      icon: AnimatedRotation(
+                        turns: _open ? 0.5 : 0,
+                        duration: const Duration(milliseconds: 220),
+                        child: const Icon(Icons.expand_less),
+                      ),
+                      label: Text(_open ? 'Schließen' : 'Kopieren'),
+                    ),
+                  ),
+                  const SizedBox(width: Space.s),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: widget.onOpenWants,
+                      child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Wants öffnen')),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 2),
-        Builder(
-          builder: (context) => FilledButton(
-            key: const ValueKey('kopieren-wahl'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(44, 44),
-              padding: EdgeInsets.zero,
-              shape: const RoundedRectangleBorder(borderRadius: BorderRadius.horizontal(left: _inner, right: _outer)),
-            ),
-            onPressed: toBuy == 0 && proxies == 0 ? null : () => _choose(context),
-            child: const Icon(Icons.arrow_drop_down, semanticLabel: 'Was kopieren?'),
-          ),
-        ),
-      ],
+      ),
     );
-  }
-
-  Future<void> _choose(BuildContext context) async {
-    final box = context.findRenderObject()! as RenderBox;
-    final overlay = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
-    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
-    final choice = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromRect(topLeft & box.size, Offset.zero & overlay.size),
-      items: [
-        menuEntry('wants', Icons.add_shopping_cart, toBuy == 0 ? 'Fehlende für Wants' : 'Fehlende für Wants ($toBuy)',
-            enabled: toBuy > 0),
-        menuEntry('proxies', Icons.print_outlined, proxies == 0 ? 'Proxys (keine markiert)' : 'Proxys ($proxies)',
-            enabled: proxies > 0),
-      ],
-    );
-    switch (choice) {
-      case 'wants':
-        onWants();
-      case 'proxies':
-        onProxies();
-    }
   }
 }
 
