@@ -65,6 +65,11 @@ und gelten für alle Seiten:
   Beschriftung links, Wert oder Schalter rechts, Befehle als Zeilen in
   Grün (Löschen in Rot). Schalter in der Art der Plattform. Die Tab-Leiste
   zeigt das gewählte Ziel nur über die Farbe.
+- Einstellungen: erst eine Übersicht mit Kategorien (Darstellung, Scan,
+  Kartendaten, Preise, Sicherung, Protokoll, Über), jede mit eigener Seite.
+- Bibliothek: Dieselbe Karte in mehreren Seltenheiten oder Drucken steht als
+  ein Eintrag; sein Blatt listet die Versionen mit Stückzahl und Wert, und
+  „Weitere Seltenheit/Version hinzufügen“ trägt eine neue ein.
 - Yu-Gi-Oh und Magic haben eigene Zeilen: Magic Version (Set und Nummer) und
   Foil, Yu-Gi-Oh die Seltenheit und kein Foil.
 

@@ -51,6 +51,17 @@ void main() {
     lib.add(card(Game.magic, 'Wall of Omens', 'Mauer der Omen', 'Rise of the Eldrazi', 'ROE', 0.16, 3), quantity: 2);
     lib.add(card(Game.magic, 'Swords to Plowshares', 'Schwerter zu Pflugscharen', 'Eternal Masters', 'EMA', 1.08, 4));
     final trade = TradeStore(db, CardmarketData(db, ApiClient()), lib);
+    // Dieselbe Karte in einer zweiten Seltenheit: Die Bibliothek zeigt sie als einen Eintrag.
+    lib.add(CardCandidate(
+      game: Game.yugioh,
+      name: 'Dingirsu, the Orcust of the Evening Star',
+      germanName: 'Dingirsu, der Orcust des Abendsterns',
+      setName: 'Magnificent Maestros',
+      setCode: 'MAMS-EN036',
+      variant: 'Quarter Century Secret Rare (laut Cardmarket)',
+      cardmarketId: 5,
+      price: const PriceInfo(trend: 39.9, low: 30),
+    ));
     trade.offer(lib.entries.firstWhere((e) => e.card.name == 'Wall of Omens'));
     trade.createDeck(Game.yugioh, 'Drachen', const [(3, 'Blue-Eyes White Dragon'), (2, 'Dark Magician')]);
 
@@ -117,8 +128,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.byTooltip('Einstellungen'));
     await station('einstellungen');
-    await tester.drag(find.byType(ListView).hitTestable().first, const Offset(0, -2500));
+    await tap(find.text('Kartendaten'));
     await station('einstellungen-unten');
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.pageBack();
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.byIcon(Icons.collections_bookmark_outlined));
@@ -131,7 +144,9 @@ void main() {
     await tap(find.text('Wall of Omens'));
     await station('blatt-magic');
     await closeSheet();
-    await tap(find.textContaining('Dingirsu'));
+    await tap(find.textContaining('Dingirsu').first);
+    await station('gruppe');
+    await tap(find.textContaining('Ultra Rare · MAMS'));
     await station('blatt-ygo');
     await closeSheet();
     await tap(find.byTooltip('Als Album zeigen'));

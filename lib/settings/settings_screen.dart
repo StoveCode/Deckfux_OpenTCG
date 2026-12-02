@@ -241,156 +241,309 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return '${cards.count(g)} ${g == Game.magic ? 'Drucke' : 'Karten'} · ${_date(cards.loadedAt(g))}';
   }
 
+  /// Meldet den Unterseiten, dass sich etwas am Zustand dieser Seite
+  /// geändert hat (Fortschritt, Fehler). Die Unterseiten sind eigene Routen
+  /// und bauen sich sonst nicht neu.
+  final _tick = ValueNotifier(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _tick.value++;
+  }
+
+  @override
+  void dispose() {
+    _tick.dispose();
+    super.dispose();
+  }
+
+  Listenable get _changes =>
+      Listenable.merge([widget.lookup.cards, widget.settings, ScanLog.instance, _cm.status, _tick]);
+
+  // --- Inhalte der Unterseiten --------------------------------------------
+
+  List<Widget> _appearance() => [
+        Group(
+          footer: 'Der Scan bleibt immer dunkel.',
+          children: [
+            for (final (mode, label) in const [
+              (ThemeMode.system, 'Wie das Gerät'),
+              (ThemeMode.light, 'Hell'),
+              (ThemeMode.dark, 'Dunkel'),
+            ])
+              GroupCheck(
+                title: label,
+                selected: widget.settings.themeMode == mode,
+                onTap: () => widget.settings.themeMode = mode,
+              ),
+          ],
+        ),
+      ];
+
+  List<Widget> _scan() => [
+        Group(
+          footer: 'Liest sehr kleine Schrift besser, macht das Handy aber warm. '
+              'Wird es zu warm, schaltet die App selbst zurück.',
+          children: [
+            GroupSwitch(
+              title: 'Kamera in 4K',
+              value: widget.settings.scanHighRes,
+              onChanged: (v) => widget.settings.scanHighRes = v,
+            ),
+          ],
+        ),
+        Group(
+          title: 'Yu-Gi-Oh',
+          footer: 'Die Seltenheit steht nicht auf der Karte. Aus: Der Scan nimmt die häufigste, ohne zu fragen.',
+          children: [
+            GroupSwitch(
+              title: 'Seltenheit abfragen',
+              value: widget.settings.ygoAskRarity,
+              onChanged: (v) => widget.settings.ygoAskRarity = v,
+            ),
+          ],
+        ),
+      ];
+
+  List<Widget> _data() {
+    final cards = widget.lookup.cards;
+    final missing = cards.missingPackages;
+    final total = missing.fold<int>(0, (s, p) => s + p.megabytes);
+    final running = cards.busy || _pricesBusy || _allStep != null;
+    final attention = Theme.of(context).colorScheme.tertiary;
+    return [
+      Group(
+        footer: _allStep != null
+            ? '$_allStep${cards.status == null ? '' : '\n${cards.status}'}'
+            : cards.status ??
+                (missing.isEmpty
+                    ? 'Beide Spiele sind in Englisch und Deutsch geladen.'
+                    : 'Lädt alles, was noch fehlt: '
+                        '${[for (final p in missing) packageLabel(p)].join(', ')}. '
+                        'Zusammen rund $total MB.'),
+        children: [
+          GroupRow(
+            title: missing.isEmpty ? 'Alle Kartendaten aktualisieren' : 'Alle Kartendaten laden',
+            action: true,
+            value: missing.isEmpty ? null : '$total MB',
+            onTap: running ? null : (missing.isEmpty ? _refreshAll : _loadAll),
+            trailing: running
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : null,
+          ),
+        ],
+      ),
+      for (final g in Game.values)
+        Group(
+          title: g.label,
+          children: [
+            for (final german in const [false, true])
+              Builder(builder: (context) {
+                final warn = (!german && g == Game.magic && cards.magicRarityMissing) ||
+                    (german && g == Game.magic && cards.magicGermanImagesMissing);
+                return GroupRow(
+                  title: german ? 'Deutsch' : 'Englisch',
+                  subtitle: warn
+                      ? (german ? 'Ohne deutsche Bilder · bitte neu laden' : 'Ohne Seltenheiten · bitte neu laden')
+                      : _packageStatus(g, german: german),
+                  subtitleColor: warn ? attention : null,
+                  onTap: cards.busy ? null : () => _packageActions(g, german: german),
+                );
+              }),
+          ],
+        ),
+      if (_error != null)
+        Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    ];
+  }
+
+  List<Widget> _prices() => [
+        Group(
+          footer: _error ?? _cm.status.value ?? 'Täglich neu von Cardmarket. Als Preis gilt der Trend.',
+          footerColor: _error != null ? Theme.of(context).colorScheme.error : null,
+          children: [
+            for (final g in Game.values)
+              GroupRow(
+                title: g.label,
+                subtitle: 'Preisstand ${_date(_cm.createdAt(CmFile.prices, g))}',
+                trailing: TextButton(
+                  onPressed: _pricesBusy ? null : () => _loadPrices(g),
+                  child: Text(_cm.isLoaded(g) ? 'Aktualisieren' : 'Laden'),
+                ),
+              ),
+          ],
+        ),
+      ];
+
+  List<Widget> _backup() => [
+        Group(
+          footer: 'Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
+          children: [
+            GroupRow(title: 'Sicherung exportieren', action: true, onTap: _exportBackup),
+            GroupRow(title: 'Sicherung einlesen', action: true, onTap: _importBackup),
+          ],
+        ),
+      ];
+
+  List<Widget> _log() {
+    final log = ScanLog.instance.entries;
+    final theme = Theme.of(context);
+    return [
+      Group(
+        footer: 'Die letzten Scans mit Lesezeit und Zuordnung. War ein Scan falsch: kopieren und weitergeben.',
+        children: [
+          GroupRow(
+            title: 'Kopieren',
+            action: true,
+            value: '${log.length} ${log.length == 1 ? 'Scan' : 'Scans'}',
+            onTap: log.isEmpty
+                ? null
+                : () async {
+                    await Clipboard.setData(ClipboardData(text: ScanLog.instance.asText()));
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(const SnackBar(content: Text('Scan-Protokoll kopiert.')));
+                  },
+          ),
+          GroupRow(title: 'Leeren', destructive: true, onTap: log.isEmpty ? null : ScanLog.instance.clear),
+        ],
+      ),
+      if (log.isEmpty)
+        Text('Noch kein Scan seit dem Start der App.', style: theme.textTheme.bodySmall)
+      else
+        Group(
+          title: 'Zuletzt',
+          children: [
+            for (final e in log.take(8))
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
+                child: Text(e.line, style: theme.textTheme.bodySmall, maxLines: 4, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+        ),
+    ];
+  }
+
+  List<Widget> _about() => [
+        Group(
+          children: [
+            GroupRow(
+              leading: Image.asset('assets/fuchs.png', width: 40, height: 40, excludeFromSemantics: true),
+              title: appName,
+              subtitle: appTagline,
+              value: appVersion,
+            ),
+          ],
+        ),
+        const Group(
+          title: 'Quellen',
+          footer: 'Ein privates Projekt, ohne Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
+          children: [
+            GroupRow(title: 'Preise und Katalog', value: 'Cardmarket'),
+            GroupRow(title: 'Magic', value: 'Scryfall'),
+            GroupRow(title: 'Yu-Gi-Oh', value: 'YGOPRODeck'),
+            GroupRow(title: 'Yu-Gi-Oh auf Deutsch', value: 'yaml-yugi'),
+            GroupRow(title: 'Schrift', value: 'Zilla Slab, SIL OFL'),
+          ],
+        ),
+      ];
+
+  /// Öffnet eine Unterseite. Sie baut sich mit dieser Seite neu.
+  void _open(String title, List<Widget> Function() content) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: ListenableBuilder(
+          listenable: _changes,
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xl),
+            children: content(),
+          ),
+        ),
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final cards = widget.lookup.cards;
     return Scaffold(
       appBar: AppBar(title: const Text('Einstellungen')),
       body: ListenableBuilder(
-        listenable: Listenable.merge([cards, widget.settings, ScanLog.instance, _cm.status]),
+        listenable: _changes,
         builder: (context, _) {
-          final missing = cards.missingPackages;
-          final total = missing.fold<int>(0, (s, p) => s + p.megabytes);
-          final running = cards.busy || _pricesBusy || _allStep != null;
+          final loaded = [
+            for (final g in Game.values) ...[cards.loaded(g), cards.germanLoaded(g)],
+          ].where((x) => x).length;
           final log = ScanLog.instance.entries;
-          final attention = theme.colorScheme.tertiary;
+          final mode = switch (widget.settings.themeMode) {
+            ThemeMode.light => 'Hell',
+            ThemeMode.dark => 'Dunkel',
+            ThemeMode.system => 'Wie das Gerät',
+          };
+          GroupRow category(IconData icon, Color color, String title, String? value, VoidCallback onTap) => GroupRow(
+                leading: _IconTile(icon: icon, color: color),
+                title: title,
+                value: value,
+                onTap: onTap,
+              );
           return ListView(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xl),
             children: [
               Group(
-                title: 'Darstellung',
                 children: [
-                  for (final (mode, label) in const [
-                    (ThemeMode.system, 'Wie das Gerät'),
-                    (ThemeMode.light, 'Hell'),
-                    (ThemeMode.dark, 'Dunkel'),
-                  ])
-                    GroupCheck(
-                      title: label,
-                      selected: widget.settings.themeMode == mode,
-                      onTap: () => widget.settings.themeMode = mode,
-                    ),
+                  category(Icons.contrast, const Color(0xFF4E5A55), 'Darstellung', mode,
+                      () => _open('Darstellung', _appearance)),
+                  category(Icons.photo_camera_outlined, const Color(0xFF0E5A49), 'Scan',
+                      widget.settings.scanHighRes ? '4K' : null, () => _open('Scan', _scan)),
                 ],
               ),
               Group(
-                title: 'Scan',
-                footer: '4K liest sehr kleine Schrift besser, macht das Handy aber warm. '
-                    'Ohne Abfrage nimmt der Scan bei Yu-Gi-Oh die häufigste Seltenheit.',
                 children: [
-                  GroupSwitch(
-                    title: 'Kamera in 4K',
-                    value: widget.settings.scanHighRes,
-                    onChanged: (v) => widget.settings.scanHighRes = v,
-                  ),
-                  GroupSwitch(
-                    title: 'Yu-Gi-Oh: Seltenheit abfragen',
-                    value: widget.settings.ygoAskRarity,
-                    onChanged: (v) => widget.settings.ygoAskRarity = v,
-                  ),
+                  category(Icons.download_outlined, const Color(0xFF2F6F73), 'Kartendaten',
+                      cards.busy || _allStep != null ? 'lädt …' : '$loaded von 4', () => _open('Kartendaten', _data)),
+                  category(Icons.euro, const Color(0xFF7A5B12), 'Cardmarket-Preise',
+                      _pricesBusy ? 'lädt …' : null, () => _open('Cardmarket-Preise', _prices)),
                 ],
               ),
               Group(
-                title: 'Kartendaten auf dem Handy',
-                footer: _allStep != null
-                    ? '$_allStep${cards.status == null ? '' : '\n${cards.status}'}'
-                    : cards.status ??
-                        (missing.isEmpty
-                            ? 'Beide Spiele sind in Englisch und Deutsch geladen.'
-                            : 'Lädt alles, was noch fehlt: '
-                                '${[for (final p in missing) packageLabel(p)].join(', ')}. '
-                                'Zusammen rund $total MB.'),
                 children: [
-                  GroupRow(
-                    title: missing.isEmpty ? 'Alle Kartendaten aktualisieren' : 'Alle Kartendaten laden',
-                    action: true,
-                    value: missing.isEmpty ? null : '$total MB',
-                    onTap: running ? null : (missing.isEmpty ? _refreshAll : _loadAll),
-                    trailing: running
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : null,
-                  ),
-                  for (final g in Game.values)
-                    for (final german in const [false, true])
-                      GroupRow(
-                        title: '${g.label} ${german ? 'Deutsch' : 'Englisch'}',
-                        subtitle: !german && g == Game.magic && cards.magicRarityMissing
-                            ? 'Ohne Seltenheiten · bitte neu laden'
-                            : german && g == Game.magic && cards.magicGermanImagesMissing
-                                ? 'Ohne deutsche Bilder · bitte neu laden'
-                                : _packageStatus(g, german: german),
-                        subtitleColor: (!german && g == Game.magic && cards.magicRarityMissing) ||
-                                (german && g == Game.magic && cards.magicGermanImagesMissing)
-                            ? attention
-                            : null,
-                        onTap: cards.busy ? null : () => _packageActions(g, german: german),
-                      ),
+                  category(Icons.inventory_2_outlined, const Color(0xFF4A5D7A), 'Sicherung', null,
+                      () => _open('Sicherung', _backup)),
+                  category(Icons.receipt_long_outlined, const Color(0xFF6B6F6D), 'Scan-Protokoll',
+                      '${log.length}', () => _open('Scan-Protokoll', _log)),
                 ],
               ),
               Group(
-                title: 'Cardmarket-Preise',
-                footer: _error ?? _cm.status.value ?? 'Täglich neu von Cardmarket. Als Preis gilt der Trend.',
-                footerColor: _error != null ? theme.colorScheme.error : null,
                 children: [
-                  for (final g in Game.values)
-                    GroupRow(
-                      title: g.label,
-                      subtitle: 'Preisstand ${_date(_cm.createdAt(CmFile.prices, g))}',
-                      trailing: TextButton(
-                        onPressed: _pricesBusy ? null : () => _loadPrices(g),
-                        child: Text(_cm.isLoaded(g) ? 'Aktualisieren' : 'Laden'),
-                      ),
-                    ),
-                ],
-              ),
-              Group(
-                title: 'Sicherung',
-                footer: 'Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
-                children: [
-                  GroupRow(title: 'Sicherung exportieren', action: true, onTap: _exportBackup),
-                  GroupRow(title: 'Sicherung einlesen', action: true, onTap: _importBackup),
-                ],
-              ),
-              Group(
-                title: 'Scan-Protokoll',
-                footer: log.isEmpty
-                    ? 'Noch kein Scan seit dem Start der App.'
-                    : 'Zuletzt: ${log.first.line}',
-                children: [
-                  GroupRow(
-                    title: 'Kopieren',
-                    action: true,
-                    value: '${log.length} ${log.length == 1 ? 'Scan' : 'Scans'}',
-                    onTap: log.isEmpty
-                        ? null
-                        : () async {
-                            await Clipboard.setData(ClipboardData(text: ScanLog.instance.asText()));
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(const SnackBar(content: Text('Scan-Protokoll kopiert.')));
-                          },
-                  ),
-                  GroupRow(title: 'Leeren', destructive: true, onTap: log.isEmpty ? null : ScanLog.instance.clear),
-                ],
-              ),
-              Group(
-                title: 'Über die App',
-                footer: 'Preise: Cardmarket. Kartendaten und Bilder: Scryfall, YGOPRODeck, yaml-yugi. '
-                    'Schrift: Zilla Slab (SIL OFL). Ein privates Projekt, ohne Verbindung zu Cardmarket, '
-                    'Wizards of the Coast oder Konami.',
-                children: [
-                  GroupRow(
-                    leading: Image.asset('assets/fuchs.png', width: 40, height: 40, excludeFromSemantics: true),
-                    title: appName,
-                    subtitle: appTagline,
-                    value: appVersion,
-                  ),
+                  category(Icons.info_outline, const Color(0xFFB4532A), 'Über $appName', appVersion,
+                      () => _open('Über $appName', _about)),
                 ],
               ),
             ],
           );
         },
       ),
+    );
+  }
+}
+
+/// Farbiges Feld mit weißem Symbol vor einer Kategorie, wie in den
+/// Einstellungen von iOS.
+class _IconTile extends StatelessWidget {
+  const _IconTile({required this.icon, required this.color});
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 30,
+      height: 30,
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(7)),
+      child: Icon(icon, size: 18, color: Colors.white),
     );
   }
 }

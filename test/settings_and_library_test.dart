@@ -76,11 +76,28 @@ void main() {
     ));
     await tester.pump();
     expect(find.text('Einstellungen'), findsOneWidget);
-    expect(find.text('Darstellung'), findsOneWidget);
+    // Die erste Seite zeigt nur die Kategorien, jede führt zu einer eigenen Seite.
+    for (final title in ['Darstellung', 'Scan', 'Kartendaten', 'Cardmarket-Preise', 'Sicherung', 'Scan-Protokoll', 'Über $appName']) {
+      expect(find.text(title), findsOneWidget, reason: title);
+    }
+    Future<void> open(String title) async {
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> back() async {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    await open('Darstellung');
     await tester.tap(find.text('Dunkel'));
     await tester.pump();
     expect(settings.themeMode, ThemeMode.dark);
+    await back();
+    expect(find.text('Dunkel'), findsOneWidget, reason: 'die Übersicht nennt die Wahl');
     // Scan: Die hohe Auflösung der Kamera lässt sich abschalten.
+    await open('Scan');
     expect(find.text('Kamera in 4K'), findsOneWidget);
     final before = settings.scanHighRes;
     expect(before, isFalse, reason: '4K ist eine Wahl und beginnt bei aus');
@@ -90,20 +107,19 @@ void main() {
     expect(AppSettings(db).scanHighRes, !before, reason: 'die Wahl bleibt erhalten');
     // Yu-Gi-Oh: Die Frage nach der Seltenheit lässt sich abschalten.
     expect(settings.ygoAskRarity, isTrue, reason: 'ohne Wahl fragt der Scan nach');
-    await tester.scrollUntilVisible(find.text('Yu-Gi-Oh: Seltenheit abfragen'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('Yu-Gi-Oh: Seltenheit abfragen'));
+    await tester.tap(find.text('Seltenheit abfragen'));
     await tester.pump();
     expect(settings.ygoAskRarity, isFalse);
     expect(AppSettings(db).ygoAskRarity, isFalse, reason: 'die Wahl bleibt erhalten');
     expect(db.meta('ygo_ask_rarity'), '0', reason: 'der Scan liest genau diesen Eintrag');
-    // Weiter unten: Preise, Sicherung, Protokoll und der Name der App.
-    for (final title in ['Kartendaten auf dem Handy', 'Cardmarket-Preise', 'Sicherung', 'Scan-Protokoll', 'Über die App']) {
-      await tester.scrollUntilVisible(find.text(title), 300, scrollable: find.byType(Scrollable).first);
-      expect(find.text(title), findsOneWidget);
-    }
-    await tester.scrollUntilVisible(find.text(appName), 300, scrollable: find.byType(Scrollable).first);
-    expect(find.text(appName), findsOneWidget);
+    await back();
+    await open('Sicherung');
     expect(find.text('Sicherung exportieren'), findsOneWidget);
+    await back();
+    await open('Über $appName');
+    expect(find.text(appName), findsOneWidget);
+    expect(find.text('Scryfall'), findsOneWidget);
+    await back();
     expect(tester.takeException(), isNull);
   });
 
@@ -166,8 +182,9 @@ void main() {
       home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
     ));
     await tester.pump();
-    final list = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(find.textContaining('Zusammen rund 518 MB.'), 200, scrollable: list);
+    await tester.tap(find.text('Kartendaten'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Zusammen rund 518 MB.'), findsOneWidget);
     expect(find.text('Alle Kartendaten laden'), findsOneWidget);
     expect(find.textContaining('Zusammen rund 518 MB.'), findsOneWidget);
     await tester.tap(find.text('Alle Kartendaten laden'));
@@ -195,14 +212,50 @@ void main() {
       home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
     ));
     await tester.pump();
-    await tester.scrollUntilVisible(
-      find.text('Beide Spiele sind in Englisch und Deutsch geladen.'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.tap(find.text('Kartendaten'));
+    await tester.pumpAndSettle();
     expect(find.text('Alle Kartendaten aktualisieren'), findsOneWidget);
     expect(find.text('Beide Spiele sind in Englisch und Deutsch geladen.'), findsOneWidget);
     expect(find.text('Alle Kartendaten laden'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: dieselbe Karte in zwei Seltenheiten ist ein Eintrag mit beiden Versionen', (tester) async {
+    await phone(tester);
+    CardCandidate ygo(String variant, int id, double trend) => CardCandidate(
+          game: Game.yugioh,
+          name: 'Dark Magician',
+          setName: 'Legend of Blue Eyes White Dragon',
+          setCode: 'LOB-005',
+          variant: variant,
+          cardmarketId: id,
+          price: PriceInfo(trend: trend),
+        );
+    lib.add(ygo('Ultra Rare (geschätzt)', 41, 2), quantity: 2);
+    lib.add(ygo('Secret Rare (laut Cardmarket)', 42, 30));
+    lib.add(card('Adler', 2, 9));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    expect(find.text('Dark Magician'), findsOneWidget, reason: 'ein Eintrag für beide Seltenheiten');
+    expect(find.textContaining(RegExp(r'^2 Seltenheiten: (Ultra Rare, Secret Rare|Secret Rare, Ultra Rare)$')),
+        findsOneWidget);
+    expect(find.text('3×'), findsOneWidget);
+    expect(find.text('zusammen ${formatEuro(2 * 2 + 30)}'), findsOneWidget);
+    await tester.tap(find.text('Dark Magician'));
+    await tester.pumpAndSettle();
+    expect(find.text('Seltenheiten'), findsOneWidget);
+    expect(find.text('Ultra Rare · LOB-005'), findsOneWidget);
+    expect(find.text('Secret Rare · LOB-005'), findsOneWidget);
+    expect(find.text('Weitere Seltenheit hinzufügen'), findsOneWidget);
+    expect(find.textContaining('Foil'), findsNothing, reason: 'bei Yu-Gi-Oh gibt es kein Foil');
+    // Eine Version antippen öffnet ihr Blatt.
+    await tester.tap(find.text('Secret Rare · LOB-005'));
+    await tester.pumpAndSettle();
+    expect(find.text('Seltenheit'), findsOneWidget);
+    expect(find.text('Aus der Bibliothek entfernen'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

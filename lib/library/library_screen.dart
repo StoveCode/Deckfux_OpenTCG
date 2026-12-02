@@ -292,6 +292,150 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (ok == true) _lib.clear();
   }
 
+  /// Fasst Einträge derselben Karte zusammen: Dieselbe Karte in mehreren
+  /// Seltenheiten oder Drucken steht als ein Eintrag in der Liste. Die
+  /// Reihenfolge folgt dem ersten Eintrag jeder Karte.
+  static List<List<SessionEntry>> _groupByCard(List<SessionEntry> list) {
+    final byCard = <String, List<SessionEntry>>{};
+    for (final e in list) {
+      byCard.putIfAbsent(cardKey(e), () => []).add(e);
+    }
+    return byCard.values.toList();
+  }
+
+  static String cardKey(SessionEntry e) => '${e.card.game.name}|${normName(e.card.name)}';
+
+  /// Beschriftung einer Version: bei Yu-Gi-Oh die Seltenheit mit Druckcode,
+  /// bei Magic Set und Nummer.
+  static String versionLabel(SessionEntry e) {
+    final c = e.shown;
+    if (c.game == Game.yugioh) {
+      final rarity = _rarityLabel(c.variant);
+      return '${rarity == 'offen' ? 'Seltenheit offen' : rarity} · ${c.setCode ?? c.setName}';
+    }
+    return [
+      [c.setCode, c.collectorNumber].whereType<String>().join(' '),
+      if ((c.variant ?? '').isNotEmpty) c.variant!,
+    ].where((x) => x.isNotEmpty).join(' · ');
+  }
+
+  /// Blatt einer Karte mit mehreren Versionen: jede Version mit Stückzahl
+  /// und Wert, dazu eine weitere hinzufügen.
+  Future<void> _openGroup(List<SessionEntry> group) async {
+    if (group.length == 1) return _edit(group.single);
+    final key = cardKey(group.first);
+    final picked = await showModalBottomSheet<Object>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => ListenableBuilder(
+        listenable: _lib,
+        builder: (context, _) {
+          final entries = [for (final e in _lib.entries) if (cardKey(e) == key) e];
+          if (entries.isEmpty) return const SizedBox.shrink();
+          final first = entries.first.shown;
+          final qty = entries.fold<int>(0, (s, e) => s + e.quantity);
+          final theme = Theme.of(context);
+          return SheetBody(
+            children: [
+              Row(
+                children: [
+                  CardImage(url: first.imageUrl),
+                  const SizedBox(width: Space.m),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(first.displayName, style: theme.textTheme.titleMedium),
+                        if (first.otherName != null) Text(first.otherName!, style: theme.textTheme.bodySmall),
+                        Text(
+                          '$qty ${qty == 1 ? 'Karte' : 'Karten'} in ${entries.length} '
+                          '${first.game == Game.yugioh ? 'Seltenheiten' : 'Versionen'} · '
+                          'zusammen ${formatEuro(ScanSession.valueOf(entries))}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.m),
+              Group(
+                title: first.game == Game.yugioh ? 'Seltenheiten' : 'Versionen',
+                children: [
+                  for (final e in entries)
+                    GroupRow(
+                      title: versionLabel(e),
+                      subtitle: [e.condition, e.language, if (e.foil) 'Foil', if (e.versionOpen) 'ungeprüft'].join(' · '),
+                      value: '${e.quantity}× · ${formatEuro(e.unitValue)}',
+                      onTap: () => Navigator.pop(context, e),
+                    ),
+                ],
+              ),
+              Group(
+                children: [
+                  GroupRow(
+                    title: first.game == Game.yugioh ? 'Weitere Seltenheit hinzufügen' : 'Weitere Version hinzufügen',
+                    action: true,
+                    onTap: () => Navigator.pop(context, 'add'),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted) return;
+    if (picked is SessionEntry) await _edit(picked);
+    if (picked == 'add') await _addVersion(group.first);
+  }
+
+  /// Fügt zu einer Karte eine weitere Version hinzu: Die App sucht alle
+  /// Versionen der Karte, der Nutzer wählt eine.
+  Future<void> _addVersion(SessionEntry like) async {
+    setState(() => _busy = 'Suche Versionen von ${like.shown.displayName} …');
+    ScanResult r;
+    try {
+      r = await widget.lookup.searchByName(like.card.game, like.card.name);
+    } catch (e) {
+      if (mounted) setState(() => _busy = null);
+      _toast('Die Suche ist fehlgeschlagen: $e');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = null);
+    if (r.candidates.isEmpty) {
+      _toast('Zu ${like.shown.displayName} sind keine Versionen bekannt.');
+      return;
+    }
+    final picked = await showModalBottomSheet<CardCandidate>(
+      context: context,
+      isScrollControlled: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+      builder: (context) => ResultSheet(
+        result: ScanResult(
+          game: like.card.game,
+          confidence: Confidence.auswahl,
+          candidates: r.candidates,
+          summary: like.card.game == Game.yugioh ? 'Welche Seltenheit kommt dazu?' : 'Welche Version kommt dazu?',
+        ),
+        readout: like.shown.displayName,
+        onOpenCardmarket: (card) {
+          Navigator.of(context).pop();
+          widget.cardmarket.open(CardmarketUrls.product(card.game, card.cardmarketId!));
+        },
+        onManualSearch: null,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _lib.add(picked, alternatives: r.candidates, language: like.language);
+    _toast('Hinzugefügt: ${versionLabelOf(picked)}');
+  }
+
+  static String versionLabelOf(CardCandidate c) => c.game == Game.yugioh
+      ? '${_rarityLabel(c.variant) == 'offen' ? 'Version' : _rarityLabel(c.variant)} · ${c.setCode ?? c.setName}'
+      : [c.setCode, c.collectorNumber].whereType<String>().join(' ');
+
   /// Seltenheit für die Anzeige, ohne die Zusätze der Zuordnung.
   static String _rarityLabel(String? variant) {
     if (variant == null || variant.isEmpty) return 'offen';
@@ -397,6 +541,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       _toast('Vorgemerkt mit ${formatEuro(e.unitValue)} als Preisvorschlag. Siehe Tab Handel.');
                     },
                   ),
+                  GroupRow(
+                    title: magic ? 'Weitere Version hinzufügen' : 'Weitere Seltenheit hinzufügen',
+                    action: true,
+                    onTap: () {
+                      Navigator.pop(context);
+                      _addVersion(e);
+                    },
+                  ),
                   if (e.card.cardmarketId != null)
                     GroupRow(
                       title: 'Auf Cardmarket ansehen',
@@ -437,6 +589,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ..sort();
         if (_set != null && !sets.contains(_set)) _set = null;
         final list = _filtered;
+        final groups = _groupByCard(list);
         final qty = list.fold<int>(0, (s, e) => s + e.quantity);
         final paid = list.fold<double>(0, (s, e) => s + (e.buyPrice ?? 0) * e.quantity);
         return Scaffold(
@@ -590,13 +743,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ? 'Noch keine Karte in der Bibliothek.\nScanne Karten oder füge eine Liste ein.'
                         : 'Kein Eintrag passt zum Filter.')
                     : album
-                        ? _Album(entries: list, onTap: _edit)
+                        ? _Album(groups: groups, onTap: _openGroup)
                         : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(Space.s, Space.s, Space.s, Space.l),
-                        itemCount: list.length,
+                        itemCount: groups.length,
                         separatorBuilder: (_, _) => const SizedBox(height: Space.xs),
                         itemBuilder: (context, i) {
-                          final e = list[i];
+                          final group = groups[i];
+                          if (group.length > 1) return _GroupTile(entries: group, onTap: () => _openGroup(group));
+                          final e = group.single;
                           return CandidateTile(
                             card: e.shown,
                             onTap: () => _edit(e),
@@ -631,10 +786,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
 /// Die Bibliothek als Album: Karten nebeneinander, wie in einer
 /// Sammelmappe. Stückzahl, Foil und offene Version stehen auf dem Bild.
 class _Album extends StatelessWidget {
-  const _Album({required this.entries, required this.onTap});
+  const _Album({required this.groups, required this.onTap});
 
-  final List<SessionEntry> entries;
-  final void Function(SessionEntry entry) onTap;
+  /// Je Karte eine Kachel, auch wenn es sie in mehreren Versionen gibt.
+  final List<List<SessionEntry>> groups;
+  final void Function(List<SessionEntry> group) onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -653,29 +809,35 @@ class _Album extends StatelessWidget {
             mainAxisSpacing: 12,
             mainAxisExtent: width * 88 / 63 + 26,
           ),
-          itemCount: entries.length,
+          itemCount: groups.length,
           itemBuilder: (context, i) {
-            final e = entries[i];
+            final group = groups[i];
+            final e = group.first;
+            final quantity = group.fold<int>(0, (s, x) => s + x.quantity);
+            final value = group.length == 1 ? e.unitValue : ScanSession.valueOf(group);
             return Semantics(
               button: true,
-              label: '${e.quantity} mal ${e.shown.displayName}, ${formatEuro(e.unitValue)}',
+              label: '$quantity mal ${e.shown.displayName}, ${formatEuro(value)}',
               excludeSemantics: true,
               child: InkWell(
               borderRadius: BorderRadius.circular(8),
-              onTap: () => onTap(e),
+              onTap: () => onTap(group),
               child: Column(
                 children: [
                   Stack(
                     children: [
                       CardImage(url: e.shown.imageUrl, width: width, label: e.shown.displayName),
-                      if (e.quantity > 1)
+                      if (quantity > 1)
                         Positioned(
                           top: 5,
                           right: 5,
-                          child: Tag('${e.quantity}×'),
+                          child: Tag('$quantity×'),
                         ),
-                      if (e.foil) const Positioned(left: 5, bottom: 5, child: FoilTag()),
-                      if (e.versionOpen)
+                      if (group.length > 1)
+                        Positioned(left: 5, top: 5, child: Tag('${group.length} Versionen'))
+                      else if (e.foil)
+                        const Positioned(left: 5, bottom: 5, child: FoilTag()),
+                      if (group.any((x) => x.versionOpen))
                         Positioned(
                           right: 5,
                           bottom: 5,
@@ -684,7 +846,7 @@ class _Album extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: Space.xs),
-                  Text(formatEuro(e.unitValue), maxLines: 1, style: theme.textTheme.labelLarge),
+                  Text(formatEuro(value), maxLines: 1, style: theme.textTheme.labelLarge),
                 ],
               ),
               ),
@@ -695,3 +857,66 @@ class _Album extends StatelessWidget {
     );
   }
 }
+
+/// Zeile für eine Karte, die es in der Bibliothek in mehreren Versionen gibt:
+/// Bild, Name, die Versionen in einer Zeile, Wert und Stückzahl zusammen.
+class _GroupTile extends StatelessWidget {
+  const _GroupTile({required this.entries, required this.onTap});
+
+  final List<SessionEntry> entries;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final first = entries.first.shown;
+    final qty = entries.fold<int>(0, (s, e) => s + e.quantity);
+    final ygo = first.game == Game.yugioh;
+    final labels = [
+      for (final e in entries)
+        ygo
+            ? (_LibraryScreenState._rarityLabel(e.shown.variant) == 'offen'
+                ? 'offen'
+                : _LibraryScreenState._rarityLabel(e.shown.variant))
+            : [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' '),
+    ];
+    return Material(
+      color: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+      child: InkWell(
+        customBorder: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(Space.s),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CardImage(url: first.imageUrl),
+              const SizedBox(width: Space.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(first.displayName, style: theme.textTheme.titleSmall),
+                    if (first.otherName != null) Text(first.otherName!, style: theme.textTheme.bodySmall),
+                    Text(
+                      '${entries.length} ${ygo ? 'Seltenheiten' : 'Versionen'}: ${labels.join(', ')}',
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
+                    ),
+                    const SizedBox(height: Space.xs),
+                    Text('zusammen ${formatEuro(ScanSession.valueOf(entries))}', style: theme.textTheme.titleSmall),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: Space.s, top: 2),
+                child: Text('$qty×', style: theme.textTheme.titleSmall),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
