@@ -1,5 +1,7 @@
 # Deckfux
 
+Version 1.0 (3. Dezember 2026).
+
 Scanner und Sammlung für MTG & YGO. Flutter-App für iOS und Android: Magic- und Yu-Gi-Oh-Karten mit der Kamera
 erkennen, sammeln, bewerten, Decks bauen, kaufen und verkaufen. Ohne eigenen
 Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
@@ -10,20 +12,34 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
   sofort in der Bibliothek (grüner Rahmen und Meldung), sonst steht die Auswahl mit
   Set (bei Magic mit Seltenheit) da. Deutsche und englische Karten. Der Zoom stellt sich
   selbst so ein, dass die Karte den Rahmen füllt, und die Kamera stellt von
-  selbst auf die Karte scharf. Ein Knopf oben rechts („Auto 2,5× · AF“) öffnet
-  das Feld für Zoom (Regler, Auto-Zoom als eigener Schalter), Schärfe
-  (Autofokus an oder fest, auf dem iPhone auch von Hand) und Helligkeit.
-  Zwei Finger zoomen, Antippen stellt an der Stelle scharf (Quadrat als
-  Rückmeldung).
+  selbst auf die Karte scharf, die Helligkeit regelt sich gegen Spiegelungen
+  nach. Die kleine Anzeige oben rechts zeigt, was gerade aktiv ist (Zoom,
+  Fokus, Lesbarkeit, 4K, Helligkeit); antippen öffnet das Feld für Zoom
+  (Regler, Auto-Zoom als eigener Schalter), Schärfe (auf dem iPhone auch von
+  Hand), Helligkeit und Lesbarkeit (Schärfen, Kontrast, nur der Streifen um
+  den Druckcode). Zwei Finger zoomen, Antippen stellt an der Stelle scharf
+  (Quadrat als Rückmeldung).
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Kopieren als Text in drei Formaten, Kartenliste als Text einfügen.
-- **Decks:** nach Spiel wählbar, Magic-Decks nach enthaltenen Farben filterbar
-  (Farbidentität von Scryfall, auf dem Gerät gemerkt). Karten suchen mit Bild,
-  Set, Seltenheit (Magic) und Preis, Version
-  festlegen oder offen lassen, Abgleich mit der Bibliothek, fehlende Karten
-  als Text kopieren oder zum Kauf vormerken.
+- **Decks:** nach Spiel, Format und (bei Magic) enthaltenen Farben filterbar,
+  Suche über Deck- und Kartennamen. Neues Deck auf eigener Seite, Listen aus
+  Arena, Moxfield, Archidekt und MTGO einfügen (Set-Kürzel und Markierungen
+  fallen weg). Karten suchen mit Bild, Set, Seltenheit (Magic) und Preis,
+  Version festlegen oder offen lassen, Abgleich mit der Bibliothek („4 von 6
+  da · 2 fehlen“), Preis je Karte. Fehlende Karten als Proxy markieren;
+  „Kopieren“ klappt auf und kopiert die Wants, die Proxys oder die ganze
+  Liste, oder merkt Fehlendes zum Kauf vor.
+- **Formate:** Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper,
+  EDH, Brawl, Limited) und Yu-Gi-Oh (Advanced, Traditional, Speed Duel, GOAT,
+  Edison). Die App warnt bei Größe, Anzahl je Karte und nicht erlaubten
+  Karten (Scryfall, TCG-Liste von YGOPRODeck), sie verbietet nichts.
+- **EDH:** Commander wählen (Suche bei Scryfall mit `is:commander`, Vorschläge
+  aus dem Deck, bis zu zwei für Partner), er ist das Bild der Deck-Kachel.
+  Bracket 1 bis 5 je Deck; die App empfiehlt ein Bracket nach den Regeln von
+  Wizards: Game Changer (Liste von Scryfall), Massen-Landzerstörung,
+  Extrazüge und Zwei-Karten-Combos (Commander Spellbook).
 - **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
   angekommen) und Einkauf (vorgemerkt, bestellt, unterwegs, angekommen). Die
   App kauft und verkauft nicht selbst, der Status wird von Hand gepflegt.
@@ -53,7 +69,9 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 - `lib/data/` Zuordnung zur Karte (`magic_resolver.dart`, `ygo_resolver.dart`),
   Kartendaten und Preise in SQLite, Kartensuche für den Deckbau
 - `lib/library/` Bibliothek
-- `lib/trade/` Decks, Verkauf und Einkauf
+- `lib/trade/` Decks, Formate (`deck_formats.dart`), EDH-Brackets
+  (`edh_brackets.dart`), Commander (`commander_picker.dart`), Verkauf und Einkauf
+- `lib/share/` Sammlung teilen
 - `lib/cardmarket/` eingebettete Cardmarket-Seite
 - `lib/settings/` Einstellungen
 - `lib/core/` Aussehen (`app_theme.dart`, `foil.dart`), Kartenbild, Einstellungen
@@ -214,6 +232,13 @@ gibt keine fest eingebauten Listen.
 | Magic, deutsche Namen und Bilder der deutschen Drucke | Scryfall, Gesamtabzug `all_cards`, danach je Set | mit jedem neuen oder gewachsenen Set |
 | Yu-Gi-Oh, englisch, mit Bildern | YGOPRODeck | bei neuer Datenfassung |
 | Yu-Gi-Oh, deutsche Namen und deutsche Drucke mit Seltenheit | DawnbrandBots/yaml-yugi (`cards.json`, dazu `skill.json` für Skill-Karten) | bei neuen Karten, sonst wöchentlich, auf Knopfdruck jederzeit |
+
+Für Decks fragt die App online nach, was die Kartendaten nicht enthalten:
+Farben, Typen und erlaubte Formate je Karte (Scryfall, auf dem Gerät gemerkt),
+die Game Changer (Scryfall, täglich), die TCG-Liste der verbotenen und
+limitierten Yu-Gi-Oh-Karten (YGOPRODeck, täglich) und Combos,
+Landzerstörung und Extrazüge eines EDH-Decks (Commander Spellbook, erneut nur
+bei geänderter Liste). Ohne Netz bleibt der letzte Stand.
 
 Geladen wird eine Datei nur, wenn sie sich geändert hat (ETag). Stand der
 Messung am 01.12.2026: rund 13.300 von 14.709 Yu-Gi-Oh-Karten haben einen
