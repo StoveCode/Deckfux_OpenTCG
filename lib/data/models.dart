@@ -67,7 +67,15 @@ class CardCandidate {
   /// Cardmarket-Produkt welche Seltenheit ist (Stove am 02.12.2026). Ältere
   /// Einträge tragen noch Schätzungen; sie bleiben gespeichert, aber
   /// unsichtbar.
-  String? get shownVariant => game == Game.yugioh || (variant ?? '').isEmpty ? null : variant;
+  String? get shownVariant => (variant ?? '').isEmpty
+      ? null
+      : game != Game.yugioh || variant!.startsWith(ygoVersionPrefix)
+          ? variant
+          : null;
+
+  /// Beschriftung einer Yu-Gi-Oh-Version, wenn die Seltenheit abgefragt wird:
+  /// „Cardmarket-Version 2 von 4“, ohne Namen der Seltenheit.
+  static const ygoVersionPrefix = 'Cardmarket-Version ';
 
   /// Produktnummer bei Cardmarket (idProduct). Null heißt: kein Produkt bekannt.
   final int? cardmarketId;

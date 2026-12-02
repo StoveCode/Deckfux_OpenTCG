@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_theme.dart';
-import '../core/foil.dart';
 import '../core/grouped.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
@@ -133,6 +132,11 @@ class DecksScreen extends StatelessWidget {
           appBar: AppBar(
             title: const Text('Decks'),
             actions: [
+              IconButton(
+                tooltip: 'Neues Deck',
+                icon: const Icon(Icons.add),
+                onPressed: () => _create(context),
+              ),
               if (onOpenSettings != null)
                 IconButton(
                   tooltip: 'Einstellungen',
@@ -141,21 +145,21 @@ class DecksScreen extends StatelessWidget {
                 ),
             ],
           ),
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => _create(context),
-            icon: const Icon(Icons.add),
-            label: const Text('Deck'),
-          ),
           body: decks.isEmpty
-              ? const EmptyState(
-                  'Noch kein Deck. Lege eins an und suche die Karten mit Bild, Set und Seltenheit oder füge '
-                  'eine Deckliste als Text ein. Die App zeigt dann, was du besitzt und was die fehlenden '
-                  'Karten kosten.',
-                )
+              ? const EmptyState('Noch kein Deck.\nOben mit Plus anlegen, leer oder aus einer Deckliste.')
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, 88),
+                  padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xl),
                   children: [
-                    for (final d in decks) _DeckCard(deck: d, lines: store.lines(d), onTap: () => _open(context, d)),
+                    // Je Spiel eine Gruppe, wie in den Einstellungen.
+                    for (final g in Game.values)
+                      if (decks.any((d) => d.game == g))
+                        Group(
+                          title: g.label,
+                          children: [
+                            for (final d in decks)
+                              if (d.game == g) _DeckRow(deck: d, lines: store.lines(d), onTap: () => _open(context, d)),
+                          ],
+                        ),
                   ],
                 ),
         );
@@ -164,10 +168,10 @@ class DecksScreen extends StatelessWidget {
   }
 }
 
-/// Ein Deck in der Übersicht: die ersten Karten als Fächer, Name, Wert und
-/// ob etwas fehlt.
-class _DeckCard extends StatelessWidget {
-  const _DeckCard({required this.deck, required this.lines, required this.onTap});
+/// Ein Deck in der Übersicht: die ersten Karten als kleiner Fächer, Name,
+/// Kartenzahl und was fehlt, rechts der Wert.
+class _DeckRow extends StatelessWidget {
+  const _DeckRow({required this.deck, required this.lines, required this.onTap});
 
   final Deck deck;
   final List<DeckLine> lines;
@@ -182,52 +186,50 @@ class _DeckCard extends StatelessWidget {
       for (final l in lines)
         if ((l.card?.imageUrl ?? l.imageUrl) != null) (l.card?.imageUrl ?? l.imageUrl)!,
     ].take(3).toList();
-    const width = 46.0;
-    const step = 20.0;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              SizedBox(
-                width: width + step * 2,
-                height: width * 88 / 63,
-                child: Stack(
-                  children: [
-                    if (images.isEmpty) const Positioned(left: step, child: CardImage(url: null, width: width)),
-                    for (var i = images.length - 1; i >= 0; i--)
-                      Positioned(
-                        left: step * (i + (3 - images.length) / 2),
-                        child: CardImage(url: images[i], width: width),
-                      ),
-                  ],
-                ),
+    const width = 34.0;
+    const step = 12.0;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
+        child: Row(
+          children: [
+            SizedBox(
+              width: width + step * 2,
+              height: width * 88 / 63,
+              child: Stack(
+                children: [
+                  if (images.isEmpty) const Positioned(left: step, child: CardImage(url: null, width: width)),
+                  for (var i = images.length - 1; i >= 0; i--)
+                    Positioned(left: step * i, child: CardImage(url: images[i], width: width)),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(deck.name, style: theme.textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    Text(
-                      '${deck.game.label} · $cards ${cards == 1 ? 'Karte' : 'Karten'} · '
-                      'Wert ${formatEuro(TradeStore.value(lines))}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 6),
-                    Tag(
-                      missing == 0 ? 'Alles vorhanden' : '$missing fehlen · ${formatEuro(TradeStore.missingCost(lines))}',
-                      attention: missing > 0,
-                    ),
-                  ],
-                ),
+            ),
+            const SizedBox(width: Space.m),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(deck.name, style: theme.textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: '$cards ${cards == 1 ? 'Karte' : 'Karten'} · '),
+                      missing == 0
+                          ? const TextSpan(text: 'vollständig')
+                          : TextSpan(
+                              text: '$missing fehlen',
+                              style: TextStyle(color: theme.colorScheme.tertiary),
+                            ),
+                    ]),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
               ),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
+            ),
+            Text(formatEuro(TradeStore.value(lines)), style: theme.textTheme.titleSmall),
+            const SizedBox(width: Space.xs),
+            Icon(Icons.chevron_right, size: 20, color: theme.colorScheme.onSurfaceVariant),
+          ],
         ),
       ),
     );
@@ -270,14 +272,12 @@ class _DeckScreenState extends State<DeckScreen> {
 
   /// Blättert die Texte der Fußleiste, wenn sie bei großer Schrift nicht
   /// ganz hineinpassen.
-  final ScrollController _barScroll = ScrollController();
 
   TradeStore get _store => widget.store;
   Deck get _deck => widget.deck;
 
   @override
   void dispose() {
-    _barScroll.dispose();
     super.dispose();
   }
 
@@ -352,53 +352,83 @@ class _DeckScreenState extends State<DeckScreen> {
     final id = line.card?.cardmarketId;
     await showModalBottomSheet<void>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
-      builder: (sheet) => SheetBody(
-        children: [
-          Text(line.name, style: Theme.of(sheet).textTheme.titleMedium),
-          Text(deckVersionText(line), style: Theme.of(sheet).textTheme.bodySmall),
-          const SizedBox(height: Space.m),
-          Group(
+      builder: (sheet) => ListenableBuilder(
+        listenable: _store,
+        builder: (sheet, _) {
+          // Die Zeile neu holen: Die Anzahl ändert sich, während das Blatt offen ist.
+          final now = _store.lines(_deck).where((l) => l.id == line.id).firstOrNull;
+          if (now == null) return const SizedBox.shrink();
+          return SheetBody(
             children: [
-              GroupRow(
-                title: 'Version wählen',
-                action: true,
-                onTap: () {
-                  Navigator.pop(sheet);
-                  _chooseVersion(line);
-                },
+              Text(now.name, style: Theme.of(sheet).textTheme.titleMedium),
+              Text(deckVersionText(now), style: Theme.of(sheet).textTheme.bodySmall),
+              const SizedBox(height: Space.m),
+              Group(
+                children: [
+                  GroupStepper(
+                    label: 'Im Deck',
+                    value: now.quantity,
+                    onChanged: (n) => _store.setLineQuantity(now, n),
+                  ),
+                  GroupRow(title: 'Besitz', subtitle: deckOwnedText(now), chevron: false),
+                  GroupRow(title: 'Preis', value: deckPriceText(now), chevron: false),
+                ],
               ),
-              GroupRow(
-                title: 'Auf Cardmarket ansehen',
-                action: true,
-                onTap: () => showOnCardmarket(
-                  sheet,
-                  widget.cardmarket,
-                  id != null ? CardmarketUrls.product(_deck.game, id) : CardmarketUrls.search(_deck.game, line.name),
-                ),
+              Group(
+                children: [
+                  GroupRow(
+                    title: 'Version wählen',
+                    action: true,
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      _chooseVersion(now);
+                    },
+                  ),
+                  GroupRow(
+                    title: 'Auf Cardmarket ansehen',
+                    action: true,
+                    onTap: () => showOnCardmarket(
+                      sheet,
+                      widget.cardmarket,
+                      id != null ? CardmarketUrls.product(_deck.game, id) : CardmarketUrls.search(_deck.game, now.name),
+                    ),
+                  ),
+                  if (now.missing > 0)
+                    GroupRow(
+                      title: '${now.missing} zum Kauf vormerken',
+                      action: true,
+                      onTap: () {
+                        Navigator.pop(sheet);
+                        _planPurchase([now]);
+                      },
+                    ),
+                  GroupRow(
+                    title: 'Name kopieren',
+                    action: true,
+                    onTap: () async {
+                      Navigator.pop(sheet);
+                      await Clipboard.setData(ClipboardData(text: now.name));
+                      _toast('Name kopiert.');
+                    },
+                  ),
+                ],
               ),
-              if (line.missing > 0)
-                GroupRow(
-                  title: '${line.missing} zum Kauf vormerken',
-                  action: true,
-                  onTap: () {
-                    Navigator.pop(sheet);
-                    _planPurchase([line]);
-                  },
-                ),
-              GroupRow(
-                title: 'Name kopieren',
-                action: true,
-                onTap: () async {
-                  Navigator.pop(sheet);
-                  await Clipboard.setData(ClipboardData(text: line.name));
-                  _toast('Name kopiert.');
-                },
+              Group(
+                children: [
+                  GroupRow(
+                    title: 'Aus dem Deck entfernen',
+                    destructive: true,
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      _store.setLineQuantity(now, 0);
+                    },
+                  ),
+                ],
               ),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -535,9 +565,7 @@ class _DeckScreenState extends State<DeckScreen> {
       builder: (context, _) {
         final lines = _store.lines(_deck);
         _lookUpGerman(lines);
-        final cards = lines.fold<int>(0, (s, l) => s + l.quantity);
         final missing = lines.fold<int>(0, (s, l) => s + l.missing);
-        final unpriced = lines.where((l) => l.unitPrice == null).length;
         return Scaffold(
           appBar: AppBar(
             title: Text(_deck.name),
@@ -595,96 +623,43 @@ class _DeckScreenState extends State<DeckScreen> {
             ),
           ),
           body: lines.isEmpty
-              ? const EmptyState(
-                  'Das Deck ist leer. Suche oben nach Karten mit Bild, Set und Seltenheit oder füge über das '
-                  'Menü eine Liste ein.',
-                )
+              ? const EmptyState('Das Deck ist leer.\nSuche oben nach Karten oder füge über das Menü eine Liste ein.')
               : ListView.separated(
-                  itemCount: lines.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  padding: const EdgeInsets.only(bottom: Space.l),
+                  itemCount: lines.length + 1,
+                  separatorBuilder: (_, i) => i == 0 ? const SizedBox.shrink() : const Divider(height: 1, indent: 72),
                   itemBuilder: (context, i) {
-                    final l = lines[i];
+                    if (i == 0) return _DeckHeader(deck: _deck, lines: lines, store: _store);
+                    final l = lines[i - 1];
                     final german = l.card?.printedName ?? _german[l.name];
                     return _LineTile(
                       line: l,
                       imageUrl: _imageOf(l),
                       german: german == l.name ? null : german,
                       onTap: () => _lineSheet(l),
-                      onQuantity: (n) => _store.setLineQuantity(l, n),
                     );
                   },
                 ),
           bottomNavigationBar: SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Bei großer Schrift brechen die Texte um. Sie bekommen
-                // höchstens ein Drittel der Höhe und lassen sich dann
-                // blättern, damit die Kartenliste sichtbar bleibt.
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height / 3),
-                  child: Scrollbar(
-                    controller: _barScroll,
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      controller: _barScroll,
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '$cards Karten · Deckwert ${formatEuro(TradeStore.value(lines))}',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                          Text(
-                            cards == 0
-                                ? 'Noch keine Karte im Deck.'
-                                : missing == 0
-                                    ? 'Du besitzt alle Karten.'
-                                    : lines.any((l) => l.missing > 0 && !l.isAnyVersion)
-                                        ? '$missing fehlen · gewählte Versionen und sonst die günstigsten zusammen '
-                                            '${formatEuro(TradeStore.missingCost(lines))}'
-                                        : '$missing fehlen · günstigste Versionen zusammen '
-                                            '${formatEuro(TradeStore.missingCost(lines))}',
-                          ),
-                          if (unpriced > 0)
-                            Text(
-                              _deck.game == Game.magic && _store.magicPricesNeedData
-                                  ? 'Für Magic-Preise bitte unter Daten die Magic-Kartendaten laden.'
-                                  : '$unpriced ${unpriced == 1 ? 'Karte' : 'Karten'} ohne Preis '
-                                      '(Name unbekannt oder kein Preis bei Cardmarket).',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                        ],
-                      ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: missing == 0 ? null : () => _copyMissing(lines),
+                      child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Fehlende kopieren')),
                     ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12)),
-                          onPressed: missing == 0 ? null : () => _copyMissing(lines),
-                          child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Fehlende kopieren')),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12)),
-                          onPressed: () =>
-                              showOnCardmarket(context, widget.cardmarket, CardmarketUrls.wants(_deck.game)),
-                          child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Wants öffnen')),
-                        ),
-                      ),
-                    ],
+                  const SizedBox(width: Space.s),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => showOnCardmarket(context, widget.cardmarket, CardmarketUrls.wants(_deck.game)),
+                      child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Wants öffnen')),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -693,22 +668,95 @@ class _DeckScreenState extends State<DeckScreen> {
   }
 }
 
-/// Eine Zeile der Deckliste: Bild, Anzahl und Name, Version, Besitz, rechts
-/// Minus und Plus mit dem Preis darunter.
+/// Kopf eines Decks: Wert groß wie in der Bibliothek, daneben die
+/// Kartenzahl, darunter ein Balken, wie viel davon in der Bibliothek liegt.
+class _DeckHeader extends StatelessWidget {
+  const _DeckHeader({required this.deck, required this.lines, required this.store});
+
+  final Deck deck;
+  final List<DeckLine> lines;
+  final TradeStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cards = lines.fold<int>(0, (s, l) => s + l.quantity);
+    final missing = lines.fold<int>(0, (s, l) => s + l.missing);
+    final unpriced = lines.where((l) => l.unitPrice == null).length;
+    final have = cards - missing;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.m),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Deckwert', style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(formatEuro(TradeStore.value(lines)), style: theme.textTheme.displaySmall),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('$cards ${cards == 1 ? 'Karte' : 'Karten'}', style: theme.textTheme.bodyMedium),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.s),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: cards == 0 ? 0 : have / cards,
+              minHeight: 6,
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              color: missing == 0 ? theme.colorScheme.primary : theme.colorScheme.tertiary,
+            ),
+          ),
+          const SizedBox(height: Space.xs),
+          Text(
+            missing == 0
+                ? 'Du besitzt alle Karten.'
+                : '$have von $cards in der Bibliothek · $missing fehlen, zusammen '
+                    '${formatEuro(TradeStore.missingCost(lines))}'
+                    '${lines.any((l) => l.missing > 0 && !l.isAnyVersion) ? ' (gewählte Versionen, sonst die günstigsten)' : ''}',
+            style: theme.textTheme.bodySmall,
+          ),
+          if (unpriced > 0)
+            Text(
+              deck.game == Game.magic && store.magicPricesNeedData
+                  ? 'Für Magic-Preise bitte in den Einstellungen die Magic-Kartendaten laden.'
+                  : '$unpriced ${unpriced == 1 ? 'Karte' : 'Karten'} ohne Preis.',
+              style: theme.textTheme.bodySmall,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Eine Zeile der Deckliste: Bild, Name, Version, Besitz, rechts Anzahl und
+/// Preis. Die Anzahl ändert sich im Blatt beim Antippen.
 class _LineTile extends StatelessWidget {
   const _LineTile({
     required this.line,
     required this.imageUrl,
     required this.german,
     required this.onTap,
-    required this.onQuantity,
   });
 
   final DeckLine line;
   final String? imageUrl;
   final String? german;
   final VoidCallback onTap;
-  final ValueChanged<int> onQuantity;
 
   @override
   Widget build(BuildContext context) {
@@ -717,21 +765,16 @@ class _LineTile extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.l, 6, Space.xs, 6),
+        padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
         child: Row(
           children: [
             CardImage(url: imageUrl, width: 40),
-            const SizedBox(width: 10),
+            const SizedBox(width: Space.m),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '${line.quantity} ${line.name}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
-                  ),
+                  Text(line.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
                   if (german != null) Text(german!, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
                   Text(deckVersionText(line), maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
                   Text(
@@ -743,20 +786,12 @@ class _LineTile extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(width: Space.s),
             Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                DeckStepper(quantity: line.quantity, showCount: false, onChanged: onQuantity),
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(
-                    deckPriceText(line),
-                    // Kräftig wie alle Beträge, aber so klein wie die Nachbarzeilen:
-                    // Bei großer Schrift muss die Zeile neben die Knöpfe passen.
-                    style: small?.copyWith(fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
-                  ),
-                ),
+                Text('${line.quantity}×', style: theme.textTheme.titleMedium),
+                Text(deckPriceText(line), style: small?.copyWith(color: theme.colorScheme.onSurface)),
               ],
             ),
           ],

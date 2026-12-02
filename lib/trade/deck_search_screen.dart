@@ -229,8 +229,8 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
     if (_suggestions.isEmpty) {
       return _Notice(
         text: !_local
-            ? 'Vorschläge beim Tippen brauchen die Kartendaten für ${_game.label}. Du lädst sie in der Bibliothek '
-                'unter Daten. Ohne sie findet die App eine Karte, wenn du den vollständigen Namen eingibst und die '
+            ? 'Vorschläge beim Tippen brauchen die Kartendaten für ${_game.label}. Du lädst sie in den Einstellungen '
+                'unter Kartendaten. Ohne sie findet die App eine Karte, wenn du den vollständigen Namen eingibst und die '
                 'Suchtaste drückst.'
             : _query.length < 2
                 ? 'Tippe mindestens zwei Buchstaben. Gesucht wird in deutschen und englischen Namen.'
@@ -415,7 +415,7 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
         ? 'Diese Karte hat sehr viele Versionen. Die Liste zeigt die $shown neuesten, ältere findest du bei '
             'Cardmarket.'
         : 'Diese Karte hat sehr viele Versionen, die Liste zeigt nur einen Teil. Mit den Kartendaten für '
-            '${_game.label} auf dem Gerät zeigt sie die $shown neuesten. Du lädst sie in der Bibliothek unter Daten.';
+            '${_game.label} auf dem Gerät zeigt sie die $shown neuesten. Du lädst sie in den Einstellungen unter Kartendaten.';
   }
 
   void _add(CardCandidate? version) {

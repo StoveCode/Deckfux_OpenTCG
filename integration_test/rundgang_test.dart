@@ -146,7 +146,7 @@ void main() {
     await closeSheet();
     await tap(find.textContaining('Dingirsu').first);
     await station('gruppe');
-    await tap(find.textContaining('Ultra Rare · MAMS'));
+    await tap(find.textContaining('MAMS-EN036 · ').first);
     await station('blatt-ygo');
     await closeSheet();
     await tap(find.byTooltip('Als Album zeigen'));
@@ -155,6 +155,13 @@ void main() {
     await station('decks');
     await tap(find.text('Drachen'));
     await station('deck');
+    await tap(find.text('Blue-Eyes White Dragon'));
+    await station('deck-blatt');
+    await closeSheet();
+    await tap(find.text('Karte suchen'));
+    await station('deck-suche');
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.pageBack();
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.byIcon(Icons.sell_outlined));

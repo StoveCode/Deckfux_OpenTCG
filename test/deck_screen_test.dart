@@ -193,39 +193,55 @@ void main() {
     await open(tester, deckScreen(deck));
 
     expect(find.text('Orcust'), findsOneWidget);
-    expect(find.text('3 Bone Archfiend'), findsOneWidget);
+    expect(find.text('Bone Archfiend'), findsOneWidget);
+    expect(find.text('3×'), findsNWidgets(2));
     expect(find.text('Beliebige Version'), findsOneWidget);
     expect(find.text('besitzt 1, fehlen 2'), findsOneWidget);
     expect(find.text('ab 0,09 €'), findsOneWidget);
 
-    expect(find.text('3 $_dingirsuName'), findsOneWidget);
+    expect(find.text(_dingirsuName), findsOneWidget);
     expect(find.text(_dingirsuGerman), findsOneWidget);
     expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
     expect(find.text('besitzt 1 in dieser Version, 2 in anderen Versionen, fehlen 2'), findsOneWidget);
     expect(find.text('Trend 4,29 €'), findsOneWidget);
 
-    expect(find.text('6 Karten · Deckwert 13,14 €'), findsOneWidget);
+    // Oben: Deckwert groß, Kartenzahl, Balken und was fehlt.
+    expect(find.text('Deckwert'), findsOneWidget);
+    expect(find.text('13,14 €'), findsOneWidget);
+    expect(find.text('6 Karten'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.textContaining('4 fehlen'), findsOneWidget);
     expect(find.text('Fehlende kopieren'), findsOneWidget);
     expect(find.text('Wants öffnen'), findsOneWidget);
     expect(find.text('Karte suchen'), findsOneWidget);
 
-    // Plus bei der ersten Zeile, Minus bei der zweiten.
-    await tester.tap(find.byTooltip('Eine mehr').first);
+    // Die Anzahl ändert sich im Blatt der Zeile.
+    await tester.tap(find.text('Bone Archfiend'));
+    await tester.pumpAndSettle();
+    expect(find.text('Im Deck'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eine mehr'));
     await tester.pump();
-    expect(find.text('4 Bone Archfiend'), findsOneWidget);
+    expect(find.text('4'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Im Deck'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('4×'), findsOneWidget);
     expect(find.text('besitzt 1, fehlen 3'), findsOneWidget);
-    await tester.tap(find.byTooltip('Eine weniger').last);
+    await tester.tap(find.text(_dingirsuName));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Eine weniger'));
     await tester.pump();
-    expect(find.text('2 $_dingirsuName'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Im Deck'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('2×'), findsOneWidget);
     expect(find.text('besitzt 1 in dieser Version, 2 in anderen Versionen, fehlen 1'), findsOneWidget);
-    await tester.tap(find.byTooltip('Eine weniger').last);
-    await tester.pump();
-    expect(find.text('vorhanden'), findsOneWidget);
-    // Unter eins verschwindet die Zeile.
-    await tester.tap(find.byTooltip('Eine weniger').last);
-    await tester.pump();
-    expect(find.textContaining(_dingirsuName), findsNothing);
+    // Entfernen nimmt die Zeile aus dem Deck.
+    await tester.tap(find.text(_dingirsuName));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Aus dem Deck entfernen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aus dem Deck entfernen'));
+    await tester.pumpAndSettle();
+    expect(find.text(_dingirsuName), findsNothing);
     expect(store.lines(deck).single.quantity, 4);
     expect(tester.takeException(), isNull);
   });
@@ -244,7 +260,7 @@ void main() {
     final deck = seededDeck();
     await open(tester, deckScreen(deck));
 
-    await tester.tap(find.text('3 $_dingirsuName'));
+    await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
     expect(find.text('Version wählen'), findsOneWidget);
     expect(find.text('Name kopieren'), findsOneWidget);
@@ -259,7 +275,7 @@ void main() {
     // Beliebige Version: die Suche nach dem Namen.
     await tester.tap(find.text('Startseite'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('3 Bone Archfiend'));
+    await tester.tap(find.text('Bone Archfiend'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Auf Cardmarket ansehen'));
     await tester.pumpAndSettle();
@@ -277,13 +293,13 @@ void main() {
     lookup.candidates = [_bone, _dingirsu(1)];
     await open(tester, deckScreen(deck));
 
-    await tester.tap(find.text('3 Bone Archfiend'));
+    await tester.tap(find.text('Bone Archfiend'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Name kopieren'));
     await tester.pumpAndSettle();
     expect(copied, ['Bone Archfiend']);
 
-    await tester.tap(find.text('3 Bone Archfiend'));
+    await tester.tap(find.text('Bone Archfiend'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Version wählen'));
     await tester.pumpAndSettle();
@@ -545,7 +561,7 @@ void main() {
     );
     await open(tester, searchScreen(deck));
     expect(find.textContaining('Vorschläge beim Tippen brauchen die Kartendaten für Magic.'), findsOneWidget);
-    expect(find.textContaining('in der Bibliothek unter Daten'), findsOneWidget);
+    expect(find.textContaining('in den Einstellungen unter Kartendaten'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     // Ohne Netz: Meldung mit neuem Versuch.
@@ -668,7 +684,7 @@ void main() {
     });
     await open(tester, deckScreen(deck));
 
-    await tester.tap(find.text('3 Blitzschlag'));
+    await tester.tap(find.text('Blitzschlag'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Version wählen'));
     await tester.pumpAndSettle();
@@ -689,26 +705,27 @@ void main() {
     await tester.tap(find.text('Magic 2010 · M10 146'));
     await tester.pumpAndSettle();
     expect(find.byType(DeckVersionPicker), findsNothing);
-    expect(find.text('3 Lightning Bolt'), findsOneWidget);
-    expect(find.text('3 Blitzschlag'), findsNothing);
+    expect(find.text('Lightning Bolt'), findsOneWidget);
+    // Der deutsche Name steht jetzt als zweite Zeile darunter, nicht mehr als Name der Zeile.
+    expect(store.lines(deck).any((l) => l.name == 'Blitzschlag'), isFalse);
     var line = store.lines(deck).firstWhere((l) => l.name == 'Lightning Bolt');
     expect(line.card!.cardmarketId, 146);
     expect(line.quantity, 3);
 
     // Auch die Wahl "Beliebige Version" gibt der Zeile den Namen der Karte.
-    await tester.tap(find.text('1 Schock'));
+    await tester.tap(find.text('Schock'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Version wählen'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Unter „Schock“ wurde die Karte „Shock“ gefunden.'), findsOneWidget);
     await tester.tap(find.text('Beliebige Version'));
     await tester.pumpAndSettle();
-    expect(find.text('1 Shock'), findsOneWidget);
+    expect(find.text('Shock'), findsOneWidget);
     line = store.lines(deck).firstWhere((l) => l.name == 'Shock');
     expect(line.isAnyVersion, isTrue);
 
     // Heißt die Zeile schon wie die Karte, bleibt der Hinweis aus.
-    await tester.tap(find.text('3 Lightning Bolt'));
+    await tester.tap(find.text('Lightning Bolt'));
     await tester.pumpAndSettle();
     lookup.byName['Lightning Bolt'] = [magic('Lightning Bolt', 'Blitzschlag', 146)];
     await tester.tap(find.text('Version wählen'));
@@ -726,16 +743,11 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await open(tester, deckScreen(deck));
 
-    expect(find.textContaining('gewählte Versionen und sonst die günstigsten zusammen'), findsOneWidget);
+    expect(find.textContaining('gewählte Versionen, sonst die günstigsten'), findsOneWidget);
     expect(find.textContaining('1 Karte ohne Preis'), findsOneWidget);
-    // Die Texte der Leiste nehmen höchstens ein Drittel der Höhe, die Liste behält Platz für ihre Zeilen.
+    // Die Fußleiste hat nur noch die Knöpfe; der Kopf scrollt mit der Liste.
     expect(tester.getSize(find.byType(ListView)).height, greaterThan(180));
-    final bar = find.ancestor(of: find.textContaining('1 Karte ohne Preis'), matching: find.byType(Scrollable));
-    expect(tester.getSize(bar).height, lessThanOrEqualTo(568 / 3));
-    // Was nicht hineinpasst, lässt sich blättern. Die Knöpfe bleiben darunter stehen.
-    expect(tester.state<ScrollableState>(bar).position.maxScrollExtent, greaterThan(0));
     expect(find.text('Fehlende kopieren').hitTestable(), findsOneWidget);
-    expect(find.byTooltip('Eine mehr').first.hitTestable(), findsOneWidget);
     await tester.tap(find.text('Wants öffnen'));
     await tester.pumpAndSettle();
     expect(tabShown, 1);
@@ -762,7 +774,7 @@ void main() {
     await open(tester, picker(magicDeck, 'Forest', forests));
     expect(find.textContaining('Die Liste zeigt die 250 neuesten'), findsNothing);
     expect(find.textContaining('die Liste zeigt nur einen Teil. Mit den Kartendaten für Magic'), findsOneWidget);
-    expect(find.textContaining('Du lädst sie in der Bibliothek unter Daten.'), findsOneWidget);
+    expect(find.textContaining('Du lädst sie in den Einstellungen unter Kartendaten.'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pageBack();
     await tester.pumpAndSettle();

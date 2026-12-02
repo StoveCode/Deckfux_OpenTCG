@@ -293,6 +293,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        Group(
+          title: 'Yu-Gi-Oh',
+          footer: 'Die Seltenheit steht nicht auf der Karte, und Cardmarket nennt sie nur auf seiner Webseite. '
+              'An: Gibt es einen Druck in mehreren Cardmarket-Versionen, fragt der Scan, welche es ist; '
+              'jede Version zeigt ihren Preis, der Pfeil öffnet sie auf Cardmarket. Aus: Es gilt die günstigste.',
+          children: [
+            GroupSwitch(
+              title: 'Seltenheit abfragen',
+              value: widget.settings.ygoAskVersion,
+              onChanged: (v) => widget.settings.ygoAskVersion = v,
+            ),
+          ],
+        ),
       ];
 
   List<Widget> _data() {

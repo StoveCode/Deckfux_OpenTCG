@@ -56,7 +56,7 @@ class CardLookup {
     // des Kartentexts.
     final key = '${s.signature}|${s.copyrightYear}|${s.langCode}|'
         '${s.ygoSetCodesSeen.map((v) => v.value.printed).join(',')}|'
-        '${s.ygoCodeLines.map((v) => v.value).join(',')}|${s.textLang}';
+        '${s.ygoCodeLines.map((v) => v.value).join(',')}|${s.textLang}|${db.meta('ygo_ask_version')}';
     final hit = _cache[key];
     if (hit != null) return hit;
     final result = await _resolve(s);

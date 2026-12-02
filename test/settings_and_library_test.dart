@@ -99,6 +99,11 @@ void main() {
     // Scan: Die hohe Auflösung der Kamera lässt sich abschalten.
     await open('Scan');
     expect(find.text('Kamera in 4K'), findsOneWidget);
+    // Yu-Gi-Oh: Die Frage nach der Version ist eine Wahl und beginnt bei aus.
+    expect(settings.ygoAskVersion, isFalse);
+    await tester.tap(find.text('Seltenheit abfragen'));
+    await tester.pump();
+    expect(db.meta('ygo_ask_version'), '1', reason: 'der Scan liest genau diesen Eintrag');
     final before = settings.scanHighRes;
     expect(before, isFalse, reason: '4K ist eine Wahl und beginnt bei aus');
     await tester.tap(find.text('Kamera in 4K'));

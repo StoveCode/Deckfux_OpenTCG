@@ -18,6 +18,7 @@ class AppSettings extends ChangeNotifier {
     // an. Auf Stoves iPhone 14 Pro wurde das Handy damit heiß und das Bild
     // ruckelte; seit 0.9.9 ist 4K eine Wahl und beginnt für alle bei aus.
     _scanHighRes = _db.meta('scan_4k') == '1';
+    _ygoAskVersion = _db.meta('ygo_ask_version') == '1';
   }
 
   /// Wonach die Bibliothek sortiert sein kann, mit der Beschriftung.
@@ -29,6 +30,7 @@ class AppSettings extends ChangeNotifier {
   late String _librarySort;
   late bool _dataHintDismissed;
   late bool _scanHighRes;
+  late bool _ygoAskVersion;
 
   /// Hell, dunkel oder wie das Gerät.
   ThemeMode get themeMode => _themeMode;
@@ -69,6 +71,18 @@ class AppSettings extends ChangeNotifier {
     if (value == _scanHighRes) return;
     _scanHighRes = value;
     _db.setMeta('scan_4k', value ? '1' : '0');
+    notifyListeners();
+  }
+
+  /// Yu-Gi-Oh: Führt Cardmarket einen Druck in mehreren Versionen
+  /// (Seltenheiten), fragt der Scan, welche es ist. Ohne Wahl (Vorgabe):
+  /// Es gilt die günstigste. `YgoResolver` liest den Eintrag direkt.
+  bool get ygoAskVersion => _ygoAskVersion;
+
+  set ygoAskVersion(bool value) {
+    if (value == _ygoAskVersion) return;
+    _ygoAskVersion = value;
+    _db.setMeta('ygo_ask_version', value ? '1' : '0');
     notifyListeners();
   }
 

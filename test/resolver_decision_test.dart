@@ -652,6 +652,19 @@ void main() {
       expect(r.best!.printedName, isNull);
     });
 
+    test('Einstellung „Seltenheit abfragen“: alle Cardmarket-Versionen eines Drucks zur Wahl, ohne Namen', () async {
+      db.setMeta('ygo_ask_version', '1');
+      final r = await lookup.resolve(ygo('SILENT SWORDSMAN LV7', code: const YgoSetCode('RDS', 'EN', '010'), passcode: '22222222'));
+      expect(r.confidence, Confidence.auswahl);
+      expect([for (final c in r.candidates) c.cardmarketId], [9004, 9005], reason: 'günstigste zuerst');
+      expect([for (final c in r.candidates) c.shownVariant], ['Cardmarket-Version 1 von 2', 'Cardmarket-Version 2 von 2']);
+      expect(r.summary, contains('in 2 Versionen'));
+      // Wieder aus: Der Zwischenspeicher hält das alte Ergebnis nicht fest.
+      db.setMeta('ygo_ask_version', '0');
+      final off = await lookup.resolve(ygo('SILENT SWORDSMAN LV7', code: const YgoSetCode('RDS', 'EN', '010'), passcode: '22222222'));
+      expect(off.candidates.single.cardmarketId, 9004);
+    });
+
     test('Mehrere Cardmarket-Produkte in einem Druck: ein Treffer, das günstigste, ohne Seltenheit', () async {
       final r = await lookup.resolve(ygo('SILENT SWORDSMAN LV7', code: const YgoSetCode('RDS', 'EN', '010'), passcode: '22222222'));
       expect(r.confidence, Confidence.sicher);

@@ -112,7 +112,10 @@ Immer eine Auswahl bleiben:
 - Yu-Gi-Oh zeigt keine Seltenheit: Sie steht nicht auf der Karte, und welches
   Cardmarket-Produkt welche Seltenheit ist, steht nur auf der Webseite von
   Cardmarket, in keiner Datei. Führt Cardmarket in einem Druck mehrere
-  Produkte, gilt das günstigste; sein Preis ist der Wert der Karte.
+  Produkte, gilt das günstigste; sein Preis ist der Wert der Karte. Mit der
+  Einstellung „Seltenheit abfragen“ (Scan, Yu-Gi-Oh; Vorgabe aus) stehen
+  alle Versionen zur Wahl, nach Preis geordnet, als „Cardmarket-Version n
+  von N“, ohne Namen der Seltenheit.
 - Fassungen mit derselben gedruckten Nummer: Prerelease- und Promo-Pack-Karten
   (nur ein Stempel im Bild unterscheidet sie), The List, Mystery Booster.
 - Nachdrucke mit gleichem Motiv, wenn die Nummer nicht lesbar ist. Das
@@ -140,6 +143,8 @@ Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
   und stellt nach, bis die Karte den Rahmen füllt. Auf dem iPhone bleibt er
   zwischen 2,2- und 3,5-fach: Darunter wäre die Karte für die Hauptkamera
   zu nah zum Scharfstellen, darüber rechnet die Kamera nur noch hoch.
+  Er hat einen eigenen Schalter neben dem Autofokus („Zoom 2,5×“ an,
+  „Zoom aus“); ist er aus, wählt ein Knopf daneben die feste Stufe.
 
 Der Fototest misst beides: `kennung_gelesen` und je Foto `fuellung` (Soll
 1,0, weil die Lage der Karte im Foto bekannt ist).

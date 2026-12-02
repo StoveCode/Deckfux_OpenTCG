@@ -47,6 +47,9 @@ class YgoResolver {
 
   Map<String, String?>? _setDates;
 
+  /// Einstellung „Seltenheit abfragen“ (`AppSettings.ygoAskVersion`).
+  bool get _askVersion => _db.meta('ygo_ask_version') == '1';
+
   /// Liegen die Yu-Gi-Oh-Karten auf dem Gerät?
   bool get _local => _db.meta('cards_yugioh_at') != null;
 
@@ -513,20 +516,30 @@ class YgoResolver {
       if (!ok) uncertain = true;
       final priced = [for (final id in products) (id, _cm.price(Game.yugioh, id))]
         ..sort((a, b) => _sortValue(a.$2).compareTo(_sortValue(b.$2)));
-      if (priced.length > 1) steps.add('$setName: ${priced.length} Cardmarket-Produkte, das günstigste gilt');
-      cands.add(CardCandidate(
-        game: Game.yugioh,
-        name: name,
-        printedName: printed,
-        germanName: germanName,
-        language: language,
-        setName: setName,
-        setCode: setCode,
-        cardmarketId: priced.firstOrNull?.$1,
-        price: priced.firstOrNull?.$2,
-        imageUrl: image,
-        note: priced.isEmpty ? 'Kein Cardmarket-Produkt zugeordnet' : (ok ? null : 'Zuordnung des Sets unsicher'),
-      ));
+      // Mit der Einstellung „Seltenheit abfragen“ stehen alle Versionen zur
+      // Wahl, nach Preis geordnet und ohne Namen; sonst gilt die günstigste.
+      final all = _askVersion && priced.length > 1;
+      if (priced.length > 1) {
+        steps.add(all
+            ? '$setName: ${priced.length} Cardmarket-Versionen zur Wahl'
+            : '$setName: ${priced.length} Cardmarket-Produkte, das günstigste gilt');
+      }
+      for (var i = 0; i < (all ? priced.length : 1); i++) {
+        cands.add(CardCandidate(
+          game: Game.yugioh,
+          name: name,
+          printedName: printed,
+          germanName: germanName,
+          language: language,
+          setName: setName,
+          setCode: setCode,
+          variant: all ? '${CardCandidate.ygoVersionPrefix}${i + 1} von ${priced.length}' : null,
+          cardmarketId: priced.elementAtOrNull(i)?.$1,
+          price: priced.elementAtOrNull(i)?.$2,
+          imageUrl: image,
+          note: priced.isEmpty ? 'Kein Cardmarket-Produkt zugeordnet' : (ok ? null : 'Zuordnung des Sets unsicher'),
+        ));
+      }
     }
     steps.add('${cands.length} Treffer in ${setNames.length} Sets');
 
@@ -556,11 +569,15 @@ class YgoResolver {
     final result = done(
       Confidence.auswahl,
       cands,
-      codeMatched
-          ? 'Über eine Kennung gefunden. Bitte kurz bestätigen.'
-          : setNames.length == 1
-              ? 'Karte erkannt, es gibt sie nur in einem Set. Der Druckcode war nicht lesbar, bitte kurz bestätigen.'
-              : 'Karte erkannt, der Druckcode war nicht lesbar. Bitte Set wählen.',
+      codeMatched && cands.length > 1 && setNames.length == 1
+          ? 'Karte und Set stehen fest. Cardmarket führt diesen Druck in ${cands.length} Versionen, '
+              'bitte wählen. Die günstigste steht oben, der Pfeil zeigt eine Version auf Cardmarket.'
+          : codeMatched
+              ? 'Über eine Kennung gefunden. Bitte kurz bestätigen.'
+              : setNames.length == 1
+                  ? 'Karte erkannt, es gibt sie nur in einem Set. Der Druckcode war nicht lesbar, bitte '
+                      '${cands.length > 1 ? 'Version wählen' : 'kurz bestätigen'}.'
+                  : 'Karte erkannt, der Druckcode war nicht lesbar. Bitte Set wählen.',
     );
     // Der Druckcode trägt den Treffer, das Set steht fest: Ein passendes
     // Motiv im Bild zählt als zweiter Beleg für die Karte. Ohne gelesenen

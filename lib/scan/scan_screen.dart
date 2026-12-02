@@ -108,7 +108,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   static const List<double> _zoomSteps = [1, 1.5, 2, 2.5, 3];
   static const String _zoomKey = 'scan_zoom';
-  static const String _zoomModeKey = 'scan_zoom_mode';
+  /// Automatischer Zoom an oder aus, ein eigener Schalter neben dem
+  /// Autofokus. Ohne Eintrag: an. (Bis 0.9.21 hieß der Schlüssel
+  /// scan_zoom_mode und hing am Zoom-Knopf; der alte Wert gilt nicht mehr.)
+  static const String _zoomModeKey = 'scan_autozoom';
 
   /// Der Zoom stellt sich selbst so ein, dass die Karte den Rahmen füllt.
   bool _autoZoom = true;
@@ -281,7 +284,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       try {
         maxZoom = await controller.getMaxZoomLevel();
         final saved = double.tryParse(widget.lookup.db.meta(_zoomKey) ?? '');
-        _autoZoom = widget.lookup.db.meta(_zoomModeKey) != 'fest';
+        _autoZoom = widget.lookup.db.meta(_zoomModeKey) != '0';
         // Auf dem iPhone ist 2,5-fach der Ausgangswert, siehe [_autoBase].
         zoom = (_autoZoom ? _autoBase : (saved ?? _autoBase)).clamp(1.0, maxZoom);
         if (zoom > 1) await controller.setZoomLevel(zoom);
@@ -750,23 +753,53 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (mounted && widget.active) await _start();
   }
 
-  /// Der Zoom-Knopf: Auto, dann die festen Stufen, dann wieder Auto.
-  Future<void> _cycleZoom() async {
+  /// Schalter für den automatischen Zoom. An: Der Zoom stellt sich so ein,
+  /// dass die Karte den Rahmen füllt. Aus: Der Zoom bleibt fest, die Stufe
+  /// wählt der Zoom-Knopf daneben.
+  Future<void> _toggleAutoZoom() async {
     final controller = _camera;
     if (controller == null) return;
+    final auto = !_autoZoom;
+    final next = auto ? _autoBase.clamp(1.0, _maxZoom) : _zoom;
+    try {
+      if (auto) await controller.setZoomLevel(next);
+      widget.lookup.db.setMeta(_zoomModeKey, auto ? '1' : '0');
+      if (!auto) widget.lookup.db.setMeta(_zoomKey, '$next');
+      _aggregator.reset();
+      if (!mounted) return;
+      setState(() {
+        _autoZoom = auto;
+        _zoom = next;
+        _zoomTrend = 0;
+        _distanceHint = null;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          duration: const Duration(seconds: 4),
+          content: Text(auto
+              ? 'Auto-Zoom an: Der Zoom stellt sich so ein, dass die Karte den Rahmen füllt.'
+              : 'Auto-Zoom aus: Der Zoom bleibt bei ${_zoomLabel(next)}. Die Stufe wählst du mit dem Knopf daneben.'),
+        ));
+    } catch (_) {
+      // Die Kamera bleibt beim bisherigen Zoom.
+    }
+  }
+
+  /// Der Zoom-Knopf bei festem Zoom: die festen Stufen der Reihe nach.
+  Future<void> _cycleZoom() async {
+    final controller = _camera;
+    if (controller == null || _autoZoom) return;
     final steps = _zoomSteps.where((z) => z <= _maxZoom + 0.01).toList();
     if (steps.length < 2) return;
-    final at = _autoZoom ? -1 : steps.indexWhere((z) => (z - _zoom).abs() < 0.01);
-    final auto = !_autoZoom && at == steps.length - 1;
-    final next = auto ? _autoBase.clamp(1.0, _maxZoom) : steps[at + 1];
+    final at = steps.indexWhere((z) => (z - _zoom).abs() < 0.01);
+    final next = steps[(at + 1) % steps.length];
     try {
       await controller.setZoomLevel(next);
-      widget.lookup.db.setMeta(_zoomModeKey, auto ? 'auto' : 'fest');
-      if (!auto) widget.lookup.db.setMeta(_zoomKey, '$next');
+      widget.lookup.db.setMeta(_zoomKey, '$next');
       _aggregator.reset();
       if (mounted) {
         setState(() {
-          _autoZoom = auto;
           _zoom = next;
           _zoomTrend = 0;
           _distanceHint = null;
@@ -1073,16 +1106,42 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   ),
                   if (_maxZoom > 1.4) ...[
                     const SizedBox(width: 8),
-                    OutlinedButton(
-                      key: const ValueKey('zoom'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(52, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        backgroundColor: Colors.black38,
+                    // Auto-Zoom an oder aus, aufgebaut wie der AF-Knopf.
+                    Tooltip(
+                      message: _autoZoom ? 'Auto-Zoom ist an' : 'Auto-Zoom ist aus',
+                      child: OutlinedButton(
+                        key: const ValueKey('autozoom'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(52, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          backgroundColor: _autoZoom ? Colors.black38 : Colors.black54,
+                          foregroundColor: _autoZoom ? null : Colors.white70,
+                        ),
+                        onPressed: _toggleAutoZoom,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(_autoZoom ? Icons.zoom_in_map : Icons.lock_outline, size: 16),
+                            const SizedBox(width: 4),
+                            Text(_autoZoom ? 'Zoom ${_zoomLabel(_zoom)}' : 'Zoom aus'),
+                          ],
+                        ),
                       ),
-                      onPressed: _cycleZoom,
-                      child: Text(_autoZoom ? 'Auto ${_zoomLabel(_zoom)}' : _zoomLabel(_zoom)),
                     ),
+                    // Bei festem Zoom: die Stufe.
+                    if (!_autoZoom) ...[
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        key: const ValueKey('zoom'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(52, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          backgroundColor: Colors.black38,
+                        ),
+                        onPressed: _cycleZoom,
+                        child: Text(_zoomLabel(_zoom)),
+                      ),
+                    ],
                   ],
                 ],
               ),
