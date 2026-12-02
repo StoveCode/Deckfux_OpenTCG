@@ -1029,8 +1029,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             Positioned(
               key: const ValueKey('meldung'),
               left: 8,
-              right: _maxZoom > 1.4 ? (_autoZoom ? 108 : 68) : 8,
-              top: 8,
+              right: 8,
+              // Unter der Knopfreihe, damit Zoom und Autofokus bedienbar bleiben.
+              top: 52,
               child: IgnorePointer(
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 180),
@@ -1040,44 +1041,48 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            if (_maxZoom > 1.4)
-              Positioned(
-                key: const ValueKey('zoom'),
-                right: 8,
-                top: 8,
-                child: OutlinedButton(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(52, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  onPressed: _cycleZoom,
-                  child: Text(_autoZoom ? 'Auto ${_zoomLabel(_zoom)}' : _zoomLabel(_zoom)),
-                ),
-              ),
-            // Autofokus an oder aus, gleich unter dem Zoom.
+            // Autofokus und Zoom nebeneinander oben rechts, über dem Rahmen.
             Positioned(
-              key: const ValueKey('autofokus'),
               right: 8,
-              top: _maxZoom > 1.4 ? 50 : 8,
-              child: Tooltip(
-                message: _autoFocus ? 'Autofokus ist an' : 'Autofokus ist aus',
-                child: OutlinedButton(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(52, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    backgroundColor: _autoFocus ? null : Colors.black54,
-                    foregroundColor: _autoFocus ? null : Colors.white70,
+              top: 8,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Tooltip(
+                    key: const ValueKey('autofokus'),
+                    message: _autoFocus ? 'Autofokus ist an' : 'Autofokus ist aus',
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(52, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        backgroundColor: _autoFocus ? Colors.black38 : Colors.black54,
+                        foregroundColor: _autoFocus ? null : Colors.white70,
+                      ),
+                      onPressed: _toggleFocus,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_autoFocus ? Icons.center_focus_strong : Icons.lock_outline, size: 16),
+                          const SizedBox(width: 4),
+                          Text(_autoFocus ? 'AF' : 'AF aus'),
+                        ],
+                      ),
+                    ),
                   ),
-                  onPressed: _toggleFocus,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(_autoFocus ? Icons.center_focus_strong : Icons.lock_outline, size: 16),
-                      const SizedBox(width: 4),
-                      Text(_autoFocus ? 'AF' : 'AF aus'),
-                    ],
-                  ),
-                ),
+                  if (_maxZoom > 1.4) ...[
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      key: const ValueKey('zoom'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(52, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        backgroundColor: Colors.black38,
+                      ),
+                      onPressed: _cycleZoom,
+                      child: Text(_autoZoom ? 'Auto ${_zoomLabel(_zoom)}' : _zoomLabel(_zoom)),
+                    ),
+                  ],
+                ],
               ),
             ),
             Positioned(

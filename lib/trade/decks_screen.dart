@@ -152,7 +152,7 @@ class DecksScreen extends StatelessWidget {
                   'Karten kosten.',
                 )
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 88),
+                  padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, 88),
                   children: [
                     for (final d in decks) _DeckCard(deck: d, lines: store.lines(d), onTap: () => _open(context, d)),
                   ],
@@ -718,7 +718,7 @@ class _LineTile extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+        padding: const EdgeInsets.fromLTRB(Space.l, 6, Space.xs, 6),
         child: Row(
           children: [
             CardImage(url: imageUrl, width: 40),

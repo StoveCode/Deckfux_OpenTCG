@@ -204,7 +204,7 @@ class _SalesScreenState extends State<SalesScreen> {
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(48),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                 child: SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<bool>(

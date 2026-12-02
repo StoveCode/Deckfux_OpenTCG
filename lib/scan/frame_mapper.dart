@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'art_match.dart';
@@ -29,11 +30,16 @@ class FrameMapper {
   static const double cardAspect = 63 / 88;
 
   /// Rahmen in der Vorschau: mittig, mit Rand, im Kartenformat.
-  static Rect frameInView(Size view, {double widthFactor = 0.84, double maxHeightFactor = 0.78}) {
+  ///
+  /// Oben und unten bleiben mindestens [clear] Punkte frei: Oben stehen die
+  /// Knöpfe für Zoom und Autofokus, unten der Hinweis. Sonst läge der Rahmen
+  /// auf niedrigen Bildschirmen unter den Knöpfen.
+  static Rect frameInView(Size view, {double widthFactor = 0.84, double maxHeightFactor = 0.78, double clear = 52}) {
     var w = view.width * widthFactor;
     var h = w / cardAspect;
-    if (h > view.height * maxHeightFactor) {
-      h = view.height * maxHeightFactor;
+    final maxH = math.min(view.height * maxHeightFactor, view.height - 2 * clear);
+    if (h > maxH && maxH > 0) {
+      h = maxH;
       w = h * cardAspect;
     }
     return Rect.fromCenter(center: view.center(Offset.zero), width: w, height: h);
