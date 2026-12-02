@@ -805,10 +805,8 @@ class _Album extends StatelessWidget {
                           right: 5,
                           child: Tag('$quantity×'),
                         ),
-                      if (group.length > 1)
-                        Positioned(left: 5, top: 5, child: Tag('${group.length} Versionen'))
-                      else if (e.foil)
-                        const Positioned(left: 5, bottom: 5, child: FoilTag()),
+                      // Mehrere Versionen zeigt die Liste; die Kachel bleibt ruhig.
+                      if (group.length == 1 && e.foil) const Positioned(left: 5, bottom: 5, child: FoilTag()),
                       if (group.any((x) => x.versionOpen))
                         Positioned(
                           right: 5,
@@ -870,7 +868,10 @@ class _GroupTile extends StatelessWidget {
                     Text(first.displayName, style: theme.textTheme.titleSmall),
                     if (first.otherName != null) Text(first.otherName!, style: theme.textTheme.bodySmall),
                     Text(
-                      '${entries.length} ${ygo ? 'Drucke' : 'Versionen'}: ${labels.join(', ')}',
+                      // Gleiche Drucke nur einmal nennen; liegen mehrere Versionen
+                      // eines Drucks (Seltenheiten) darin, heißen sie Versionen.
+                      '${entries.length} ${ygo && labels.toSet().length == entries.length ? 'Drucke' : 'Versionen'}: '
+                      '${labels.toSet().join(', ')}',
                       style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
                     ),
                     const SizedBox(height: Space.xs),

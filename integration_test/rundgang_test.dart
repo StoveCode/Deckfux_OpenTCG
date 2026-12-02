@@ -128,10 +128,29 @@ void main() {
     await station('auswahl');
     Navigator.of(tester.element(find.byType(ResultSheet))).pop();
     await tester.pump(const Duration(milliseconds: 600));
+    Future<void> closeDialog() async {
+      Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    await tap(find.byTooltip('Von Hand suchen'));
+    await station('dialog-suche');
+    await closeDialog();
     await tap(find.byTooltip('Einstellungen'));
     await station('einstellungen');
     await tap(find.text('Kartendaten'));
     await station('einstellungen-unten');
+    await tap(find.text('Alle Kartendaten laden'));
+    await station('dialog-laden');
+    await closeDialog();
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tap(find.text('Scan'));
+    await station('einstellungen-scan');
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tap(find.text('Über Deckfux'));
+    await station('einstellungen-ueber');
     await tester.pageBack();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pageBack();
@@ -153,13 +172,24 @@ void main() {
     await closeSheet();
     await tap(find.byTooltip('Als Album zeigen'));
     await station('album');
+    await tap(find.byIcon(Icons.adaptive.more).first);
+    await station('menue-bibliothek');
+    await tap(find.text('Kartenliste einfügen'));
+    await station('dialog-liste');
+    await closeDialog();
     await tap(find.byIcon(Icons.layers_outlined));
     await station('decks');
+    await tap(find.byTooltip('Neues Deck'));
+    await station('dialog-deck');
+    await closeDialog();
     await tap(find.text('Drachen'));
     await station('deck');
     await tap(find.text('Blue-Eyes White Dragon'));
     await station('deck-blatt');
-    await closeSheet();
+    await tap(find.text('Version wählen'));
+    await station('deck-version');
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 600));
     await tap(find.text('Karte suchen'));
     await station('deck-suche');
     await tester.pageBack();
@@ -171,6 +201,8 @@ void main() {
     await tap(find.text('Wall of Omens'));
     await station('blatt-handel');
     await closeSheet();
+    await tap(find.text('Einkauf'));
+    await station('handel-einkauf');
     db.db.close();
   });
 }

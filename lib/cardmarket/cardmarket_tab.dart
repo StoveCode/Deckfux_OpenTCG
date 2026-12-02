@@ -51,9 +51,13 @@ class CardmarketNavigator extends ChangeNotifier {
 }
 
 class CardmarketTab extends StatefulWidget {
-  const CardmarketTab({super.key, required this.navigator});
+  const CardmarketTab({super.key, required this.navigator, this.active = false});
 
   final CardmarketNavigator navigator;
+
+  /// Der Tab ist zu sehen. Beim ersten Mal lädt er die Startseite von
+  /// selbst, ohne Knopfdruck.
+  final bool active;
 
   @override
   State<CardmarketTab> createState() => _CardmarketTabState();
@@ -108,6 +112,13 @@ class _CardmarketTabState extends State<CardmarketTab> {
       return true;
     };
     _onRequest();
+    if (widget.active && !_loadedOnce) _load(CardmarketUrls.home(_game));
+  }
+
+  @override
+  void didUpdateWidget(CardmarketTab old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !_loadedOnce) _load(CardmarketUrls.home(_game));
   }
 
   @override
@@ -182,25 +193,33 @@ class _CardmarketTabState extends State<CardmarketTab> {
         children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.s),
             child: Row(
               children: [
-                SegmentedButton<Game>(
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label)),
-                  ],
-                  selected: {_game},
-                  onSelectionChanged: (s) => setState(() => _game = s.first),
-                ),
-                const SizedBox(width: 8),
-                ActionChip(label: const Text('Start'), onPressed: () => _load(CardmarketUrls.home(_game))),
-                const SizedBox(width: 8),
-                ActionChip(label: const Text('Wants'), onPressed: () => _load(CardmarketUrls.wants(_game))),
-                const SizedBox(width: 8),
-                ActionChip(label: const Text('Käufe'), onPressed: () => _load(CardmarketUrls.purchases(_game))),
-                const SizedBox(width: 8),
-                ActionChip(label: const Text('Verkäufe'), onPressed: () => _load(CardmarketUrls.sales(_game))),
+                // Spiel wie in Bibliothek und Decks; ein Wechsel öffnet gleich dessen Startseite.
+                for (final g in Game.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: Space.s),
+                    child: ChoiceChip(
+                      label: Text(g.label),
+                      selected: _game == g,
+                      onSelected: (_) {
+                        setState(() => _game = g);
+                        _load(CardmarketUrls.home(g));
+                      },
+                    ),
+                  ),
+                Container(width: 1, height: 24, color: Theme.of(context).colorScheme.outlineVariant),
+                const SizedBox(width: Space.s),
+                for (final (label, url) in [
+                  ('Wants', CardmarketUrls.wants(_game)),
+                  ('Käufe', CardmarketUrls.purchases(_game)),
+                  ('Verkäufe', CardmarketUrls.sales(_game)),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: Space.s),
+                    child: ActionChip(label: Text(label), onPressed: () => _load(url)),
+                  ),
               ],
             ),
           ),
@@ -211,28 +230,7 @@ class _CardmarketTabState extends State<CardmarketTab> {
   }
 
   Widget _body() {
-    if (!_loadedOnce) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Hier öffnet sich die Cardmarket-Seite mit deinem Login. '
-                'Die App liest und steuert darin nichts.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () => _load(CardmarketUrls.home(_game)),
-                child: const Text('Cardmarket öffnen'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+    if (!_loadedOnce) return const Center(child: CircularProgressIndicator());
     if (_error != null) {
       return Center(
         child: Padding(

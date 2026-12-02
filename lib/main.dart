@@ -163,7 +163,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onOpenSettings: _openSettings,
           ),
           SalesScreen(store: _trade, cardmarket: _cardmarket, onOpenSettings: _openSettings),
-          CardmarketTab(navigator: _cardmarket),
+          CardmarketTab(navigator: _cardmarket, active: _tab == 4),
         ],
       ),
       // Der Scan ist immer dunkel, wie eine Kamera. Die Leiste zieht dort mit.

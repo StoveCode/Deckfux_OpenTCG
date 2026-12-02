@@ -202,31 +202,30 @@ class _SalesScreenState extends State<SalesScreen> {
               ),
             ),
             actions: [
-              IconButton(
-                tooltip: 'Liste kopieren',
-                icon: const Icon(Icons.copy),
-                onPressed: list.isEmpty
-                    ? null
-                    : () async {
-                        // Klartext mit Anzahl und englischem Namen, wie in der Bibliothek.
-                        final lines = <String, int>{};
-                        for (final s in list) {
-                          lines[s.card.name] = (lines[s.card.name] ?? 0) + s.quantity;
-                        }
-                        await Clipboard.setData(
-                          ClipboardData(text: [for (final l in lines.entries) '${l.value} ${l.key}'].join('\n')),
-                        );
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text('${lines.length} Einträge kopiert.')));
-                      },
-              ),
               if (widget.onOpenSettings != null)
                 IconButton(
                   tooltip: 'Einstellungen',
                   icon: const Icon(Icons.settings_outlined),
                   onPressed: widget.onOpenSettings,
                 ),
+              // Wie in Bibliothek und Deck: Befehle im Menü, nicht als eigene Symbole.
+              PopupMenuButton<String>(
+                onSelected: (_) async {
+                  // Klartext mit Anzahl und englischem Namen, wie in der Bibliothek.
+                  final lines = <String, int>{};
+                  for (final s in list) {
+                    lines[s.card.name] = (lines[s.card.name] ?? 0) + s.quantity;
+                  }
+                  await Clipboard.setData(
+                    ClipboardData(text: [for (final l in lines.entries) '${l.value} ${l.key}'].join('\n')),
+                  );
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${lines.length} Einträge kopiert.')));
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(value: 'copy', enabled: list.isNotEmpty, child: const Text('Liste kopieren')),
+                ],
+              ),
             ],
           ),
           body: Column(
