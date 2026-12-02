@@ -27,8 +27,81 @@ enum Boost {
   codeStrip,
 }
 
+/// Lesbarkeit von Hand: Schärfen in Stufen, Kontrast, nur der Streifen um
+/// den Druckcode. Gilt für die kleine Schrift beider Spiele.
+class ReadTuning {
+  const ReadTuning({this.sharpen = 2, this.contrast = false, this.strip = false});
+
+  /// 0 aus, 1 schwach, 2 mittel (wie die Automatik), 3 stark.
+  final int sharpen;
+  final bool contrast;
+  final bool strip;
+
+  static const List<String> sharpenLabels = ['aus', 'schwach', 'mittel', 'stark'];
+  static const List<double> _amounts = [0, 0.6, 1.0, 1.6];
+
+  double get sharpenAmount => _amounts[sharpen.clamp(0, 3)];
+
+  ReadTuning copyWith({int? sharpen, bool? contrast, bool? strip}) => ReadTuning(
+        sharpen: sharpen ?? this.sharpen,
+        contrast: contrast ?? this.contrast,
+        strip: strip ?? this.strip,
+      );
+
+  /// Kurz in Worten, etwa „Schärfen mittel, Kontrast“.
+  String get label {
+    final parts = [
+      if (sharpen > 0) 'Schärfen ${sharpenLabels[sharpen]}',
+      if (contrast) 'Kontrast',
+      if (strip) 'Streifen um den Code',
+    ];
+    return parts.isEmpty ? 'ohne Aufbereitung' : parts.join(', ');
+  }
+
+  /// Für die Datenbank: „2,1,0“ (Schärfen, Kontrast, Streifen).
+  String encode() => '$sharpen,${contrast ? 1 : 0},${strip ? 1 : 0}';
+
+  static ReadTuning? decode(String? s) {
+    final p = s?.split(',');
+    if (p == null || p.length != 3) return null;
+    final sharpen = int.tryParse(p[0]);
+    if (sharpen == null || sharpen < 0 || sharpen > 3) return null;
+    return ReadTuning(sharpen: sharpen, contrast: p[1] == '1', strip: p[2] == '1');
+  }
+
+  /// Wie eine Aufbereitung der Automatik von Hand eingestellt aussähe.
+  static ReadTuning of(Boost b) => switch (b) {
+        Boost.none => const ReadTuning(sharpen: 0),
+        Boost.contrast => const ReadTuning(sharpen: 0, contrast: true),
+        Boost.sharpen => const ReadTuning(),
+        Boost.contrastSharpen => const ReadTuning(contrast: true),
+        Boost.codeStrip => const ReadTuning(sharpen: 0, contrast: true, strip: true),
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReadTuning && other.sharpen == sharpen && other.contrast == contrast && other.strip == strip;
+
+  @override
+  int get hashCode => Object.hash(sharpen, contrast, strip);
+}
+
 class PrintCodeBoost {
   const PrintCodeBoost._();
+
+  /// Wie [prepare], aber nach einer Einstellung von Hand.
+  static (GrayImage, Rect) prepareTuned(FrameLuma luma, Rect frameInImage, Size image, ReadTuning t) {
+    final region = FinePrint.regionInImage(frameInImage, image, part: t.strip ? codeStrip : FinePrint.part);
+    final scale = region.width <= 0
+        ? 1.0
+        : t.strip
+            ? (1600 / region.width).clamp(1.0, 4.0)
+            : (1900 / region.width).clamp(1.0, 2.0);
+    var gray = FinePrint.enlarge(luma, region, scale: scale);
+    if (t.contrast) gray = stretch(gray);
+    if (t.sharpen > 0) gray = sharpen(gray, amount: t.sharpenAmount);
+    return (gray, region);
+  }
 
   /// Streifen um den Druckcode, als Anteile des Rahmens. Großzügig, weil
   /// die Karte selten genau im Rahmen liegt (der Code steht bei 74 % der

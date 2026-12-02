@@ -326,7 +326,7 @@ class _SalesScreenState extends State<SalesScreen> {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${lines.length} Einträge kopiert.')));
                 },
                 itemBuilder: (context) => [
-                  PopupMenuItem(value: 'copy', enabled: list.isNotEmpty, child: const Text('Liste kopieren')),
+                  menuEntry('copy', Icons.content_copy_outlined, 'Liste kopieren', enabled: list.isNotEmpty),
                 ],
               ),
             ],

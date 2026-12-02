@@ -233,12 +233,9 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
           PopupMenuButton<String>(
             onSelected: (v) => v == 'needed' ? _pickNeeded() : _delete(),
             itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'needed',
-                enabled: _needed.isNotEmpty,
-                child: const Text('Was meinen Decks fehlt, auswählen'),
-              ),
-              const PopupMenuItem(value: 'delete', child: Text('Von diesem Gerät entfernen')),
+              menuEntry('needed', Icons.checklist, 'Was meinen Decks fehlt, auswählen', enabled: _needed.isNotEmpty),
+              const PopupMenuDivider(),
+              menuEntry('delete', Icons.delete_outline, 'Von diesem Gerät entfernen', destructive: true),
             ],
           ),
         ],

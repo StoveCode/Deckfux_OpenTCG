@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
+import 'print_code_boost.dart';
 
 /// Zoom als Text, etwa „2,5×“.
 String zoomLabel(double z) =>
@@ -35,6 +36,10 @@ class CameraPanel extends StatelessWidget {
     this.minExposure = 0,
     this.maxExposure = 0,
     this.onExposure,
+    this.tuning,
+    this.onTuning,
+    this.highRes,
+    this.onHighRes,
     required this.onClose,
   });
 
@@ -63,9 +68,33 @@ class CameraPanel extends StatelessWidget {
   /// Ohne Angabe lässt sich die Helligkeit nicht einstellen.
   final ValueChanged<double>? onExposure;
 
+  /// Lesbarkeit der kleinen Schrift: null heißt automatisch. Ohne
+  /// [onTuning] fehlt der Bereich.
+  final ReadTuning? tuning;
+  final ValueChanged<ReadTuning?>? onTuning;
+
+  /// Kamera in 4K. Ohne [onHighRes] fehlt der Schalter.
+  final bool? highRes;
+  final ValueChanged<bool>? onHighRes;
+
   final VoidCallback onClose;
 
   bool get _canZoom => maxZoom >= 1.4;
+
+  static Widget _switchRow(String title, bool on, TextStyle? style, ValueChanged<bool> changed) => MergeSemantics(
+        child: InkWell(
+          onTap: () => changed(!on),
+          child: SizedBox(
+            height: 40,
+            child: Row(
+              children: [
+                Expanded(child: Text(title, style: style)),
+                Switch.adaptive(value: on, onChanged: changed),
+              ],
+            ),
+          ),
+        ),
+      );
   bool get _canExpose => onExposure != null && maxExposure - minExposure > 0.1;
 
   @override
@@ -91,8 +120,7 @@ class CameraPanel extends StatelessWidget {
             children: [
               Text(title, style: label),
               const SizedBox(width: Space.s),
-              Text(shown, style: value),
-              const Spacer(),
+              Expanded(child: Text(shown, style: value, maxLines: 1, overflow: TextOverflow.ellipsis)),
               ?trailing,
             ],
           ),
@@ -114,12 +142,14 @@ class CameraPanel extends StatelessWidget {
     final exposureValue = exposure.clamp(minExposure, maxExposure);
 
     return Material(
-      color: Colors.black.withValues(alpha: 0.82),
+      color: Colors.black.withValues(alpha: 0.86),
       shape: RoundedRectangleBorder(
         borderRadius: Corner.smallAll,
         side: const BorderSide(color: Colors.white24),
       ),
-      child: Padding(
+      clipBehavior: Clip.antiAlias,
+      // Wird das Feld höher als der Platz, rollt es; die Karte oben bleibt frei.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.s, Space.s),
         child: SliderTheme(
           data: slider,
@@ -150,9 +180,9 @@ class CameraPanel extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: Space.s),
                   child: Text('Diese Kamera kann nicht zoomen.', style: small),
                 ),
-              // Schärfe
+              // Fokus
               head(
-                'Schärfe',
+                'Fokus',
                 autoFocus ? 'Autofokus' : 'fest',
                 autoSwitch('Autofokus', autoFocus, onAutoFocus),
               ),
@@ -181,8 +211,8 @@ class CameraPanel extends StatelessWidget {
                   autoFocus
                       ? 'Tippe ins Bild, um dort scharfzustellen.'
                       : onLens != null
-                          ? 'Die Schärfe bleibt fest. Stell sie mit dem Regler ein oder tippe ins Bild.'
-                          : 'Die Schärfe bleibt fest. Tippe ins Bild, um einmal scharfzustellen.',
+                          ? 'Der Fokus bleibt fest. Stell ihn mit dem Regler ein oder tippe ins Bild.'
+                          : 'Der Fokus bleibt fest. Tippe ins Bild, um einmal scharfzustellen.',
                   style: small,
                 ),
               ),
@@ -206,6 +236,52 @@ class CameraPanel extends StatelessWidget {
                   onChanged: onExposure,
                 ),
               ],
+              // Lesbarkeit der kleinen Schrift
+              if (onTuning != null) ...[
+                head(
+                  'Lesbarkeit',
+                  tuning == null ? 'automatisch' : 'von Hand',
+                  autoSwitch('Lesbarkeit automatisch', tuning == null,
+                      (auto) => onTuning!(auto ? null : (tuning ?? const ReadTuning()))),
+                ),
+                if (tuning != null) ...[
+                  Row(
+                    children: [
+                      SizedBox(width: 92, child: Text('Schärfen', style: small)),
+                      Expanded(
+                        child: Slider(
+                          key: const ValueKey('schaerfenregler'),
+                          value: tuning!.sharpen.toDouble(),
+                          max: 3,
+                          divisions: 3,
+                          label: ReadTuning.sharpenLabels[tuning!.sharpen],
+                          semanticFormatterCallback: (v) => ReadTuning.sharpenLabels[v.round()],
+                          onChanged: (v) => onTuning!(tuning!.copyWith(sharpen: v.round())),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 56,
+                        child: Text(ReadTuning.sharpenLabels[tuning!.sharpen], style: value),
+                      ),
+                    ],
+                  ),
+                  _switchRow('Kontrast verstärken', tuning!.contrast, small,
+                      (v) => onTuning!(tuning!.copyWith(contrast: v))),
+                  _switchRow('Nur der Streifen um den Druckcode', tuning!.strip, small,
+                      (v) => onTuning!(tuning!.copyWith(strip: v))),
+                ],
+                Padding(
+                  padding: const EdgeInsets.only(right: Space.s, bottom: Space.xs),
+                  child: Text(
+                    tuning == null
+                        ? 'Bei Yu-Gi-Oh probiert die App selbst, was den Druckcode lesbar macht, und merkt sich, was wirkt.'
+                        : 'Gilt für die kleine Schrift beider Spiele. Der Streifen hilft nur bei Yu-Gi-Oh.',
+                    style: small,
+                  ),
+                ),
+              ],
+              if (onHighRes != null)
+                _switchRow('Kamera in 4K (liest kleinere Schrift, wird wärmer)', highRes ?? false, small, onHighRes!),
               Row(
                 children: [
                   Expanded(
@@ -218,6 +294,100 @@ class CameraPanel extends StatelessWidget {
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Kleine Anzeige neben dem Zahnrad: was gerade gilt, als Symbole mit
+/// kurzen Werten. Zoom (mit „A“ bei Auto-Zoom), Fokus, Lesbarkeit (Zauberstab
+/// bei Automatik, sonst Schärfen-Stufe, Kontrast, Streifen), 4K und eine
+/// geänderte Helligkeit.
+class CameraStatus extends StatelessWidget {
+  const CameraStatus({
+    super.key,
+    required this.zoom,
+    required this.canZoom,
+    required this.autoZoom,
+    required this.autoFocus,
+    required this.tuning,
+    required this.highRes,
+    this.exposure = 0,
+    this.open = false,
+    this.onTap,
+  });
+
+  /// Das Feld zum Einstellen ist offen: Die Anzeige ist dann hervorgehoben.
+  final bool open;
+
+  final double zoom;
+  final bool canZoom;
+  final bool autoZoom;
+  final bool autoFocus;
+  final ReadTuning? tuning;
+  final bool highRes;
+  final double exposure;
+  final VoidCallback? onTap;
+
+  /// Die Teile als Text, für Bildschirmleser und Tests.
+  String get summary => [
+        if (canZoom) '${autoZoom ? 'Auto-Zoom' : 'Zoom'} ${zoomLabel(zoom)}',
+        autoFocus ? 'Autofokus' : 'Fokus fest',
+        tuning == null ? 'Lesbarkeit automatisch' : 'Lesbarkeit von Hand: ${tuning!.label}',
+        if (highRes) '4K',
+        if (exposure.abs() >= 0.05) 'Helligkeit ${exposureLabel(exposure)}',
+      ].join(', ');
+
+  @override
+  Widget build(BuildContext context) {
+    const fg = Colors.white;
+    const dim = Colors.white70;
+    const text = TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600, height: 1);
+    Widget item(IconData icon, [String? label, bool on = true]) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: on ? fg : dim),
+              if (label != null) ...[const SizedBox(width: 2), Text(label, style: text)],
+            ],
+          ),
+        );
+    final t = tuning;
+    final items = <Widget>[
+      if (canZoom) item(Icons.zoom_in, '${zoomLabel(zoom)}${autoZoom ? ' A' : ''}'),
+      item(autoFocus ? Icons.center_focus_strong : Icons.center_focus_weak, autoFocus ? 'AF' : 'MF'),
+      if (t == null)
+        item(Icons.auto_fix_high)
+      else ...[
+        if (t.sharpen > 0) item(Icons.deblur, '${t.sharpen}'),
+        if (t.contrast) item(Icons.contrast),
+        if (t.strip) item(Icons.crop_7_5),
+        if (t.sharpen == 0 && !t.contrast && !t.strip) item(Icons.block, null, false),
+      ],
+      if (highRes) const Padding(padding: EdgeInsets.symmetric(horizontal: 3), child: Text('4K', style: text)),
+      if (exposure.abs() >= 0.05) item(Icons.exposure, exposureLabel(exposure)),
+      // Zeigt, dass sich hier einstellen lässt.
+      Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Icon(open ? Icons.expand_less : Icons.tune, size: 16, color: dim),
+      ),
+    ];
+    return Semantics(
+      label: summary,
+      button: onTap != null,
+      excludeSemantics: true,
+      child: Material(
+        color: open ? Theme.of(context).colorScheme.primaryContainer : Colors.black38,
+        shape: const StadiumBorder(side: BorderSide(color: Colors.white24)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+            child: Row(mainAxisSize: MainAxisSize.min, children: items),
           ),
         ),
       ),

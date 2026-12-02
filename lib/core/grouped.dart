@@ -340,3 +340,34 @@ class SheetBody extends StatelessWidget {
     );
   }
 }
+
+/// Eintrag eines Menüs: Symbol und Text, beim Löschen in Rot. Alle Menüs der
+/// App sehen so gleich aus.
+PopupMenuItem<T> menuEntry<T>(T value, IconData icon, String label, {bool destructive = false, bool enabled = true}) =>
+    PopupMenuItem<T>(
+      value: value,
+      enabled: enabled,
+      height: 48,
+      child: MenuEntry(icon: icon, label: label, destructive: destructive),
+    );
+
+class MenuEntry extends StatelessWidget {
+  const MenuEntry({super.key, required this.icon, required this.label, this.destructive = false});
+
+  final IconData icon;
+  final String label;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final color = destructive ? s.error : null;
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: color ?? s.onSurfaceVariant),
+        const SizedBox(width: Space.m),
+        Flexible(child: Text(label, style: TextStyle(color: color))),
+      ],
+    );
+  }
+}

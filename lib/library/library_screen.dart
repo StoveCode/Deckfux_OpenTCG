@@ -631,6 +631,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           appBar: AppBar(
             title: const Text('Bibliothek'),
             actions: [
+              // Teilen als eigener Knopf (Stove am 02.12.2026), nicht im Menü versteckt.
+              IconButton(
+                tooltip: 'Sammlung teilen',
+                icon: Icon(Theme.of(context).platform == TargetPlatform.iOS ? Icons.ios_share : Icons.share_outlined),
+                onPressed: _shareCollection,
+              ),
               if (widget.settings != null)
                 IconButton(
                   tooltip: album ? 'Als Liste zeigen' : 'Als Album zeigen',
@@ -649,23 +655,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   'code' => _copy('code'),
                   'cardmarket' => _copy('cardmarket'),
                   'text' => _importText(),
-                  'share' => _shareCollection(),
                   'shared' => _openShared(),
                   'reload' => _lib.reload(),
                   _ => _clear(),
                 },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'name', child: Text('Kopieren')),
-                  PopupMenuItem(value: 'code', child: Text('Kopieren mit Set-Kürzel')),
-                  PopupMenuItem(value: 'cardmarket', child: Text('Kopieren im Cardmarket-Format')),
-                  PopupMenuItem(value: 'text', child: Text('Kartenliste einfügen')),
-                  PopupMenuDivider(),
-                  PopupMenuItem(value: 'share', child: Text('Sammlung teilen')),
-                  PopupMenuItem(value: 'shared', child: Text('Geteilte Sammlungen')),
-                  PopupMenuDivider(),
-                  PopupMenuItem(value: 'reload', child: Text('Preise neu einlesen')),
-                  PopupMenuDivider(),
-                  PopupMenuItem(value: 'clear', child: Text('Bibliothek leeren')),
+                itemBuilder: (context) => [
+                  menuEntry('name', Icons.content_copy_outlined, 'Kopieren'),
+                  menuEntry('code', Icons.copy_all_outlined, 'Kopieren mit Set-Kürzel'),
+                  menuEntry('cardmarket', Icons.storefront_outlined, 'Kopieren im Cardmarket-Format'),
+                  menuEntry('text', Icons.playlist_add, 'Kartenliste einfügen'),
+                  const PopupMenuDivider(),
+                  menuEntry('shared', Icons.people_outline, 'Geteilte Sammlungen'),
+                  menuEntry('reload', Icons.refresh, 'Preise neu einlesen'),
+                  const PopupMenuDivider(),
+                  menuEntry('clear', Icons.delete_outline, 'Bibliothek leeren', destructive: true),
                 ],
               ),
             ],

@@ -10,7 +10,7 @@ const appTagline = 'Scanner und Sammlung für MTG & YGO';
 
 /// Version, wie sie in den Einstellungen steht. Ein Test hält sie mit der
 /// pubspec.yaml gleich.
-const appVersion = '0.9.31';
+const appVersion = '0.9.32';
 
 /// Schrift für Überschriften, Kartennamen und Beträge: eine Serifenbetonte,
 /// wie auf Karteikarten. Fließtext bleibt in der Schrift des Systems.
@@ -261,9 +261,19 @@ class AppTheme {
           side: BorderSide(color: s.outlineVariant),
         ),
       ),
+      // Menüs öffnen unter dem Knopf, mit leiser Kante statt Schatten, die
+      // Einträge mit Symbol (siehe MenuEntry).
       popupMenuTheme: PopupMenuThemeData(
         color: s.surfaceContainerHigh,
-        shape: rounded,
+        surfaceTintColor: Colors.transparent,
+        elevation: 2,
+        position: PopupMenuPosition.under,
+        menuPadding: const EdgeInsets.symmetric(vertical: Space.xs),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Corner.small),
+          side: BorderSide(color: s.outlineVariant),
+        ),
+        textStyle: TextStyle(fontSize: 15, color: s.onSurface),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,

@@ -111,7 +111,20 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     start: Boost.values.where((b) => b.name == widget.lookup.db.meta(_boostKey)).firstOrNull,
   );
   static const String _boostKey = 'scan_druckcode_aufbereitung';
-  Boost _lastBoost = Boost.none;
+
+  /// Was der zweite Durchgang zuletzt mit dem Ausschnitt gemacht hat, fürs
+  /// Protokoll. Leer: nichts.
+  String _lastBoostLabel = '';
+
+  /// Lesbarkeit von Hand; null heißt automatisch. Gemerkt unter [_tuningKey].
+  late ReadTuning? _tuning = ReadTuning.decode(widget.lookup.db.meta(_tuningKey));
+  static const String _tuningKey = 'scan_lesbarkeit';
+
+  void _setTuning(ReadTuning? t) {
+    setState(() => _tuning = t);
+    widget.lookup.db.setMeta(_tuningKey, t?.encode());
+    _aggregator.reset();
+  }
 
   /// Mit welcher Einstellung zur Auflösung die Kamera gerade läuft.
   bool _wantHighRes = false;
@@ -453,15 +466,24 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (luma != null && FinePrint.wanted(reading, inFrame.length)) {
       final fineWatch = Stopwatch()..start();
       try {
-        // Bei Yu-Gi-Oh wird der Ausschnitt für den Druckcode aufbereitet,
+        // Von Hand eingestellt: gilt für beide Spiele. Sonst wird bei
+        // Yu-Gi-Oh der Ausschnitt für den Druckcode automatisch aufbereitet,
         // bei Magic bleibt er, wie er ist (dort ungeprüft).
+        final manual = _tuning;
         final ygo = (_forced ?? reading.game) == Game.yugioh;
-        final boost = ygo ? _boost.current : Boost.none;
-        final (gray, region) = PrintCodeBoost.prepare(luma, frameInImage, frame.imageSize, boost);
+        final boost = manual == null && ygo ? _boost.current : Boost.none;
+        final strip = manual?.strip ?? boost == Boost.codeStrip;
+        final (gray, region) = manual != null
+            ? PrintCodeBoost.prepareTuned(luma, frameInImage, frame.imageSize, manual)
+            : PrintCodeBoost.prepare(luma, frameInImage, frame.imageSize, boost);
         final fine = await widget.ocr.readGray(gray, region);
         if (!mounted || _paused) return;
         fineLines = fine;
-        _lastBoost = boost;
+        _lastBoostLabel = manual != null
+            ? 'von Hand: ${manual.label}'
+            : boost == Boost.none
+                ? ''
+                : BoostChooser.label(boost);
         final sorted = [...fine]..sort((a, b) => a.box.top.compareTo(b.box.top));
         _lastFineText = sorted.map((l) => l.text.trim()).where((t) => t.isNotEmpty).join(' | ');
         reading = FinePrint.read(
@@ -470,11 +492,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           forced: _forced,
           // Der Streifen deckt nur den Druckcode ab: Kartencode und Titel
           // kommen dann weiter aus dem ganzen Bild.
-          part: boost == Boost.codeStrip ? PrintCodeBoost.codeStrip : FinePrint.part,
+          part: strip ? PrintCodeBoost.codeStrip : FinePrint.part,
         );
         // Fehlschläge zählen nur, solange der Code für diese Karte noch fehlt.
         final read = reading.ygoSetCode != null;
-        if (ygo && reading.game == Game.yugioh && (read || _snapshot?.ygoSetCode == null)) {
+        if (manual == null && ygo && reading.game == Game.yugioh && (read || _snapshot?.ygoSetCode == null)) {
           final worked = _boost.report(codeRead: read);
           if (worked != null && widget.lookup.db.meta(_boostKey) != worked.name) {
             widget.lookup.db.setMeta(_boostKey, worked.name);
@@ -627,7 +649,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             'Druckcode in Bruchstücken: ${snapshot.ygoCodeLines.map((v) => '${v.value}×${v.votes}').join(', ')}',
           if (snapshot.game == Game.yugioh && snapshot.textLang != null) 'Kartentext: ${snapshot.textLang}',
           if (_lastFineText.isNotEmpty)
-            'Kleine Schrift${_lastBoost == Boost.none ? '' : ' (${BoostChooser.label(_lastBoost)})'}: '
+            'Kleine Schrift${_lastBoostLabel.isEmpty ? '' : ' ($_lastBoostLabel)'}: '
                 '${_lastFineText.length > 360 ? '${_lastFineText.substring(0, 360)} …' : _lastFineText}',
         ],
       ));
@@ -1009,11 +1031,6 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   static String _zoomLabel(double z) => zoomLabel(z);
 
-  /// Aufschrift des Knopfs für Zoom und Schärfe, etwa „Auto 2,5× · AF“.
-  String get _cameraLabel {
-    final zoom = _maxZoom >= 1.4 ? (_autoZoom ? 'Auto ${_zoomLabel(_zoom)}' : _zoomLabel(_zoom)) : null;
-    return [?zoom, _autoFocus ? 'AF' : 'MF'].join(' · ');
-  }
 
   Future<void> _toggleTorch() async {
     final controller = _camera;
@@ -1231,30 +1248,26 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            // Ein Knopf oben rechts für Zoom, Schärfe und Helligkeit. Er
-            // zeigt, was gerade gilt; ein Tippen öffnet das Feld unten im Bild.
+            // Oben rechts nur eine kleine Anzeige, was gerade gilt. Antippen
+            // öffnet das Feld für Zoom, Fokus, Lesbarkeit und Helligkeit. Ein
+            // zweites Zahnrad unter dem der App wirkte doppelt (Stove,
+            // 02.12.2026).
             Positioned(
               right: 8,
               top: 8,
               child: Tooltip(
-                message: 'Zoom und Schärfe',
-                child: OutlinedButton(
+                message: 'Kamera und Lesbarkeit einstellen',
+                child: CameraStatus(
                   key: const ValueKey('kamera'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(52, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    backgroundColor: _panel ? Theme.of(context).colorScheme.primaryContainer : Colors.black38,
-                    foregroundColor: _panel ? Theme.of(context).colorScheme.onPrimaryContainer : null,
-                  ),
-                  onPressed: () => setState(() => _panel = !_panel),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(_autoFocus ? Icons.center_focus_strong : Icons.center_focus_weak, size: 16),
-                      const SizedBox(width: 6),
-                      Text(_cameraLabel),
-                    ],
-                  ),
+                  zoom: _zoom,
+                  canZoom: _maxZoom >= 1.4,
+                  autoZoom: _autoZoom,
+                  autoFocus: _autoFocus,
+                  tuning: _tuning,
+                  highRes: _highResActive,
+                  exposure: _exposure,
+                  open: _panel,
+                  onTap: () => setState(() => _panel = !_panel),
                 ),
               ),
             ),
@@ -1283,7 +1296,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 left: 8,
                 right: 8,
                 bottom: 8,
-                child: CameraPanel(
+                child: ConstrainedBox(
+                  // Oben bleibt die Zeile mit Anzeige und Zahnrad frei.
+                  constraints: BoxConstraints(maxHeight: view.height - 60),
+                  child: CameraPanel(
                   zoom: _zoom,
                   maxZoom: _maxZoom < 1.4 ? 1 : _manualMax,
                   autoZoom: _autoZoom,
@@ -1299,7 +1315,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   minExposure: _minExposure,
                   maxExposure: _maxExposure,
                   onExposure: _setExposure,
+                  tuning: _tuning,
+                  onTuning: _setTuning,
+                  highRes: widget.settings?.scanHighRes,
+                  onHighRes: widget.settings == null ? null : (v) => widget.settings!.scanHighRes = v,
                   onClose: () => setState(() => _panel = false),
+                ),
                 ),
               ),
             if (_status != null) const Center(child: CircularProgressIndicator()),
