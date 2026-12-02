@@ -754,6 +754,15 @@ void insertMagicCard(Database db, PreparedStatement stmt, Map<String, dynamic> c
       if (n != null) _aliasCache.of(db).execute([normName(n), oracle, name]);
     }
   }
+  // Zweitname in großer Schrift, darunter klein der eigentliche Name
+  // (Godzilla-Karten, Secret Lair, Universes Beyond; 727 Drucke laut
+  // Layout-Vorgabe, Punkt 11): Der Scan liest den großen. Als Suchname
+  // vermerkt, findet er die Karte.
+  if (oracle != null) {
+    for (final flavor in [c['flavor_name'], for (final f in faces ?? const <Map<String, dynamic>>[]) f['flavor_name']]) {
+      if (flavor is String && flavor.trim().isNotEmpty) _aliasCache.of(db).execute([normName(flavor), oracle, name]);
+    }
+  }
 }
 
 /// Entpackt die Scryfall-Datei (gzip, eine Karte pro Zeile) und liest sie ein.

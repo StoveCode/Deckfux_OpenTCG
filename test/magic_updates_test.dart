@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:tcg_collector/core/text_norm.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -195,5 +196,23 @@ void main() {
     queries.clear();
     await cards.refreshNow(Game.magic);
     expect(queries, isEmpty);
+  });
+
+  test('Zweitname in großer Schrift (flavor_name) wird als Suchname vermerkt', () async {
+    final dir = await Directory.systemTemp.createTemp('flavor');
+    final db = AppDb.at('${dir.path}/t.sqlite');
+    final stmt = prepareMagicInsert(db.db);
+    insertMagicCard(db.db, stmt, {
+      ...english('gz01', 'o9', 'Zilortha, Strength Incarnate', '275'),
+      'flavor_name': 'Godzilla, King of the Monsters',
+    });
+    stmt.close();
+    final row = db.db.select('SELECT oracle_id, name, printed FROM mtg_names WHERE name_norm = ?',
+        [normName('Godzilla, King of the Monsters')]).single;
+    expect(row['oracle_id'], 'o9');
+    expect(row['name'], 'Zilortha, Strength Incarnate');
+    expect(row['printed'], isNull, reason: 'kein deutscher Name');
+    db.db.close();
+    await dir.delete(recursive: true);
   });
 }

@@ -149,6 +149,18 @@ Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
 Der Fototest misst beides: `kennung_gelesen` und je Foto `fuellung` (Soll
 1,0, weil die Lage der Karte im Foto bekannt ist).
 
+Aus der Layout-Vorgabe (`kartenlayouts.json`, Thread „Kartenlayouts für den
+Scan erfassen“) übernommen: Nummer ohne Gesamtzahl unten links und am Ende
+der Retro-Copyright-Zeile, die Regel „U 0123“ nicht in der Copyright-Zeile,
+Druckcodes von Sondereditionen, T statt 7, kein Warten auf eine Nummer bei
+Karten, die es nur vor Exodus (Juni 1998) gab, und Zweitnamen in großer
+Schrift (`flavor_name`) als Suchnamen. Bewusst nicht: fester Schärfepunkt je
+Muster (der Autofokus läuft ruhiger ungestört), schmalere Lesezone (im
+Ersatztest kein Gewinn), eigenes Motivfeld für Pendel (Kamera- und
+Vergleichsbild nutzen ohnehin dasselbe Feld), gedrehte Layouts (bräuchte
+ein gedrehtes Lesen jedes Bildes) und eigene Felder `frame`/`layout` (das
+Erscheinungsdatum reicht für die Regel oben).
+
 ## Datenquellen
 
 Alle Daten lädt die App selbst und hält sie aktuell (Bibliothek, Daten). Es

@@ -430,7 +430,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final snapshot = _aggregator.snapshot(forced: _forced);
     setState(() => _snapshot = snapshot);
 
-    if (_gate.ready(snapshot) && !_sameCard(snapshot, _suppressed)) {
+    // Alte Magic-Karten tragen keine Sammlernummer: Gibt es die Karte nur in
+    // solchen Drucken, wartet der Scan nicht auf eine Nummer.
+    final oldCard = snapshot.game == Game.magic &&
+        snapshot.collector == null &&
+        snapshot.names.isNotEmpty &&
+        snapshot.names.first.votes >= _gate.minVotes &&
+        snapshot.sinceFirstName >= const Duration(milliseconds: 600) &&
+        widget.lookup.magic.printsWithoutNumber(snapshot.names.first.value);
+    if ((oldCard || _gate.ready(snapshot)) && !_sameCard(snapshot, _suppressed)) {
       await _lookup(snapshot, frame, frameInImage, [...frame.lines, ...fineLines]);
     }
   }

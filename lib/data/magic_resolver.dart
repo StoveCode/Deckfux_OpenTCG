@@ -26,6 +26,30 @@ class MagicResolver {
 
   static const _base = 'https://api.scryfall.com';
 
+  final Map<String, bool> _withoutNumber = {};
+
+  /// Trägt keine Ausgabe dieser Karte eine Sammlernummer? So ist es bei
+  /// Karten, die nur bis Stronghold (Juni 1998) gedruckt wurden: Erst ab
+  /// Exodus steht die Nummer auf der Karte (Layout-Vorgabe, Muster „alt“).
+  /// Dann muss der Scan nicht auf eine Nummer warten. Nur mit den
+  /// Kartendaten auf dem Gerät; ohne sie: nein.
+  bool printsWithoutNumber(String title) {
+    final norm = normName(title);
+    if (norm.length < 3) return false;
+    return _withoutNumber[norm] ??= () {
+      try {
+        final last = _db.db.select(
+          'SELECT MAX(released_at) AS last FROM mtg_prints WHERE paper = 1 AND oracle_id IN '
+          '(SELECT oracle_id FROM mtg_prints WHERE name_norm = ? UNION SELECT oracle_id FROM mtg_names WHERE name_norm = ?)',
+          [norm, norm],
+        ).first['last'] as String?;
+        return last != null && last.compareTo('1998-06-15') < 0;
+      } catch (_) {
+        return false;
+      }
+    }();
+  }
+
   /// So viele Versionen einer Karte kommen höchstens in die Auswahl.
   static const int maxCandidates = 40;
   Map<String, int>? _printedSize;

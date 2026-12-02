@@ -527,6 +527,13 @@ void main() {
       expect((await lookup.resolve(magic('Karn, Living Legacy', '1', lang: 'KO'))).best!.language, 'KR');
     });
 
+    test('Karten nur aus der Zeit vor Exodus: Der Scan muss nicht auf eine Nummer warten', () {
+      expect(lookup.magic.printsWithoutNumber('Kird Ape'), isTrue);
+      expect(lookup.magic.printsWithoutNumber('Hazezon Tamar'), isTrue);
+      expect(lookup.magic.printsWithoutNumber('Wall of Omens'), isFalse, reason: 'später nachgedruckt, mit Nummer');
+      expect(lookup.magic.printsWithoutNumber('Unbekannte Karte'), isFalse);
+    });
+
     test('ohne Netz und mit lokalen Daten kommt die Suche ohne Abruf aus', () async {
       await lookup.resolve(magic('Karn, Living Legacy', '1'));
       expect(calls, isEmpty);
