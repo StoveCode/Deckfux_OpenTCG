@@ -68,5 +68,16 @@ class ApiClient {
     return jsonDecode(utf8.decode(res.bodyBytes));
   }
 
+  /// Schickt JSON und gibt die JSON-Antwort zurück (Scryfall `/cards/collection`).
+  Future<dynamic> postJson(Uri url, Object body) async {
+    await _wait(url.host);
+    requests++;
+    final res = await _client
+        .post(url, headers: {...headers, 'Content-Type': 'application/json'}, body: jsonEncode(body))
+        .timeout(const Duration(seconds: 30));
+    if (res.statusCode != 200) throw ApiException(res.statusCode, url.host);
+    return jsonDecode(utf8.decode(res.bodyBytes));
+  }
+
   http.Client get raw => _client;
 }

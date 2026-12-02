@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS prices (
   avg REAL, low REAL, trend REAL, avg1 REAL, avg7 REAL, avg30 REAL,
   avg_foil REAL, low_foil REAL, trend_foil REAL);
 CREATE TABLE IF NOT EXISTS ygo_set_names (set_name TEXT PRIMARY KEY, names_json TEXT NOT NULL, db_version TEXT);
+CREATE TABLE IF NOT EXISTS mtg_colors (name_norm TEXT PRIMARY KEY, colors TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cm_versions (id_product INTEGER PRIMARY KEY, version INTEGER, rarity TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ygo_set_map (
   set_name TEXT PRIMARY KEY, id_expansion INTEGER, ok INTEGER NOT NULL, catalogue TEXT);

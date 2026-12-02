@@ -246,6 +246,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Deckliste: Spiele nebeneinander, Magic-Decks nach enthaltenen Farben filtern', (tester) async {
+    final red = store.createDeck(Game.magic, 'Burn', const [(4, 'Lightning Bolt')]);
+    final gruul = store.createDeck(Game.magic, 'Gruul', const [(4, 'Lightning Bolt'), (4, 'Llanowar Elves')]);
+    store.createDeck(Game.yugioh, 'Orcust', const [(3, 'Bone Archfiend')]);
+    // Farben liegen schon auf dem Gerät, die App fragt Scryfall nicht.
+    for (final (n, c) in [('lightning bolt', 'R'), ('llanowar elves', 'G')]) {
+      db.db.execute('INSERT INTO mtg_colors VALUES (?, ?)', [n, c]);
+    }
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket));
+    for (final t in ['Alle', 'Magic', 'Yu-Gi-Oh', 'Burn', 'Gruul', 'Orcust']) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+    // Rot: beide Magic-Decks, kein Yu-Gi-Oh.
+    await tester.tap(find.byTooltip('Rot'));
+    await tester.pump();
+    expect(find.text('Burn'), findsOneWidget);
+    expect(find.text('Gruul'), findsOneWidget);
+    expect(find.text('Orcust'), findsNothing);
+    // Rot und Grün: nur das Deck, das beide enthält.
+    await tester.tap(find.byTooltip('Grün'));
+    await tester.pump();
+    expect(find.text('Burn'), findsNothing);
+    expect(find.text('Gruul'), findsOneWidget);
+    // Yu-Gi-Oh: Farben gelten dort nicht.
+    await tester.ensureVisible(find.text('Yu-Gi-Oh'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yu-Gi-Oh'));
+    await tester.pump();
+    expect(find.text('Orcust'), findsOneWidget);
+    expect(find.byTooltip('Rot'), findsNothing);
+    expect(red.game, Game.magic);
+    expect(gruul.game, Game.magic);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Deck: leeres Deck führt zur Suche', (tester) async {
     final deck = store.createDeck(Game.yugioh, 'Leer', const []);
     await open(tester, deckScreen(deck));

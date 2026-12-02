@@ -15,7 +15,9 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Kopieren als Text in drei Formaten, Kartenliste als Text einfügen.
-- **Decks:** Karten suchen mit Bild, Set, Seltenheit (Magic) und Preis, Version
+- **Decks:** nach Spiel wählbar, Magic-Decks nach enthaltenen Farben filterbar
+  (Farbidentität von Scryfall, auf dem Gerät gemerkt). Karten suchen mit Bild,
+  Set, Seltenheit (Magic) und Preis, Version
   festlegen oder offen lassen, Abgleich mit der Bibliothek, fehlende Karten
   als Text kopieren oder zum Kauf vormerken.
 - **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,

@@ -63,7 +63,9 @@ void main() {
       price: const PriceInfo(trend: 39.9, low: 30),
     ));
     trade.offer(lib.entries.firstWhere((e) => e.card.name == 'Wall of Omens'));
-    trade.createDeck(Game.yugioh, 'Drachen', const [(3, 'Blue-Eyes White Dragon'), (2, 'Dark Magician')]);
+    trade.createDeck(Game.magic, 'Gruul', const [(4, 'Lightning Bolt'), (4, 'Llanowar Elves'), (2, 'Wall of Omens')]);
+    trade.createDeck(Game.magic, 'Burn', const [(4, 'Lightning Bolt'), (4, 'Lava Spike')]);
+        trade.createDeck(Game.yugioh, 'Drachen', const [(3, 'Blue-Eyes White Dragon'), (2, 'Dark Magician')]);
 
     Future<void> station(String name, {int seconds = 6}) async {
       // ignore: avoid_print
