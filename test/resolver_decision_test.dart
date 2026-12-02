@@ -710,10 +710,12 @@ void main() {
         final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
         expect(r.confidence, Confidence.auswahl);
         expect([for (final c in r.candidates) c.variant], [
+          // Jede Version hat einen Namen: nach Preis geschätzt, der
+          // Platzhalter "New" der Quelle als seltenste.
           'Ultra Rare (geschätzt)',
-          'Version 2 von 4, Seltenheit offen',
-          'Version 3 von 4, Seltenheit offen',
-          'Version 4 von 4, Seltenheit offen',
+          'Starlight Rare (geschätzt)',
+          'Grand Master Rare (geschätzt, auf Deutsch nicht bekannt)',
+          'Neue Seltenheit (geschätzt, noch ohne Namen in den Daten)',
         ]);
         expect(r.candidates.first.cardmarketId, 9101);
         expect(r.summary, contains('Die Seltenheit steht nicht auf der Karte'));
@@ -726,9 +728,9 @@ void main() {
         final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
         expect([for (final c in r.candidates) c.variant], [
           'Ultra Rare (laut Cardmarket)',
-          'Version 2 von 4, Seltenheit offen',
+          'Grand Master Rare (geschätzt, auf Deutsch nicht bekannt)',
           'Starlight Rare (laut Cardmarket)',
-          'Version 4 von 4, Seltenheit offen',
+          'Neue Seltenheit (geschätzt, noch ohne Namen in den Daten)',
         ]);
         // Cardmarket nennt eine andere Seltenheit als die Schätzung: Die Schätzung fällt weg.
         db.db.execute("UPDATE cm_versions SET rarity = 'Grand Master Rare' WHERE id_product = 9101");
@@ -737,6 +739,8 @@ void main() {
         final moved = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
         expect(moved.candidates[0].variant, 'Grand Master Rare (laut Cardmarket)');
         expect(moved.candidates[1].variant, 'Ultra Rare (laut Cardmarket)');
+        expect(moved.candidates[2].variant, 'Starlight Rare (laut Cardmarket)');
+        expect(moved.candidates[3].variant, 'Neue Seltenheit (geschätzt, noch ohne Namen in den Daten)');
         // Abfrage aus: Genommen wird das Produkt, das Cardmarket als häufigste Seltenheit zeigt.
         db.setMeta('ygo_ask_rarity', '0');
         final assumed = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));

@@ -326,6 +326,32 @@ class ScanSession extends ChangeNotifier {
   /// nächsten Scan desselben Drucks. Liegt die gewählte Version schon in der
   /// Bibliothek, gehen die Exemplare in jenem Eintrag auf. Gibt den Eintrag
   /// zurück, in dem die Karte danach liegt.
+  /// Gibt Versionen eine neue Beschriftung, nach Produktnummer. Für
+  /// Yu-Gi-Oh-Karten, die mit einer älteren Fassung der App gespeichert
+  /// wurden und noch „Version 2 von 4 …“ statt einer Seltenheit tragen.
+  void relabel(Map<int, String> labels) {
+    CardCandidate fix(CardCandidate c) {
+      final l = c.cardmarketId == null ? null : labels[c.cardmarketId];
+      return l == null || l == c.variant ? c : c.copyWith(variant: l);
+    }
+
+    var any = false;
+    for (final e in _entries) {
+      final card = fix(e.card);
+      final alternatives = [for (final a in e.alternatives) fix(a)];
+      final changed = !identical(card, e.card) || [
+        for (var i = 0; i < alternatives.length; i++) !identical(alternatives[i], e.alternatives[i]),
+      ].any((x) => x);
+      if (!changed) continue;
+      e
+        ..card = card
+        ..alternatives = alternatives;
+      _save(e);
+      any = true;
+    }
+    if (any) notifyListeners();
+  }
+
   SessionEntry chooseVersion(SessionEntry entry, CardCandidate card) {
     if (entry.alternatives.length > 1 && card.cardmarketId != null) {
       _db?.setMeta(_key(entry.alternatives), '${card.cardmarketId}');

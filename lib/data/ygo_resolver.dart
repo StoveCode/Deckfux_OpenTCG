@@ -569,7 +569,6 @@ class YgoResolver {
       // eingetragene Seltenheit und oft ein Rest neben den echten.
       final named = rarities.where((r) => r != 'New').toList();
       final ranked = named.where((r) => _rarityRank(r) >= 0).toList()..sort(byRank);
-      final paired = products.length > 1 && ranked.length == products.length && named.length == products.length;
       final germanKnown = german == null ? const <String>[] : german.$2;
       // Seltenheiten, die Cardmarket selbst zu Produkten zeigt: gemerkt, als
       // der Nutzer die Seite in der App geöffnet hat (`cm_versions`).
@@ -587,18 +586,34 @@ class YgoResolver {
       final possible = (germanKnown.isNotEmpty ? germanKnown : named).where((r) => _rarityRank(r) >= 0).toList()
         ..sort(byRank);
       final lowest = possible.firstOrNull;
+      // Jede Version bekommt einen Namen. Welche Seltenheit welches Produkt
+      // ist, sagt keine Datei; geschätzt wird nach Preis: Die günstigste
+      // Version ist die häufigste Seltenheit, die teuerste die seltenste.
+      // Seltenheiten, die Cardmarket schon einem Produkt zugeschrieben hat,
+      // sind vergeben; die übrigen Produkte teilen sich die übrigen. Ein
+      // Platzhalter der Quelle ("New") steht für eine Seltenheit, die die
+      // Daten noch nicht nennen, und gilt als die seltenste.
+      final pool = <String?>[
+        ...ranked,
+        ...named.where((r) => _rarityRank(r) < 0).toList()..sort(),
+        if (rarities.contains('New')) null,
+      ]..removeWhere((r) => r != null && seenNorm.contains(r.toLowerCase()));
+      final estimate = <int, String?>{};
+      var next = 0;
+      for (var i = 0; i < priced.length; i++) {
+        if (seen.containsKey(priced[i].$1)) continue;
+        estimate[i] = next < pool.length ? pool[next] : '';
+        next++;
+      }
       String variantOf(int i) {
         if (priced.length == 1) return (germanRarities.isNotEmpty ? germanRarities : shown).join(' / ');
         final known = seen[priced[i].$1];
         if (known != null) return '$known (laut Cardmarket)';
-        // Eine Schätzung, die Cardmarket schon einem anderen Produkt
-        // zuschreibt, fällt weg.
-        if (paired && !seenNorm.contains(ranked[i].toLowerCase())) {
-          final foreign = germanKnown.isNotEmpty && !germanKnown.contains(ranked[i]);
-          return '${ranked[i]} (geschätzt${foreign ? ', auf Deutsch nicht bekannt' : ''})';
-        }
-        if (i == 0 && lowest != null && !seenNorm.contains(lowest.toLowerCase())) return '$lowest (geschätzt)';
-        return 'Version ${i + 1} von ${priced.length}, Seltenheit offen';
+        final r = estimate[i];
+        if (r == null) return 'Neue Seltenheit (geschätzt, noch ohne Namen in den Daten)';
+        if (r.isEmpty) return 'Weitere Fassung (geschätzt)';
+        final foreign = germanKnown.isNotEmpty && !germanKnown.contains(r);
+        return '$r (geschätzt${foreign ? ', auf Deutsch nicht bekannt' : ''})';
       }
       if (priced.length > 1 && priced.any((p) => !seen.containsKey(p.$1))) rarityOpen = true;
 
@@ -623,12 +638,9 @@ class YgoResolver {
         final bySeen = lowest == null
             ? -1
             : priced.indexWhere((p) => seen[p.$1]?.toLowerCase() == lowest.toLowerCase());
-        final at = bySeen >= 0
-            ? bySeen
-            : paired && lowest != null && ranked.contains(lowest)
-                ? ranked.indexOf(lowest)
-                : 0;
-        final rarity = bySeen >= 0 ? seen[priced[at].$1] : (paired ? ranked[at] : lowest);
+        final byEstimate = lowest == null ? -1 : estimate.entries.where((e) => e.value == lowest).map((e) => e.key).firstOrNull ?? -1;
+        final at = bySeen >= 0 ? bySeen : (byEstimate >= 0 ? byEstimate : 0);
+        final rarity = bySeen >= 0 ? seen[priced[at].$1] : lowest;
         cands.add(candidate(at, rarity == null ? 'Günstigste von ${priced.length} Versionen (angenommen)' : '$rarity (angenommen)'));
         assumed = true;
         steps.add('Seltenheit nicht abgefragt (Einstellung): ${rarity ?? 'günstigste Version'} von ${priced.length} Versionen genommen');

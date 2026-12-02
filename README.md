@@ -121,7 +121,11 @@ Immer eine Auswahl bleiben:
   Öffnet man eine Version über den Pfeil auf Cardmarket, steht die Seltenheit
   in der Adresse, zu der Cardmarket weiterleitet (…-V2-Starlight-Rare). Die
   App merkt sie sich (`cm_versions`) und zeigt sie von da an mit dem Zusatz
-  „laut Cardmarket“; Versionen ohne Beleg heißen „Seltenheit offen“.
+  „laut Cardmarket“. Alle übrigen Versionen bekommen eine Seltenheit nach
+  Preis (günstigste = häufigste, teuerste = seltenste), als „geschätzt“
+  gekennzeichnet; ein Platzhalter „New“ der Quelle heißt „Neue Seltenheit“,
+  mehr Produkte als bekannte Seltenheiten „Weitere Fassung“. Ältere
+  Einträge in der Bibliothek bekommen diese Namen beim Öffnen.
   In den Einstellungen lässt sich die Frage abschalten („Yu-Gi-Oh: Seltenheit
   abfragen“). Dann nimmt der Scan die häufigste Seltenheit, vermerkt sie als
   angenommen und sagt das in der Meldung. Die Suche von Hand zeigt immer alle.

@@ -111,7 +111,7 @@ void main() {
                     'Auf Deutsch gibt es diesen Druck als Ultra Rare, Starlight Rare.',
                 candidates: [
                   kalli('Ultra Rare (laut Cardmarket)', 11, 0.02),
-                  kalli('Version 2 von 4, Seltenheit offen', 12, 10.16),
+                  kalli('Grand Master Rare (geschätzt, auf Deutsch nicht bekannt)', 12, 10.16),
                   kalli('Starlight Rare (laut Cardmarket)', 13, 71),
                 ],
               ),

@@ -208,6 +208,9 @@ class _ResultSheetState extends State<ResultSheet> {
             const SizedBox(height: Space.xs),
             Text('Gelesen: ${widget.readout}', style: theme.textTheme.bodySmall),
             const SizedBox(height: Space.s),
+            // Trennlinie über der Liste: Scrollt sie, verschwinden die Treffer
+            // sichtbar darunter, statt mitten in der Zeile abgeschnitten zu wirken.
+            if (r.candidates.length > 2) const Divider(height: 1),
             if (r.candidates.isNotEmpty)
               Flexible(
                 child: ListView.separated(

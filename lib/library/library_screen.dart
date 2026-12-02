@@ -166,6 +166,35 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   ScanSession get _lib => widget.session;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshLabels());
+  }
+
+  /// Yu-Gi-Oh-Karten, die mit einer älteren Fassung gespeichert wurden,
+  /// tragen noch „Version 2 von 4 …“. Sie bekommen die heutige Beschriftung
+  /// mit Seltenheit, einmal beim Öffnen der Bibliothek.
+  Future<void> _refreshLabels() async {
+    bool old(CardCandidate c) => (c.variant ?? '').startsWith('Version ');
+    final names = {
+      for (final e in _lib.entries)
+        if (e.card.game == Game.yugioh && [e.card, ...e.alternatives].any(old)) e.card.name,
+    };
+    for (final name in names) {
+      try {
+        final r = await widget.lookup.searchByName(Game.yugioh, name);
+        if (!mounted) return;
+        _lib.relabel({
+          for (final c in r.candidates)
+            if (c.cardmarketId != null && c.variant != null) c.cardmarketId!: c.variant!,
+        });
+      } catch (_) {
+        // Ohne Netz und ohne Kartendaten bleibt es bei der alten Beschriftung.
+      }
+    }
+  }
+
   String get _sort => widget.settings?.librarySort ?? 'neu';
 
   List<SessionEntry> get _filtered {
@@ -311,7 +340,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final c = e.shown;
     if (c.game == Game.yugioh) {
       final rarity = _rarityLabel(c.variant);
-      return '${rarity == 'offen' ? 'Seltenheit offen' : rarity} · ${c.setCode ?? c.setName}';
+      return rarity == '–' ? c.setCode ?? c.setName : '$rarity · ${c.setCode ?? c.setName}';
     }
     return [
       [c.setCode, c.collectorNumber].whereType<String>().join(' '),
@@ -433,13 +462,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   static String versionLabelOf(CardCandidate c) => c.game == Game.yugioh
-      ? '${_rarityLabel(c.variant) == 'offen' ? 'Version' : _rarityLabel(c.variant)} · ${c.setCode ?? c.setName}'
+      ? (_rarityLabel(c.variant) == '–' ? c.setCode ?? c.setName : '${_rarityLabel(c.variant)} · ${c.setCode ?? c.setName}')
       : [c.setCode, c.collectorNumber].whereType<String>().join(' ');
 
   /// Seltenheit für die Anzeige, ohne die Zusätze der Zuordnung.
   static String _rarityLabel(String? variant) {
-    if (variant == null || variant.isEmpty) return 'offen';
-    if (variant.startsWith('Version ')) return 'offen';
+    // Ohne Angabe oder mit der Beschriftung einer älteren Fassung, die
+    // gleich beim Öffnen der Bibliothek ersetzt wird.
+    if (variant == null || variant.isEmpty || variant.startsWith('Version ')) return '–';
     return variant.replaceAll(RegExp(r' \((geschätzt|laut Cardmarket|angenommen)[^)]*\)$'), '');
   }
 
@@ -875,8 +905,8 @@ class _GroupTile extends StatelessWidget {
     final labels = [
       for (final e in entries)
         ygo
-            ? (_LibraryScreenState._rarityLabel(e.shown.variant) == 'offen'
-                ? 'offen'
+            ? (_LibraryScreenState._rarityLabel(e.shown.variant) == '–'
+                ? (e.shown.setCode ?? e.shown.setName)
                 : _LibraryScreenState._rarityLabel(e.shown.variant))
             : [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' '),
     ];
