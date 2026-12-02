@@ -105,13 +105,6 @@ void main() {
     await tester.pump();
     expect(settings.scanHighRes, !before);
     expect(AppSettings(db).scanHighRes, !before, reason: 'die Wahl bleibt erhalten');
-    // Yu-Gi-Oh: Die Frage nach der Seltenheit lässt sich abschalten.
-    expect(settings.ygoAskRarity, isTrue, reason: 'ohne Wahl fragt der Scan nach');
-    await tester.tap(find.text('Seltenheit abfragen'));
-    await tester.pump();
-    expect(settings.ygoAskRarity, isFalse);
-    expect(AppSettings(db).ygoAskRarity, isFalse, reason: 'die Wahl bleibt erhalten');
-    expect(db.meta('ygo_ask_rarity'), '0', reason: 'der Scan liest genau diesen Eintrag');
     await back();
     await open('Sicherung');
     expect(find.text('Sicherung exportieren'), findsOneWidget);
@@ -220,41 +213,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Bibliothek: dieselbe Karte in zwei Seltenheiten ist ein Eintrag mit beiden Versionen', (tester) async {
+  testWidgets('Bibliothek: dieselbe Karte in zwei Drucken ist ein Eintrag mit beiden, ohne Seltenheit', (tester) async {
     await phone(tester);
-    CardCandidate ygo(String variant, int id, double trend) => CardCandidate(
+    CardCandidate ygo(String set, String code, int id, double trend) => CardCandidate(
           game: Game.yugioh,
           name: 'Dark Magician',
-          setName: 'Legend of Blue Eyes White Dragon',
-          setCode: 'LOB-005',
-          variant: variant,
+          setName: set,
+          setCode: code,
+          variant: 'Ultra Rare (geschätzt)',
           cardmarketId: id,
           price: PriceInfo(trend: trend),
         );
-    lib.add(ygo('Ultra Rare (geschätzt)', 41, 2), quantity: 2);
-    lib.add(ygo('Secret Rare (laut Cardmarket)', 42, 30));
+    lib.add(ygo('Legend of Blue Eyes White Dragon', 'LOB-005', 41, 2), quantity: 2);
+    lib.add(ygo('Starter Deck: Yugi', 'SDY-006', 42, 30));
     lib.add(card('Adler', 2, 9));
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light,
       home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
     ));
     await tester.pump();
-    expect(find.text('Dark Magician'), findsOneWidget, reason: 'ein Eintrag für beide Seltenheiten');
-    expect(find.textContaining(RegExp(r'^2 Seltenheiten: (Ultra Rare, Secret Rare|Secret Rare, Ultra Rare)$')),
-        findsOneWidget);
+    expect(find.text('Dark Magician'), findsOneWidget, reason: 'ein Eintrag für beide Drucke');
+    expect(find.textContaining(RegExp(r'^2 Drucke: (LOB-005, SDY-006|SDY-006, LOB-005)$')), findsOneWidget);
+    expect(find.textContaining('Ultra Rare'), findsNothing, reason: 'bei Yu-Gi-Oh zeigt die App keine Seltenheit');
     expect(find.text('3×'), findsOneWidget);
     expect(find.text('zusammen ${formatEuro(2 * 2 + 30)}'), findsOneWidget);
     await tester.tap(find.text('Dark Magician'));
     await tester.pumpAndSettle();
-    expect(find.text('Seltenheiten'), findsOneWidget);
-    expect(find.text('Ultra Rare · LOB-005'), findsOneWidget);
-    expect(find.text('Secret Rare · LOB-005'), findsOneWidget);
-    expect(find.text('Weitere Seltenheit hinzufügen'), findsOneWidget);
+    expect(find.text('Drucke'), findsOneWidget);
+    expect(find.text('LOB-005 · Legend of Blue Eyes White Dragon'), findsOneWidget);
+    expect(find.text('SDY-006 · Starter Deck: Yugi'), findsOneWidget);
+    expect(find.text('Weiteren Druck hinzufügen'), findsOneWidget);
     expect(find.textContaining('Foil'), findsNothing, reason: 'bei Yu-Gi-Oh gibt es kein Foil');
     // Eine Version antippen öffnet ihr Blatt.
-    await tester.tap(find.text('Secret Rare · LOB-005'));
+    await tester.tap(find.text('SDY-006 · Starter Deck: Yugi'));
     await tester.pumpAndSettle();
-    expect(find.text('Seltenheit'), findsOneWidget);
+    expect(find.text('Druck'), findsOneWidget);
+    expect(find.textContaining('Ultra Rare'), findsNothing);
     expect(find.text('Aus der Bibliothek entfernen'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -307,13 +301,4 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('Cardmarket-Adresse einer Yu-Gi-Oh-Version nennt Version und Seltenheit', () {
-    Uri u(String last) => Uri.parse('https://www.cardmarket.com/de/YuGiOh/Products/Singles/Justice-Hunters/$last');
-    expect(CardmarketUrls.versionOf(u('LollipoYummy-V1-Ultra-Rare')), (1, 'Ultra Rare'));
-    expect(CardmarketUrls.versionOf(u('Borreload-Liberator-Dragon-V12-Quarter-Century-Secret-Rare')),
-        (12, 'Quarter Century Secret Rare'));
-    expect(CardmarketUrls.versionOf(u('Dark-Magician-V3-Collectors-Rare')), (3, "Collector's Rare"));
-    expect(CardmarketUrls.versionOf(u('Pot-of-Greed')), isNull, reason: 'nur eine Version');
-    expect(CardmarketUrls.versionOf(Uri.parse('https://www.cardmarket.com/de/Magic/Products/Singles/X/Y-V1-Rare')), isNull);
-  });
 }

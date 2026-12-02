@@ -50,33 +50,13 @@ class QuantityStepper extends StatelessWidget {
 /// Lässt die Version eines Eintrags wählen. Gibt den Eintrag zurück, in dem
 /// die Karte danach liegt (bei gleicher Version in einem anderen Eintrag ist
 /// das jener), oder null, wenn nichts gewählt wurde.
-///
-/// Mit [lookup] bekommen Yu-Gi-Oh-Versionen die heutige Beschriftung der
-/// Seltenheit, auch wenn die Karte mit einer älteren Fassung der App
-/// gescannt wurde.
 Future<SessionEntry?> chooseVersion(
   BuildContext context,
   ScanSession session,
   SessionEntry entry, {
-  CardLookup? lookup,
   CardmarketNavigator? cardmarket,
 }) async {
-  var alternatives = entry.alternatives;
-  if (lookup != null && entry.card.game == Game.yugioh) {
-    try {
-      final fresh = await lookup.searchByName(Game.yugioh, entry.card.name);
-      final labels = {
-        for (final c in fresh.candidates)
-          if (c.cardmarketId != null && c.variant != null) c.cardmarketId!: c.variant!,
-      };
-      alternatives = [
-        for (final a in alternatives) labels[a.cardmarketId] == null ? a : a.copyWith(variant: labels[a.cardmarketId]),
-      ];
-    } catch (_) {
-      // Ohne Netz und ohne Kartendaten bleibt die gespeicherte Beschriftung.
-    }
-    if (!context.mounted) return null;
-  }
+  final alternatives = entry.alternatives;
   final picked = await showModalBottomSheet<CardCandidate>(
     context: context,
     isScrollControlled: true,
@@ -97,12 +77,6 @@ Future<SessionEntry?> chooseVersion(
           : (card) {
               Navigator.of(context).pop();
               cardmarket.open(CardmarketUrls.product(card.game, card.cardmarketId!));
-            },
-      onLookUpRarities: cardmarket == null || entry.card.game != Game.yugioh
-          ? null
-          : () {
-              Navigator.of(context).pop();
-              cardmarket.open(CardmarketUrls.search(Game.yugioh, entry.card.name));
             },
       onManualSearch: null,
     ),
@@ -171,35 +145,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
   String? _busy;
 
   ScanSession get _lib => widget.session;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshLabels());
-  }
-
-  /// Yu-Gi-Oh-Karten, die mit einer älteren Fassung gespeichert wurden,
-  /// tragen noch „Version 2 von 4 …“. Sie bekommen die heutige Beschriftung
-  /// mit Seltenheit, einmal beim Öffnen der Bibliothek.
-  Future<void> _refreshLabels() async {
-    bool old(CardCandidate c) => (c.variant ?? '').startsWith('Version ');
-    final names = {
-      for (final e in _lib.entries)
-        if (e.card.game == Game.yugioh && [e.card, ...e.alternatives].any(old)) e.card.name,
-    };
-    for (final name in names) {
-      try {
-        final r = await widget.lookup.searchByName(Game.yugioh, name);
-        if (!mounted) return;
-        _lib.relabel({
-          for (final c in r.candidates)
-            if (c.cardmarketId != null && c.variant != null) c.cardmarketId!: c.variant!,
-        });
-      } catch (_) {
-        // Ohne Netz und ohne Kartendaten bleibt es bei der alten Beschriftung.
-      }
-    }
-  }
 
   String get _sort => widget.settings?.librarySort ?? 'neu';
 
@@ -344,13 +289,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   /// bei Magic Set und Nummer.
   static String versionLabel(SessionEntry e) {
     final c = e.shown;
-    if (c.game == Game.yugioh) {
-      final rarity = _rarityLabel(c.variant);
-      return rarity == '–' ? c.setCode ?? c.setName : '$rarity · ${c.setCode ?? c.setName}';
-    }
+    // Yu-Gi-Oh: Der Druck unterscheidet die Versionen, eine Seltenheit
+    // zeigt die App dort nicht.
+    if (c.game == Game.yugioh) return [c.setCode, c.setName].whereType<String>().join(' · ');
     return [
       [c.setCode, c.collectorNumber].whereType<String>().join(' '),
-      if ((c.variant ?? '').isNotEmpty) c.variant!,
+      if (c.shownVariant != null) c.shownVariant!,
     ].where((x) => x.isNotEmpty).join(' · ');
   }
 
@@ -384,7 +328,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         if (first.otherName != null) Text(first.otherName!, style: theme.textTheme.bodySmall),
                         Text(
                           '$qty ${qty == 1 ? 'Karte' : 'Karten'} in ${entries.length} '
-                          '${first.game == Game.yugioh ? 'Seltenheiten' : 'Versionen'} · '
+                          '${first.game == Game.yugioh ? 'Drucken' : 'Versionen'} · '
                           'zusammen ${formatEuro(ScanSession.valueOf(entries))}',
                           style: theme.textTheme.bodySmall,
                         ),
@@ -395,7 +339,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
               const SizedBox(height: Space.m),
               Group(
-                title: first.game == Game.yugioh ? 'Seltenheiten' : 'Versionen',
+                title: first.game == Game.yugioh ? 'Drucke' : 'Versionen',
                 children: [
                   for (final e in entries)
                     GroupRow(
@@ -409,7 +353,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               Group(
                 children: [
                   GroupRow(
-                    title: first.game == Game.yugioh ? 'Weitere Seltenheit hinzufügen' : 'Weitere Version hinzufügen',
+                    title: first.game == Game.yugioh ? 'Weiteren Druck hinzufügen' : 'Weitere Version hinzufügen',
                     action: true,
                     onTap: () => Navigator.pop(context, 'add'),
                   ),
@@ -452,19 +396,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
           game: like.card.game,
           confidence: Confidence.auswahl,
           candidates: r.candidates,
-          summary: like.card.game == Game.yugioh ? 'Welche Seltenheit kommt dazu?' : 'Welche Version kommt dazu?',
+          summary: like.card.game == Game.yugioh ? 'Welcher Druck kommt dazu?' : 'Welche Version kommt dazu?',
         ),
         readout: like.shown.displayName,
         onOpenCardmarket: (card) {
           Navigator.of(context).pop();
           widget.cardmarket.open(CardmarketUrls.product(card.game, card.cardmarketId!));
         },
-        onLookUpRarities: like.card.game != Game.yugioh
-            ? null
-            : () {
-                Navigator.of(context).pop();
-                widget.cardmarket.open(CardmarketUrls.search(Game.yugioh, like.card.name));
-              },
         onManualSearch: null,
       ),
     );
@@ -474,18 +412,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   static String versionLabelOf(CardCandidate c) => c.game == Game.yugioh
-      ? (_rarityLabel(c.variant) == '–' ? c.setCode ?? c.setName : '${_rarityLabel(c.variant)} · ${c.setCode ?? c.setName}')
+      ? c.setCode ?? c.setName
       : [c.setCode, c.collectorNumber].whereType<String>().join(' ');
-
-  /// Seltenheit für die Anzeige, ohne die Zusätze der Zuordnung.
-  static String _rarityLabel(String? variant) {
-    // Ohne Angabe oder mit der Beschriftung einer älteren Fassung, die
-    // gleich beim Öffnen der Bibliothek ersetzt wird.
-    if (variant == null || variant.isEmpty || variant.startsWith('Version ')) return '–';
-    if (variant.startsWith('Seltener:')) return 'seltenere Version';
-    if (variant.startsWith('Neue Seltenheit')) return 'Neue Seltenheit';
-    return variant.replaceAll(RegExp(r' \((geschätzt|laut Cardmarket|angenommen)[^)]*\)$'), '');
-  }
 
   Future<void> _edit(SessionEntry e) async {
     final price = TextEditingController(text: e.buyPrice?.toStringAsFixed(2).replaceAll('.', ',') ?? '');
@@ -504,7 +432,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           final canSwitch = e.alternatives.length > 1;
           Future<void> switchVersion() async {
             Navigator.pop(context);
-            await chooseVersion(this.context, _lib, e, lookup: widget.lookup, cardmarket: widget.cardmarket);
+            await chooseVersion(this.context, _lib, e, cardmarket: widget.cardmarket);
           }
 
           return SheetBody(
@@ -522,13 +450,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     },
                   ),
                   // Magic: Set und Nummer bestimmen die Version, dazu Foil.
-                  // Yu-Gi-Oh: Es gibt kein Foil wie bei Magic, die Version
-                  // ist die Seltenheit.
+                  // Yu-Gi-Oh: kein Foil wie bei Magic und keine Seltenheit
+                  // (steht nirgends maschinenlesbar), der Druck zählt.
                   GroupRow(
-                    title: magic ? 'Version' : 'Seltenheit',
+                    title: magic ? 'Version' : 'Druck',
                     value: magic
                         ? [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' ')
-                        : _rarityLabel(e.shown.variant),
+                        : e.shown.setCode ?? e.shown.setName,
                     subtitle: e.versionOpen ? 'Ungeprüft' : null,
                     subtitleColor: e.versionOpen ? Theme.of(context).colorScheme.tertiary : null,
                     onTap: canSwitch ? switchVersion : null,
@@ -586,7 +514,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     },
                   ),
                   GroupRow(
-                    title: magic ? 'Weitere Version hinzufügen' : 'Weitere Seltenheit hinzufügen',
+                    title: magic ? 'Weitere Version hinzufügen' : 'Weiteren Druck hinzufügen',
                     action: true,
                     onTap: () {
                       Navigator.pop(context);
@@ -919,9 +847,7 @@ class _GroupTile extends StatelessWidget {
     final labels = [
       for (final e in entries)
         ygo
-            ? (_LibraryScreenState._rarityLabel(e.shown.variant) == '–'
-                ? (e.shown.setCode ?? e.shown.setName)
-                : _LibraryScreenState._rarityLabel(e.shown.variant))
+            ? (e.shown.setCode ?? e.shown.setName)
             : [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' '),
     ];
     return Material(
@@ -944,7 +870,7 @@ class _GroupTile extends StatelessWidget {
                     Text(first.displayName, style: theme.textTheme.titleSmall),
                     if (first.otherName != null) Text(first.otherName!, style: theme.textTheme.bodySmall),
                     Text(
-                      '${entries.length} ${ygo ? 'Seltenheiten' : 'Versionen'}: ${labels.join(', ')}',
+                      '${entries.length} ${ygo ? 'Drucke' : 'Versionen'}: ${labels.join(', ')}',
                       style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
                     ),
                     const SizedBox(height: Space.xs),

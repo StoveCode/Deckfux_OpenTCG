@@ -11,7 +11,6 @@ import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/card_search.dart';
-import 'package:tcg_collector/data/cm_versions.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
@@ -109,7 +108,7 @@ void main() {
     ygo(91932350, 'Harpie Lady 1', 'RDS-EN017', 9001, german: 'Harpyie 1');
     ygo(27927359, 'Harpie Lady 2', 'RDS-EN018', 9002, german: 'Harpyie 2');
     ygo(11111111, 'Mind Wipe', 'RDS-EN042', 9003, german: 'Gedankenlöschung');
-    // Zwei Seltenheiten, zwei Produkte: Die Seltenheit bleibt immer eine Auswahl.
+    // Zwei Seltenheiten, zwei Produkte: Es gilt das günstigste, eine Seltenheit zeigt die App nicht.
     ygo(22222222, 'Silent Swordsman LV7', 'RDS-EN010', 9004, rarities: ['Ultra Rare', 'Ultimate Rare']);
     db.db.execute("INSERT INTO products VALUES (9005,3,'Silent Swordsman LV7','silent swordsman lv7',22222222,500,'2005-01-01')");
     db.db.execute('INSERT INTO prices (id_product, game, trend) VALUES (9005,3,9.5)');
@@ -627,32 +626,15 @@ void main() {
       expect(foreign.steps.join('; '), isNot(contains('passt zu einem Druck')));
     });
 
-    test('deutsche Karte ohne gelesenen Druckcode: Die Auswahl zeigt den deutschen Druckcode und seine Seltenheit', () async {
+    test('deutsche Karte ohne gelesenen Druckcode: Die Auswahl zeigt den deutschen Druckcode, keine Seltenheit', () async {
       db.db.execute("INSERT INTO ygo_prints_de VALUES (11111111, 'RDS-DE042', 'Rise of Destiny', 'Super Rare')");
       final r = await lookup.resolve(ygo('GEDANKENLÖSCHUNG', passcode: '11111111'));
       expect(r.candidates.single.setCode, 'RDS-DE042');
-      expect(r.candidates.single.variant, 'Super Rare');
+      expect(r.candidates.single.variant, isNull);
       expect(r.candidates.single.language, 'DE');
       // Englisch gelesen bleibt es beim englischen Druck.
       final en = await lookup.resolve(ygo('MIND WIPE', passcode: '11111111'));
       expect(en.candidates.single.setCode, 'RDS-EN042');
-      expect(en.candidates.single.variant, 'Common');
-    });
-
-    test('deutscher Druck bekannt: Die Rückfrage nennt, in welcher Seltenheit es ihn gibt', () async {
-      db.db.execute("INSERT INTO ygo_prints_de VALUES (22222222, 'RDS-DE010', 'Rise of Destiny', 'Ultra Rare')");
-      db.db.execute("INSERT INTO ygo_prints_de VALUES (11111111, 'RDS-DE042', 'Rise of Destiny', 'Super Rare')");
-      final two = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'DE', '010'), passcode: '22222222'));
-      expect(two.confidence, Confidence.auswahl);
-      expect(two.candidates, hasLength(2));
-      expect(two.summary, contains('Auf Deutsch gibt es diesen Druck als Ultra Rare'));
-      // Ein Produkt: Die Seltenheit des deutschen Drucks steht am Treffer.
-      final one = await lookup.resolve(ygo('GEDANKENLÖSCHUNG', code: const YgoSetCode('RDS', 'DE', '042')));
-      expect(one.confidence, Confidence.sicher);
-      expect(one.best!.variant, 'Super Rare');
-      // Die englische Karte bleibt bei den Angaben des englischen Drucks.
-      final en = await lookup.resolve(ygo('MIND WIPE', code: const YgoSetCode('RDS', 'EN', '042')));
-      expect(en.best!.variant, 'Common');
     });
 
     test('Karte mit zwei deutschen Namen: Angezeigt wird der, der auf der Karte steht', () async {
@@ -670,158 +652,13 @@ void main() {
       expect(r.best!.printedName, isNull);
     });
 
-    test('mehrere Seltenheiten im Set bleiben immer eine Auswahl', () async {
+    test('Mehrere Cardmarket-Produkte in einem Druck: ein Treffer, das günstigste, ohne Seltenheit', () async {
       final r = await lookup.resolve(ygo('SILENT SWORDSMAN LV7', code: const YgoSetCode('RDS', 'EN', '010'), passcode: '22222222'));
-      expect(r.confidence, Confidence.auswahl);
-      expect(r.candidates, hasLength(2));
-      expect(r.needsSecondProof, isFalse);
-    });
-
-    group('Seltenheit', () {
-      // Wie Stoves Karte vom 02.12.2026: vier Cardmarket-Versionen, die Daten
-      // nennen drei Seltenheiten und einen Platzhalter, auf Deutsch zwei.
-      const liberator = YgoSetCode('RDS', 'DE', '099');
-      setUp(() {
-        final json = {
-          'id': 27096833,
-          'name': 'Borreload Liberator Dragon',
-          'card_sets': [
-            for (final r in ['Grand Master Rare', 'New', 'Starlight Rare', 'Ultra Rare'])
-              {'set_name': 'Rise of Destiny', 'set_code': 'RDS-EN099', 'set_rarity': r},
-          ],
-          'card_images': [
-            {'image_url_small': 'https://example.invalid/27096833.jpg'},
-          ],
-        };
-        db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)',
-            [27096833, 'Borreload Liberator Dragon', normYgoName('Borreload Liberator Dragon'), jsonEncode(json)]);
-        db.db.execute('INSERT INTO ygo_ids VALUES (27096833, 27096833)');
-        db.db.execute("INSERT INTO ygo_prints VALUES (27096833, 'Rise of Destiny', 'RDS-EN099')");
-        db.db.execute("INSERT INTO ygo_names (name_norm, id, name) VALUES (?,?,?)",
-            [normYgoName('Kalliberlade-Befreierdrache'), 27096833, 'Kalliberlade-Befreierdrache']);
-        db.db.execute("INSERT INTO ygo_prints_de VALUES (27096833, 'RDS-DE099', 'Rise of Destiny', 'Ultra Rare|Starlight Rare')");
-        for (final (id, trend) in [(9101, 0.02), (9102, 10.16), (9103, 71.0), (9104, null)]) {
-          db.db.execute('INSERT INTO products VALUES (?,3,?,?,?,?,?)',
-              [id, 'Borreload Liberator Dragon', normYgoName('Borreload Liberator Dragon'), 27096833, 500, '2026-11-04']);
-          db.db.execute('INSERT INTO prices (id_product, game, trend, low) VALUES (?,3,?,?)', [id, trend, trend ?? 2499.99]);
-        }
-      });
-
-      test('Die günstigste Version trägt die häufigste Seltenheit des Drucks, die Meldung nennt die möglichen', () async {
-        final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
-        expect(r.confidence, Confidence.auswahl);
-        expect([for (final c in r.candidates) c.variant], [
-          // Drei Namen für vier Produkte: Nur die günstigste Version heißt wie
-          // die häufigste Seltenheit, die übrigen nennen, was in Frage kommt.
-          'Ultra Rare (geschätzt)',
-          'Seltener: Starlight, Grand Master oder eine neue Seltenheit',
-          'Seltener: Starlight, Grand Master oder eine neue Seltenheit',
-          'Seltener: Starlight, Grand Master oder eine neue Seltenheit',
-        ]);
-        expect(r.candidates.first.cardmarketId, 9101);
-        expect(r.summary, contains('Die Seltenheit steht nicht auf der Karte'));
-        expect(r.summary, contains('Auf Deutsch gibt es diesen Druck als Ultra Rare, Starlight Rare'));
-        expect(r.summary, contains('die App merkt sich dann ihre Seltenheit'));
-      });
-
-      test('Was Cardmarket zu einer Version gezeigt hat, steht dran und verdrängt die Schätzung', () async {
-        db.db.execute("INSERT INTO cm_versions VALUES (9101, 1, 'Ultra Rare'), (9103, 3, 'Starlight Rare')");
-        final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
-        expect([for (final c in r.candidates) c.variant], [
-          'Ultra Rare (laut Cardmarket)',
-          'Seltener: Grand Master oder eine neue Seltenheit',
-          'Starlight Rare (laut Cardmarket)',
-          'Seltener: Grand Master oder eine neue Seltenheit',
-        ]);
-        // Cardmarket nennt eine andere Seltenheit als die Schätzung: Die Schätzung fällt weg.
-        db.db.execute("UPDATE cm_versions SET rarity = 'Grand Master Rare' WHERE id_product = 9101");
-        db.db.execute("INSERT INTO cm_versions VALUES (9102, 2, 'Ultra Rare')");
-        lookup.clearCache();
-        final moved = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
-        expect(moved.candidates[0].variant, 'Grand Master Rare (laut Cardmarket)');
-        expect(moved.candidates[1].variant, 'Ultra Rare (laut Cardmarket)');
-        expect(moved.candidates[2].variant, 'Starlight Rare (laut Cardmarket)');
-        expect(moved.candidates[3].variant, 'Neue Seltenheit, noch ohne Namen in den Daten');
-        // Abfrage aus: Genommen wird das Produkt, das Cardmarket als häufigste Seltenheit zeigt.
-        db.setMeta('ygo_ask_rarity', '0');
-        final assumed = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
-        expect(assumed.candidates.single.cardmarketId, 9102);
-        expect(assumed.candidates.single.variant, 'Ultra Rare (angenommen)');
-      });
-
-      test('Ohne Druckcode, Karte nur in einem Set: Die Meldung fragt nach der Seltenheit, nicht nach dem Set', () async {
-        final r = await lookup.resolve(ygo('STERNIS', passcode: '27096833'));
-        expect(r.confidence, Confidence.auswahl);
-        expect(r.summary, contains('es gibt sie nur in einem Set'));
-        expect(r.summary, contains('Die Seltenheit steht nicht auf der Karte'));
-        expect(r.summary, contains('Ultra Rare, Starlight Rare'));
-        expect(r.summary, isNot(contains('Set und Version')));
-        // Ein Produkt: nur kurz bestätigen.
-        final one = await lookup.resolve(ygo(null, passcode: '91932350'));
-        expect(one.summary, contains('bitte kurz bestätigen'));
-      });
-
-      test('Ein Platzhalter der Quelle zählt nicht als Seltenheit: zwei Produkte, zwei Namen', () async {
-        final json = jsonDecode(db.db.select('SELECT json FROM ygo_cards WHERE id = 22222222').first['json'] as String)
-            as Map<String, dynamic>;
-        (json['card_sets'] as List).add({'set_name': 'Rise of Destiny', 'set_code': 'RDS-EN010', 'set_rarity': 'New'});
-        db.db.execute('UPDATE ygo_cards SET json = ? WHERE id = 22222222', [jsonEncode(json)]);
-        final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'EN', '010'), passcode: '22222222'));
-        expect([for (final c in r.candidates) c.variant], ['Ultra Rare (geschätzt)', 'Ultimate Rare (geschätzt)']);
-      });
-
-      test('Deutscher Druck: Eine Seltenheit, die es auf Deutsch nicht gibt, ist so gekennzeichnet', () async {
-        db.db.execute("INSERT INTO ygo_prints_de VALUES (22222222, 'RDS-DE010', 'Rise of Destiny', 'Ultra Rare')");
-        final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'DE', '010'), passcode: '22222222'));
-        expect([for (final c in r.candidates) c.variant],
-            ['Ultra Rare (geschätzt)', 'Ultimate Rare (geschätzt, auf Deutsch nicht bekannt)']);
-      });
-
-      test('Links einer Cardmarket-Seite nennen alle Versionen: Version n ist das n-te Produkt im Set', () async {
-        const base = '/de/YuGiOh/Products/Singles/Rise-of-Destiny/Borreload-Liberator-Dragon';
-        final n = learnVersionsFromLinks(db, [
-          '$base-V1-Ultra-Rare',
-          '$base-V2-Starlight-Rare',
-          '$base-V3-Grand-Master-Rare',
-          '$base-V4-Quarter-Century-Secret-Rare',
-          '/de/YuGiOh/Products/Singles/Rise-of-Destiny/Harpie-Lady-1',
-          '/de/YuGiOh/Products/Singles/Unbekanntes-Set/Borreload-Liberator-Dragon-V1-Rare',
-        ]);
-        expect(n, 4);
-        final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
-        expect([for (final c in r.candidates) c.variant], [
-          'Ultra Rare (laut Cardmarket)',
-          'Starlight Rare (laut Cardmarket)',
-          'Grand Master Rare (laut Cardmarket)',
-          'Quarter Century Secret Rare (laut Cardmarket)',
-        ]);
-        expect(r.summary, isNot(contains('nach Preis geschätzt')));
-        // Widerspricht eine über die Produktnummer bekannte Version der Reihenfolge, bleibt alles, wie es ist.
-        db.db.execute('DELETE FROM cm_versions');
-        db.db.execute("INSERT INTO cm_versions VALUES (9101, 2, 'Starlight Rare')");
-        expect(learnVersionsFromLinks(db, ['$base-V1-Ultra-Rare', '$base-V2-Starlight-Rare']), 0);
-      });
-
-      test('Abfrage aus: Der Scan nimmt die häufigste Seltenheit und sagt das', () async {
-        db.setMeta('ygo_ask_rarity', '0');
-        final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
-        expect(r.confidence, Confidence.sicher);
-        expect(r.candidates.single.cardmarketId, 9101);
-        expect(r.candidates.single.variant, 'Ultra Rare (angenommen)');
-        expect(r.summary, contains('Die Seltenheit ist nicht abgefragt'));
-        expect(r.steps.join('; '), contains('Seltenheit nicht abgefragt'));
-        final paired = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'EN', '010'), passcode: '22222222'));
-        expect(paired.confidence, Confidence.sicher);
-        expect(paired.candidates.single.variant, 'Ultra Rare (angenommen)');
-        expect(paired.candidates.single.cardmarketId, 9004);
-        // Die Suche von Hand zeigt weiter alle Versionen.
-        final byHand = await lookup.searchByName(Game.yugioh, 'Borreload Liberator Dragon');
-        expect(byHand.candidates, hasLength(4));
-        // Wieder an: Dieselbe Karte fragt wieder, der Zwischenspeicher hält das alte Ergebnis nicht fest.
-        db.setMeta('ygo_ask_rarity', '1');
-        final again = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
-        expect(again.candidates, hasLength(4));
-      });
+      expect(r.confidence, Confidence.sicher);
+      expect(r.candidates.single.cardmarketId, 9004, reason: 'Trend 0,50 € statt 9,50 €');
+      expect(r.candidates.single.variant, isNull);
+      expect(r.candidates.single.shownVariant, isNull);
+      expect(r.steps.join('; '), contains('das günstigste gilt'));
     });
 
     group('bruchstückhaft gelesener Druckcode', () {

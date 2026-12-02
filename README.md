@@ -8,14 +8,14 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
 
 - **Scan:** Karte in den Rahmen halten. Ist sie sicher erkannt, liegt sie
   sofort in der Bibliothek (grüner Rahmen und Meldung), sonst steht die Auswahl mit
-  Set und Seltenheit da. Deutsche und englische Karten. Der Zoom stellt sich
+  Set (bei Magic mit Seltenheit) da. Deutsche und englische Karten. Der Zoom stellt sich
   selbst so ein, dass die Karte den Rahmen füllt, und die Kamera stellt von
   selbst auf die Karte scharf.
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Kopieren als Text in drei Formaten, Kartenliste als Text einfügen.
-- **Decks:** Karten suchen mit Bild, Set, Seltenheit und Preis, Version
+- **Decks:** Karten suchen mit Bild, Set, Seltenheit (Magic) und Preis, Version
   festlegen oder offen lassen, Abgleich mit der Bibliothek, fehlende Karten
   als Text kopieren oder zum Kauf vormerken.
 - **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
@@ -67,11 +67,11 @@ und gelten für alle Seiten:
   zeigt das gewählte Ziel nur über die Farbe.
 - Einstellungen: erst eine Übersicht mit Kategorien (Darstellung, Scan,
   Kartendaten, Preise, Sicherung, Protokoll, Über), jede mit eigener Seite.
-- Bibliothek: Dieselbe Karte in mehreren Seltenheiten oder Drucken steht als
+- Bibliothek: Dieselbe Karte in mehreren Versionen oder Drucken steht als
   ein Eintrag; sein Blatt listet die Versionen mit Stückzahl und Wert, und
-  „Weitere Seltenheit/Version hinzufügen“ trägt eine neue ein.
+  „Weitere Version/Weiteren Druck hinzufügen“ trägt eine neue ein.
 - Yu-Gi-Oh und Magic haben eigene Zeilen: Magic Version (Set und Nummer) und
-  Foil, Yu-Gi-Oh die Seltenheit und kein Foil.
+  Foil, Yu-Gi-Oh den Druck, kein Foil und keine Seltenheit.
 
 Der Scan ist immer dunkel.
 
@@ -109,32 +109,14 @@ einer Version führen:
 
 Immer eine Auswahl bleiben:
 
+- Yu-Gi-Oh zeigt keine Seltenheit: Sie steht nicht auf der Karte, und welches
+  Cardmarket-Produkt welche Seltenheit ist, steht nur auf der Webseite von
+  Cardmarket, in keiner Datei. Führt Cardmarket in einem Druck mehrere
+  Produkte, gilt das günstigste; sein Preis ist der Wert der Karte.
 - Fassungen mit derselben gedruckten Nummer: Prerelease- und Promo-Pack-Karten
   (nur ein Stempel im Bild unterscheidet sie), The List, Mystery Booster.
 - Nachdrucke mit gleichem Motiv, wenn die Nummer nicht lesbar ist. Das
   gelesene Copyright-Jahr engt die Auswahl ein, macht aber keinen Druck sicher.
-- Mehrere Seltenheiten im selben Yu-Gi-Oh-Set. Die Seltenheit steht nicht auf
-  der Karte, und welches Cardmarket-Produkt welche Seltenheit ist, steht in
-  keiner Quelle. Gibt es so viele Produkte wie Seltenheiten, sind sie nach
-  Preis zugeordnet und als geschätzt gekennzeichnet. Sonst trägt nur das
-  günstigste Produkt einen Namen: den der häufigsten Seltenheit des Drucks.
-  Öffnet man eine Version über den Pfeil auf Cardmarket, steht die Seltenheit
-  in der Adresse, zu der Cardmarket weiterleitet (…-V2-Starlight-Rare). Die
-  App merkt sie sich (`cm_versions`) und zeigt sie von da an mit dem Zusatz
-  „laut Cardmarket“. Der Knopf „Seltenheiten auf Cardmarket nachsehen“ in
-  der Versionswahl öffnet die Suche nach der Karte; aus den Links der Seite
-  (…-V2-Starlight-Rare) übernimmt die App alle Versionen auf einmal
-  (`lib/data/cm_versions.dart`, Version n = n-tes Produkt der Karte im Set,
-  gegengeprüft mit schon bekannten Versionen). Ohne diesen Beleg wird nur
-  geschätzt: Passen benannte Seltenheiten und Produkte in der Zahl, nach
-  Preis (Reihenfolge nach den Preisen von YGOPRODeck, sonst der üblichen);
-  sonst heißt nur die günstigste Version wie die häufigste Seltenheit, die
-  übrigen nennen, was in Frage kommt („Seltener: Starlight, Grand Master
-  oder eine neue Seltenheit“). Ältere Einträge bekommen die Namen beim
-  Öffnen der Bibliothek.
-  In den Einstellungen lässt sich die Frage abschalten („Yu-Gi-Oh: Seltenheit
-  abfragen“). Dann nimmt der Scan die häufigste Seltenheit, vermerkt sie als
-  angenommen und sagt das in der Meldung. Die Suche von Hand zeigt immer alle.
 - Karten in anderen Sprachen als Deutsch und Englisch, wenn der Titel nicht
   gegenzuprüfen ist.
 

@@ -53,10 +53,10 @@ class CardLookup {
     // Auch einmal gelesene Druckcodes gehören zum Schlüssel: Mit ihnen kann
     // dieselbe Karte ein anderes, genaueres Ergebnis bekommen.
     // Dasselbe gilt für bruchstückhaft gelesene Druckcode-Zeilen, die Sprache
-    // des Kartentexts und die Einstellung, ob die Seltenheit abgefragt wird.
+    // des Kartentexts.
     final key = '${s.signature}|${s.copyrightYear}|${s.langCode}|'
         '${s.ygoSetCodesSeen.map((v) => v.value.printed).join(',')}|'
-        '${s.ygoCodeLines.map((v) => v.value).join(',')}|${s.textLang}|${db.meta('ygo_ask_rarity')}';
+        '${s.ygoCodeLines.map((v) => v.value).join(',')}|${s.textLang}';
     final hit = _cache[key];
     if (hit != null) return hit;
     final result = await _resolve(s);
@@ -89,7 +89,7 @@ class CardLookup {
         }
         final m = await magic.searchByName(name, exactOnly: true);
         if (m.candidates.isNotEmpty) return m;
-        return yugioh.searchByName(name, scan: true);
+        return yugioh.searchByName(name);
     }
   }
 

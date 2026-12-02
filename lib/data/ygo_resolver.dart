@@ -186,7 +186,6 @@ class YgoResolver {
       steps,
       done,
       textLang: s.textLang,
-      askRarity: _askRarity,
     );
     if ((guessedCode || similarName) && result.candidates.isNotEmpty) {
       // Nur ein gedeuteter Druckcode oder ein ähnlicher Titel trägt diesen
@@ -202,9 +201,6 @@ class YgoResolver {
     return result;
   }
 
-  /// Fragt der Scan nach der Seltenheit? Einstellung des Nutzers, siehe
-  /// `AppSettings.ygoAskRarity`. Ohne Eintrag: ja.
-  bool get _askRarity => _db.meta('ygo_ask_rarity') != '0';
 
   static final RegExp _lineLang = RegExp(r'^[^A-Z0-9]*(EN|DE|FR|IT|SP|PT|JP|KR)(?![A-Z])');
 
@@ -381,11 +377,7 @@ class YgoResolver {
   /// geht höchstens 60 Sets durch, der Deckbau hebt die Grenze mit
   /// [maxSets] an. Das gilt nur mit den Kartendaten auf dem Gerät: Ohne sie
   /// kostet jedes Set Abrufe, dann bleibt es bei 6 Sets.
-  ///
-  /// Mit [scan] kommt der Titel aus dem Scan; dann gilt die Einstellung, ob
-  /// nach der Seltenheit gefragt wird. Die Suche von Hand zeigt immer alle
-  /// Versionen.
-  Future<ScanResult> searchByName(String name, {int? maxSets, bool scan = false}) async {
+  Future<ScanResult> searchByName(String name, {int? maxSets}) async {
     final before = _api.requests;
     final steps = <String>[];
     ScanResult done(Confidence c, List<CardCandidate> cands, String summary) => ScanResult(
@@ -399,7 +391,7 @@ class YgoResolver {
     await _cm.ensure(Game.yugioh);
     final hit = await _byName(name, steps);
     if (hit == null) return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
-    final result = await _forCard(hit.$1, null, name, false, steps, done, setLimit: maxSets, askRarity: !scan || _askRarity);
+    final result = await _forCard(hit.$1, null, name, false, steps, done, setLimit: maxSets);
     if (!hit.$2 && result.candidates.isNotEmpty) {
       // Nur ein ähnlicher Titel: Das kann eine Schwesterkarte sein.
       return done(Confidence.unsicher, result.candidates, 'Der Titel wurde nur ähnlich gefunden. Ist das die Karte?');
@@ -416,7 +408,6 @@ class YgoResolver {
     ScanResult Function(Confidence, List<CardCandidate>, String) done, {
     int? setLimit,
     String? textLang,
-    bool askRarity = true,
   }) async {
     final name = card['name'] as String;
     // Deutsche Karte? Dann kommt der deutsche Name aus den Daten, nie aus
@@ -466,27 +457,13 @@ class YgoResolver {
     // Deutsche Karte mit wörtlich gelesenem Druckcode: Die Daten nennen, in
     // welchen Seltenheiten genau dieser deutsche Druck erschienen ist. Das
     // ist oft nur eine, auch wenn Cardmarket im Set mehrere Versionen führt.
-    final germanRarities = <String>{
-      if (language == 'DE' && code != null && codeMatched && !fuzzyCode)
-        for (final r in _db.db.select(
-          'SELECT rarities FROM ygo_prints_de WHERE id = ? AND set_code = ?',
-          [card['id'], code.printed.toUpperCase()],
-        ))
-          ...(r['rarities'] as String? ?? '').split('|').where((x) => x.isNotEmpty),
-    };
-    if (germanRarities.isNotEmpty) steps.add('Deutscher Druck ${code!.printed}: ${germanRarities.join(', ')}');
     // Deutsche Karte: Zu jedem Set, in dem sie auf Deutsch erschienen ist,
-    // kennen die Daten den deutschen Druckcode (MAMS-DE077 statt MAMS-EN077)
-    // und die deutschen Seltenheiten. Die stehen dann in der Auswahl, auch
-    // wenn der Druckcode nicht gelesen wurde.
-    final germanPrints = <String, (String, List<String>)>{
+    // kennen die Daten den deutschen Druckcode (MAMS-DE077 statt MAMS-EN077).
+    // Der steht dann am Treffer, auch wenn der Druckcode nicht gelesen wurde.
+    final germanCodes = <String, String>{
       if (language == 'DE')
-        for (final r in _db.db.select('SELECT set_code, rarities FROM ygo_prints_de WHERE id = ?', [card['id']]))
-          if (ygoCodeKey(r['set_code'] as String? ?? '') case final k?)
-            '${k.$1}#${k.$2}': (
-              r['set_code'] as String,
-              (r['rarities'] as String? ?? '').split('|').where((x) => x.isNotEmpty).toList(),
-            ),
+        for (final r in _db.db.select('SELECT set_code FROM ygo_prints_de WHERE id = ?', [card['id']]))
+          if (ygoCodeKey(r['set_code'] as String? ?? '') case final k?) '${k.$1}#${k.$2}': r['set_code'] as String,
     };
     final setNames = <String>[];
     for (final e in entries) {
@@ -506,29 +483,21 @@ class YgoResolver {
       ambiguousSet = setNames.length > 1;
     }
 
+    // Seltenheiten zeigt die App bei Yu-Gi-Oh nicht: Welches Cardmarket-
+    // Produkt welche Seltenheit ist, steht in keiner Datei, nur auf der
+    // Webseite (Stove am 02.12.2026: „mach die seltenheiten bei yugi raus“).
+    // Je Druck gilt das günstigste Produkt; sein Preis ist der Wert.
     final cands = <CardCandidate>[];
     var uncertain = false;
-    // Seltenheiten des deutschen Drucks, wenn die Karte nur in einem Set
-    // erschienen ist, und ob eine Seltenheit ohne Frage angenommen wurde.
-    var onlySetGerman = const <String>[];
-    var assumed = false;
-    // Mindestens eine Version, deren Seltenheit Cardmarket noch nicht gezeigt hat.
-    var rarityOpen = false;
     // Mit lokalen Daten kostet ein Set keinen Abruf, dann kommen alle in Frage.
     final maxSets = _local ? (setLimit ?? 60) : 6;
     for (final setName in setNames.take(maxSets)) {
       final ofSet = entries.where((e) => e['set_name'] == setName).toList();
-      final rarities = {for (final e in ofSet) e['set_rarity'] as String? ?? ''}..remove('');
       final english = ofSet.first['set_code'] as String?;
       final key = english == null ? null : ygoCodeKey(english);
-      final german = key == null ? null : germanPrints['${key.$1}#${key.$2}'];
-      final setCode = code != null && codeMatched ? code.printed : german?.$1 ?? english;
-      // Seltenheiten für die Beschriftung: die des deutschen Drucks, wenn er
-      // bekannt ist. Platzhalter der Quelle ("New") sind keine Seltenheit.
-      final known = rarities.where((r) => _rarityRank(r) >= 0).toList();
-      final shown = german != null && german.$2.isNotEmpty
-          ? german.$2
-          : (known.length >= 2 ? known : rarities.toList());
+      final setCode = code != null && codeMatched
+          ? code.printed
+          : (key == null ? null : germanCodes['${key.$1}#${key.$2}']) ?? english;
       final map = metas.isEmpty ? null : await _expansion(setName, steps);
       final products = map == null || map.$1 == null
           ? const <int>[]
@@ -542,141 +511,22 @@ class YgoResolver {
               .toList();
       final ok = map != null && map.$2 && products.isNotEmpty;
       if (!ok) uncertain = true;
-      if (products.isEmpty) {
-        cands.add(CardCandidate(
-          game: Game.yugioh,
-          name: name,
-          printedName: printed,
-          germanName: germanName,
-          language: language,
-          setName: setName,
-          setCode: setCode,
-          variant: shown.join(' / '),
-          imageUrl: image,
-          note: 'Kein Cardmarket-Produkt zugeordnet',
-        ));
-        continue;
-      }
-      // Welche Produktnummer welche Seltenheit ist, verrät keine Quelle.
-      // Gibt es so viele Produkte wie Seltenheiten, werden sie nach Preis
-      // zugeordnet (die seltenere Version ist die teurere) und als
-      // Schätzung gekennzeichnet. Sonst trägt nur die günstigste einen
-      // Namen: den der häufigsten Seltenheit. Der Nutzer wählt.
       final priced = [for (final id in products) (id, _cm.price(Game.yugioh, id))]
         ..sort((a, b) => _sortValue(a.$2).compareTo(_sortValue(b.$2)));
-      int byRank(String a, String b) => _rarityRank(a).compareTo(_rarityRank(b));
-      // "New" ist bei YGOPRODeck ein Platzhalter für eine noch nicht
-      // eingetragene Seltenheit und oft ein Rest neben den echten.
-      final named = rarities.where((r) => r != 'New').toList();
-      final ranked = named.where((r) => _rarityRank(r) >= 0).toList()..sort(byRank);
-      final germanKnown = german == null ? const <String>[] : german.$2;
-      // Seltenheiten, die Cardmarket selbst zu Produkten zeigt: gemerkt, als
-      // der Nutzer die Seite in der App geöffnet hat (`cm_versions`).
-      final seen = <int, String>{
-        if (priced.length > 1)
-          for (final r in _db.db.select(
-            'SELECT id_product, rarity FROM cm_versions WHERE id_product IN (${priced.map((p) => p.$1).join(',')})',
-          ))
-            r['id_product'] as int: r['rarity'] as String,
-      };
-      final seenNorm = {for (final r in seen.values) r.toLowerCase()};
-      if (seen.isNotEmpty) steps.add('Von Cardmarket gemerkt: ${seen.length} von ${priced.length} Versionen');
-      if (setNames.length == 1) onlySetGerman = germanKnown;
-      // Häufigste Seltenheit, in der es diesen Druck gibt.
-      final possible = (germanKnown.isNotEmpty ? germanKnown : named).where((r) => _rarityRank(r) >= 0).toList()
-        ..sort(byRank);
-      final lowest = possible.firstOrNull;
-      // Jede Version bekommt einen Namen. Welche Seltenheit welches Produkt
-      // ist, sagt keine Datei; geschätzt wird nach Preis: Die günstigste
-      // Version ist die häufigste Seltenheit, die teuerste die seltenste.
-      // Seltenheiten, die Cardmarket schon einem Produkt zugeschrieben hat,
-      // sind vergeben; die übrigen Produkte teilen sich die übrigen. Ein
-      // Platzhalter der Quelle ("New") steht für eine Seltenheit, die die
-      // Daten noch nicht nennen, und gilt als die seltenste.
-      //
-      // Die Reihenfolge der Seltenheiten nach Wert: nach den Preisen, die
-      // YGOPRODeck je Seltenheit des Drucks nennt, wenn es sie für alle gibt;
-      // sonst nach der üblichen Reihenfolge. Nur wenn Seltenheiten und
-      // Produkte gleich viele sind und keine unbenannt ist, bekommt jede
-      // Version einen Namen. Sonst steht die Zuordnung auf zu dünnem Grund
-      // (Stove am 02.12.2026: Grand Master Rare kostet keine 68 €): Dann heißt
-      // nur die günstigste wie die häufigste Seltenheit, die übrigen nennen,
-      // was in Frage kommt.
-      final setPrice = <String, double>{};
-      for (final e in ofSet) {
-        final p = double.tryParse('${e['set_price'] ?? ''}');
-        if (p != null && p > 0 && e['set_rarity'] is String) setPrice[e['set_rarity'] as String] = p;
-      }
-      final byValue = setPrice.length == named.length && named.isNotEmpty
-          ? (named.toList()..sort((a, b) => setPrice[a]!.compareTo(setPrice[b]!)))
-          : [...ranked, ...named.where((r) => _rarityRank(r) < 0).toList()..sort()];
-      final placeholder = rarities.contains('New');
-      final pool = byValue.where((r) => !seenNorm.contains(r.toLowerCase())).toList();
-      final unseen = [for (var i = 0; i < priced.length; i++) if (!seen.containsKey(priced[i].$1)) i];
-      // Gleich viele benannte Seltenheiten wie Produkte: Ein Platzhalter ist
-      // dann ein Rest der Quelle neben den echten.
-      final exact = pool.length == unseen.length && pool.isNotEmpty;
-      final estimate = <int, String>{
-        if (exact)
-          for (var j = 0; j < unseen.length; j++) unseen[j]: pool[j]
-        // Sonst nur die günstigste Version überhaupt, und nur, wenn ihre
-        // Seltenheit, die häufigste, noch frei ist.
-        else if (unseen.isNotEmpty && unseen.first == 0 && pool.isNotEmpty && pool.first == byValue.first)
-          0: pool.first,
-      };
-      // Was für die übrigen Versionen in Frage kommt.
-      final rest = [
-        for (final r in pool) if (!estimate.values.contains(r)) r.replaceAll(' Rare', ''),
-        if (placeholder) 'eine neue Seltenheit',
-      ];
-      final restLabel = rest.isEmpty
-          ? 'Weitere Fassung'
-          : rest.length == 1
-              ? (placeholder ? 'Neue Seltenheit, noch ohne Namen in den Daten' : 'vermutlich ${rest.single}')
-              : 'Seltener: ${rest.sublist(0, rest.length - 1).join(', ')} oder ${rest.last}';
-      String variantOf(int i) {
-        if (priced.length == 1) return (germanRarities.isNotEmpty ? germanRarities : shown).join(' / ');
-        final known = seen[priced[i].$1];
-        if (known != null) return '$known (laut Cardmarket)';
-        final r = estimate[i];
-        if (r == null) return restLabel;
-        final foreign = germanKnown.isNotEmpty && !germanKnown.contains(r);
-        return '$r (geschätzt${foreign ? ', auf Deutsch nicht bekannt' : ''})';
-      }
-      if (priced.length > 1 && priced.any((p) => !seen.containsKey(p.$1))) rarityOpen = true;
-
-      CardCandidate candidate(int i, String variant) => CardCandidate(
-            game: Game.yugioh,
-            name: name,
-            printedName: printed,
-            germanName: germanName,
-            language: language,
-            setName: setName,
-            setCode: setCode,
-            variant: variant,
-            cardmarketId: priced[i].$1,
-            price: priced[i].$2,
-            imageUrl: image,
-            note: ok ? null : 'Zuordnung des Sets unsicher',
-          );
-      if (!askRarity && priced.length > 1) {
-        // Die Seltenheit wird nicht abgefragt: Es gilt die häufigste dieses
-        // Drucks. Welches Produkt das ist, sagt die Zuordnung nach Preis,
-        // sonst ist es das günstigste.
-        final bySeen = lowest == null
-            ? -1
-            : priced.indexWhere((p) => seen[p.$1]?.toLowerCase() == lowest.toLowerCase());
-        final byEstimate = lowest == null ? -1 : estimate.entries.where((e) => e.value == lowest).map((e) => e.key).firstOrNull ?? -1;
-        final at = bySeen >= 0 ? bySeen : (byEstimate >= 0 ? byEstimate : 0);
-        final rarity = bySeen >= 0 ? seen[priced[at].$1] : lowest;
-        cands.add(candidate(at, rarity == null ? 'Günstigste von ${priced.length} Versionen (angenommen)' : '$rarity (angenommen)'));
-        assumed = true;
-        steps.add('Seltenheit nicht abgefragt (Einstellung): ${rarity ?? 'günstigste Version'} von ${priced.length} Versionen genommen');
-        continue;
-      }
-      for (var i = 0; i < priced.length; i++) {
-        cands.add(candidate(i, variantOf(i)));
-      }
+      if (priced.length > 1) steps.add('$setName: ${priced.length} Cardmarket-Produkte, das günstigste gilt');
+      cands.add(CardCandidate(
+        game: Game.yugioh,
+        name: name,
+        printedName: printed,
+        germanName: germanName,
+        language: language,
+        setName: setName,
+        setCode: setCode,
+        cardmarketId: priced.firstOrNull?.$1,
+        price: priced.firstOrNull?.$2,
+        imageUrl: image,
+        note: priced.isEmpty ? 'Kein Cardmarket-Produkt zugeordnet' : (ok ? null : 'Zuordnung des Sets unsicher'),
+      ));
     }
     steps.add('${cands.length} Treffer in ${setNames.length} Sets');
 
@@ -688,49 +538,34 @@ class YgoResolver {
         Confidence.unsicher,
         cands,
         code != null && !codeMatched
-            ? 'Karte erkannt, aber der Druckcode ${code.printed} passt nicht dazu. Bitte Version wählen.'
+            ? 'Karte erkannt, aber der Druckcode ${code.printed} passt nicht dazu. Bitte Set wählen.'
             : 'Karte erkannt, die Zuordnung zum Cardmarket-Produkt ist unsicher. Bitte prüfen.',
       );
     }
-    // Genau ein Produkt, und das Set ist wörtlich vom Druckcode gelesen
+    // Genau ein Druck, und das Set ist wörtlich vom Druckcode gelesen
     // (nicht gedeutet, nicht aus den Daten geschlossen): Ohne gelesenen
     // Druckcode kann die Karte aus einem Set stammen, das die Daten noch
     // nicht kennen.
     final single = cands.length == 1 && codeMatched && !fuzzyCode && !ambiguousSet;
-    // Die Seltenheit steht nicht auf der Karte. Wurde sie nicht abgefragt,
-    // sagt das die Meldung.
-    final note = assumed ? ' Die Seltenheit ist nicht abgefragt, angenommen ist die häufigste.' : '';
     if (single && bothIdentifiers) {
-      return done(Confidence.sicher, cands, 'Kartencode und Druckcode passen zu genau einem ${assumed ? 'Druck' : 'Produkt'}.$note');
+      return done(Confidence.sicher, cands, 'Kartencode und Druckcode passen zu genau einem Druck.');
     }
     if (single && _nameConfirms(ocrName, card, code!, steps)) {
-      return done(Confidence.sicher, cands, 'Druckcode und Name passen zu genau einem ${assumed ? 'Druck' : 'Produkt'}.$note');
+      return done(Confidence.sicher, cands, 'Druckcode und Name passen zu genau einem Druck.');
     }
-    final inGerman = germanRarities.isNotEmpty ? germanRarities.toList() : onlySetGerman;
-    final rarityHint = 'Die Seltenheit steht nicht auf der Karte, bitte wählen.'
-        '${inGerman.isEmpty ? '' : ' Auf Deutsch gibt es diesen Druck als ${inGerman.join(', ')}.'}'
-        '${rarityOpen ? ' Die Seltenheiten sind nach Preis geschätzt. Der Pfeil zeigt eine Version auf Cardmarket, '
-            'die App merkt sich dann ihre Seltenheit.' : ''}';
-    final String summary;
-    if (codeMatched) {
-      summary = cands.length == 1
-          ? 'Über eine Kennung gefunden. Bitte kurz bestätigen.$note'
-          : 'Karte und Set stehen fest. $rarityHint';
-    } else if (setNames.length == 1) {
-      // Die Karte gibt es laut den Daten nur in einem Set. Ohne gelesenen
-      // Druckcode bleibt offen, ob sie aus einem Set stammt, das die Daten
-      // noch nicht kennen: Der Nutzer bestätigt.
-      summary = cands.length == 1
-          ? 'Karte erkannt, es gibt sie nur in einem Set. Der Druckcode war nicht lesbar, bitte kurz bestätigen.$note'
-          : 'Karte erkannt, es gibt sie nur in einem Set. $rarityHint';
-    } else {
-      summary = 'Karte erkannt, der Druckcode war nicht lesbar. Bitte Set${assumed ? '' : ' und Version'} wählen.$note';
-    }
-    final result = done(Confidence.auswahl, cands, summary);
-    // Der Druckcode trägt den Treffer, Set und Produkt stehen fest: Ein
-    // passendes Motiv im Bild zählt als zweiter Beleg für die Karte. Ohne
-    // gelesenen oder mit gedeutetem Druckcode gilt das nicht, das Motiv sagt
-    // nichts über das Set.
+    final result = done(
+      Confidence.auswahl,
+      cands,
+      codeMatched
+          ? 'Über eine Kennung gefunden. Bitte kurz bestätigen.'
+          : setNames.length == 1
+              ? 'Karte erkannt, es gibt sie nur in einem Set. Der Druckcode war nicht lesbar, bitte kurz bestätigen.'
+              : 'Karte erkannt, der Druckcode war nicht lesbar. Bitte Set wählen.',
+    );
+    // Der Druckcode trägt den Treffer, das Set steht fest: Ein passendes
+    // Motiv im Bild zählt als zweiter Beleg für die Karte. Ohne gelesenen
+    // oder mit gedeutetem Druckcode gilt das nicht, das Motiv sagt nichts
+    // über das Set.
     return single ? result.awaitingSecondProof() : result;
   }
 
@@ -811,14 +646,6 @@ class YgoResolver {
 
   Future<void> warmUp() => _dates();
 
-  /// Übliche Reihenfolge der Seltenheiten von häufig nach selten.
-  static const _rarityOrder = [
-    'Common', 'Short Print', 'Rare', 'Super Rare', 'Ultra Rare', 'Secret Rare', 'Ultimate Rare', 'Gold Rare',
-    'Premium Gold Rare', 'Prismatic Secret Rare', "Collector's Rare", 'Platinum Secret Rare',
-    'Quarter Century Secret Rare', 'Ghost Rare', 'Starlight Rare', 'Grand Master Rare',
-  ];
-
-  static int _rarityRank(String rarity) => _rarityOrder.indexOf(rarity);
 
   /// Sortierwert eines Preises: Trend, sonst der niedrigste Preis, sonst ganz hinten.
   static double _sortValue(PriceInfo? p) => p?.value ?? ((p?.low ?? 0) > 0 ? p!.low! : double.maxFinite);

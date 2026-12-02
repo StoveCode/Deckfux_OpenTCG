@@ -200,7 +200,7 @@ void main() {
 
     expect(find.text('3 $_dingirsuName'), findsOneWidget);
     expect(find.text(_dingirsuGerman), findsOneWidget);
-    expect(find.text('Magnificent Maestros · MAMS-EN036 · Ultra Rare (geschätzt)'), findsOneWidget);
+    expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
     expect(find.text('besitzt 1 in dieser Version, 2 in anderen Versionen, fehlen 2'), findsOneWidget);
     expect(find.text('Trend 4,29 €'), findsOneWidget);
 
@@ -292,10 +292,10 @@ void main() {
     expect(find.text('Tippe auf die Version, die im Deck stehen soll.'), findsOneWidget);
     // Nur Versionen dieser Karte, ohne Schätzung auch ohne Hinweis.
     expect(find.text('Magnificent Maestros · MAMS-EN077'), findsOneWidget);
-    expect(find.textContaining('Common'), findsWidgets);
+    expect(find.textContaining('Common'), findsNothing, reason: 'bei Yu-Gi-Oh zeigt die App keine Seltenheit');
     expect(find.textContaining('MAMS-EN036'), findsNothing);
     expect(find.text(_estimateHint), findsNothing);
-    expect(find.textContaining(RegExp(r'· besitzt 1$')), findsOneWidget);
+    expect(find.text('besitzt 1'), findsOneWidget);
     // Im Wahlmodus gibt es kein Hinzufügen.
     expect(find.byTooltip('Zum Deck hinzufügen'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -303,7 +303,7 @@ void main() {
     await tester.tap(find.text('Magnificent Maestros · MAMS-EN077'));
     await tester.pumpAndSettle();
     expect(find.byType(DeckVersionPicker), findsNothing);
-    expect(find.text('Magnificent Maestros · MAMS-EN077 · Common'), findsOneWidget);
+    expect(find.text('Magnificent Maestros · MAMS-EN077'), findsOneWidget);
     expect(find.text('besitzt 1 in dieser Version, fehlen 2'), findsOneWidget);
     expect(find.text('Trend 0,09 €'), findsOneWidget);
     final line = store.lines(deck).firstWhere((l) => l.name == 'Bone Archfiend');
@@ -429,14 +429,14 @@ void main() {
     // Die Versionen: Titel, Bestand, Schätzhinweis, je Version Set und Seltenheit.
     expect(find.byType(DeckVersionPicker), findsOneWidget);
     expect(find.text('Noch nicht im Deck'), findsOneWidget);
-    expect(find.text(_estimateHint), findsOneWidget);
+    expect(find.text(_estimateHint), findsNothing, reason: 'Yu-Gi-Oh zeigt keine geschätzte Seltenheit mehr');
     expect(find.text('Beliebige Version'), findsOneWidget);
     expect(find.text('besitzt 3 insgesamt'), findsOneWidget);
     expect(find.text('ab 0,06 €'), findsOneWidget);
     expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
-    expect(find.textContaining('Ultra Rare (geschätzt)'), findsWidgets);
+    expect(find.textContaining('Ultra Rare'), findsNothing);
     expect(find.text('Trend 4,29 €'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'· besitzt 1$')), findsOneWidget);
+    expect(find.text('besitzt 1'), findsOneWidget);
     expect(find.textContaining('MAMS-EN077'), findsNothing);
     // Hinzufügen gibt es für die beliebige Version und für jede der beiden Versionen.
     expect(find.byTooltip('Zum Deck hinzufügen'), findsNWidgets(3));
@@ -829,7 +829,7 @@ void main() {
     await tester.tap(find.text('Erneut versuchen'));
     await tester.pumpAndSettle();
     expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
-    expect(find.text('Ultra Rare (geschätzt)'), findsWidgets);
+    expect(find.textContaining('Ultra Rare'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

@@ -418,13 +418,6 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
             '${_game.label} auf dem Gerät zeigt sie die $shown neuesten. Du lädst sie in der Bibliothek unter Daten.';
   }
 
-  /// Welches Cardmarket-Produkt welche Seltenheit ist, steht bei Yu-Gi-Oh
-  /// nicht immer fest. Solche Versionen tragen einen Vermerk.
-  static bool _estimated(CardCandidate c) {
-    final v = c.variant;
-    return v != null && (v.contains('geschätzt') || v.startsWith('Version '));
-  }
-
   void _add(CardCandidate? version) {
     widget.store.addCard(widget.deck, _name, version: version, imageUrl: version == null ? _preview : null);
     ScaffoldMessenger.of(context)
@@ -549,15 +542,6 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                         child: Text(_partialHint, style: theme.textTheme.bodySmall),
-                      ),
-                    if (versions != null && versions.any(_estimated))
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                        child: Text(
-                          'Welche Seltenheit zu welchem Cardmarket-Produkt gehört, ist bei dieser Karte geschätzt. '
-                          'Bitte auf der Produktseite prüfen.',
-                          style: theme.textTheme.bodySmall,
-                        ),
                       ),
                     _anyTile(
                       theme,

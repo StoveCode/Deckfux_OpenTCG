@@ -62,6 +62,13 @@ class CardCandidate {
   /// Unterscheidung mehrerer Versionen, zum Beispiel die Seltenheit.
   final String? variant;
 
+  /// Die Version, wie die App sie zeigt: bei Magic die Seltenheit, bei
+  /// Yu-Gi-Oh nichts. Dort steht nirgends maschinenlesbar, welches
+  /// Cardmarket-Produkt welche Seltenheit ist (Stove am 02.12.2026). Ältere
+  /// Einträge tragen noch Schätzungen; sie bleiben gespeichert, aber
+  /// unsichtbar.
+  String? get shownVariant => game == Game.yugioh || (variant ?? '').isEmpty ? null : variant;
+
   /// Produktnummer bei Cardmarket (idProduct). Null heißt: kein Produkt bekannt.
   final int? cardmarketId;
   final PriceInfo? price;

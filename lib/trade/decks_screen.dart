@@ -25,7 +25,7 @@ String deckVersionText(DeckLine line) {
       '${c.setCode} ${c.collectorNumber}'
     else if (c.setCode != null)
       c.setCode!,
-    if (c.variant != null && c.variant!.isNotEmpty) c.variant!,
+    if (c.shownVariant != null) c.shownVariant!,
   ];
   return parts.isEmpty ? 'Festgelegte Version' : parts.join(' · ');
 }

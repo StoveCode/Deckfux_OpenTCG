@@ -586,12 +586,6 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           manual = true;
           Navigator.of(context).pop();
         },
-        onLookUpRarities: result.game != Game.yugioh || result.candidates.isEmpty
-            ? null
-            : () {
-                Navigator.of(context).pop();
-                widget.cardmarket.open(CardmarketUrls.search(Game.yugioh, result.candidates.first.name));
-              },
       ),
     );
     if (!mounted) return;
@@ -1183,7 +1177,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                         Text(
                           [
                             if (last.card.setCode != null) last.card.setCode!,
-                            if ((last.card.variant ?? '').isNotEmpty) last.card.variant!,
+                            if (last.card.shownVariant != null) last.card.shownVariant!,
                             formatEuro(last.card.price?.value),
                           ].join(' · '),
                           maxLines: 1,
@@ -1201,13 +1195,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       onPressed: () async {
                         _pauseDepth++;
                         try {
-                          final now = await chooseVersion(
-                            _dark,
-                            session,
-                            last,
-                            lookup: widget.lookup,
-                            cardmarket: widget.cardmarket,
-                          );
+                          final now = await chooseVersion(_dark, session, last, cardmarket: widget.cardmarket);
                           if (now != null && mounted) setState(() => _lastAdded = now);
                         } finally {
                           _pauseDepth--;
@@ -1262,7 +1250,7 @@ class AddedBanner extends StatelessWidget {
         card.setCode!
       else if (card.setName.isNotEmpty)
         card.setName,
-      if ((card.variant ?? '').isNotEmpty) card.variant!,
+      if (card.shownVariant != null) card.shownVariant!,
       formatEuro(entry.unitValue),
     ].join(' · ');
     // Der grüne Rand sagt: sicher erkannt und übernommen.

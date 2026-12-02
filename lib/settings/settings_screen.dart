@@ -293,17 +293,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
-        Group(
-          title: 'Yu-Gi-Oh',
-          footer: 'Die Seltenheit steht nicht auf der Karte. Aus: Der Scan nimmt die häufigste, ohne zu fragen.',
-          children: [
-            GroupSwitch(
-              title: 'Seltenheit abfragen',
-              value: widget.settings.ygoAskRarity,
-              onChanged: (v) => widget.settings.ygoAskRarity = v,
-            ),
-          ],
-        ),
       ];
 
   List<Widget> _data() {
