@@ -321,23 +321,56 @@ class GroupStepper extends StatelessWidget {
 /// Inhalt eines Blatts von unten: oben die Karte, darunter Gruppen. Rand,
 /// Abstände und Tastatur sind für alle Blätter gleich.
 class SheetBody extends StatelessWidget {
-  const SheetBody({super.key, required this.children});
+  const SheetBody({super.key, required this.children, this.title});
 
   final List<Widget> children;
 
+  /// Überschrift oben links. Rechts steht immer ein Knopf zum Schließen,
+  /// damit jedes Blatt einen sichtbaren Weg zurück hat, nicht nur das
+  /// Wischen nach unten.
+  final String? title;
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Padding(
-      padding: EdgeInsets.fromLTRB(Space.l, 0, Space.l, MediaQuery.of(context).viewInsets.bottom),
-      child: SingleChildScrollView(
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Kopf bleibt stehen, wenn der Inhalt scrollt.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.xs, Space.xs),
+            child: Row(
+              children: [
+                Expanded(
+                  child: title == null
+                      ? const SizedBox.shrink()
+                      : Text(title!, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: 'Schließen',
+                  onPressed: () => Navigator.maybePop(context),
+                ),
+              ],
+            ),
           ),
-        ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: Space.l),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

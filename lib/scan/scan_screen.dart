@@ -709,6 +709,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     var manual = false;
     final picked = await showModalBottomSheet<CardCandidate>(
       context: _dark,
+      useSafeArea: true,
       isScrollControlled: true,
       showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),

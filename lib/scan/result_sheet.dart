@@ -202,6 +202,11 @@ class _ResultSheetState extends State<ResultSheet> {
                     icon: const Icon(Icons.search, size: 18),
                     label: const Text('Von Hand'),
                   ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: 'Schließen',
+                  onPressed: () => Navigator.maybePop(context),
+                ),
               ],
             ),
             const SizedBox(height: Space.xs),

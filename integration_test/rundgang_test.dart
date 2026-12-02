@@ -66,6 +66,14 @@ void main() {
     trade.createDeck(Game.magic, 'Gruul', const [(4, 'Lightning Bolt'), (4, 'Llanowar Elves'), (2, 'Wall of Omens')]);
     trade.createDeck(Game.magic, 'Burn', const [(4, 'Lightning Bolt'), (4, 'Lava Spike')]);
         trade.createDeck(Game.yugioh, 'Drachen', const [(3, 'Blue-Eyes White Dragon'), (2, 'Dark Magician')]);
+    final edh = trade.createDeck(
+      Game.magic,
+      'Krenko',
+      const [(1, 'Krenko, Mob Boss'), (1, 'Sol Ring'), (1, 'Lightning Bolt'), (30, 'Mountain')],
+      format: 'commander',
+      bracket: 3,
+    );
+    trade.setCommanders(edh, ['Krenko, Mob Boss']);
 
     Future<void> station(String name, {int seconds = 6}) async {
       // ignore: avoid_print
@@ -180,8 +188,27 @@ void main() {
     await tap(find.byIcon(Icons.layers_outlined));
     await station('decks');
     await tap(find.byTooltip('Neues Deck'));
-    await station('dialog-deck');
-    await closeDialog();
+    await station('neues-deck');
+    await tap(find.byTooltip('Abbrechen'));
+    await tap(find.text('Krenko'));
+    await station('edh-deck');
+    await tap(find.byKey(const ValueKey('kopieren')));
+    await station('deck-kopieren');
+    await tap(find.byKey(const ValueKey('kopieren')));
+    await tap(find.byKey(const ValueKey('bracket')));
+    await station('edh-bracket');
+    await tap(find.byTooltip('Schließen'));
+    await tap(find.byKey(const ValueKey('commander')));
+    await station('edh-commander');
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tap(find.byKey(const ValueKey('format')));
+    await station('deck-format');
+    await tap(find.byTooltip('Schließen'));
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.dragUntilVisible(find.text('Drachen'), find.byType(ListView).first, const Offset(0, -300));
+    await tester.pump(const Duration(milliseconds: 600));
     await tap(find.text('Drachen'));
     await station('deck');
     await tap(find.text('Blue-Eyes White Dragon'));
@@ -203,9 +230,10 @@ void main() {
     await closeSheet();
     await tap(find.text('Einkauf'));
     await station('handel-einkauf');
-    await tap(find.byTooltip('Karte zum Kauf suchen'));
+    await tester.enterText(find.byType(TextField).first, 'Lightning');
     await station('handel-suche');
-    await tester.pageBack();
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.byIcon(Icons.collections_bookmark_outlined));
     await tap(find.byIcon(Icons.adaptive.more).first);

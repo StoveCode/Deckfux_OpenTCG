@@ -207,11 +207,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ];
     final picked = await showModalBottomSheet<int>(
       context: context,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l),
-          child: Group(
-            title: '${g.label} ${german ? 'Deutsch' : 'Englisch'}',
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => SheetBody(
+        title: '${g.label} ${german ? 'Deutsch' : 'Englisch'}',
+        children: [
+          Group(
             children: [
               for (var i = 0; i < actions.length; i++)
                 GroupRow(
@@ -222,7 +223,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
             ],
           ),
-        ),
+        ],
       ),
     );
     if (picked == null || !mounted) return;

@@ -827,12 +827,13 @@ class _DeckScreenState extends State<DeckScreen> {
   Future<void> _chooseFormat() async {
     final picked = await showModalBottomSheet<String>(
       context: context,
+      useSafeArea: true,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (context) => SheetBody(
+        title: 'Format',
         children: [
           Group(
-            title: 'Format',
             footer: 'Die App prüft Anzahl je Karte, Größe des Decks und, wo bekannt, welche Karten erlaubt sind. '
                 'Sie warnt nur, sie verbietet nichts.',
             children: [
@@ -862,12 +863,13 @@ class _DeckScreenState extends State<DeckScreen> {
   /// Alle Hinweise zum Format auf einen Blick.
   Future<void> _showIssues(DeckFormat format, List<DeckIssue> issues) => showModalBottomSheet<void>(
         context: context,
+        useSafeArea: true,
         showDragHandle: true,
         isScrollControlled: true,
         builder: (context) => SheetBody(
+          title: '${format.label}: ${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
           children: [
             Group(
-              title: '${format.label}: ${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
               footer: 'Die App warnt nur, sie verbietet nichts.',
               children: [
                 for (final x in issues)
@@ -892,9 +894,11 @@ class _DeckScreenState extends State<DeckScreen> {
     final inDeck = {for (final l in lines) normName(EdhCheck.englishName(l))};
     final picked = await showModalBottomSheet<int>(
       context: context,
+      useSafeArea: true,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (context) => SheetBody(
+        title: 'Bracket',
         children: [
           Group(
             title: 'Nach den Karten',
@@ -931,7 +935,7 @@ class _DeckScreenState extends State<DeckScreen> {
             ],
           ),
           Group(
-            title: 'Bracket',
+            title: 'Stufe wählen',
             footer: 'Regeln laut Wizards of the Coast (Commander Brackets, Beta, Stand Februar 2026). '
                 'Game Changer von Scryfall, Combos, Landzerstörung und Extrazüge von Commander Spellbook. '
                 'Eine Schätzung: Entscheidend ist, wie das Deck spielt.',
@@ -1080,7 +1084,9 @@ class _DeckScreenState extends State<DeckScreen> {
     final id = line.card?.cardmarketId;
     await showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (sheet) => ListenableBuilder(
         listenable: _store,
         builder: (sheet, _) {
@@ -1088,8 +1094,8 @@ class _DeckScreenState extends State<DeckScreen> {
           final now = _store.lines(_deck).where((l) => l.id == line.id).firstOrNull;
           if (now == null) return const SizedBox.shrink();
           return SheetBody(
+            title: now.name,
             children: [
-              Text(now.name, style: Theme.of(sheet).textTheme.titleMedium),
               Text(deckVersionText(now), style: Theme.of(sheet).textTheme.bodySmall),
               const SizedBox(height: Space.m),
               Group(

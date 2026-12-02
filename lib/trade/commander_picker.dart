@@ -216,6 +216,18 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
                   _row(h.name, h.german == null || h.german == h.name ? null : h.german, h.imageUrl),
               ],
             )
+          else if (legends.every((l) => _isPicked(l.name)))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.l),
+              child: Text(
+                _loadingTypes
+                    ? 'Die Kartentypen kommen gerade von Scryfall.'
+                    : picked.isEmpty
+                        ? 'Im Deck steht keine Karte, die Commander sein kann. Suche oben nach deinem Commander, er kommt dann ins Deck.'
+                        : 'Für Partner oder Hintergrund oben eine zweite Karte suchen.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            )
           else
             Group(
               title: 'Im Deck, kann Commander sein',

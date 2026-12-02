@@ -68,6 +68,7 @@ Future<SessionEntry?> chooseVersion(
   final alternatives = entry.alternatives;
   final picked = await showModalBottomSheet<CardCandidate>(
     context: context,
+    useSafeArea: true,
     isScrollControlled: true,
     showDragHandle: true,
     constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
@@ -388,7 +389,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final key = cardKey(group.first);
     final picked = await showModalBottomSheet<Object>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (context) => ListenableBuilder(
         listenable: _lib,
         builder: (context, _) {
@@ -398,6 +401,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           final qty = entries.fold<int>(0, (s, e) => s + e.quantity);
           final theme = Theme.of(context);
           return SheetBody(
+            title: 'In der Bibliothek',
             children: [
               Row(
                 children: [
@@ -472,7 +476,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
     final picked = await showModalBottomSheet<CardCandidate>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
+      showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
       builder: (context) => ResultSheet(
         result: ScanResult(
@@ -502,6 +508,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final price = TextEditingController(text: e.buyPrice?.toStringAsFixed(2).replaceAll('.', ',') ?? '');
     await showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
@@ -519,6 +526,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           }
 
           return SheetBody(
+            title: 'In der Bibliothek',
             children: [
               CandidateTile(card: e.shown, foil: e.foil),
               const SizedBox(height: Space.m),

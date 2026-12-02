@@ -184,10 +184,12 @@ class _SalesScreenState extends State<SalesScreen> {
     final note = TextEditingController(text: s.note ?? '');
     await showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => SheetBody(
+          title: s.isPurchase ? 'Einkauf' : 'Verkauf',
           children: [
             CandidateTile(card: _shown(s)),
             const SizedBox(height: Space.m),
