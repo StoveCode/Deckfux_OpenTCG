@@ -572,5 +572,22 @@ void main() {
     final entry = ((backup['decks'] as List).first['entries'] as List).firstWhere((e) => e['name'] == 'Lightning Bolt');
     expect(entry['proxy'], isTrue);
   });
-}
 
+  test('Commander: wird markiert, steht vorn, fehlt er, kommt er ins Deck; die Sicherung trägt ihn mit', () {
+    final d = store.createDeck(Game.magic, 'Krenko', const [(1, 'Sol Ring'), (30, 'Mountain')], format: 'commander');
+    store.setCommanders(d, ['Krenko, Mob Boss'], images: {'Krenko, Mob Boss': 'https://img/krenko.jpg'});
+    var lines = store.lines(d);
+    expect(lines.first.name, 'Krenko, Mob Boss');
+    expect(lines.first.commander, isTrue);
+    expect(lines.first.quantity, 1);
+    expect(lines.first.imageUrl, 'https://img/krenko.jpg');
+    expect(lines.where((l) => l.commander), hasLength(1));
+    // Partner: zwei; ein neuer Satz ersetzt den alten.
+    store.setCommanders(d, ['Sol Ring', 'Krenko, Mob Boss']);
+    lines = store.lines(d);
+    expect([for (final l in lines) if (l.commander) l.name], ['Krenko, Mob Boss', 'Sol Ring']);
+    expect(lines.firstWhere((l) => l.name == 'Sol Ring').quantity, 1, reason: 'keine zweite Zeile');
+    final entries = (store.exportBackup()['decks'] as List).first['entries'] as List;
+    expect(entries.where((e) => e['commander'] == true), hasLength(2));
+  });
+}

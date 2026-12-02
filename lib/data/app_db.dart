@@ -40,6 +40,8 @@ class AppDb {
       'ALTER TABLE deck_entries ADD COLUMN proxy INTEGER NOT NULL DEFAULT 0',
       // Bracket eines EDH-Decks (1 bis 5), seit 0.9.36.
       'ALTER TABLE decks ADD COLUMN bracket INTEGER',
+      // Commander eines EDH-Decks (bei Partnern zwei Zeilen), seit 0.9.37.
+      'ALTER TABLE deck_entries ADD COLUMN commander INTEGER NOT NULL DEFAULT 0',
     ]) {
       try {
         db.execute(column);
@@ -82,6 +84,7 @@ CREATE TABLE IF NOT EXISTS prices (
 CREATE TABLE IF NOT EXISTS ygo_set_names (set_name TEXT PRIMARY KEY, names_json TEXT NOT NULL, db_version TEXT);
 CREATE TABLE IF NOT EXISTS mtg_colors (name_norm TEXT PRIMARY KEY, colors TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mtg_legal (name_norm TEXT PRIMARY KEY, legal_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mtg_types (name_norm TEXT PRIMARY KEY, type_line TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cm_versions (id_product INTEGER PRIMARY KEY, version INTEGER, rarity TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ygo_set_map (
   set_name TEXT PRIMARY KEY, id_expansion INTEGER, ok INTEGER NOT NULL, catalogue TEXT);

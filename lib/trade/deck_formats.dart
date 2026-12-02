@@ -52,23 +52,23 @@ class DeckFormat {
   bool get hasBrackets => key == 'commander';
 
   static const List<DeckFormat> all = [
-    DeckFormat('standard', 'Standard', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'standard'),
-    DeckFormat('pioneer', 'Pioneer', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pioneer'),
-    DeckFormat('modern', 'Modern', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'modern'),
-    DeckFormat('legacy', 'Legacy', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'legacy'),
-    DeckFormat('vintage', 'Vintage', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'vintage'),
-    DeckFormat('pauper', 'Pauper', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pauper'),
+    DeckFormat('standard', 'Standard', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'standard', note: '60 Karten, je höchstens 4, nur die aktuellen Sets'),
+    DeckFormat('pioneer', 'Pioneer', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pioneer', note: '60 Karten, je höchstens 4, Sets ab Return to Ravnica'),
+    DeckFormat('modern', 'Modern', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'modern', note: '60 Karten, je höchstens 4, Sets ab Eighth Edition'),
+    DeckFormat('legacy', 'Legacy', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'legacy', note: '60 Karten, je höchstens 4, alle Sets mit Bannliste'),
+    DeckFormat('vintage', 'Vintage', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'vintage', note: '60 Karten, je höchstens 4, manche nur einmal'),
+    DeckFormat('pauper', 'Pauper', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pauper', note: '60 Karten, je höchstens 4, nur Commons'),
     // Der Schlüssel bleibt „commander“, so heißt das Format bei Scryfall und
     // in gespeicherten Decks. Gespielt wird es meist als EDH.
     DeckFormat('commander', 'EDH', Game.magic,
         singleton: true, exactSize: 100, scryfall: 'commander', note: 'Commander, 100 Karten, jede nur einmal, Brackets 1 bis 5'),
-    DeckFormat('brawl', 'Brawl', Game.magic, singleton: true, exactSize: 100, scryfall: 'brawl'),
-    DeckFormat('limited', 'Limited (Draft, Sealed)', Game.magic, minSize: 40),
-    DeckFormat('advanced', 'Advanced (TCG)', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true),
-    DeckFormat('traditional', 'Traditional', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true, limitedBecomesOne: true),
-    DeckFormat('speed', 'Speed Duel', Game.yugioh, maxCopies: 3, minSize: 20),
-    DeckFormat('goat', 'GOAT', Game.yugioh, maxCopies: 3, minSize: 40),
-    DeckFormat('edison', 'Edison', Game.yugioh, maxCopies: 3, minSize: 40),
+    DeckFormat('brawl', 'Brawl', Game.magic, singleton: true, exactSize: 100, scryfall: 'brawl', note: '100 Karten mit Commander, jede nur einmal'),
+    DeckFormat('limited', 'Limited (Draft, Sealed)', Game.magic, minSize: 40, note: 'Mindestens 40 Karten, beliebig viele Exemplare'),
+    DeckFormat('advanced', 'Advanced (TCG)', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true, note: '40 bis 60 Karten, je höchstens 3, aktuelle Liste'),
+    DeckFormat('traditional', 'Traditional', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true, limitedBecomesOne: true, note: 'Wie Advanced, verbotene Karten einmal erlaubt'),
+    DeckFormat('speed', 'Speed Duel', Game.yugioh, maxCopies: 3, minSize: 20, note: '20 bis 30 Karten, je höchstens 3'),
+    DeckFormat('goat', 'GOAT', Game.yugioh, maxCopies: 3, minSize: 40, note: 'Karten und Liste von 2005, je höchstens 3'),
+    DeckFormat('edison', 'Edison', Game.yugioh, maxCopies: 3, minSize: 40, note: 'Karten und Liste von 2010, je höchstens 3'),
   ];
 
   static List<DeckFormat> of(Game game) => [for (final f in all) if (f.game == game) f];

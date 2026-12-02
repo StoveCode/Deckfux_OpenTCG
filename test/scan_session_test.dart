@@ -104,6 +104,38 @@ void bibliothekTests() {
         '2 Dingirsu, the Orcust of the Evening Star (Magnificent Maestros)');
   });
 
+  test('Exportierte Listen: Set, Nummer, Markierungen und Überschriften fallen weg', () {
+    expect(
+      ScanSession.parseText('Commander\n1 Atraxa, Praetors\' Voice (ONE) 196\n\nDeck\n1 Sol Ring (C21) 263\n'
+          '1x Arcane Signet (ELD) 331 *F*\n1 Rhystic Study [Draw]\nSideboard:\n1 Swords to Plowshares ^Removal^'),
+      [
+        (1, "Atraxa, Praetors' Voice"),
+        (1, 'Sol Ring'),
+        (1, 'Arcane Signet'),
+        (1, 'Rhystic Study'),
+        (1, 'Swords to Plowshares'),
+      ],
+    );
+  });
+
+  test('Commander in exportierten Listen erkennen', () {
+    // Arena: eigene Überschrift.
+    expect(ScanSession.commandersIn("Commander\n1 Atraxa, Praetors' Voice (ONE) 196\n\nDeck\n1 Sol Ring"),
+        ["Atraxa, Praetors' Voice"]);
+    // Partner unter einer Überschrift mit Doppelpunkt.
+    expect(ScanSession.commandersIn('Commanders:\n1 Thrasios, Triton Hero\n1 Tymna the Weaver\nDeck:\n1 Sol Ring'),
+        ['Thrasios, Triton Hero', 'Tymna the Weaver']);
+    // Moxfield und Archidekt markieren die Zeile.
+    expect(ScanSession.commandersIn('1 Sol Ring\n1 Krenko, Mob Boss *CMDR*'), ['Krenko, Mob Boss']);
+    expect(ScanSession.commandersIn('1x Sol Ring (C21) 263\n1x Krenko, Mob Boss (M13) 139 [Commander{top}]'),
+        ['Krenko, Mob Boss']);
+    // MTGO: nach der letzten Leerzeile, wenn es dann 100 Karten sind.
+    expect(ScanSession.commandersIn('1 Sol Ring\n98 Mountain\n\n1 Krenko, Mob Boss'), ['Krenko, Mob Boss']);
+    expect(ScanSession.commandersIn('4 Sol Ring\n56 Mountain\n\n1 Krenko, Mob Boss'), isEmpty,
+        reason: 'kein EDH-Deck, nur ein Sideboard');
+    expect(ScanSession.commandersIn('1 Sol Ring\n1 Krenko, Mob Boss'), isEmpty);
+  });
+
   test('Sicherung exportieren und wieder einlesen', () {
     final a = ScanSession();
     final e = a.add(c(1, 0.5), alternatives: [c(1, 0.5), c(2, 4)], versionOpen: true);

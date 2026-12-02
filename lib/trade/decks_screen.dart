@@ -15,6 +15,7 @@ import '../data/card_search.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
+import 'commander_picker.dart';
 import 'copy_dialogs.dart';
 import 'deck_formats.dart';
 import 'deck_search_screen.dart';
@@ -45,11 +46,12 @@ String deckVersionText(DeckLine line) {
 String deckOwnedText(DeckLine line) {
   final have = line.quantity - line.missing;
   if (line.missing == 0) return line.quantity == 1 ? 'da' : 'alle ${line.quantity} da';
-  if (line.isAnyVersion) return '$have von ${line.quantity} da · ${line.missing} fehlen';
+  final gap = '${line.missing} ${line.missing == 1 ? 'fehlt' : 'fehlen'}';
+  if (line.isAnyVersion) return '$have von ${line.quantity} da · $gap';
   return [
     '$have von ${line.quantity} in dieser Version da',
     if (line.ownedOther > 0) '${line.ownedOther} in anderen Versionen',
-    '${line.missing} fehlen',
+    gap,
   ].join(' · ');
 }
 
@@ -129,6 +131,16 @@ class _DecksScreenState extends State<DecksScreen> {
   /// EDH-Decks, die in dieser Sitzung schon geprüft wurden.
   final Set<int> _edhAsked = {};
 
+  late final CardSearch _cardSearch = CardSearch(widget.lookup.db, widget.lookup);
+  final Map<String, String?> _images = {};
+
+  /// Bild einer Zeile; eingefügte Zeilen haben keins und bekommen das
+  /// neueste Bild der Karte aus den Daten auf dem Gerät.
+  String? _imageOf(Deck d, DeckLine l) =>
+      l.card?.imageUrl ??
+      l.imageUrl ??
+      _images.putIfAbsent('${d.game.name}|${l.name}', () => _cardSearch.imageFor(d.game, l.name));
+
   /// Formatfilter, null heißt alle.
   String? _format;
 
@@ -180,7 +192,7 @@ class _DecksScreenState extends State<DecksScreen> {
 
   TradeStore get store => widget.store;
 
-  Future<void> _open(BuildContext context, Deck deck) => Navigator.of(context).push(
+  Future<void> _open(BuildContext context, Deck deck, {bool askCommander = false}) => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => DeckScreen(
         store: store,
@@ -188,6 +200,7 @@ class _DecksScreenState extends State<DecksScreen> {
         session: widget.session,
         cardmarket: widget.cardmarket,
         deck: deck,
+        askCommander: askCommander,
       ),
     ),
   );
@@ -293,7 +306,16 @@ class _DecksScreenState extends State<DecksScreen> {
       format: format,
       bracket: DeckFormat.byKey(format)?.hasBrackets ?? false ? bracket : null,
     );
-    await _open(context, deck);
+    // EDH: Steht der Commander in der Liste (Arena, Moxfield, MTGO …), gilt
+    // er gleich; sonst fragt das Deck nach ihm.
+    var askCommander = false;
+    if (DeckFormat.byKey(format)?.hasBrackets ?? false) {
+      final leaders = ScanSession.commandersIn(list.text);
+      if (leaders.isNotEmpty) widget.store.setCommanders(deck, leaders);
+      askCommander = leaders.isEmpty;
+    }
+    if (!context.mounted) return;
+    await _open(context, deck, askCommander: askCommander);
   }
 
   @override
@@ -451,6 +473,7 @@ class _DecksScreenState extends State<DecksScreen> {
                                           child: _DeckTile(
                                             deck: d,
                                             lines: store.lines(d),
+                                            imageOf: (l) => _imageOf(d, l),
                                             colors: d.game == Game.magic ? _deckColors(d) : null,
                                             issues: _issues(d).length,
                                             onTap: () => _open(context, d),
@@ -642,11 +665,19 @@ class _DecksHeader extends StatelessWidget {
 /// teuersten Karten mit Bild, dahinter in den Farben des Decks getönt;
 /// daneben Name, Farben, Wert und wie viel schon da ist.
 class _DeckTile extends StatelessWidget {
-  const _DeckTile({required this.deck, required this.lines, required this.onTap, this.colors, this.issues = 0});
+  const _DeckTile({
+    required this.deck,
+    required this.lines,
+    required this.onTap,
+    required this.imageOf,
+    this.colors,
+    this.issues = 0,
+  });
 
   final Deck deck;
   final List<DeckLine> lines;
   final VoidCallback onTap;
+  final String? Function(DeckLine line) imageOf;
 
   /// Zahl der Regelverstöße im Format des Decks.
   final int issues;
@@ -661,12 +692,16 @@ class _DeckTile extends StatelessWidget {
     final cards = lines.fold<int>(0, (n, l) => n + l.quantity);
     final missing = lines.fold<int>(0, (n, l) => n + l.missing);
     final have = cards - missing;
-    // Die teuersten Karten mit Bild zuerst: Sie machen ein Deck aus.
+    // Vorn der Commander, sonst die teuersten Karten mit Bild: Sie machen
+    // ein Deck aus.
     final withImage = [
       for (final l in lines)
-        if ((l.card?.imageUrl ?? l.imageUrl) != null) l,
-    ]..sort((a, b) => (b.unitPrice ?? 0).compareTo(a.unitPrice ?? 0));
-    final images = [for (final l in withImage.take(3)) (l.card?.imageUrl ?? l.imageUrl)!];
+        if (imageOf(l) != null) l,
+    ]..sort((a, b) {
+        if (a.commander != b.commander) return a.commander ? -1 : 1;
+        return (b.unitPrice ?? 0).compareTo(a.unitPrice ?? 0);
+      });
+    final images = [for (final l in withImage.take(3)) imageOf(l)!];
     final order = MagicColors.order.where((c) => colors?.contains(c) ?? false).toList();
     // Getönt in der ersten Farbe des Decks; Yu-Gi-Oh und farblose Decks neutral.
     final tint = order.isEmpty
@@ -782,6 +817,7 @@ class DeckScreen extends StatefulWidget {
     required this.session,
     required this.cardmarket,
     required this.deck,
+    this.askCommander = false,
   });
 
   final TradeStore store;
@@ -789,6 +825,9 @@ class DeckScreen extends StatefulWidget {
   final ScanSession session;
   final CardmarketNavigator cardmarket;
   final Deck deck;
+
+  /// Gleich nach dem Commander fragen (neues EDH-Deck ohne Commander).
+  final bool askCommander;
 
   @override
   State<DeckScreen> createState() => _DeckScreenState();
@@ -876,11 +915,35 @@ class _DeckScreenState extends State<DeckScreen> {
     if (picked == null) return;
     _store.setFormat(_deck, picked.isEmpty ? null : picked);
     _rulesAsked = false;
-    // Bei EDH gleich das Bracket, wenn noch keins gewählt ist.
-    if ((DeckFormat.byKey(picked)?.hasBrackets ?? false) && _deck.bracket == null && mounted) {
-      await _chooseBracket();
+    // Bei EDH gleich Commander und Bracket, wenn sie noch fehlen.
+    if (DeckFormat.byKey(picked)?.hasBrackets ?? false) {
+      if (!_store.lines(_deck).any((l) => l.commander) && mounted) await _chooseCommander();
+      if (_deck.bracket == null && mounted) await _chooseBracket();
     }
   }
+
+  /// Alle Hinweise zum Format auf einen Blick.
+  Future<void> _showIssues(DeckFormat format, List<DeckIssue> issues) => showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (context) => SheetBody(
+          children: [
+            Group(
+              title: '${format.label}: ${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
+              footer: 'Die App warnt nur, sie verbietet nichts.',
+              children: [
+                for (final x in issues)
+                  GroupRow(
+                    leading: Icon(Icons.warning_amber_rounded, size: 20, color: Theme.of(context).colorScheme.tertiary),
+                    title: x.text,
+                    chevron: false,
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
 
   /// Bracket eines EDH-Decks: oben, was die Karten verlangen, darunter die
   /// fünf Stufen mit ihren Regeln.
@@ -969,9 +1032,35 @@ class _DeckScreenState extends State<DeckScreen> {
   Deck get _deck => widget.deck;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.askCommander) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _chooseCommander();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _edhTimer?.cancel();
     super.dispose();
+  }
+
+  /// Commander wählen: Vorschläge aus dem Deck, Suche über alle Karten.
+  Future<void> _chooseCommander() async {
+    final picked = await Navigator.of(context).push<CommanderChoice>(
+      MaterialPageRoute(
+        builder: (_) => CommanderPickerScreen(
+          lines: _store.lines(_deck),
+          search: _cardSearch,
+          colors: _colors,
+          imageOf: _imageOf,
+        ),
+      ),
+    );
+    if (picked == null) return;
+    _store.setCommanders(_deck, picked.$1, images: picked.$2);
   }
 
   void _toast(String text) {
@@ -1070,6 +1159,21 @@ class _DeckScreenState extends State<DeckScreen> {
                   GroupStepper(label: 'Im Deck', value: now.quantity, onChanged: (n) => _store.setLineQuantity(now, n)),
                   GroupRow(title: 'Besitz', subtitle: deckOwnedText(now), chevron: false),
                   GroupRow(title: 'Preis', value: deckPriceText(now), chevron: false),
+                  if (now.missing > 0 || now.proxy)
+                    GroupSwitch(
+                      title: 'Als Proxy spielen',
+                      value: now.proxy,
+                      onChanged: (on) => _store.setProxy(now, on),
+                    ),
+                  if (DeckFormat.byKey(_deck.format)?.hasBrackets ?? false)
+                    GroupSwitch(
+                      title: 'Commander',
+                      value: now.commander,
+                      onChanged: (on) {
+                        final others = [for (final l in _store.lines(_deck)) if (l.commander && l.id != now.id) l.name];
+                        _store.setCommanders(_deck, on ? [...others.take(1), now.name] : others);
+                      },
+                    ),
                 ],
               ),
               Group(
@@ -1190,7 +1294,15 @@ class _DeckScreenState extends State<DeckScreen> {
         ],
       ),
     );
-    if (ok == true) _store.addCards(_deck, ScanSession.parseText(list.text));
+    if (ok != true) return;
+    _store.addCards(_deck, ScanSession.parseText(list.text));
+    // EDH: Commander aus der Liste übernehmen, wenn noch keiner gewählt ist.
+    final leaders = ScanSession.commandersIn(list.text);
+    if ((DeckFormat.byKey(_deck.format)?.hasBrackets ?? false) &&
+        leaders.isNotEmpty &&
+        !_store.lines(_deck).any((l) => l.commander)) {
+      _store.setCommanders(_deck, leaders);
+    }
   }
 
   Future<void> _rename() async {
@@ -1264,16 +1376,14 @@ class _DeckScreenState extends State<DeckScreen> {
                   'buy' => _planPurchase(lines),
                   'copy' => _copyList(lines),
                   'rename' => _rename(),
-                  'format' => _chooseFormat(),
                   _ => _delete(),
                 },
                 itemBuilder: (context) => [
                   menuEntry('paste', Icons.playlist_add, 'Liste einfügen'),
                   menuEntry('copy', Icons.content_copy_outlined, 'Deckliste kopieren'),
                   menuEntry('buy', Icons.add_shopping_cart, 'Fehlende zum Kauf vormerken'),
-                  menuEntry('rename', Icons.edit_outlined, 'Umbenennen'),
-                  menuEntry('format', Icons.rule, 'Format wählen'),
                   const PopupMenuDivider(),
+                  menuEntry('rename', Icons.edit_outlined, 'Umbenennen'),
                   menuEntry('delete', Icons.delete_outline, 'Deck löschen', destructive: true),
                 ],
               ),
@@ -1329,6 +1439,8 @@ class _DeckScreenState extends State<DeckScreen> {
                         edh: edh,
                         edhLoading: _edhLoading,
                         onBracket: _chooseBracket,
+                        onCommander: _chooseCommander,
+                        onIssues: () => _showIssues(format!, issues),
                       );
                     }
                     final l = lines[i - 1];
@@ -1378,6 +1490,10 @@ class _DeckScreenState extends State<DeckScreen> {
       },
     );
   }
+}
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
 }
 
 /// Format eines Decks für Kacheln, bei EDH mit Bracket: „EDH · Bracket 3“.
@@ -1521,6 +1637,8 @@ class _DeckHeader extends StatelessWidget {
     this.edh,
     this.edhLoading = false,
     this.onBracket,
+    this.onCommander,
+    this.onIssues,
   });
 
   final Deck deck;
@@ -1533,6 +1651,78 @@ class _DeckHeader extends StatelessWidget {
   final EdhReport? edh;
   final bool edhLoading;
   final VoidCallback? onBracket;
+  final VoidCallback? onCommander;
+  final VoidCallback? onIssues;
+
+  /// Format, bei EDH Commander und Bracket, darunter ob alles passt: wie die
+  /// Gruppen in den Einstellungen, jede Zeile öffnet ihre Auswahl.
+  Widget _rulesCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final format = DeckFormat.byKey(deck.format);
+    final edhDeck = format?.hasBrackets ?? false;
+    final leaders = [for (final l in lines) if (l.commander) l.name];
+    final bracket = CommanderBracket.of(deck.bracket);
+    Icon icon(IconData i, [Color? c]) => Icon(i, size: 22, color: c ?? s.onSurfaceVariant);
+    final rows = <Widget>[
+      GroupRow(
+        key: const ValueKey('format'),
+        leading: icon(Icons.rule),
+        title: 'Format',
+        value: format?.label ?? 'Wählen',
+        onTap: onFormat,
+      ),
+      if (edhDeck)
+        GroupRow(
+          key: const ValueKey('commander'),
+          leading: icon(Icons.workspace_premium_outlined),
+          title: 'Commander',
+          subtitle: leaders.isEmpty ? 'Noch nicht gewählt' : leaders.join(' & '),
+          subtitleColor: leaders.isEmpty ? s.tertiary : null,
+          onTap: onCommander,
+        ),
+      if (edhDeck)
+        GroupRow(
+          key: const ValueKey('bracket'),
+          leading: icon(Icons.signal_cellular_alt),
+          title: 'Bracket',
+          value: bracket?.short ?? 'Wählen',
+          subtitle: edh == null ? null : edhSummary(edh!, edhLoading),
+          onTap: onBracket,
+        ),
+      if (format != null)
+        issues.isEmpty
+            ? GroupRow(
+                key: const ValueKey('hinweise'),
+                leading: icon(Icons.check_circle_outline, s.primary),
+                title: 'Passt zum Format',
+                chevron: false,
+              )
+            : GroupRow(
+                key: const ValueKey('hinweise'),
+                leading: icon(Icons.warning_amber_rounded, s.tertiary),
+                title: '${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
+                subtitle: [for (final x in issues.where((x) => x.card == null).take(2)) x.text].join('\n').ifEmpty(
+                  'An den Karten markiert',
+                ),
+                onTap: onIssues,
+              ),
+    ];
+    return Material(
+      color: Group.groupColor(context),
+      shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, r) in rows.indexed) ...[
+            if (i > 0) Divider(height: 1, indent: Space.l + 22 + Space.m, color: s.outlineVariant),
+            r,
+          ],
+        ],
+      ),
+    );
+  }
 
   /// Eine Zeile zur Einschätzung: empfohlenes Bracket und warum.
   static String edhSummary(EdhReport edh, bool loading) {
@@ -1619,57 +1809,8 @@ class _DeckHeader extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
           const SizedBox(height: Space.s),
-          // Format: antippen wählt es; darunter, was nicht zu ihm passt.
-          Wrap(
-            spacing: Space.s,
-            runSpacing: Space.xs,
-            children: [
-              ActionChip(
-                avatar: Icon(
-                  DeckFormat.byKey(deck.format) == null
-                      ? Icons.rule
-                      : issues.isEmpty
-                          ? Icons.check_circle_outline
-                          : Icons.warning_amber_rounded,
-                  size: 18,
-                  color: DeckFormat.byKey(deck.format) == null
-                      ? null
-                      : issues.isEmpty
-                          ? theme.colorScheme.primary
-                          : theme.colorScheme.tertiary,
-                ),
-                label: Text(switch (DeckFormat.byKey(deck.format)) {
-                  null => 'Format wählen',
-                  final f when issues.isEmpty => '${f.label}: passt',
-                  final f => '${f.label}: ${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
-                }),
-                onPressed: onFormat,
-                // Die Tippfläche bleibt im Chip, sonst fängt er Tipps auf die erste Zeile ab.
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              if (DeckFormat.byKey(deck.format)?.hasBrackets ?? false)
-                ActionChip(
-                  key: const ValueKey('bracket'),
-                  avatar: const Icon(Icons.signal_cellular_alt, size: 18),
-                  label: Text(CommanderBracket.of(deck.bracket)?.label ?? 'Bracket wählen'),
-                  onPressed: onBracket,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-            ],
-          ),
-          if (edh != null)
-            Padding(
-              padding: const EdgeInsets.only(top: Space.xs),
-              child: Text(
-                edhSummary(edh!, edhLoading),
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ),
-          for (final x in issues.where((x) => x.card == null))
-            Padding(
-              padding: const EdgeInsets.only(top: Space.xs),
-              child: Text(x.text, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary)),
-            ),
+          const SizedBox(height: Space.s),
+          _rulesCard(context),
         ],
       ),
     );
@@ -1715,6 +1856,15 @@ class _LineTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (line.commander)
+                    Text(
+                      'COMMANDER',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
                   Text(line.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
                   if (german != null) Text(german!, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
                   Text(deckVersionText(line), maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
@@ -1750,7 +1900,7 @@ class _LineTile extends StatelessWidget {
                 // Preis je Karte, und was die fehlenden kosten: Daran sieht
                 // man, was man lieber als Proxy spielt.
                 Text(deckPriceText(line), style: small?.copyWith(color: theme.colorScheme.onSurface)),
-                if (line.missing > 0 && line.unitPrice != null)
+                if (line.unitPrice != null && (line.proxy ? line.missing > 0 : line.missing > 1))
                   Text(
                     line.proxy
                         ? 'spart ${formatEuro(line.unitPrice! * line.missing)}'

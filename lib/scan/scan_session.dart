@@ -451,11 +451,68 @@ class ScanSession extends ChangeNotifier {
 
   /// Zerlegt eine Textliste in (Anzahl, Name). Zeilen wie "4 Name",
   /// "4x Name" oder "Name"; ein Zusatz in Klammern am Ende wird abgetrennt.
+  /// Überschriften in exportierten Listen (Arena, Moxfield, Archidekt):
+  /// „Commander“, „Deck“, „Sideboard“ … Sie sind keine Karten.
+  static final RegExp _header = RegExp(
+    r'^(?://\s*)?(commanders?|befehlshaber|deck|main|mainboard|maindeck|sideboard|maybeboard|companion|'
+    r'considering|tokens?|planes?|attractions?|stickers?)\s*(?:\(\d+\))?\s*:?$',
+    caseSensitive: false,
+  );
+
+  static bool isListHeader(String line) => _header.hasMatch(line.trim());
+
+  /// Entfernt, was Exporte an eine Zeile hängen: Set und Nummer („(ONE) 196“),
+  /// Markierungen wie „*CMDR*“, „*F*“ oder „[Commander{top}]“ und „^Tag^“.
+  static String cleanListLine(String raw) => raw
+      .replaceAll(RegExp(r'\*[A-Z]{1,6}\*'), '')
+      .replaceAll(RegExp(r'\[[^\]]*\]'), '')
+      .replaceAll(RegExp(r'\^[^^]*\^'), '')
+      .replaceFirst(RegExp(r'\s+\([A-Za-z0-9]{2,6}\)\s+[A-Za-z0-9★†-]+\s*$'), '')
+      .trim();
+
+  /// Commander in einer exportierten Liste: unter der Überschrift
+  /// „Commander“, mit „*CMDR*“ oder „[Commander…]“ markiert, oder, wie bei
+  /// MTGO, ein oder zwei einzelne Karten nach der letzten Leerzeile, wenn
+  /// das Deck damit 100 Karten hat.
+  static List<String> commandersIn(String text) {
+    final out = <String>[];
+    var section = false;
+    final rows = const LineSplitter().convert(text);
+    for (final raw in rows) {
+      final line = raw.trim();
+      if (line.isEmpty) {
+        section = false;
+        continue;
+      }
+      if (isListHeader(line)) {
+        section = RegExp(r'^(?://\s*)?(commanders?|befehlshaber)', caseSensitive: false).hasMatch(line);
+        continue;
+      }
+      final marked = line.contains('*CMDR*') || RegExp(r'\[[^\]]*commander', caseSensitive: false).hasMatch(line);
+      if (section || marked) {
+        final parsed = parseText(line);
+        if (parsed.isNotEmpty) out.add(parsed.first.$2);
+      }
+    }
+    if (out.isNotEmpty) return out;
+    // MTGO: Commander stehen am Ende, nach einer Leerzeile.
+    final lastBlank = rows.lastIndexWhere((l) => l.trim().isEmpty, rows.length - 1);
+    if (lastBlank <= 0) return out;
+    final head = parseText(rows.sublist(0, lastBlank).join('\n'));
+    final tail = parseText(rows.sublist(lastBlank + 1).join('\n'));
+    final total = [...head, ...tail].fold<int>(0, (s, e) => s + e.$1);
+    if (tail.isNotEmpty && tail.length <= 2 && tail.every((e) => e.$1 == 1) && total == 100) {
+      return [for (final e in tail) e.$2];
+    }
+    return out;
+  }
+
   static List<(int, String)> parseText(String text) {
     final out = <(int, String)>[];
     for (final raw in const LineSplitter().convert(text)) {
-      final line = raw.trim();
+      final line = cleanListLine(raw);
       if (line.isEmpty || line.startsWith('//') || line.startsWith('#')) continue;
+      if (isListHeader(line)) continue;
       final m = RegExp(r'^(?:(\d{1,3})\s*[xX]?\s+)?(.+?)(?:\s*\([^()]*\))?$').firstMatch(line);
       if (m == null) continue;
       final name = m.group(2)!.trim();

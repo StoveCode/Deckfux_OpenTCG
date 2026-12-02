@@ -36,6 +36,7 @@ class DeckLine {
     this.owned = 0,
     this.unitPrice,
     this.proxy = false,
+    this.commander = false,
   });
 
   final int id;
@@ -72,6 +73,9 @@ class DeckLine {
 
   /// Was fehlt, wird als Proxy gespielt statt gekauft.
   final bool proxy;
+
+  /// Commander des EDH-Decks.
+  final bool commander;
 
   /// Fehlende Exemplare, die gekauft werden sollen (ohne Proxys).
   int get toBuy => proxy ? 0 : missing;
@@ -390,7 +394,7 @@ class TradeStore extends ChangeNotifier {
     List<SessionEntry> owned(String key) => library[key] ?? const <SessionEntry>[];
 
     final rows = _db.db.select(
-      "SELECT * FROM deck_entries WHERE deck_id = ? ORDER BY name COLLATE NOCASE, version_key <> '', id",
+      "SELECT * FROM deck_entries WHERE deck_id = ? ORDER BY commander DESC, name COLLATE NOCASE, version_key <> '', id",
       [deck.id],
     );
     final versions = <int, CardCandidate>{};
@@ -437,6 +441,7 @@ class TradeStore extends ChangeNotifier {
           owned: have,
           unitPrice: card.price?.value,
           proxy: (r['proxy'] as int? ?? 0) == 1,
+          commander: (r['commander'] as int? ?? 0) == 1,
         ));
       } else {
         // Was die festgelegten Versionen übrig lassen, teilen sich die Zeilen
@@ -451,6 +456,7 @@ class TradeStore extends ChangeNotifier {
           owned: free,
           unitPrice: cheapest(deck.game, name),
           proxy: (r['proxy'] as int? ?? 0) == 1,
+          commander: (r['commander'] as int? ?? 0) == 1,
         ));
       }
     }
@@ -463,6 +469,29 @@ class TradeStore extends ChangeNotifier {
 
   /// Was die Proxys gekostet hätten.
   static double proxySaving(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.proxies);
+
+  /// Legt die Commander eines EDH-Decks fest (bei Partnern zwei). Steht
+  /// eine Karte noch nicht im Deck, kommt sie mit einem Exemplar dazu,
+  /// [images] liefert dann ihr Vorschaubild.
+  void setCommanders(Deck deck, List<String> names, {Map<String, String?> images = const {}}) {
+    final db = _db.db;
+    db.execute('BEGIN');
+    try {
+      db.execute('UPDATE deck_entries SET commander = 0 WHERE deck_id = ?', [deck.id]);
+      for (final n in names) {
+        final name = _spelling(deck.id, deck.game, _canonical(deck.game, n));
+        if (db.select('SELECT 1 FROM deck_entries WHERE deck_id = ? AND name = ?', [deck.id, name]).isEmpty) {
+          _add(deck, name, 1, imageUrl: images[n]);
+        }
+        db.execute('UPDATE deck_entries SET commander = 1 WHERE deck_id = ? AND name = ?', [deck.id, name]);
+      }
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
+    notifyListeners();
+  }
 
   /// Fehlende Karte als Proxy spielen (oder wieder kaufen).
   void setProxy(DeckLine line, bool on) {
@@ -535,7 +564,7 @@ class TradeStore extends ChangeNotifier {
               if (d.bracket != null) 'bracket': d.bracket,
               'entries': [
                 for (final r in _db.db.select(
-                  'SELECT name, quantity, version_key, card_json, image_url, proxy FROM deck_entries WHERE deck_id = ? ORDER BY id',
+                  'SELECT name, quantity, version_key, card_json, image_url, proxy, commander FROM deck_entries WHERE deck_id = ? ORDER BY id',
                   [d.id],
                 ))
                   {
@@ -543,6 +572,7 @@ class TradeStore extends ChangeNotifier {
                     'quantity': r['quantity'],
                     'versionKey': r['version_key'],
                     if ((r['proxy'] as int? ?? 0) == 1) 'proxy': true,
+                    if ((r['commander'] as int? ?? 0) == 1) 'commander': true,
                     if (r['card_json'] != null) 'card': jsonDecode(r['card_json'] as String),
                     if (r['image_url'] != null) 'imageUrl': r['image_url'],
                   },
@@ -595,8 +625,8 @@ class TradeStore extends ChangeNotifier {
             final name = e['name']?.toString() ?? '';
             if (name.isEmpty) continue;
             db.execute(
-              'INSERT OR IGNORE INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url, proxy) '
-              'VALUES (?,?,?,?,?,?,?)',
+              'INSERT OR IGNORE INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url, proxy, commander) '
+              'VALUES (?,?,?,?,?,?,?,?)',
               [
                 id,
                 name,
@@ -605,6 +635,7 @@ class TradeStore extends ChangeNotifier {
                 e['card'] is Map ? jsonEncode(e['card']) : null,
                 e['imageUrl']?.toString(),
                 e['proxy'] == true ? 1 : 0,
+                e['commander'] == true ? 1 : 0,
               ],
             );
           }

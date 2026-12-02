@@ -360,7 +360,7 @@ class EdhCheck {
   static String englishName(DeckLine l) => l.card?.name ?? l.name;
 
   static String signature(List<DeckLine> lines) {
-    final names = [for (final l in lines) '${l.quantity} ${englishName(l)}']..sort();
+    final names = [for (final l in lines) '${l.commander ? 'C ' : ''}${l.quantity} ${englishName(l)}']..sort();
     return names.join('\n').hashCode.toRadixString(36);
   }
 
@@ -399,14 +399,23 @@ class EdhCheck {
       if (saved?['hash'] == hash) return gcChanged;
     } catch (_) {}
     try {
+      // Mit bekanntem Commander findet Commander Spellbook auch Combos, die
+      // ihn brauchen; sonst gilt der Commander als unbekannt.
+      final leaders = [for (final l in lines) if (l.commander) l];
       final res =
           await _api.postJson(
-                Uri.parse('https://backend.commanderspellbook.com/estimate-bracket?unknownCommanders=true'),
+                Uri.parse(
+                  'https://backend.commanderspellbook.com/estimate-bracket'
+                  '${leaders.isEmpty ? '?unknownCommanders=true' : ''}',
+                ),
                 {
                   'main': [
-                    for (final l in lines) {'card': englishName(l), 'quantity': l.quantity},
+                    for (final l in lines)
+                      if (!l.commander) {'card': englishName(l), 'quantity': l.quantity},
                   ],
-                  'commanders': const [],
+                  'commanders': [
+                    for (final l in leaders) {'card': englishName(l), 'quantity': 1},
+                  ],
                 },
               )
               as Map<String, dynamic>;

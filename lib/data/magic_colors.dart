@@ -48,6 +48,31 @@ class MagicColors {
 
   final Map<String, Map<String, String>> _legal = {};
 
+  /// Typzeile einer Karte laut Scryfall, null, wenn noch unbekannt.
+  String? typeLine(String name) {
+    final rows = _db.db.select('SELECT type_line FROM mtg_types WHERE name_norm = ?', [normName(name)]);
+    return rows.isEmpty ? null : rows.first['type_line'] as String;
+  }
+
+  /// Kann Commander sein: legendäre Kreatur, dazu legendäre Planeswalker
+  /// und Hintergründe (für Partner). Eine Auswahlhilfe, keine Regelprüfung.
+  bool mayLead(String name) {
+    final t = typeLine(name);
+    if (t == null || !t.contains('Legendary')) return false;
+    return t.contains('Creature') || t.contains('Planeswalker') || t.contains('Background');
+  }
+
+  /// Holt die Typen der Karten, die noch fehlen (aus Fassungen vor 0.9.37
+  /// kennt die App nur Farben). Rückgabe: ob neue dazugekommen sind.
+  Future<bool> loadTypes(Iterable<String> names) async {
+    final missing = [for (final n in {...names}) if (typeLine(n) == null && of(n) != '?') n];
+    if (missing.isEmpty) return false;
+    for (final n in missing) {
+      _db.db.execute('DELETE FROM mtg_colors WHERE name_norm = ?', [normName(n)]);
+    }
+    return load(missing);
+  }
+
   /// Karten mit Farben, aber ohne Formate (aus Fassungen vor 0.9.35): Sie
   /// werden noch einmal gefragt.
   Future<bool> loadLegalities(Iterable<String> names) async {
@@ -78,12 +103,19 @@ class MagicColors {
           ].join();
           final name = c['name'] as String? ?? '';
           final legal = c['legalities'] is Map ? jsonEncode(c['legalities']) : null;
+          final type = c['type_line'] as String? ??
+              ((c['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['type_line'] as String?);
           // Unter dem Namen der Karte und, bei doppelseitigen, unter jeder Seite.
           for (final n in {name, ...name.split(' // ')}) {
             _db.db.execute('INSERT OR REPLACE INTO mtg_colors (name_norm, colors) VALUES (?,?)', [normName(n), colors]);
             // Dieselbe Antwort nennt die Formate, in denen die Karte erlaubt ist.
             if (legal != null) {
               _db.db.execute('INSERT OR REPLACE INTO mtg_legal (name_norm, legal_json) VALUES (?,?)', [normName(n), legal]);
+            }
+            // Und den Typ, etwa „Legendary Creature — Elf Druid“: Daran
+            // erkennt die App, wer Commander sein kann.
+            if (type != null) {
+              _db.db.execute('INSERT OR REPLACE INTO mtg_types (name_norm, type_line) VALUES (?,?)', [normName(n), type]);
             }
           }
           added = true;

@@ -234,7 +234,7 @@ void main() {
     Navigator.of(tester.element(find.text('Im Deck'))).pop();
     await tester.pumpAndSettle();
     expect(find.text('2×'), findsOneWidget);
-    expect(find.text('1 von 2 in dieser Version da · 2 in anderen Versionen · 1 fehlen'), findsOneWidget);
+    expect(find.text('1 von 2 in dieser Version da · 2 in anderen Versionen · 1 fehlt'), findsOneWidget);
     // Entfernen nimmt die Zeile aus dem Deck.
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
@@ -307,6 +307,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Version wählen'), findsOneWidget);
     expect(find.text('Name kopieren'), findsOneWidget);
+    await tester.ensureVisible(find.text('Auf Cardmarket ansehen'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Auf Cardmarket ansehen'));
     await tester.pumpAndSettle();
     // Festgelegte Version: genau ihr Produkt.
@@ -319,6 +321,8 @@ void main() {
     await tester.tap(find.text('Startseite'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bone Archfiend'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Auf Cardmarket ansehen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Auf Cardmarket ansehen'));
     await tester.pumpAndSettle();
@@ -338,11 +342,15 @@ void main() {
 
     await tester.tap(find.text('Bone Archfiend'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Name kopieren'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Name kopieren'));
     await tester.pumpAndSettle();
     expect(copied, ['Bone Archfiend']);
 
     await tester.tap(find.text('Bone Archfiend'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Version wählen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Version wählen'));
     await tester.pumpAndSettle();
@@ -385,8 +393,9 @@ void main() {
         format: 'commander');
     await open(tester, deckScreen(deck), size: const Size(390, 844));
 
-    expect(find.textContaining('EDH: '), findsOneWidget);
-    expect(find.text('Bracket wählen'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('format')), matching: find.text('EDH')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('bracket')), matching: find.text('Wählen')), findsOneWidget);
+    expect(find.text('Noch nicht gewählt'), findsOneWidget, reason: 'Commander fehlt noch');
     expect(find.textContaining('Empfohlen: Bracket 3 · 1 Game Changer'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('bracket')));
@@ -409,9 +418,51 @@ void main() {
     await tester.tap(core);
     await tester.pumpAndSettle();
     expect(store.decks.single.bracket, 2);
-    expect(find.text('Bracket 2 · Core'), findsOneWidget, reason: 'der Chip zeigt das Bracket');
-    // Rhystic Study passt nicht zu Bracket 2: Hinweis an der Karte.
+    expect(find.descendant(of: find.byKey(const ValueKey('bracket')), matching: find.text('Bracket 2')), findsOneWidget,
+        reason: 'die Zeile zeigt das Bracket');
+    // Rhystic Study passt nicht zu Bracket 2: Hinweis an der Karte und in der Übersicht.
     expect(find.text('Rhystic Study ist ein Game Changer, in Bracket 2 nicht vorgesehen.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hinweise')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('EDH: '), findsOneWidget);
+    expect(find.text('Rhystic Study ist ein Game Changer, in Bracket 2 nicht vorgesehen.'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('EDH: neues Deck fragt nach dem Commander, Vorschlag aus den legendären Karten', (tester) async {
+    for (final (name, type, colors) in [
+      ('Krenko, Mob Boss', 'Legendary Creature — Goblin Warrior', 'R'),
+      ('Sol Ring', 'Artifact', ''),
+    ]) {
+      db.db.execute('INSERT INTO mtg_types VALUES (?, ?)', [normName(name), type]);
+      db.db.execute('INSERT INTO mtg_colors VALUES (?, ?)', [normName(name), colors]);
+    }
+    final deck = store.createDeck(Game.magic, 'Goblins', const [(1, 'Sol Ring'), (1, 'Krenko, Mob Boss')],
+        format: 'commander');
+    await open(
+      tester,
+      DeckScreen(
+        store: store,
+        lookup: lookup,
+        session: library,
+        cardmarket: cardmarket,
+        deck: deck,
+        askCommander: true,
+      ),
+      size: const Size(390, 844),
+    );
+    expect(find.text('Legendär im Deck'), findsOneWidget);
+    expect(find.text('Sol Ring'), findsNothing, reason: 'nur Legendäres als Vorschlag');
+    await tester.tap(find.text('Krenko, Mob Boss'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gewählt'), findsOneWidget);
+    await tester.tap(find.text('Fertig'));
+    await tester.pumpAndSettle();
+
+    expect(store.lines(deck).first.commander, isTrue);
+    expect(find.descendant(of: find.byKey(const ValueKey('commander')), matching: find.text('Krenko, Mob Boss')),
+        findsOneWidget);
+    expect(find.text('COMMANDER'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -824,6 +875,8 @@ void main() {
 
     await tester.tap(find.text('Blitzschlag'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Version wählen'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Version wählen'));
     await tester.pumpAndSettle();
     // Die Seite nennt die gefundene Karte und sagt, was mit der Zeile geschieht.
@@ -851,9 +904,11 @@ void main() {
     expect(line.quantity, 3);
 
     // Auch die Wahl "Beliebige Version" gibt der Zeile den Namen der Karte.
-    await tester.ensureVisible(find.text('Schock'));
+    await tester.scrollUntilVisible(find.text('Schock'), 200, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Schock'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Version wählen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Version wählen'));
     await tester.pumpAndSettle();
@@ -868,6 +923,8 @@ void main() {
     await tester.tap(find.text('Lightning Bolt'));
     await tester.pumpAndSettle();
     lookup.byName['Lightning Bolt'] = [magic('Lightning Bolt', 'Blitzschlag', 146)];
+    await tester.ensureVisible(find.text('Version wählen'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Version wählen'));
     await tester.pumpAndSettle();
     expect(find.text('Magic 2010 · M10 146'), findsOneWidget);
