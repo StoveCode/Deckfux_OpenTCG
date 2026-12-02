@@ -1379,7 +1379,7 @@
    },
    "emblem": {
     "bilder": 6,
-    "hinweis": "Titel mittig über die ganze Breite, Typzeile bei 0,69 bis 0,72.",
+    "hinweis": "Titel mittig über die ganze Breite, Typzeile bei 0,69 bis 0,72. Embleme 2015 bis 2018 tragen oben nur \"EMBLEM\", der Name steht in der Typzeile. Am Bild geprüft.",
     "je_rahmen": {
      "2003": {
       "bilder": 1,
@@ -1983,7 +1983,7 @@
    },
    "future": {
     "bilder": 8,
-    "hinweis": "Titel eingerückt, Zeichner/Copyright rechtsbündig.",
+    "hinweis": "Titel eingerückt, Zeichner/Copyright rechtsbündig. Drucke 2025/2026: Nummer am Ende der Copyright-Zeile unten rechts, kein Set-Kürzel. Am Bild geprüft.",
     "je_rahmen": {
      "future": {
       "bilder": 8,
@@ -4953,7 +4953,7 @@
    },
    "token_old": {
     "bilder": 5,
-    "hinweis": "Alte Spielmarken: Titel im unteren Teil, kaum Fußzeile.",
+    "hinweis": "Alte Spielmarken: oben nur \"TOKEN\", der Name steht in der Typzeile; kaum Fußzeile. Am Bild geprüft.",
     "je_rahmen": {
      "1993": {
       "bilder": 1,
@@ -5574,6 +5574,6 @@
     "skill"
    ]
   },
-  "hinweis": "Die Katalogbilder von YGOPRODeck sind Nachbildungen ohne Druckcode und Kartencode. Die Lage der kleinen Schrift stammt aus 7 Testfotos (Set MAMS) und 7 Skill-Scans. Pendel: Druckcode nicht gemessen, dort beim heutigen breiten Ausschnitt bleiben. Zauber und Falle: gleiche Zone wie Standard (1 Foto, ungenauer eingepasst)."
+  "hinweis": "Pendel: Das Pendelfeld liegt bei 0,625 bis 0,746 der Höhe, also im Streifen des Druckcodes; der Druckcode steht dort nicht an der Standardstelle (nicht gemessen). Link: Lesezone berührt den Pfeil unten rechts, frei ist x 0,59 bis 0,82, y 0,71 bis 0,74. Skill: Bildfeld reicht unten 4 bis 6 % zu weit. Am Bild geprüft. Die Katalogbilder von YGOPRODeck sind Nachbildungen ohne Druckcode und Kartencode. Die Lage der kleinen Schrift stammt aus 7 Testfotos (Set MAMS) und 7 Skill-Scans. Pendel: Druckcode nicht gemessen, dort beim heutigen breiten Ausschnitt bleiben. Zauber und Falle: gleiche Zone wie Standard (1 Foto, ungenauer eingepasst)."
  }
 }
