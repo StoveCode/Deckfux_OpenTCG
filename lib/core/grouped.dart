@@ -1,0 +1,342 @@
+import 'package:flutter/material.dart';
+
+import 'app_theme.dart';
+
+/// Gruppierte Liste, wie die Einstellungen von iOS und neuen Android-Geräten:
+/// eine leise Überschrift, darunter eine helle Fläche mit Zeilen, darunter
+/// bei Bedarf ein kurzer Hinweis.
+class Group extends StatelessWidget {
+  const Group({super.key, this.title, required this.children, this.footer, this.footerColor});
+
+  final String? title;
+  final List<Widget> children;
+
+  /// Kurzer Hinweis unter der Gruppe.
+  final String? footer;
+  final Color? footerColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) rows.add(Divider(height: 1, indent: Space.l, color: s.outlineVariant));
+      rows.add(children[i]);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
+              child: Text(title!, style: theme.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant)),
+            ),
+          Material(
+            color: groupColor(context),
+            shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+            clipBehavior: Clip.antiAlias,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
+          ),
+          if (footer != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
+              child: Text(footer!, style: theme.textTheme.bodySmall?.copyWith(color: footerColor)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Farbe der Gruppenfläche: im Hellen Weiß auf Papier, im Dunkeln eine
+  /// Stufe heller als der Grund.
+  static Color groupColor(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return s.brightness == Brightness.light ? s.surfaceContainerLowest : s.surfaceContainerHigh;
+  }
+}
+
+/// Eine Zeile in einer [Group]: Titel, darunter optional eine Zeile in Grau,
+/// rechts ein Wert, ein Schalter oder ein Pfeil.
+class GroupRow extends StatelessWidget {
+  const GroupRow({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.subtitleColor,
+    this.value,
+    this.trailing,
+    this.leading,
+    this.onTap,
+    this.action = false,
+    this.destructive = false,
+    this.chevron,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Color? subtitleColor;
+
+  /// Grauer Wert rechts, etwa ein Datum.
+  final String? value;
+  final Widget? trailing;
+  final Widget? leading;
+  final VoidCallback? onTap;
+
+  /// Die Zeile ist ein Befehl: Titel in der Akzentfarbe, kein Pfeil.
+  final bool action;
+
+  /// Ein Befehl, der etwas löscht: Titel in Rot.
+  final bool destructive;
+
+  /// Pfeil rechts. Ohne Angabe: bei antippbaren Zeilen, die kein Befehl sind.
+  final bool? chevron;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final enabled = onTap != null || trailing != null || (!action && !destructive);
+    final titleColor = !enabled
+        ? s.onSurface.withValues(alpha: 0.38)
+        : destructive
+            ? s.error
+            : action
+                ? s.primary
+                : s.onSurface;
+    final showChevron = chevron ?? (onTap != null && !action && !destructive && trailing == null);
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s + 2),
+          child: Row(
+            children: [
+              if (leading != null) ...[leading!, const SizedBox(width: Space.m)],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title, style: theme.textTheme.bodyLarge?.copyWith(color: titleColor)),
+                    if (subtitle != null)
+                      Text(subtitle!, style: theme.textTheme.bodySmall?.copyWith(color: subtitleColor)),
+                  ],
+                ),
+              ),
+              if (value != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: Space.s),
+                  child: Text(value!, style: theme.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant)),
+                ),
+              if (trailing != null) Padding(padding: const EdgeInsets.only(left: Space.s), child: trailing!),
+              if (showChevron)
+                Padding(
+                  padding: const EdgeInsets.only(left: Space.xs),
+                  child: Icon(Icons.chevron_right, size: 20, color: s.onSurfaceVariant),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Zeile mit Schalter, in der Art der Plattform (iOS: grüner Schalter).
+class GroupSwitch extends StatelessWidget {
+  const GroupSwitch({super.key, required this.title, this.subtitle, required this.value, required this.onChanged});
+
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return MergeSemantics(
+      child: GroupRow(
+        title: title,
+        subtitle: subtitle,
+        onTap: () => onChanged(!value),
+        chevron: false,
+        trailing: Switch.adaptive(value: value, onChanged: onChanged),
+      ),
+    );
+  }
+}
+
+/// Auswahlzeile mit Haken, wie bei iOS für eine Wahl aus wenigen.
+class GroupCheck extends StatelessWidget {
+  const GroupCheck({super.key, required this.title, required this.selected, required this.onTap});
+
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GroupRow(
+      title: title,
+      onTap: onTap,
+      chevron: false,
+      trailing: selected
+          ? Icon(Icons.check, size: 20, color: Theme.of(context).colorScheme.primary)
+          : const SizedBox(width: 20),
+    );
+  }
+}
+
+/// Eingabe in einer Zeile: Beschriftung links, das Feld rechtsbündig daneben.
+/// So stehen alle Beschriftungen an derselben Stelle, wie in den Formularen
+/// von iOS und Android.
+class GroupField extends StatelessWidget {
+  const GroupField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.hint,
+    this.suffix,
+    this.subtitle,
+    this.number = false,
+    this.onChanged,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String? hint;
+  final String? suffix;
+  final String? subtitle;
+  final bool number;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GroupRow(
+      title: label,
+      subtitle: subtitle,
+      chevron: false,
+      trailing: SizedBox(
+        width: number ? 110 : 180,
+        child: TextField(
+          controller: controller,
+          textAlign: TextAlign.end,
+          keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+          textCapitalization: number ? TextCapitalization.none : TextCapitalization.sentences,
+          style: theme.textTheme.bodyLarge,
+          decoration: InputDecoration.collapsed(
+            hintText: hint,
+            hintStyle: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ).copyWith(suffixText: suffix == null ? null : ' $suffix'),
+          onChanged: onChanged,
+        ),
+      ),
+    );
+  }
+}
+
+/// Auswahl in einer Zeile: Beschriftung links, der gewählte Wert rechts; ein
+/// Tippen öffnet die Liste.
+class GroupMenu<T> extends StatelessWidget {
+  const GroupMenu({super.key, required this.label, required this.value, required this.items, required this.onChanged});
+
+  final String label;
+  final T value;
+  final List<(T, String)> items;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final current = items.where((i) => i.$1 == value).map((i) => i.$2).firstOrNull ?? '$value';
+    return PopupMenuButton<T>(
+      tooltip: label,
+      initialValue: value,
+      onSelected: onChanged,
+      position: PopupMenuPosition.under,
+      itemBuilder: (context) => [
+        for (final (v, l) in items) CheckedPopupMenuItem<T>(value: v, checked: v == value, child: Text(l)),
+      ],
+      child: GroupRow(
+        title: label,
+        chevron: false,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(current, style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            Icon(Icons.unfold_more, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Stückzahl in einer Zeile: Beschriftung links, Minus, Zahl, Plus rechts.
+class GroupStepper extends StatelessWidget {
+  const GroupStepper({super.key, required this.label, required this.value, required this.onChanged, this.min = 1});
+
+  final String label;
+  final int value;
+  final int min;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GroupRow(
+      title: label,
+      chevron: false,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: 'Eine weniger',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.remove_circle_outline),
+            onPressed: value > min ? () => onChanged(value - 1) : null,
+          ),
+          SizedBox(
+            width: 28,
+            child: Text('$value', textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+          ),
+          IconButton(
+            tooltip: 'Eine mehr',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.add_circle_outline),
+            onPressed: () => onChanged(value + 1),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Inhalt eines Blatts von unten: oben die Karte, darunter Gruppen. Rand,
+/// Abstände und Tastatur sind für alle Blätter gleich.
+class SheetBody extends StatelessWidget {
+  const SheetBody({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(Space.l, 0, Space.l, MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      ),
+    );
+  }
+}

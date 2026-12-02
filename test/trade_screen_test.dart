@@ -42,8 +42,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sheoldred, the Apocalypse'), findsOneWidget);
     expect(find.textContaining('2 × 60,00 €'), findsOneWidget);
+    // Der Status-Filter ist ein Menü mit den Stationen des Einkaufs.
+    await tester.tap(find.byTooltip('Status'));
+    await tester.pumpAndSettle();
     expect(find.text('Bestellt (0)'), findsOneWidget);
     expect(find.text('Zu verschicken (0)'), findsNothing, reason: 'das sind Stationen des Verkaufs');
+    await tester.tap(find.text('Alle (1)').last);
+    await tester.pumpAndSettle();
 
     // Status über das Menü an der Zeile: angekommen fragt nach der Bibliothek.
     await tester.tap(find.byTooltip('Status ändern'));

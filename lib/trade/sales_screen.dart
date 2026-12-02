@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_theme.dart';
+import '../core/grouped.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../data/models.dart';
@@ -71,6 +72,8 @@ class _SalesScreenState extends State<SalesScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
+  static String _cards(int n) => '$n ${n == 1 ? 'Karte' : 'Karten'}';
+
   Future<void> _edit(Sale s) async {
     final price = TextEditingController(text: s.price?.toStringAsFixed(2).replaceAll('.', ',') ?? '');
     final buyer = TextEditingController(text: s.buyer ?? '');
@@ -80,110 +83,86 @@ class _SalesScreenState extends State<SalesScreen> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (context, setLocal) => SheetBody(
+          children: [
+            CandidateTile(card: s.card),
+            const SizedBox(height: Space.m),
+            Group(
               children: [
-                CandidateTile(card: s.card),
-                DropdownButtonFormField<String>(
-                  initialValue: s.status,
-                  decoration: const InputDecoration(labelText: 'Status'),
-                  items: [
-                    for (final (v, l) in s.isPurchase ? purchaseStatuses : saleStatuses)
-                      DropdownMenuItem(value: v, child: Text(l)),
-                  ],
+                GroupMenu<String>(
+                  label: 'Status',
+                  value: s.status,
+                  items: s.isPurchase ? purchaseStatuses : saleStatuses,
                   onChanged: (v) async {
-                    if (v != null) await _setStatus(s, v);
+                    await _setStatus(s, v);
                     setLocal(() {});
                   },
                 ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: price,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: InputDecoration(
-                          labelText: 'Preis pro Stück',
-                          suffixText: '€',
-                          helperText: 'Trend: ${formatEuro(s.card.price?.value)}',
-                        ),
-                        onChanged: (v) {
-                          s.price = double.tryParse(v.trim().replaceAll(',', '.'));
-                          widget.store.updateSale(s);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    IconButton(
-                      icon: const Icon(Icons.remove_circle_outline),
-                      onPressed: s.quantity <= 1
-                          ? null
-                          : () {
-                              s.quantity--;
-                              widget.store.updateSale(s);
-                              setLocal(() {});
-                            },
-                    ),
-                    Text('${s.quantity}', style: Theme.of(context).textTheme.titleMedium),
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline),
-                      onPressed: () {
-                        s.quantity++;
-                        widget.store.updateSale(s);
-                        setLocal(() {});
-                      },
-                    ),
-                  ],
+                GroupField(
+                  label: 'Preis pro Stück',
+                  controller: price,
+                  number: true,
+                  suffix: '€',
+                  hint: '0,00',
+                  onChanged: (v) {
+                    s.price = double.tryParse(v.trim().replaceAll(',', '.'));
+                    widget.store.updateSale(s);
+                  },
                 ),
-                TextField(
+                GroupStepper(
+                  label: 'Stückzahl',
+                  value: s.quantity,
+                  onChanged: (v) {
+                    s.quantity = v;
+                    widget.store.updateSale(s);
+                    setLocal(() {});
+                  },
+                ),
+                GroupField(
+                  label: s.isPurchase ? 'Verkäufer' : 'Käufer',
                   controller: buyer,
-                  decoration: InputDecoration(labelText: s.isPurchase ? 'Verkäufer' : 'Käufer'),
+                  hint: 'Name',
                   onChanged: (v) {
                     s.buyer = v.trim().isEmpty ? null : v.trim();
                     widget.store.updateSale(s);
                   },
                 ),
-                TextField(
+                GroupField(
+                  label: 'Notiz',
                   controller: note,
-                  decoration: const InputDecoration(labelText: 'Notiz, zum Beispiel Bestellnummer'),
+                  hint: 'Bestellnummer',
                   onChanged: (v) {
                     s.note = v.trim().isEmpty ? null : v.trim();
                     widget.store.updateSale(s);
                   },
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    if (s.card.cardmarketId != null || s.isPurchase)
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.open_in_new, size: 18),
-                        label: Text(s.isPurchase ? 'Auf Cardmarket kaufen' : 'Auf Cardmarket einstellen'),
-                        onPressed: () {
-                          Navigator.pop(context);
-                          // Ohne festgelegte Version führt der Weg über die Suche nach dem Namen.
-                          widget.cardmarket.open(s.card.cardmarketId != null
-                              ? CardmarketUrls.product(s.card.game, s.card.cardmarketId!)
-                              : CardmarketUrls.search(s.card.game, s.card.name));
-                        },
-                      ),
-                    TextButton.icon(
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      label: const Text('Löschen'),
-                      onPressed: () {
-                        Navigator.pop(context);
-                        widget.store.deleteSale(s);
-                      },
-                    ),
-                  ],
+              ],
+            ),
+            Group(
+              children: [
+                if (s.card.cardmarketId != null || s.isPurchase)
+                  GroupRow(
+                    title: s.isPurchase ? 'Auf Cardmarket kaufen' : 'Auf Cardmarket einstellen',
+                    action: true,
+                    onTap: () {
+                      Navigator.pop(context);
+                      // Ohne festgelegte Version führt der Weg über die Suche nach dem Namen.
+                      widget.cardmarket.open(s.card.cardmarketId != null
+                          ? CardmarketUrls.product(s.card.game, s.card.cardmarketId!)
+                          : CardmarketUrls.search(s.card.game, s.card.name));
+                    },
+                  ),
+                GroupRow(
+                  title: 'Löschen',
+                  destructive: true,
+                  onTap: () {
+                    Navigator.pop(context);
+                    widget.store.deleteSale(s);
+                  },
                 ),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -252,26 +231,48 @@ class _SalesScreenState extends State<SalesScreen> {
           ),
           body: Column(
             children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: Space.l),
-                child: Row(
-                  children: [
-                    for (final (v, l) in _statuses)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text('$l (${n(v)})'),
-                          selected: _filter == v,
-                          onSelected: (_) => setState(() => _filter = v),
-                        ),
+              // Ein Knopf für den Status statt einer Reihe von Chips: Sechs
+              // Stationen passten nicht in eine Zeile.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: PopupMenuButton<String?>(
+                    tooltip: 'Status',
+                    initialValue: _filter,
+                    position: PopupMenuPosition.under,
+                    onSelected: (v) => setState(() => _filter = v),
+                    itemBuilder: (context) => [
+                      CheckedPopupMenuItem<String?>(
+                        value: null,
+                        checked: _filter == null,
+                        child: Text('Alle (${all.length})'),
                       ),
-                    ChoiceChip(
-                      label: Text('Alle (${all.length})'),
-                      selected: _filter == null,
-                      onSelected: (_) => setState(() => _filter = null),
+                      for (final (v, l) in _statuses)
+                        CheckedPopupMenuItem<String?>(value: v, checked: _filter == v, child: Text('$l (${n(v)})')),
+                    ],
+                    child: Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: Space.m),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: theme.colorScheme.outlineVariant),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _filter == null
+                                ? 'Alle (${all.length})'
+                                : '${_statuses.firstWhere((e) => e.$1 == _filter).$2} (${n(_filter!)})',
+                            style: theme.textTheme.labelLarge,
+                          ),
+                          const SizedBox(width: Space.xs),
+                          Icon(Icons.unfold_more, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
               Expanded(
@@ -318,7 +319,7 @@ class _SalesScreenState extends State<SalesScreen> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Text(
-                '${list.fold<int>(0, (a, s) => a + s.quantity)} Karten · Summe ${formatEuro(list.fold<double>(0, (a, s) => a + s.sum))}',
+                '${_cards(list.fold<int>(0, (a, s) => a + s.quantity))} · Summe ${formatEuro(list.fold<double>(0, (a, s) => a + s.sum))}',
                 style: theme.textTheme.titleSmall,
               ),
             ),

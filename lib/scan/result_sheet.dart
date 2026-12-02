@@ -4,6 +4,7 @@ import '../core/app_theme.dart';
 import '../core/cached_image.dart';
 import '../core/foil.dart';
 import '../data/models.dart';
+import 'frame_reading.dart';
 
 /// Zeile für einen Treffer: Bild, Name, Version und Preis.
 class CandidateTile extends StatelessWidget {
@@ -34,6 +35,7 @@ class CandidateTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final price = card.price;
+    final magicFoil = card.game == Game.magic;
     final details = [
       card.setName,
       if (card.setCode != null && card.collectorNumber != null)
@@ -101,11 +103,13 @@ class CandidateTile extends StatelessWidget {
                               ? theme.textTheme.titleSmall
                               : theme.textTheme.bodySmall,
                         ),
-                        if (card.cardmarketId != null && (price?.low != null || price?.foilValue != null))
+                        // Foil gibt es nur bei Magic. Bei Yu-Gi-Oh ist die
+                        // Seltenheit die Version, ein Foil-Preis ergibt keinen Sinn.
+                        if (card.cardmarketId != null && (price?.low != null || (magicFoil && price?.foilValue != null)))
                           Text(
                             [
                               if (price?.low != null) 'ab ${formatEuro(price!.low)}',
-                              if (price?.foilValue != null) 'Foil ${formatEuro(price!.foilValue)}',
+                              if (magicFoil && price?.foilValue != null) 'Foil ${formatEuro(price!.foilValue)}',
                             ].join(' · '),
                             style: theme.textTheme.bodySmall,
                           ),

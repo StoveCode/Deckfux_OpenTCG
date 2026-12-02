@@ -16,6 +16,7 @@ import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/cardmarket_data.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/core/app_theme.dart';
+import 'package:tcg_collector/core/grouped.dart';
 import 'package:tcg_collector/main.dart';
 import 'package:tcg_collector/scan/result_sheet.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
@@ -50,6 +51,7 @@ void main() {
     lib.add(card(Game.magic, 'Wall of Omens', 'Mauer der Omen', 'Rise of the Eldrazi', 'ROE', 0.16, 3), quantity: 2);
     lib.add(card(Game.magic, 'Swords to Plowshares', 'Schwerter zu Pflugscharen', 'Eternal Masters', 'EMA', 1.08, 4));
     final trade = TradeStore(db, CardmarketData(db, ApiClient()), lib);
+    trade.offer(lib.entries.firstWhere((e) => e.card.name == 'Wall of Omens'));
     trade.createDeck(Game.yugioh, 'Drachen', const [(3, 'Blue-Eyes White Dragon'), (2, 'Dark Magician')]);
 
     Future<void> station(String name, {int seconds = 6}) async {
@@ -121,6 +123,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.byIcon(Icons.collections_bookmark_outlined));
     await station('bibliothek');
+    Future<void> closeSheet() async {
+      Navigator.of(tester.element(find.byType(SheetBody))).pop();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    await tap(find.text('Wall of Omens'));
+    await station('blatt-magic');
+    await closeSheet();
+    await tap(find.textContaining('Dingirsu'));
+    await station('blatt-ygo');
+    await closeSheet();
     await tap(find.byTooltip('Als Album zeigen'));
     await station('album');
     await tap(find.byIcon(Icons.layers_outlined));
@@ -131,6 +144,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.byIcon(Icons.sell_outlined));
     await station('handel');
+    await tap(find.text('Wall of Omens'));
+    await station('blatt-handel');
+    await closeSheet();
     db.db.close();
   });
 }

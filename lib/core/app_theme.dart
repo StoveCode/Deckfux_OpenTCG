@@ -10,7 +10,7 @@ const appTagline = 'Scanner und Sammlung für MTG & YGO';
 
 /// Version, wie sie in den Einstellungen steht. Ein Test hält sie mit der
 /// pubspec.yaml gleich.
-const appVersion = '0.9.13';
+const appVersion = '0.9.14';
 
 /// Schrift für Überschriften, Kartennamen und Beträge: eine Serifenbetonte,
 /// wie auf Karteikarten. Fließtext bleibt in der Schrift des Systems.
@@ -158,19 +158,22 @@ class AppTheme {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: s.surface,
         elevation: 0,
-        height: 66,
-        indicatorColor: s.primaryContainer,
-        indicatorShape: rounded,
+        height: 58,
+        // Keine Pille um das gewählte Ziel: Die Farbe allein zeigt es, wie
+        // bei den Tab-Leisten von iOS.
+        indicatorColor: Colors.transparent,
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         iconTheme: WidgetStateProperty.resolveWith(
           (st) => IconThemeData(
-            color: st.contains(WidgetState.selected) ? s.onPrimaryContainer : s.onSurfaceVariant,
+            size: 24,
+            color: st.contains(WidgetState.selected) ? s.primary : s.onSurfaceVariant,
           ),
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
           (st) => TextStyle(
-            fontSize: 12,
-            fontWeight: st.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
-            color: st.contains(WidgetState.selected) ? s.onSurface : s.onSurfaceVariant,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: st.contains(WidgetState.selected) ? s.primary : s.onSurfaceVariant,
           ),
         ),
       ),

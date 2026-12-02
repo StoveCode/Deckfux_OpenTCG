@@ -60,6 +60,13 @@ und gelten für alle Seiten:
   (`Corner`). Knöpfe 44 hoch: gefüllt für die Hauptaktion, umrandet für
   alles daneben.
 - Schilder (`Tag` in `lib/core/foil.dart`) für Stückzahl, Foil und Offenes.
+- Einstellungen und alle Blätter von unten als Gruppenliste
+  (`lib/core/grouped.dart`): leise Überschrift, helle Fläche mit Zeilen,
+  Beschriftung links, Wert oder Schalter rechts, Befehle als Zeilen in
+  Grün (Löschen in Rot). Schalter in der Art der Plattform. Die Tab-Leiste
+  zeigt das gewählte Ziel nur über die Farbe.
+- Yu-Gi-Oh und Magic haben eigene Zeilen: Magic Version (Set und Nummer) und
+  Foil, Yu-Gi-Oh die Seltenheit und kein Foil.
 
 Der Scan ist immer dunkel.
 

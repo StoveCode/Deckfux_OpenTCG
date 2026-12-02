@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
+import '../core/grouped.dart';
 import '../core/keep_awake.dart';
 import '../data/card_data.dart';
 import '../data/card_lookup.dart';
@@ -36,32 +37,6 @@ class SettingsScreen extends StatefulWidget {
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
-}
-
-/// Überschrift eines Abschnitts.
-class _Section extends StatelessWidget {
-  const _Section(this.title, {this.first = false});
-
-  final String title;
-  final bool first;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    // Leise Überschrift über einer Trennlinie: Die Abschnitte gliedern die
-    // Seite, sie sollen nicht mit den Einträgen um Aufmerksamkeit ringen.
-    return Padding(
-      padding: EdgeInsets.only(top: first ? Space.s : Space.xl, bottom: Space.s),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!first) const Divider(),
-          if (!first) const SizedBox(height: Space.l),
-          Text(title, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-        ],
-      ),
-    );
-  }
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
@@ -216,6 +191,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return '${two(d.day)}.${two(d.month)}.${d.year} ${two(d.hour)}:${two(d.minute)}';
   }
 
+  /// Befehle zu einem Paket Kartendaten, als Blatt von unten.
+  Future<void> _packageActions(Game g, {required bool german}) async {
+    final cards = widget.lookup.cards;
+    final loaded = german ? cards.germanLoaded(g) : cards.loaded(g);
+    final actions = <(String, Future<void> Function(), String, bool)>[
+      if (!loaded) (german ? 'Deutsch laden' : 'Englisch laden', () => german ? cards.downloadGerman(g) : cards.download(g), 'Download', false),
+      if (loaded && !german) ('Aktualisieren', () => cards.refreshNow(g), 'Aktualisieren', false),
+      if (loaded && german && g == Game.yugioh) ('Aktualisieren', cards.refreshGerman, 'Aktualisieren', false),
+      if (loaded && !german && g == Game.magic && cards.magicRarityMissing) ('Neu laden', () => cards.download(g), 'Download', false),
+      if (loaded && german && g == Game.magic && cards.magicGermanImagesMissing)
+        ('Neu laden', () => cards.downloadGerman(g), 'Download', false),
+      if (loaded) ('Löschen', () => german ? cards.removeGerman(g) : cards.remove(g), 'Löschen', true),
+    ];
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l),
+          child: Group(
+            title: '${g.label} ${german ? 'Deutsch' : 'Englisch'}',
+            children: [
+              for (var i = 0; i < actions.length; i++)
+                GroupRow(
+                  title: actions[i].$1,
+                  action: !actions[i].$4,
+                  destructive: actions[i].$4,
+                  onTap: () => Navigator.pop(context, i),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await _run(actions[picked].$2, actions[picked].$3);
+  }
+
+  String _packageStatus(Game g, {required bool german}) {
+    final cards = widget.lookup.cards;
+    if (german) {
+      if (!cards.germanLoaded(g)) {
+        return g == Game.magic ? 'Nicht geladen · rund 408 MB, nur im WLAN' : 'Nicht geladen · rund 25 MB';
+      }
+      final at = cards.germanLoadedAt(g);
+      return '${cards.germanCount(g)} deutsche Namen${at == null ? '' : ' · ${_date(at)}'}';
+    }
+    if (!cards.loaded(g)) return g == Game.magic ? 'Nicht geladen · rund 81 MB' : 'Nicht geladen · rund 4 MB';
+    return '${cards.count(g)} ${g == Game.magic ? 'Drucke' : 'Karten'} · ${_date(cards.loadedAt(g))}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -223,330 +248,144 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Einstellungen')),
       body: ListenableBuilder(
-        listenable: cards,
+        listenable: Listenable.merge([cards, widget.settings, ScanLog.instance, _cm.status]),
         builder: (context, _) {
-          final timing = cards.magicTiming;
+          final missing = cards.missingPackages;
+          final total = missing.fold<int>(0, (s, p) => s + p.megabytes);
+          final running = cards.busy || _pricesBusy || _allStep != null;
+          final log = ScanLog.instance.entries;
+          final attention = theme.colorScheme.tertiary;
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xl),
             children: [
-              const _Section('Darstellung', first: true),
-              ListenableBuilder(
-                listenable: widget.settings,
-                builder: (context, _) => SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<ThemeMode>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: ThemeMode.system, label: SegmentLabel('Wie das Gerät')),
-                      ButtonSegment(value: ThemeMode.light, label: SegmentLabel('Hell')),
-                      ButtonSegment(value: ThemeMode.dark, label: SegmentLabel('Dunkel')),
-                    ],
-                    selected: {widget.settings.themeMode},
-                    onSelectionChanged: (s) => widget.settings.themeMode = s.first,
-                  ),
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text('Der Scan bleibt immer dunkel.'),
-              ),
-              const _Section('Scan'),
-              ListenableBuilder(
-                listenable: widget.settings,
-                builder: (context, _) => SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Kamera in 4K'),
-                  subtitle: const Text(
-                    'Liest sehr kleine Schrift besser, macht das Handy aber warm. Wird es zu warm, '
-                    'schaltet die App selbst zurück.',
-                  ),
-                  value: widget.settings.scanHighRes,
-                  onChanged: (v) => widget.settings.scanHighRes = v,
-                ),
-              ),
-              ListenableBuilder(
-                listenable: widget.settings,
-                builder: (context, _) => SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Yu-Gi-Oh: Seltenheit abfragen'),
-                  subtitle: const Text('Aus: Der Scan nimmt die häufigste Seltenheit, ohne zu fragen.'),
-                  value: widget.settings.ygoAskRarity,
-                  onChanged: (v) => widget.settings.ygoAskRarity = v,
-                ),
-              ),
-              const _Section('Kartendaten auf dem Handy'),
-              const Text(
-                'Damit erkennt der Scan Karten schneller und ohne Netz. Englisch enthält alle Karten '
-                'und Versionen, Deutsch ergänzt die deutschen Namen.',
-              ),
-              const SizedBox(height: 10),
-              // Alles in einem Zug: laden, was fehlt, oder alles auffrischen.
-              Builder(builder: (context) {
-                final missing = cards.missingPackages;
-                final total = missing.fold<int>(0, (s, p) => s + p.megabytes);
-                final running = cards.busy || _pricesBusy || _allStep != null;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      child: missing.isEmpty
-                          ? OutlinedButton.icon(
-                              icon: const Icon(Icons.refresh, size: 18),
-                              label: const Text('Alle Kartendaten aktualisieren'),
-                              onPressed: running ? null : _refreshAll,
-                            )
-                          : FilledButton.icon(
-                              icon: const Icon(Icons.download, size: 18),
-                              label: const Text('Alle Kartendaten laden'),
-                              onPressed: running ? null : _loadAll,
-                            ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        _allStep != null
-                            ? '$_allStep${cards.status == null ? '' : '\n${cards.status}'}'
-                            : (missing.isEmpty
-                                ? 'Beide Spiele sind in Englisch und Deutsch geladen.'
-                                : 'Lädt alles, was noch fehlt: '
-                                    '${[for (final p in missing) packageLabel(p)].join(', ')}. '
-                                    'Zusammen rund $total MB.'),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                );
-              }),
-              const SizedBox(height: 8),
-              for (final g in Game.values)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(g.label, style: theme.textTheme.titleMedium),
-                        const SizedBox(height: 6),
-                        Text('Englisch', style: theme.textTheme.titleSmall),
-                        Text(
-                          cards.loaded(g)
-                              ? '${cards.count(g)} ${g == Game.magic ? 'Drucke' : 'Karten'}, '
-                                  'geladen am ${_date(cards.loadedAt(g))}'
-                              : g == Game.magic
-                                  ? 'Nicht geladen. Download rund 81 MB, am besten im WLAN.'
-                                  : 'Nicht geladen. Download rund 4 MB.',
-                        ),
-                        if (g == Game.magic && cards.magicRarityMissing)
-                          Text(
-                            'Diesen Daten fehlt noch die Seltenheit der Drucke. Für die Anzeige im Deckbau und '
-                            'beim Scan bitte einmal neu laden (rund 81 MB, am besten im WLAN).',
-                            style: TextStyle(color: theme.colorScheme.tertiary),
-                          ),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            if (!cards.loaded(g))
-                              OutlinedButton(
-                                onPressed: cards.busy ? null : () => _run(() => cards.download(g), 'Download'),
-                                child: const Text('Englisch laden'),
-                              )
-                            else ...[
-                              if (g == Game.magic && cards.magicRarityMissing)
-                                OutlinedButton(
-                                  onPressed: cards.busy ? null : () => _run(() => cards.download(g), 'Download'),
-                                  child: const Text('Neu laden'),
-                                ),
-                              OutlinedButton(
-                                onPressed: cards.busy ? null : () => _run(() => cards.refreshNow(g), 'Aktualisieren'),
-                                child: const Text('Aktualisieren'),
-                              ),
-                              TextButton(
-                                onPressed: cards.busy ? null : () => _run(() => cards.remove(g), 'Löschen'),
-                                child: const Text('Löschen'),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text('Deutsch', style: theme.textTheme.titleSmall),
-                        Text(
-                          cards.germanLoaded(g)
-                              ? '${cards.germanCount(g)} Karten mit deutschem Namen'
-                                  '${cards.germanLoadedAt(g) == null ? '' : ', geladen am ${_date(cards.germanLoadedAt(g))}'}'
-                              : g == Game.magic
-                                  ? 'Nicht geladen. Download rund 408 MB (die Datei enthält alle Sprachen), '
-                                      'auf dem Handy bleiben rund 2 MB. Nur im WLAN.'
-                                  : 'Nicht geladen. Download rund 25 MB aus einer laufend gepflegten Quelle '
-                                      '(yaml-yugi), am besten im WLAN.',
-                        ),
-                        if (g == Game.magic && cards.magicGermanImagesMissing)
-                          Text(
-                            'Diesen Daten fehlen noch die Bilder der deutschen Drucke. Für deutsche Kartenbilder '
-                            'bitte einmal neu laden (rund 408 MB, nur im WLAN). Neue Sets bringen sie von selbst mit.',
-                            style: TextStyle(color: theme.colorScheme.tertiary),
-                          ),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            if (!cards.germanLoaded(g))
-                              OutlinedButton(
-                                onPressed: cards.busy ? null : () => _run(() => cards.downloadGerman(g), 'Download'),
-                                child: const Text('Deutsch laden'),
-                              )
-                            else ...[
-                              if (g == Game.yugioh)
-                                OutlinedButton(
-                                  onPressed: cards.busy ? null : () => _run(cards.refreshGerman, 'Aktualisieren'),
-                                  child: const Text('Aktualisieren'),
-                                ),
-                              if (g == Game.magic && cards.magicGermanImagesMissing)
-                                OutlinedButton(
-                                  onPressed: cards.busy ? null : () => _run(() => cards.downloadGerman(g), 'Download'),
-                                  child: const Text('Neu laden'),
-                                ),
-                              TextButton(
-                                onPressed: cards.busy ? null : () => _run(() => cards.removeGerman(g), 'Löschen'),
-                                child: const Text('Löschen'),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (cards.status != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                      const SizedBox(width: 12),
-                      Expanded(child: Text(cards.status!)),
-                    ],
-                  ),
-                ),
-              if (timing != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Letzter Magic-Download: Laden ${(timing['download_s'] as num).toStringAsFixed(1)} s, '
-                    'Einlesen ${(timing['import_s'] as num).toStringAsFixed(1)} s.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              const _Section('Cardmarket-Preise'),
-              const Text('Cardmarket stellt die Preise einmal täglich bereit. Als Preis gilt der Trend.'),
-              for (final g in Game.values)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(g.label),
-                  subtitle: Text('Preisstand: ${_date(_cm.createdAt(CmFile.prices, g))}'),
-                  trailing: OutlinedButton(
-                    onPressed: _pricesBusy ? null : () => _loadPrices(g),
-                    child: Text(_cm.isLoaded(g) ? 'Aktualisieren' : 'Laden'),
-                  ),
-                ),
-              ValueListenableBuilder<String?>(
-                valueListenable: _cm.status,
-                builder: (context, s, _) => s == null ? const SizedBox.shrink() : Text(s),
-              ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-                ),
-              const _Section('Sicherung'),
-              const Text(
-                'Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
+              Group(
+                title: 'Darstellung',
                 children: [
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.ios_share, size: 18),
-                    label: const Text('Sicherung exportieren'),
-                    onPressed: _exportBackup,
+                  for (final (mode, label) in const [
+                    (ThemeMode.system, 'Wie das Gerät'),
+                    (ThemeMode.light, 'Hell'),
+                    (ThemeMode.dark, 'Dunkel'),
+                  ])
+                    GroupCheck(
+                      title: label,
+                      selected: widget.settings.themeMode == mode,
+                      onTap: () => widget.settings.themeMode = mode,
+                    ),
+                ],
+              ),
+              Group(
+                title: 'Scan',
+                footer: '4K liest sehr kleine Schrift besser, macht das Handy aber warm. '
+                    'Ohne Abfrage nimmt der Scan bei Yu-Gi-Oh die häufigste Seltenheit.',
+                children: [
+                  GroupSwitch(
+                    title: 'Kamera in 4K',
+                    value: widget.settings.scanHighRes,
+                    onChanged: (v) => widget.settings.scanHighRes = v,
                   ),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.file_open_outlined, size: 18),
-                    label: const Text('Sicherung einlesen'),
-                    onPressed: _importBackup,
+                  GroupSwitch(
+                    title: 'Yu-Gi-Oh: Seltenheit abfragen',
+                    value: widget.settings.ygoAskRarity,
+                    onChanged: (v) => widget.settings.ygoAskRarity = v,
                   ),
                 ],
               ),
-              const _Section('Scan-Protokoll'),
-              const Text(
-                'Die letzten Scans mit Lesezeit und Zuordnung. War ein Scan falsch: kopieren und weitergeben.',
-              ),
-              ListenableBuilder(
-                listenable: ScanLog.instance,
-                builder: (context, _) {
-                  final log = ScanLog.instance.entries;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final e in log.take(5))
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(e.line, style: theme.textTheme.bodySmall, maxLines: 4, overflow: TextOverflow.ellipsis),
-                        ),
-                      if (log.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text('Noch kein Scan seit dem Start der App.', style: theme.textTheme.bodySmall),
-                        ),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.copy, size: 18),
-                            label: Text('Kopieren (${log.length})'),
-                            onPressed: log.isEmpty
-                                ? null
-                                : () async {
-                                    await Clipboard.setData(ClipboardData(text: ScanLog.instance.asText()));
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context)
-                                        .showSnackBar(const SnackBar(content: Text('Scan-Protokoll kopiert.')));
-                                  },
-                          ),
-                          TextButton(
-                            onPressed: log.isEmpty ? null : ScanLog.instance.clear,
-                            child: const Text('Leeren'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const _Section('Über die App'),
-              Row(
+              Group(
+                title: 'Kartendaten auf dem Handy',
+                footer: _allStep != null
+                    ? '$_allStep${cards.status == null ? '' : '\n${cards.status}'}'
+                    : cards.status ??
+                        (missing.isEmpty
+                            ? 'Beide Spiele sind in Englisch und Deutsch geladen.'
+                            : 'Lädt alles, was noch fehlt: '
+                                '${[for (final p in missing) packageLabel(p)].join(', ')}. '
+                                'Zusammen rund $total MB.'),
                 children: [
-                  Image.asset('assets/fuchs.png', width: 56, height: 56, excludeFromSemantics: true),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(appName, style: theme.textTheme.headlineSmall),
-                        Text('$appTagline · Version $appVersion', style: theme.textTheme.bodySmall),
-                      ],
-                    ),
+                  GroupRow(
+                    title: missing.isEmpty ? 'Alle Kartendaten aktualisieren' : 'Alle Kartendaten laden',
+                    action: true,
+                    value: missing.isEmpty ? null : '$total MB',
+                    onTap: running ? null : (missing.isEmpty ? _refreshAll : _loadAll),
+                    trailing: running
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : null,
                   ),
+                  for (final g in Game.values)
+                    for (final german in const [false, true])
+                      GroupRow(
+                        title: '${g.label} ${german ? 'Deutsch' : 'Englisch'}',
+                        subtitle: !german && g == Game.magic && cards.magicRarityMissing
+                            ? 'Ohne Seltenheiten · bitte neu laden'
+                            : german && g == Game.magic && cards.magicGermanImagesMissing
+                                ? 'Ohne deutsche Bilder · bitte neu laden'
+                                : _packageStatus(g, german: german),
+                        subtitleColor: (!german && g == Game.magic && cards.magicRarityMissing) ||
+                                (german && g == Game.magic && cards.magicGermanImagesMissing)
+                            ? attention
+                            : null,
+                        onTap: cards.busy ? null : () => _packageActions(g, german: german),
+                      ),
                 ],
               ),
-              const SizedBox(height: 10),
-              const Text(
-                'Preise und Katalog: Cardmarket (öffentliche Dateien). Magic-Kartendaten und Bilder: Scryfall. '
-                'Yu-Gi-Oh-Kartendaten und Bilder: YGOPRODeck. Deutsche Yu-Gi-Oh-Namen und Drucke: '
-                'DawnbrandBots/yaml-yugi. Schrift der Überschriften: Zilla Slab (SIL Open Font License). '
-                'Diese App ist ein privates Projekt und steht in '
-                'keiner Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
+              Group(
+                title: 'Cardmarket-Preise',
+                footer: _error ?? _cm.status.value ?? 'Täglich neu von Cardmarket. Als Preis gilt der Trend.',
+                footerColor: _error != null ? theme.colorScheme.error : null,
+                children: [
+                  for (final g in Game.values)
+                    GroupRow(
+                      title: g.label,
+                      subtitle: 'Preisstand ${_date(_cm.createdAt(CmFile.prices, g))}',
+                      trailing: TextButton(
+                        onPressed: _pricesBusy ? null : () => _loadPrices(g),
+                        child: Text(_cm.isLoaded(g) ? 'Aktualisieren' : 'Laden'),
+                      ),
+                    ),
+                ],
+              ),
+              Group(
+                title: 'Sicherung',
+                footer: 'Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
+                children: [
+                  GroupRow(title: 'Sicherung exportieren', action: true, onTap: _exportBackup),
+                  GroupRow(title: 'Sicherung einlesen', action: true, onTap: _importBackup),
+                ],
+              ),
+              Group(
+                title: 'Scan-Protokoll',
+                footer: log.isEmpty
+                    ? 'Noch kein Scan seit dem Start der App.'
+                    : 'Zuletzt: ${log.first.line}',
+                children: [
+                  GroupRow(
+                    title: 'Kopieren',
+                    action: true,
+                    value: '${log.length} ${log.length == 1 ? 'Scan' : 'Scans'}',
+                    onTap: log.isEmpty
+                        ? null
+                        : () async {
+                            await Clipboard.setData(ClipboardData(text: ScanLog.instance.asText()));
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(const SnackBar(content: Text('Scan-Protokoll kopiert.')));
+                          },
+                  ),
+                  GroupRow(title: 'Leeren', destructive: true, onTap: log.isEmpty ? null : ScanLog.instance.clear),
+                ],
+              ),
+              Group(
+                title: 'Über die App',
+                footer: 'Preise: Cardmarket. Kartendaten und Bilder: Scryfall, YGOPRODeck, yaml-yugi. '
+                    'Schrift: Zilla Slab (SIL OFL). Ein privates Projekt, ohne Verbindung zu Cardmarket, '
+                    'Wizards of the Coast oder Konami.',
+                children: [
+                  GroupRow(
+                    leading: Image.asset('assets/fuchs.png', width: 40, height: 40, excludeFromSemantics: true),
+                    title: appName,
+                    subtitle: appTagline,
+                    value: appVersion,
+                  ),
+                ],
               ),
             ],
           );

@@ -8,6 +8,7 @@ import '../cardmarket/cardmarket_tab.dart';
 import '../core/app_settings.dart';
 import '../core/cached_image.dart';
 import '../core/foil.dart';
+import '../core/grouped.dart';
 import '../data/card_lookup.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
@@ -258,6 +259,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (ok == true) _lib.clear();
   }
 
+  /// Seltenheit für die Anzeige, ohne die Zusätze der Zuordnung.
+  static String _rarityLabel(String? variant) {
+    if (variant == null || variant.isEmpty) return 'offen';
+    if (variant.startsWith('Version ')) return 'offen';
+    return variant.replaceAll(RegExp(r' \((geschätzt|laut Cardmarket|angenommen)[^)]*\)$'), '');
+  }
+
   Future<void> _edit(SessionEntry e) async {
     final price = TextEditingController(text: e.buyPrice?.toStringAsFixed(2).replaceAll('.', ',') ?? '');
     await showModalBottomSheet<void>(
@@ -271,107 +279,111 @@ class _LibraryScreenState extends State<LibraryScreen> {
             setLocal(() {});
           }
 
-          return Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+          final magic = e.card.game == Game.magic;
+          final canSwitch = e.alternatives.length > 1;
+          Future<void> switchVersion() async {
+            Navigator.pop(context);
+            await chooseVersion(this.context, _lib, e);
+          }
+
+          return SheetBody(
+            children: [
+              CandidateTile(card: e.shown, foil: e.foil),
+              const SizedBox(height: Space.m),
+              Group(
                 children: [
-                  CandidateTile(card: e.shown, trailing: QuantityStepper(session: _lib, entry: e)),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: e.condition,
-                          decoration: const InputDecoration(labelText: 'Zustand'),
-                          items: [for (final c in cardConditions) DropdownMenuItem(value: c, child: Text(c))],
-                          onChanged: (v) {
-                            e.condition = v ?? e.condition;
-                            save();
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: cardLanguages.contains(e.language) ? e.language : 'EN',
-                          decoration: const InputDecoration(labelText: 'Sprache'),
-                          items: [for (final c in cardLanguages) DropdownMenuItem(value: c, child: Text(c))],
-                          onChanged: (v) {
-                            e.language = v ?? e.language;
-                            save();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Foil'),
-                    subtitle: e.card.game == Game.magic
-                        ? Text('Wert als Foil: ${formatEuro(e.card.price?.foilValue)}')
-                        : const Text('Bei Yu-Gi-Oh bestimmt die Version den Preis.'),
-                    value: e.foil,
+                  GroupStepper(
+                    label: 'Stückzahl',
+                    value: e.quantity,
                     onChanged: (v) {
-                      e.foil = v;
+                      _lib.setQuantity(e, v);
+                      setLocal(() {});
+                    },
+                  ),
+                  // Magic: Set und Nummer bestimmen die Version, dazu Foil.
+                  // Yu-Gi-Oh: Es gibt kein Foil wie bei Magic, die Version
+                  // ist die Seltenheit.
+                  GroupRow(
+                    title: magic ? 'Version' : 'Seltenheit',
+                    value: magic
+                        ? [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' ')
+                        : _rarityLabel(e.shown.variant),
+                    subtitle: e.versionOpen ? 'Ungeprüft' : null,
+                    subtitleColor: e.versionOpen ? Theme.of(context).colorScheme.tertiary : null,
+                    onTap: canSwitch ? switchVersion : null,
+                  ),
+                  GroupMenu<String>(
+                    label: 'Zustand',
+                    value: e.condition,
+                    items: [for (final c in cardConditions) (c, c)],
+                    onChanged: (v) {
+                      e.condition = v;
                       save();
                     },
                   ),
-                  TextField(
+                  GroupMenu<String>(
+                    label: 'Sprache',
+                    value: cardLanguages.contains(e.language) ? e.language : 'EN',
+                    items: [for (final c in cardLanguages) (c, c)],
+                    onChanged: (v) {
+                      e.language = v;
+                      save();
+                    },
+                  ),
+                  if (magic)
+                    GroupSwitch(
+                      title: 'Foil',
+                      subtitle: e.card.price?.foilValue == null ? null : 'Wert als Foil ${formatEuro(e.card.price?.foilValue)}',
+                      value: e.foil,
+                      onChanged: (v) {
+                        e.foil = v;
+                        save();
+                      },
+                    ),
+                  GroupField(
+                    label: 'Einkaufspreis',
                     controller: price,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Einkaufspreis pro Stück', suffixText: '€'),
+                    number: true,
+                    suffix: '€',
+                    hint: '0,00',
                     onChanged: (v) {
                       e.buyPrice = double.tryParse(v.trim().replaceAll(',', '.'));
                       _lib.update(e);
                     },
                   ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      if (e.alternatives.length > 1)
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.swap_horiz, size: 18),
-                          label: Text(e.versionOpen ? 'Version prüfen' : 'Version ändern'),
-                          onPressed: () async {
-                            Navigator.pop(context);
-                            await chooseVersion(this.context, _lib, e);
-                          },
-                        ),
-                      if (e.card.cardmarketId != null)
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.open_in_new, size: 18),
-                          label: const Text('Cardmarket'),
-                          onPressed: () {
-                            Navigator.pop(context);
-                            widget.cardmarket.open(CardmarketUrls.product(e.card.game, e.card.cardmarketId!));
-                          },
-                        ),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.sell_outlined, size: 18),
-                        label: const Text('Zum Verkauf vormerken'),
-                        onPressed: () {
-                          Navigator.pop(context);
-                          widget.trade.offer(e);
-                          _toast('Vorgemerkt mit ${formatEuro(e.unitValue)} als Preisvorschlag. Siehe Tab Verkauf.');
-                        },
-                      ),
-                      TextButton.icon(
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        label: const Text('Entfernen'),
-                        onPressed: () {
-                          Navigator.pop(context);
-                          _lib.remove(e);
-                        },
-                      ),
-                    ],
+                ],
+              ),
+              Group(
+                children: [
+                  GroupRow(
+                    title: 'Zum Verkauf vormerken',
+                    action: true,
+                    onTap: () {
+                      Navigator.pop(context);
+                      widget.trade.offer(e);
+                      _toast('Vorgemerkt mit ${formatEuro(e.unitValue)} als Preisvorschlag. Siehe Tab Handel.');
+                    },
+                  ),
+                  if (e.card.cardmarketId != null)
+                    GroupRow(
+                      title: 'Auf Cardmarket ansehen',
+                      action: true,
+                      onTap: () {
+                        Navigator.pop(context);
+                        widget.cardmarket.open(CardmarketUrls.product(e.card.game, e.card.cardmarketId!));
+                      },
+                    ),
+                  GroupRow(
+                    title: 'Aus der Bibliothek entfernen',
+                    destructive: true,
+                    onTap: () {
+                      Navigator.pop(context);
+                      _lib.remove(e);
+                    },
                   ),
                 ],
               ),
-            ),
+            ],
           );
         },
       ),
@@ -563,7 +575,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               if (e.buyPrice != null) 'gekauft für ${formatEuro(e.buyPrice)}',
                             ].join(' · '),
                             foil: e.foil,
-                            trailing: QuantityStepper(session: _lib, entry: e),
+                            // Die Stückzahl ändert sich im Blatt beim Antippen;
+                            // die Zeile zeigt sie nur.
+                            trailing: e.quantity > 1
+                                ? Padding(
+                                    padding: const EdgeInsets.only(left: Space.s, top: 2),
+                                    child: Text('${e.quantity}×', style: theme.textTheme.titleSmall),
+                                  )
+                                : const SizedBox.shrink(),
                           );
                         },
                       ),

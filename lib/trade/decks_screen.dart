@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../core/app_theme.dart';
 import '../core/foil.dart';
+import '../core/grouped.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/cached_image.dart';
@@ -353,26 +354,24 @@ class _DeckScreenState extends State<DeckScreen> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (sheet) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      builder: (sheet) => SheetBody(
+        children: [
+          Text(line.name, style: Theme.of(sheet).textTheme.titleMedium),
+          Text(deckVersionText(line), style: Theme.of(sheet).textTheme.bodySmall),
+          const SizedBox(height: Space.m),
+          Group(
             children: [
-              ListTile(
-                title: Text(line.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(deckVersionText(line), maxLines: 2, overflow: TextOverflow.ellipsis),
-              ),
-              ListTile(
-                leading: const Icon(Icons.swap_horiz),
-                title: const Text('Version wählen'),
+              GroupRow(
+                title: 'Version wählen',
+                action: true,
                 onTap: () {
                   Navigator.pop(sheet);
                   _chooseVersion(line);
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.open_in_new),
-                title: const Text('Auf Cardmarket ansehen'),
+              GroupRow(
+                title: 'Auf Cardmarket ansehen',
+                action: true,
                 onTap: () => showOnCardmarket(
                   sheet,
                   widget.cardmarket,
@@ -380,17 +379,17 @@ class _DeckScreenState extends State<DeckScreen> {
                 ),
               ),
               if (line.missing > 0)
-                ListTile(
-                  leading: const Icon(Icons.add_shopping_cart),
-                  title: Text('${line.missing} zum Kauf vormerken'),
+                GroupRow(
+                  title: '${line.missing} zum Kauf vormerken',
+                  action: true,
                   onTap: () {
                     Navigator.pop(sheet);
                     _planPurchase([line]);
                   },
                 ),
-              ListTile(
-                leading: const Icon(Icons.copy),
-                title: const Text('Name kopieren'),
+              GroupRow(
+                title: 'Name kopieren',
+                action: true,
                 onTap: () async {
                   Navigator.pop(sheet);
                   await Clipboard.setData(ClipboardData(text: line.name));
@@ -399,7 +398,7 @@ class _DeckScreenState extends State<DeckScreen> {
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }

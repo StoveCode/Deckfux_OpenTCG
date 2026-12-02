@@ -918,7 +918,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             tooltip: 'Automatik',
             visualDensity: VisualDensity.compact,
             color: _auto ? theme.colorScheme.primary : Colors.white54,
-            icon: Icon(_auto ? Icons.bolt : Icons.bolt_outlined),
+            // Doppelhaken statt Blitz: Neben dem Licht sah ein Blitz wie ein
+            // zweiter Lichtschalter aus.
+            icon: const Icon(Icons.done_all),
             onPressed: () {
               setState(() => _auto = !_auto);
               ScaffoldMessenger.of(context)
@@ -934,8 +936,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           IconButton(
             tooltip: 'Licht',
             visualDensity: VisualDensity.compact,
-            color: Colors.white,
-            icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
+            color: _torch ? theme.colorScheme.primary : Colors.white,
+            icon: Icon(_torch ? Icons.flashlight_on : Icons.flashlight_off_outlined),
             onPressed: _camera == null ? null : _toggleTorch,
           ),
           IconButton(
