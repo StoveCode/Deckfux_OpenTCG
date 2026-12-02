@@ -144,7 +144,12 @@ class ResultSheet extends StatefulWidget {
     required this.onOpenCardmarket,
     required this.onManualSearch,
     this.initialIndex,
+    this.onLookUpRarities,
   });
+
+  /// Öffnet die Suche nach der Karte auf Cardmarket. Die Seite nennt zu jeder
+  /// Version die Seltenheit; die App merkt sie sich beim Ansehen.
+  final VoidCallback? onLookUpRarities;
 
   final ScanResult result;
 
@@ -207,6 +212,17 @@ class _ResultSheetState extends State<ResultSheet> {
             Text(r.summary),
             const SizedBox(height: Space.xs),
             Text('Gelesen: ${widget.readout}', style: theme.textTheme.bodySmall),
+            if (widget.onLookUpRarities != null &&
+                r.candidates.where((c) => (c.variant ?? '').contains('geschätzt')).length > 1)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: widget.onLookUpRarities,
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('Seltenheiten auf Cardmarket nachsehen'),
+                ),
+              ),
             const SizedBox(height: Space.s),
             // Trennlinie über der Liste: Scrollt sie, verschwinden die Treffer
             // sichtbar darunter, statt mitten in der Zeile abgeschnitten zu wirken.

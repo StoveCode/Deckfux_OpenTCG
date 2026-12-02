@@ -98,6 +98,12 @@ Future<SessionEntry?> chooseVersion(
               Navigator.of(context).pop();
               cardmarket.open(CardmarketUrls.product(card.game, card.cardmarketId!));
             },
+      onLookUpRarities: cardmarket == null || entry.card.game != Game.yugioh
+          ? null
+          : () {
+              Navigator.of(context).pop();
+              cardmarket.open(CardmarketUrls.search(Game.yugioh, entry.card.name));
+            },
       onManualSearch: null,
     ),
   );
@@ -453,6 +459,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           Navigator.of(context).pop();
           widget.cardmarket.open(CardmarketUrls.product(card.game, card.cardmarketId!));
         },
+        onLookUpRarities: like.card.game != Game.yugioh
+            ? null
+            : () {
+                Navigator.of(context).pop();
+                widget.cardmarket.open(CardmarketUrls.search(Game.yugioh, like.card.name));
+              },
         onManualSearch: null,
       ),
     );
@@ -470,6 +482,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // Ohne Angabe oder mit der Beschriftung einer älteren Fassung, die
     // gleich beim Öffnen der Bibliothek ersetzt wird.
     if (variant == null || variant.isEmpty || variant.startsWith('Version ')) return '–';
+    if (variant.startsWith('Seltener:')) return 'seltenere Version';
+    if (variant.startsWith('Neue Seltenheit')) return 'Neue Seltenheit';
     return variant.replaceAll(RegExp(r' \((geschätzt|laut Cardmarket|angenommen)[^)]*\)$'), '');
   }
 

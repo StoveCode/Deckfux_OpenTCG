@@ -121,11 +121,17 @@ Immer eine Auswahl bleiben:
   Öffnet man eine Version über den Pfeil auf Cardmarket, steht die Seltenheit
   in der Adresse, zu der Cardmarket weiterleitet (…-V2-Starlight-Rare). Die
   App merkt sie sich (`cm_versions`) und zeigt sie von da an mit dem Zusatz
-  „laut Cardmarket“. Alle übrigen Versionen bekommen eine Seltenheit nach
-  Preis (günstigste = häufigste, teuerste = seltenste), als „geschätzt“
-  gekennzeichnet; ein Platzhalter „New“ der Quelle heißt „Neue Seltenheit“,
-  mehr Produkte als bekannte Seltenheiten „Weitere Fassung“. Ältere
-  Einträge in der Bibliothek bekommen diese Namen beim Öffnen.
+  „laut Cardmarket“. Der Knopf „Seltenheiten auf Cardmarket nachsehen“ in
+  der Versionswahl öffnet die Suche nach der Karte; aus den Links der Seite
+  (…-V2-Starlight-Rare) übernimmt die App alle Versionen auf einmal
+  (`lib/data/cm_versions.dart`, Version n = n-tes Produkt der Karte im Set,
+  gegengeprüft mit schon bekannten Versionen). Ohne diesen Beleg wird nur
+  geschätzt: Passen benannte Seltenheiten und Produkte in der Zahl, nach
+  Preis (Reihenfolge nach den Preisen von YGOPRODeck, sonst der üblichen);
+  sonst heißt nur die günstigste Version wie die häufigste Seltenheit, die
+  übrigen nennen, was in Frage kommt („Seltener: Starlight, Grand Master
+  oder eine neue Seltenheit“). Ältere Einträge bekommen die Namen beim
+  Öffnen der Bibliothek.
   In den Einstellungen lässt sich die Frage abschalten („Yu-Gi-Oh: Seltenheit
   abfragen“). Dann nimmt der Scan die häufigste Seltenheit, vermerkt sie als
   angenommen und sagt das in der Meldung. Die Suche von Hand zeigt immer alle.

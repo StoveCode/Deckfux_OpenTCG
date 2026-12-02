@@ -11,6 +11,7 @@ import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/card_search.dart';
+import 'package:tcg_collector/data/cm_versions.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
@@ -710,12 +711,12 @@ void main() {
         final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
         expect(r.confidence, Confidence.auswahl);
         expect([for (final c in r.candidates) c.variant], [
-          // Jede Version hat einen Namen: nach Preis geschätzt, der
-          // Platzhalter "New" der Quelle als seltenste.
+          // Drei Namen für vier Produkte: Nur die günstigste Version heißt wie
+          // die häufigste Seltenheit, die übrigen nennen, was in Frage kommt.
           'Ultra Rare (geschätzt)',
-          'Starlight Rare (geschätzt)',
-          'Grand Master Rare (geschätzt, auf Deutsch nicht bekannt)',
-          'Neue Seltenheit (geschätzt, noch ohne Namen in den Daten)',
+          'Seltener: Starlight, Grand Master oder eine neue Seltenheit',
+          'Seltener: Starlight, Grand Master oder eine neue Seltenheit',
+          'Seltener: Starlight, Grand Master oder eine neue Seltenheit',
         ]);
         expect(r.candidates.first.cardmarketId, 9101);
         expect(r.summary, contains('Die Seltenheit steht nicht auf der Karte'));
@@ -728,9 +729,9 @@ void main() {
         final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
         expect([for (final c in r.candidates) c.variant], [
           'Ultra Rare (laut Cardmarket)',
-          'Grand Master Rare (geschätzt, auf Deutsch nicht bekannt)',
+          'Seltener: Grand Master oder eine neue Seltenheit',
           'Starlight Rare (laut Cardmarket)',
-          'Neue Seltenheit (geschätzt, noch ohne Namen in den Daten)',
+          'Seltener: Grand Master oder eine neue Seltenheit',
         ]);
         // Cardmarket nennt eine andere Seltenheit als die Schätzung: Die Schätzung fällt weg.
         db.db.execute("UPDATE cm_versions SET rarity = 'Grand Master Rare' WHERE id_product = 9101");
@@ -740,7 +741,7 @@ void main() {
         expect(moved.candidates[0].variant, 'Grand Master Rare (laut Cardmarket)');
         expect(moved.candidates[1].variant, 'Ultra Rare (laut Cardmarket)');
         expect(moved.candidates[2].variant, 'Starlight Rare (laut Cardmarket)');
-        expect(moved.candidates[3].variant, 'Neue Seltenheit (geschätzt, noch ohne Namen in den Daten)');
+        expect(moved.candidates[3].variant, 'Neue Seltenheit, noch ohne Namen in den Daten');
         // Abfrage aus: Genommen wird das Produkt, das Cardmarket als häufigste Seltenheit zeigt.
         db.setMeta('ygo_ask_rarity', '0');
         final assumed = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
@@ -774,6 +775,31 @@ void main() {
         final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'DE', '010'), passcode: '22222222'));
         expect([for (final c in r.candidates) c.variant],
             ['Ultra Rare (geschätzt)', 'Ultimate Rare (geschätzt, auf Deutsch nicht bekannt)']);
+      });
+
+      test('Links einer Cardmarket-Seite nennen alle Versionen: Version n ist das n-te Produkt im Set', () async {
+        const base = '/de/YuGiOh/Products/Singles/Rise-of-Destiny/Borreload-Liberator-Dragon';
+        final n = learnVersionsFromLinks(db, [
+          '$base-V1-Ultra-Rare',
+          '$base-V2-Starlight-Rare',
+          '$base-V3-Grand-Master-Rare',
+          '$base-V4-Quarter-Century-Secret-Rare',
+          '/de/YuGiOh/Products/Singles/Rise-of-Destiny/Harpie-Lady-1',
+          '/de/YuGiOh/Products/Singles/Unbekanntes-Set/Borreload-Liberator-Dragon-V1-Rare',
+        ]);
+        expect(n, 4);
+        final r = await lookup.resolve(ygo(null, code: liberator, passcode: '27096833'));
+        expect([for (final c in r.candidates) c.variant], [
+          'Ultra Rare (laut Cardmarket)',
+          'Starlight Rare (laut Cardmarket)',
+          'Grand Master Rare (laut Cardmarket)',
+          'Quarter Century Secret Rare (laut Cardmarket)',
+        ]);
+        expect(r.summary, isNot(contains('nach Preis geschätzt')));
+        // Widerspricht eine über die Produktnummer bekannte Version der Reihenfolge, bleibt alles, wie es ist.
+        db.db.execute('DELETE FROM cm_versions');
+        db.db.execute("INSERT INTO cm_versions VALUES (9101, 2, 'Starlight Rare')");
+        expect(learnVersionsFromLinks(db, ['$base-V1-Ultra-Rare', '$base-V2-Starlight-Rare']), 0);
       });
 
       test('Abfrage aus: Der Scan nimmt die häufigste Seltenheit und sagt das', () async {

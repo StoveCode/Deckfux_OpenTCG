@@ -586,6 +586,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           manual = true;
           Navigator.of(context).pop();
         },
+        onLookUpRarities: result.game != Game.yugioh || result.candidates.isEmpty
+            ? null
+            : () {
+                Navigator.of(context).pop();
+                widget.cardmarket.open(CardmarketUrls.search(Game.yugioh, result.candidates.first.name));
+              },
       ),
     );
     if (!mounted) return;

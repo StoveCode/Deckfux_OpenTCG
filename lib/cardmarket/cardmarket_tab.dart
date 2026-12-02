@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -48,6 +50,11 @@ class CardmarketNavigator extends ChangeNotifier {
   /// Meldet, welche Version und Seltenheit Cardmarket zu einer Produktnummer
   /// zeigt. Das steht in keiner Datei von Cardmarket, nur auf der Seite.
   void Function(int idProduct, int version, String rarity)? onVersionSeen;
+
+  /// Meldet die Links einer Yu-Gi-Oh-Seite, die der Nutzer gerade ansieht.
+  /// Links auf Produkte nennen Version und Seltenheit, siehe
+  /// `learnVersionsFromLinks`.
+  void Function(List<String> links)? onLinksSeen;
 
   /// Geht im eingebetteten Browser eine Seite zurück, falls möglich.
   Future<bool> Function()? goBack;
@@ -104,6 +111,7 @@ class _CardmarketTabState extends State<CardmarketTab> {
               _current = Uri.tryParse(url) ?? _current;
             });
             _noteVersion(_current);
+            _noteLinks(_current);
           },
           onNavigationRequest: (r) {
             // Mail-, Telefon- und App-Links kann die eingebettete Seite nicht öffnen.
@@ -158,6 +166,25 @@ class _CardmarketTabState extends State<CardmarketTab> {
     _awaitingProduct = null;
     final v = CardmarketUrls.versionOf(url);
     if (v != null) widget.navigator.onVersionSeen?.call(id, v.$1, v.$2);
+  }
+
+  /// Liest die Produktlinks der Seite, die gerade zu sehen ist. Die Seite
+  /// selbst ruft die App nicht ab; sie liest nur, was der Nutzer geöffnet hat.
+  Future<void> _noteLinks(Uri url) async {
+    final report = widget.navigator.onLinksSeen;
+    if (report == null || !url.path.contains('/YuGiOh/')) return;
+    try {
+      final raw = await _web.runJavaScriptReturningResult(
+        "JSON.stringify(Array.from(document.querySelectorAll('a[href*=\"/Products/Singles/\"]'))"
+        ".map(function (a) { return a.getAttribute('href'); }))",
+      );
+      // Android liefert den Text noch einmal in Anführungszeichen.
+      Object? decoded = raw is String ? jsonDecode(raw) : raw;
+      if (decoded is String) decoded = jsonDecode(decoded);
+      if (decoded is List) report([for (final h in decoded) if (h is String) h]);
+    } catch (_) {
+      // Seite noch nicht fertig oder ohne Links: nichts zu merken.
+    }
   }
 
   void _load(Uri url) {

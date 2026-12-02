@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'cardmarket/cardmarket_tab.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
+import 'data/cm_versions.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
 import 'scan/scan_screen.dart';
@@ -73,6 +74,9 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _cardmarket.onShowTab = () => setState(() => _tab = 4);
+    _cardmarket.onLinksSeen = (links) {
+      if (learnVersionsFromLinks(widget.db, links) > 0) _lookup.clearCache();
+    };
     _cardmarket.onVersionSeen = (id, version, rarity) {
       widget.db.db.execute('INSERT OR REPLACE INTO cm_versions VALUES (?,?,?)', [id, version, rarity]);
       _lookup.clearCache();

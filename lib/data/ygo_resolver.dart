@@ -593,25 +593,53 @@ class YgoResolver {
       // sind vergeben; die übrigen Produkte teilen sich die übrigen. Ein
       // Platzhalter der Quelle ("New") steht für eine Seltenheit, die die
       // Daten noch nicht nennen, und gilt als die seltenste.
-      final pool = <String?>[
-        ...ranked,
-        ...named.where((r) => _rarityRank(r) < 0).toList()..sort(),
-        if (rarities.contains('New')) null,
-      ]..removeWhere((r) => r != null && seenNorm.contains(r.toLowerCase()));
-      final estimate = <int, String?>{};
-      var next = 0;
-      for (var i = 0; i < priced.length; i++) {
-        if (seen.containsKey(priced[i].$1)) continue;
-        estimate[i] = next < pool.length ? pool[next] : '';
-        next++;
+      //
+      // Die Reihenfolge der Seltenheiten nach Wert: nach den Preisen, die
+      // YGOPRODeck je Seltenheit des Drucks nennt, wenn es sie für alle gibt;
+      // sonst nach der üblichen Reihenfolge. Nur wenn Seltenheiten und
+      // Produkte gleich viele sind und keine unbenannt ist, bekommt jede
+      // Version einen Namen. Sonst steht die Zuordnung auf zu dünnem Grund
+      // (Stove am 02.12.2026: Grand Master Rare kostet keine 68 €): Dann heißt
+      // nur die günstigste wie die häufigste Seltenheit, die übrigen nennen,
+      // was in Frage kommt.
+      final setPrice = <String, double>{};
+      for (final e in ofSet) {
+        final p = double.tryParse('${e['set_price'] ?? ''}');
+        if (p != null && p > 0 && e['set_rarity'] is String) setPrice[e['set_rarity'] as String] = p;
       }
+      final byValue = setPrice.length == named.length && named.isNotEmpty
+          ? (named.toList()..sort((a, b) => setPrice[a]!.compareTo(setPrice[b]!)))
+          : [...ranked, ...named.where((r) => _rarityRank(r) < 0).toList()..sort()];
+      final placeholder = rarities.contains('New');
+      final pool = byValue.where((r) => !seenNorm.contains(r.toLowerCase())).toList();
+      final unseen = [for (var i = 0; i < priced.length; i++) if (!seen.containsKey(priced[i].$1)) i];
+      // Gleich viele benannte Seltenheiten wie Produkte: Ein Platzhalter ist
+      // dann ein Rest der Quelle neben den echten.
+      final exact = pool.length == unseen.length && pool.isNotEmpty;
+      final estimate = <int, String>{
+        if (exact)
+          for (var j = 0; j < unseen.length; j++) unseen[j]: pool[j]
+        // Sonst nur die günstigste Version überhaupt, und nur, wenn ihre
+        // Seltenheit, die häufigste, noch frei ist.
+        else if (unseen.isNotEmpty && unseen.first == 0 && pool.isNotEmpty && pool.first == byValue.first)
+          0: pool.first,
+      };
+      // Was für die übrigen Versionen in Frage kommt.
+      final rest = [
+        for (final r in pool) if (!estimate.values.contains(r)) r.replaceAll(' Rare', ''),
+        if (placeholder) 'eine neue Seltenheit',
+      ];
+      final restLabel = rest.isEmpty
+          ? 'Weitere Fassung'
+          : rest.length == 1
+              ? (placeholder ? 'Neue Seltenheit, noch ohne Namen in den Daten' : 'vermutlich ${rest.single}')
+              : 'Seltener: ${rest.sublist(0, rest.length - 1).join(', ')} oder ${rest.last}';
       String variantOf(int i) {
         if (priced.length == 1) return (germanRarities.isNotEmpty ? germanRarities : shown).join(' / ');
         final known = seen[priced[i].$1];
         if (known != null) return '$known (laut Cardmarket)';
         final r = estimate[i];
-        if (r == null) return 'Neue Seltenheit (geschätzt, noch ohne Namen in den Daten)';
-        if (r.isEmpty) return 'Weitere Fassung (geschätzt)';
+        if (r == null) return restLabel;
         final foreign = germanKnown.isNotEmpty && !germanKnown.contains(r);
         return '$r (geschätzt${foreign ? ', auf Deutsch nicht bekannt' : ''})';
       }
@@ -681,7 +709,8 @@ class YgoResolver {
     final inGerman = germanRarities.isNotEmpty ? germanRarities.toList() : onlySetGerman;
     final rarityHint = 'Die Seltenheit steht nicht auf der Karte, bitte wählen.'
         '${inGerman.isEmpty ? '' : ' Auf Deutsch gibt es diesen Druck als ${inGerman.join(', ')}.'}'
-        '${rarityOpen ? ' Der Pfeil zeigt eine Version auf Cardmarket, die App merkt sich dann ihre Seltenheit.' : ''}';
+        '${rarityOpen ? ' Die Seltenheiten sind nach Preis geschätzt. Der Pfeil zeigt eine Version auf Cardmarket, '
+            'die App merkt sich dann ihre Seltenheit.' : ''}';
     final String summary;
     if (codeMatched) {
       summary = cands.length == 1
