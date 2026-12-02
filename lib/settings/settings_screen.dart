@@ -349,7 +349,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _prices() => [
         Group(
-          footer: _error ?? _cm.status.value ?? 'Täglich neu von Cardmarket. Als Preis gilt der Trend.',
+          footer: _error ??
+              _cm.status.value ??
+              'Cardmarket legt die Preise täglich neu ab. Die App holt sie von selbst, beim Öffnen und '
+                  'während sie läuft. Als Preis gilt der Trend.',
           footerColor: _error != null ? Theme.of(context).colorScheme.error : null,
           children: [
             for (final g in Game.values)

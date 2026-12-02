@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -61,7 +63,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final CardLookup _lookup = CardLookup(widget.db);
   late final ScanSession _session = ScanSession(widget.db, _lookup.cardmarket);
   final CardmarketNavigator _cardmarket = CardmarketNavigator();
@@ -75,11 +77,35 @@ class _HomeShellState extends State<HomeShell> {
     _cardmarket.onShowTab = () => setState(() => _tab = 4);
     // Preise und Katalog im Hintergrund vorladen, damit der erste Scan nicht wartet.
     // Danach die Werte der Bibliothek mit den neuen Preisen einlesen.
-    _lookup.warmUp().then((_) => _session.reload());
+    _refresh();
+    // Die Preise sollen ohne Zutun aktuell sein, auch wenn die App tagelang
+    // im Hintergrund liegt: beim Zurückkommen und stündlich, solange sie
+    // offen ist. Ob wirklich geladen wird, entscheidet CardmarketData
+    // (höchstens alle drei Stunden, nur bei geänderter Datei).
+    WidgetsBinding.instance.addObserver(this);
+    _timer = Timer.periodic(const Duration(hours: 1), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) _refresh();
+    });
+  }
+
+  Timer? _timer;
+  Future<void>? _refreshing;
+
+  /// Lädt, was fällig ist (Preise, Katalog, Kartendaten), und rechnet danach
+  /// die Werte der Bibliothek mit den neuen Preisen.
+  void _refresh() {
+    _refreshing ??= _lookup.warmUp().then((_) => _session.reload()).whenComplete(() => _refreshing = null);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
     _ocr.dispose();
     super.dispose();
   }

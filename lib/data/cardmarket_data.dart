@@ -55,8 +55,13 @@ class CardmarketData {
 
   final Map<Game, Future<void>> _running = {};
 
-  /// Stellt sicher, dass die Dateien eines Spiels vorhanden sind. Geprüft
-  /// wird höchstens alle zwölf Stunden, außer mit [force].
+  /// So oft fragt die App nach neuen Preisen.
+  static const checkEvery = Duration(hours: 3);
+
+  /// Stellt sicher, dass die Dateien eines Spiels vorhanden und aktuell sind.
+  /// Cardmarket legt die Preise einmal täglich neu ab. Geprüft wird
+  /// höchstens alle drei Stunden, außer mit [force]; die Prüfung fragt nur
+  /// nach, ob sich die Datei geändert hat (ETag), und lädt sie nur dann.
   Future<void> ensure(Game game, {bool force = false}) {
     return _running[game] ??= _ensure(game, force).whenComplete(() {
       _running.remove(game);
@@ -66,7 +71,7 @@ class CardmarketData {
 
   Future<void> _ensure(Game game, bool force) async {
     final last = lastCheck(game);
-    final fresh = last != null && DateTime.now().difference(last) < const Duration(hours: 12);
+    final fresh = last != null && DateTime.now().difference(last) < checkEvery;
     if (!force && fresh && isLoaded(game)) return;
     var allOk = true;
     for (final file in filesFor(game)) {
@@ -78,8 +83,8 @@ class CardmarketData {
         allOk = false;
       }
     }
-    // Nach einem Fehlschlag in zehn Minuten wieder versuchen, nicht erst in zwölf Stunden.
-    final stamp = allOk ? DateTime.now() : DateTime.now().subtract(const Duration(hours: 11, minutes: 50));
+    // Nach einem Fehlschlag in zehn Minuten wieder versuchen, nicht erst nach der vollen Frist.
+    final stamp = allOk ? DateTime.now() : DateTime.now().subtract(checkEvery - const Duration(minutes: 10));
     _db.setMeta('${_key(CmFile.prices, game)}_checked', stamp.toIso8601String());
   }
 

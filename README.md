@@ -151,7 +151,7 @@ gibt keine fest eingebauten Listen.
 
 | Was | Quelle | Aktualisierung |
 | --- | --- | --- |
-| Preise und Katalog | Cardmarket, öffentliche Dateien | täglich |
+| Preise und Katalog | Cardmarket, öffentliche Dateien | von selbst: beim Öffnen, beim Zurückkommen und stündlich, solange die App läuft; geladen wird höchstens alle drei Stunden und nur eine geänderte Datei (Cardmarket legt sie täglich neu ab) |
 | Magic, englisch, mit Bildern | Scryfall, Gesamtabzug `default_cards` | täglich: neue und gewachsene Sets |
 | Magic, deutsche Namen und Bilder der deutschen Drucke | Scryfall, Gesamtabzug `all_cards`, danach je Set | mit jedem neuen oder gewachsenen Set |
 | Yu-Gi-Oh, englisch, mit Bildern | YGOPRODeck | bei neuer Datenfassung |
