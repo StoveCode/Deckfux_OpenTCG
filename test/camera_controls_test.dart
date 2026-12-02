@@ -163,6 +163,24 @@ void main() {
     expect(find.text('3'), findsOneWidget);
     expect(find.text('4K'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    // Mit automatischer Helligkeit steht ein „A“ dabei.
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: CameraStatus(
+          zoom: 1,
+          canZoom: false,
+          autoZoom: false,
+          autoFocus: true,
+          tuning: null,
+          highRes: false,
+          exposure: -0.6,
+          autoExposure: true,
+        ),
+      ),
+    ));
+    expect(find.text('−0,6 A'), findsOneWidget);
+    expect(tester.widget<CameraStatus>(find.byType(CameraStatus)).summary,
+        'Autofokus, Lesbarkeit automatisch, Helligkeit automatisch −0,6');
   });
 
   test('Lesbarkeit von Hand wird gemerkt und wieder gelesen', () {

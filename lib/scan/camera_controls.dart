@@ -36,6 +36,8 @@ class CameraPanel extends StatelessWidget {
     this.minExposure = 0,
     this.maxExposure = 0,
     this.onExposure,
+    this.autoExposure = false,
+    this.onAutoExposure,
     this.tuning,
     this.onTuning,
     this.highRes,
@@ -67,6 +69,10 @@ class CameraPanel extends StatelessWidget {
 
   /// Ohne Angabe lässt sich die Helligkeit nicht einstellen.
   final ValueChanged<double>? onExposure;
+
+  /// Automatische Helligkeit; ohne [onAutoExposure] fehlt der Schalter.
+  final bool autoExposure;
+  final ValueChanged<bool>? onAutoExposure;
 
   /// Lesbarkeit der kleinen Schrift: null heißt automatisch. Ohne
   /// [onTuning] fehlt der Bereich.
@@ -220,10 +226,12 @@ class CameraPanel extends StatelessWidget {
               if (_canExpose) ...[
                 head(
                   'Helligkeit',
-                  exposureLabel(exposure),
-                  exposure.abs() >= 0.05
-                      ? TextButton(onPressed: () => onExposure!(0), child: const Text('Zurück auf 0'))
-                      : null,
+                  autoExposure ? 'automatisch, ${exposureLabel(exposure)}' : exposureLabel(exposure),
+                  onAutoExposure != null
+                      ? autoSwitch('Automatische Helligkeit', autoExposure, onAutoExposure!)
+                      : exposure.abs() >= 0.05
+                          ? TextButton(onPressed: () => onExposure!(0), child: const Text('Zurück auf 0'))
+                          : null,
                 ),
                 Slider(
                   key: const ValueKey('helligkeitsregler'),
@@ -235,6 +243,15 @@ class CameraPanel extends StatelessWidget {
                   semanticFormatterCallback: exposureLabel,
                   onChanged: onExposure,
                 ),
+                if (autoExposure)
+                  Padding(
+                    padding: const EdgeInsets.only(right: Space.s, bottom: Space.xs),
+                    child: Text(
+                      'Die App misst die Karte im Rahmen: Spiegelt die Folie, wird das Bild dunkler, '
+                      'liegt sie im Schatten, heller. Der Regler schaltet die Automatik aus.',
+                      style: small,
+                    ),
+                  ),
               ],
               // Lesbarkeit der kleinen Schrift
               if (onTuning != null) ...[
@@ -315,9 +332,13 @@ class CameraStatus extends StatelessWidget {
     required this.tuning,
     required this.highRes,
     this.exposure = 0,
+    this.autoExposure = false,
     this.open = false,
     this.onTap,
   });
+
+  /// Die Helligkeit regelt sich selbst.
+  final bool autoExposure;
 
   /// Das Feld zum Einstellen ist offen: Die Anzeige ist dann hervorgehoben.
   final bool open;
@@ -337,7 +358,10 @@ class CameraStatus extends StatelessWidget {
         autoFocus ? 'Autofokus' : 'Fokus fest',
         tuning == null ? 'Lesbarkeit automatisch' : 'Lesbarkeit von Hand: ${tuning!.label}',
         if (highRes) '4K',
-        if (exposure.abs() >= 0.05) 'Helligkeit ${exposureLabel(exposure)}',
+        if (autoExposure)
+          'Helligkeit automatisch${exposure.abs() >= 0.05 ? ' ${exposureLabel(exposure)}' : ''}'
+        else if (exposure.abs() >= 0.05)
+          'Helligkeit ${exposureLabel(exposure)}',
       ].join(', ');
 
   @override
@@ -368,7 +392,10 @@ class CameraStatus extends StatelessWidget {
         if (t.sharpen == 0 && !t.contrast && !t.strip) item(Icons.block, null, false),
       ],
       if (highRes) const Padding(padding: EdgeInsets.symmetric(horizontal: 3), child: Text('4K', style: text)),
-      if (exposure.abs() >= 0.05) item(Icons.exposure, exposureLabel(exposure)),
+      if (autoExposure)
+        item(Icons.exposure, exposure.abs() >= 0.05 ? '${exposureLabel(exposure)} A' : 'A')
+      else if (exposure.abs() >= 0.05)
+        item(Icons.exposure, exposureLabel(exposure)),
       // Zeigt, dass sich hier einstellen lässt.
       Padding(
         padding: const EdgeInsets.only(left: 4),

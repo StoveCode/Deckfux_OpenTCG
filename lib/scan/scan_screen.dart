@@ -16,7 +16,9 @@ import '../data/magic_resolver.dart';
 import '../core/cached_image.dart';
 import '../data/models.dart';
 import 'art_decision.dart';
+import 'art_match.dart';
 import 'art_matcher.dart';
+import 'auto_exposure.dart';
 import 'auto_zoom.dart';
 import 'print_code_boost.dart';
 import 'camera_controls.dart';
@@ -146,6 +148,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Belichtungskorrektur in Blendenstufen und ihre Grenzen.
   double _exposure = 0;
+
+  /// Automatische Helligkeit (Stove am 02.12.2026): misst die Karte im
+  /// Rahmen und stellt die Korrektur nach. Ohne Eintrag an.
+  late bool _autoExposure = widget.lookup.db.meta(_exposureKey) != '0';
+  static const String _exposureKey = 'scan_autohelligkeit';
+  DateTime _exposureChangedAt = DateTime.fromMillisecondsSinceEpoch(0);
   double _minExposure = 0;
   double _maxExposure = 0;
 
@@ -519,6 +527,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
     ocrMs += fineMs;
     if (_autoZoom) _adjustZoom([...frame.lines, ...fineLines], frameInImage);
+    if (_autoExposure && luma != null) _adjustExposure(luma, frameInImage, hasText: inFrame.isNotEmpty);
     if (reading.isEmpty) {
       _emptyFrames++;
       // Die Karte ist weg: nach vier leeren Bildern, oder nach zweien, wenn
@@ -639,7 +648,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         steps: [
           // Für die Fehlersuche: Auflösung und Zoom, mit denen gelesen wurde.
           'Kamerabild ${frame.imageSize.width.round()}x${frame.imageSize.height.round()}, Zoom ${_zoomLabel(_zoom)}'
-              '${_autoFocus ? '' : ', Autofokus aus'}',
+              '${_autoFocus ? '' : ', Autofokus aus'}'
+              '${_exposure.abs() >= 0.05 ? ', Helligkeit ${exposureLabel(_exposure)}${_autoExposure ? ' (auto)' : ''}' : ''}',
           ...result.steps,
           // Was im unteren Kartenteil wörtlich gelesen wurde: Daran sieht
           // man, warum eine Nummer oder ein Druckcode nicht erkannt wurde.
@@ -849,6 +859,34 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void _saveLens(double v) => widget.lookup.db.setMeta(_lensKey, v.toStringAsFixed(3));
 
   /// Helligkeit: Belichtungskorrektur, solange die Kamera läuft.
+  /// Helligkeit von Hand (Regler, „Zurück auf 0“): schaltet die Automatik aus.
+  void _setExposureManual(double v) {
+    if (_autoExposure) _setAutoExposure(false);
+    _setExposure(v);
+  }
+
+  void _setAutoExposure(bool on) {
+    setState(() => _autoExposure = on);
+    widget.lookup.db.setMeta(_exposureKey, on ? '1' : '0');
+  }
+
+  /// Automatische Helligkeit: höchstens alle 500 ms ein Schritt, damit die
+  /// Kamera nachkommt. Nur mit Karte im Rahmen (Text gelesen) oder bei
+  /// Spiegelung, die das Lesen ganz verhindern kann.
+  void _adjustExposure(FrameLuma luma, Rect frameInImage, {required bool hasText}) {
+    if (_maxExposure - _minExposure < 0.1) return;
+    final now = DateTime.now();
+    if (now.difference(_exposureChangedAt) < const Duration(milliseconds: 500)) return;
+    final light = AutoExposure.measure(luma, frameInImage);
+    // Ohne gelesenen Text nur bei kräftiger Spiegelung: Sonst regelte ein
+    // heller Tisch im Rahmen das Bild dunkel, bevor die Karte da ist.
+    if (light == null || (!hasText && light.clipped <= 0.08)) return;
+    final next = AutoExposure.next(light, _exposure, min: _minExposure, max: _maxExposure);
+    if (next == null) return;
+    _exposureChangedAt = now;
+    _setExposure(next);
+  }
+
   Future<void> _setExposure(double v) async {
     final controller = _camera;
     if (controller == null) return;
@@ -1266,6 +1304,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   tuning: _tuning,
                   highRes: _highResActive,
                   exposure: _exposure,
+                  autoExposure: _autoExposure && _maxExposure - _minExposure > 0.1,
                   open: _panel,
                   onTap: () => setState(() => _panel = !_panel),
                 ),
@@ -1314,7 +1353,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   exposure: _exposure,
                   minExposure: _minExposure,
                   maxExposure: _maxExposure,
-                  onExposure: _setExposure,
+                  onExposure: _setExposureManual,
+                  autoExposure: _autoExposure,
+                  onAutoExposure: _setAutoExposure,
                   tuning: _tuning,
                   onTuning: _setTuning,
                   highRes: widget.settings?.scanHighRes,
