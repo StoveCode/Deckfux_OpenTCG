@@ -18,6 +18,7 @@ import '../data/models.dart';
 import 'art_decision.dart';
 import 'art_matcher.dart';
 import 'auto_zoom.dart';
+import 'print_code_boost.dart';
 import 'camera_controls.dart';
 import 'fine_print.dart';
 import 'frame_mapper.dart';
@@ -103,6 +104,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Was der zweite Lesedurchgang im letzten Bild gelesen hat, fürs Protokoll.
   String _lastFineText = '';
+
+  /// Aufbereitung des Ausschnitts für den Druckcode bei Yu-Gi-Oh, gemerkt
+  /// unter [_boostKey]. Siehe [BoostChooser].
+  late final BoostChooser _boost = BoostChooser(
+    start: Boost.values.where((b) => b.name == widget.lookup.db.meta(_boostKey)).firstOrNull,
+  );
+  static const String _boostKey = 'scan_druckcode_aufbereitung';
+  Boost _lastBoost = Boost.none;
 
   /// Mit welcher Einstellung zur Auflösung die Kamera gerade läuft.
   bool _wantHighRes = false;
@@ -444,17 +453,33 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (luma != null && FinePrint.wanted(reading, inFrame.length)) {
       final fineWatch = Stopwatch()..start();
       try {
-        final region = FinePrint.regionInImage(frameInImage, frame.imageSize);
-        final fine = await widget.ocr.readFinePrint(luma, region);
+        // Bei Yu-Gi-Oh wird der Ausschnitt für den Druckcode aufbereitet,
+        // bei Magic bleibt er, wie er ist (dort ungeprüft).
+        final ygo = (_forced ?? reading.game) == Game.yugioh;
+        final boost = ygo ? _boost.current : Boost.none;
+        final (gray, region) = PrintCodeBoost.prepare(luma, frameInImage, frame.imageSize, boost);
+        final fine = await widget.ocr.readGray(gray, region);
         if (!mounted || _paused) return;
         fineLines = fine;
+        _lastBoost = boost;
         final sorted = [...fine]..sort((a, b) => a.box.top.compareTo(b.box.top));
         _lastFineText = sorted.map((l) => l.text.trim()).where((t) => t.isNotEmpty).join(' | ');
         reading = FinePrint.read(
           inFrame,
           FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), frameInImage, margin: 0.06),
           forced: _forced,
+          // Der Streifen deckt nur den Druckcode ab: Kartencode und Titel
+          // kommen dann weiter aus dem ganzen Bild.
+          part: boost == Boost.codeStrip ? PrintCodeBoost.codeStrip : FinePrint.part,
         );
+        // Fehlschläge zählen nur, solange der Code für diese Karte noch fehlt.
+        final read = reading.ygoSetCode != null;
+        if (ygo && reading.game == Game.yugioh && (read || _snapshot?.ygoSetCode == null)) {
+          final worked = _boost.report(codeRead: read);
+          if (worked != null && widget.lookup.db.meta(_boostKey) != worked.name) {
+            widget.lookup.db.setMeta(_boostKey, worked.name);
+          }
+        }
       } catch (_) {
         // Dann gilt der erste Durchgang.
       }
@@ -602,7 +627,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             'Druckcode in Bruchstücken: ${snapshot.ygoCodeLines.map((v) => '${v.value}×${v.votes}').join(', ')}',
           if (snapshot.game == Game.yugioh && snapshot.textLang != null) 'Kartentext: ${snapshot.textLang}',
           if (_lastFineText.isNotEmpty)
-            'Kleine Schrift: ${_lastFineText.length > 360 ? '${_lastFineText.substring(0, 360)} …' : _lastFineText}',
+            'Kleine Schrift${_lastBoost == Boost.none ? '' : ' (${BoostChooser.label(_lastBoost)})'}: '
+                '${_lastFineText.length > 360 ? '${_lastFineText.substring(0, 360)} …' : _lastFineText}',
         ],
       ));
       if (!mounted) return;

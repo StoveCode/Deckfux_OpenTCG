@@ -86,6 +86,9 @@ CREATE TABLE IF NOT EXISTS deck_entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT, deck_id INTEGER NOT NULL, name TEXT NOT NULL, quantity INTEGER NOT NULL,
   version_key TEXT NOT NULL DEFAULT '', card_json TEXT, image_url TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS deck_entries_key ON deck_entries (deck_id, name, version_key);
+CREATE TABLE IF NOT EXISTS shared_collections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, created_at TEXT NOT NULL,
+  imported_at TEXT NOT NULL, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sales (
   id INTEGER PRIMARY KEY AUTOINCREMENT, card_json TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 1,
   price REAL, status TEXT NOT NULL DEFAULT 'vorgemerkt', buyer TEXT, note TEXT,

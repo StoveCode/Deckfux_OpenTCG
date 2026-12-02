@@ -1,3 +1,9 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
 import '../core/app_theme.dart';
 import '../core/empty_state.dart';
 import '../core/text_norm.dart';
@@ -14,6 +20,9 @@ import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
 import '../scan/scan_session.dart';
+import '../share/collection_share.dart';
+import '../share/shared_screens.dart';
+import '../share/shared_store.dart';
 import '../trade/trade_store.dart';
 
 /// Minus, Stückzahl, Plus.
@@ -145,6 +154,60 @@ class _LibraryScreenState extends State<LibraryScreen> {
   String? _busy;
 
   ScanSession get _lib => widget.session;
+
+  late final SharedStore _shared = SharedStore(widget.lookup.db);
+  static const String _ownerKey = 'teilen_name';
+
+  /// Die ganze Sammlung als eine Datei teilen: eine Webseite, die jeder im
+  /// Browser ansehen kann, mit Suche und Auswahl. Deckfux liest dieselbe
+  /// Datei als nur lesbare, getrennte Sammlung ein. Einkaufspreise bleiben
+  /// draußen.
+  Future<void> _shareCollection() async {
+    if (_lib.entries.isEmpty) return _toast('Die Bibliothek ist leer.');
+    final name = TextEditingController(text: widget.lookup.db.meta(_ownerKey) ?? '');
+    final owner = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sammlung teilen'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Die Datei öffnet jeder im Browser, mit Suche, und kann Karten auswählen und als Liste kopieren. '
+              'In Deckfux lässt sie sich als eigene, nur lesbare Sammlung öffnen. Einkaufspreise stehen nicht darin.',
+            ),
+            const SizedBox(height: Space.m),
+            TextField(
+              controller: name,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Dein Name in der Datei'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(context, name.text.trim()), child: const Text('Teilen')),
+        ],
+      ),
+    );
+    if (owner == null || !mounted) return;
+    final who = owner.isEmpty ? 'Unbekannt' : owner;
+    widget.lookup.db.setMeta(_ownerKey, who);
+    try {
+      final c = SharedCollection.fromLibrary(who, _lib.entries);
+      final file = File(p.join((await getTemporaryDirectory()).path, c.fileName));
+      await file.writeAsString(c.toHtml(), flush: true);
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'text/html')]));
+    } catch (e) {
+      _toast('Die Datei ließ sich nicht erstellen: $e');
+    }
+  }
+
+  void _openShared() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => SharedListScreen(store: _shared, trade: widget.trade, library: _lib),
+      ));
 
   String get _sort => widget.settings?.librarySort ?? 'neu';
 
@@ -586,6 +649,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   'code' => _copy('code'),
                   'cardmarket' => _copy('cardmarket'),
                   'text' => _importText(),
+                  'share' => _shareCollection(),
+                  'shared' => _openShared(),
                   'reload' => _lib.reload(),
                   _ => _clear(),
                 },
@@ -594,6 +659,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   PopupMenuItem(value: 'code', child: Text('Kopieren mit Set-Kürzel')),
                   PopupMenuItem(value: 'cardmarket', child: Text('Kopieren im Cardmarket-Format')),
                   PopupMenuItem(value: 'text', child: Text('Kartenliste einfügen')),
+                  PopupMenuDivider(),
+                  PopupMenuItem(value: 'share', child: Text('Sammlung teilen')),
+                  PopupMenuItem(value: 'shared', child: Text('Geteilte Sammlungen')),
                   PopupMenuDivider(),
                   PopupMenuItem(value: 'reload', child: Text('Preise neu einlesen')),
                   PopupMenuDivider(),

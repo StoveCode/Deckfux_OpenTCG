@@ -561,7 +561,7 @@ void main() {
       // verlässt: Das prüft dieser Lauf nicht.
       const blocked = [
         'einstellungen', 'kartendaten', 'laden', 'aktualisieren', 'sicherung', 'export', 'import', 'teilen',
-        'browser', 'leeren', 'preise neu', 'protokoll', 'datenschutz', 'github', 'lizenz',
+        'browser', 'leeren', 'preise neu', 'protokoll', 'datenschutz', 'github', 'lizenz', 'datei',
       ];
       String describe(Element e) {
         final parts = <String>[];

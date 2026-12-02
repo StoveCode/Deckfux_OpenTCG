@@ -1,0 +1,181 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'art_match.dart';
+import 'fine_print.dart';
+
+/// Aufbereitungen für einen Ausschnitt mit kleiner Schrift, bevor ihn die
+/// Texterkennung liest. Der Druckcode einer Yu-Gi-Oh-Karte ist gut einen
+/// Millimeter hoch und steht oft auf Folie oder dunklem Grund; mehr
+/// Kontrast, schärfere Kanten oder ein engerer, stärker vergrößerter
+/// Ausschnitt helfen der Texterkennung je nach Karte und Licht.
+enum Boost {
+  /// Wie bisher: der untere Teil der Karte, weich vergrößert.
+  none,
+
+  /// Helligkeit auf den ganzen Bereich gestreckt (1. bis 99. Perzentil).
+  contrast,
+
+  /// Kanten geschärft (Unscharf maskieren).
+  sharpen,
+
+  /// Kontrast gestreckt und geschärft.
+  contrastSharpen,
+
+  /// Nur der Streifen mit dem Druckcode, stark vergrößert, Kontrast gestreckt.
+  codeStrip,
+}
+
+class PrintCodeBoost {
+  const PrintCodeBoost._();
+
+  /// Streifen um den Druckcode, als Anteile des Rahmens. Großzügig, weil
+  /// die Karte selten genau im Rahmen liegt (der Code steht bei 74 % der
+  /// Breite und 73,5 % der Höhe der Karte).
+  static const Rect codeStrip = Rect.fromLTRB(0.40, 0.66, 1.04, 0.82);
+
+  /// Der Ausschnitt aus dem Kamerabild für [boost], aufbereitet. Gibt das
+  /// Bild und den Ausschnitt in Bildpunkten zurück, damit gelesene Zeilen
+  /// zurückgerechnet werden können.
+  static (GrayImage, Rect) prepare(FrameLuma luma, Rect frameInImage, Size image, Boost boost) {
+    final region = FinePrint.regionInImage(
+      frameInImage,
+      image,
+      part: boost == Boost.codeStrip ? codeStrip : FinePrint.part,
+    );
+    // Der Streifen ist schmaler: auf rund 1600 Bildpunkte, höchstens vierfach.
+    final scale = boost == Boost.codeStrip
+        ? (region.width <= 0 ? 1.0 : (1600 / region.width).clamp(1.0, 4.0))
+        : null;
+    var gray = FinePrint.enlarge(luma, region, scale: scale);
+    switch (boost) {
+      case Boost.none:
+        break;
+      case Boost.contrast:
+      case Boost.codeStrip:
+        gray = stretch(gray);
+      case Boost.sharpen:
+        gray = sharpen(gray);
+      case Boost.contrastSharpen:
+        gray = sharpen(stretch(gray));
+    }
+    return (gray, region);
+  }
+
+  /// Streckt die Helligkeit so, dass das 1. Perzentil schwarz und das 99.
+  /// weiß wird. Ändert nichts, wenn das Bild schon den ganzen Bereich nutzt.
+  static GrayImage stretch(GrayImage g) {
+    if (g.bytes.isEmpty) return g;
+    final hist = List<int>.filled(256, 0);
+    for (final v in g.bytes) {
+      hist[v]++;
+    }
+    final n = g.bytes.length;
+    int at(double q) {
+      final target = n * q;
+      var sum = 0;
+      for (var i = 0; i < 256; i++) {
+        sum += hist[i];
+        if (sum >= target) return i;
+      }
+      return 255;
+    }
+
+    final lo = at(0.01), hi = at(0.99);
+    if (hi - lo < 8 || (lo <= 2 && hi >= 253)) return g;
+    final lut = Uint8List(256);
+    for (var i = 0; i < 256; i++) {
+      lut[i] = ((i - lo) * 255 / (hi - lo)).round().clamp(0, 255);
+    }
+    final out = Uint8List(n);
+    for (var i = 0; i < n; i++) {
+      out[i] = lut[g.bytes[i]];
+    }
+    return GrayImage(out, g.width, g.height);
+  }
+
+  /// Unscharf maskieren: Bild plus [amount] mal (Bild minus Weichzeichnung).
+  /// Die Weichzeichnung ist ein Kastenfilter mit Radius [radius], getrennt
+  /// nach Zeilen und Spalten gerechnet.
+  static GrayImage sharpen(GrayImage g, {int radius = 2, double amount = 1.0}) {
+    final w = g.width, h = g.height;
+    if (w < 3 || h < 3) return g;
+    final tmp = Float32List(w * h);
+    final blur = Float32List(w * h);
+    final k = 2 * radius + 1;
+    // Zeilen.
+    for (var y = 0; y < h; y++) {
+      final row = y * w;
+      var sum = 0.0;
+      for (var x = -radius; x <= radius; x++) {
+        sum += g.bytes[row + x.clamp(0, w - 1)];
+      }
+      for (var x = 0; x < w; x++) {
+        tmp[row + x] = sum / k;
+        sum += g.bytes[row + math.min(x + radius + 1, w - 1)] - g.bytes[row + math.max(x - radius, 0)];
+      }
+    }
+    // Spalten.
+    for (var x = 0; x < w; x++) {
+      var sum = 0.0;
+      for (var y = -radius; y <= radius; y++) {
+        sum += tmp[y.clamp(0, h - 1) * w + x];
+      }
+      for (var y = 0; y < h; y++) {
+        blur[y * w + x] = sum / k;
+        sum += tmp[math.min(y + radius + 1, h - 1) * w + x] - tmp[math.max(y - radius, 0) * w + x];
+      }
+    }
+    final out = Uint8List(w * h);
+    for (var i = 0; i < w * h; i++) {
+      final v = g.bytes[i] + amount * (g.bytes[i] - blur[i]);
+      out[i] = v < 0 ? 0 : (v > 255 ? 255 : v.round());
+    }
+    return GrayImage(out, w, h);
+  }
+}
+
+/// Welche Aufbereitung der Scan bei Yu-Gi-Oh gerade nimmt. Es bleibt bei
+/// der, mit der der Druckcode zuletzt gelesen wurde; die App merkt sie sich
+/// auch über den Neustart. Kommt der Code mehrere Bilder in Folge nicht,
+/// probiert sie die nächste (so wie Stove es wollte: erst übernehmen, neu
+/// einstellen nur, wenn es wieder nicht klappt).
+///
+/// Reihenfolge nach dem Versuch an den Testfotos (02.12.2026, sieben
+/// Yu-Gi-Oh-Karten in fünf Bildgrößen, 35 Fälle): Schärfen 15 richtig,
+/// Kontrast mit Schärfen 12, Streifen um den Code 10 (einer davon, den
+/// sonst keine las), Kontrast 9, bisher (ohne) 8, Schwarzweiß 0.
+class BoostChooser {
+  BoostChooser({Boost? start}) : current = order.contains(start) ? start! : order.first;
+
+  static const List<Boost> order = [Boost.sharpen, Boost.codeStrip, Boost.contrast, Boost.none];
+
+  /// So viele Bilder mit Karte, aber ohne Druckcode, bevor gewechselt wird.
+  static const int missLimit = 4;
+
+  Boost current;
+  int _misses = 0;
+
+  /// Meldet ein Bild mit einer Yu-Gi-Oh-Karte. Gibt die Aufbereitung zurück,
+  /// die sich die App merken soll, wenn sie eben gewirkt hat, sonst null.
+  Boost? report({required bool codeRead}) {
+    if (codeRead) {
+      _misses = 0;
+      return current;
+    }
+    if (++_misses >= missLimit) {
+      _misses = 0;
+      current = order[(order.indexOf(current) + 1) % order.length];
+    }
+    return null;
+  }
+
+  static String label(Boost b) => switch (b) {
+        Boost.none => 'ohne',
+        Boost.contrast => 'Kontrast',
+        Boost.sharpen => 'Schärfen',
+        Boost.contrastSharpen => 'Kontrast und Schärfen',
+        Boost.codeStrip => 'Streifen um den Code',
+      };
+}

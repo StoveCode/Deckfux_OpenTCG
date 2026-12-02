@@ -23,6 +23,7 @@ import 'package:tcg_collector/scan/auto_zoom.dart';
 import 'package:tcg_collector/scan/fine_print.dart';
 import 'package:tcg_collector/scan/frame_mapper.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/print_code_boost.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
 import 'package:tcg_collector/scan/signal_parser.dart';
 import 'package:tcg_collector/scan/text_recognition_service.dart';
@@ -97,8 +98,13 @@ void main() {
       var allLines = frame.lines;
       if (const String.fromEnvironment('FEIN') != 'aus' && frame.luma != null && FinePrint.wanted(reading, lines.length)) {
         final fineWatch = Stopwatch()..start();
-        final region = FinePrint.regionInImage(inImage, frame.imageSize);
-        final fine = await ocr.readFinePrint(frame.luma!, region);
+        // Wie in der App: bei Yu-Gi-Oh der Ausschnitt geschärft (BoostChooser
+        // beginnt mit Schärfen). Mit AUFBEREITUNG=aus wie vor 0.9.29.
+        final boost = reading.game == Game.yugioh && const String.fromEnvironment('AUFBEREITUNG') != 'aus'
+            ? Boost.sharpen
+            : Boost.none;
+        final (gray, region) = PrintCodeBoost.prepare(frame.luma!, inImage, frame.imageSize, boost);
+        final fine = await ocr.readGray(gray, region);
         feinMs = fineWatch.elapsedMilliseconds;
         allLines = [...frame.lines, ...fine];
         reading = FinePrint.read(

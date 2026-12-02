@@ -185,6 +185,18 @@ class TextRecognitionService {
     ];
   }
 
+  /// Liest ein schon aufbereitetes Graustufenbild, etwa einen Ausschnitt
+  /// mit dem Druckcode (`PrintCodeBoost`). Die Zeilen kommen in Bildpunkten
+  /// des ganzen Bildes zurück; [region] ist der Ausschnitt, aus dem [gray]
+  /// entstand.
+  Future<List<RawLine>> readGray(GrayImage gray, Rect region) async {
+    if (gray.width < 32 || gray.height < 32) return const [];
+    final text = await _recognizer.processImage(_grayInput(gray));
+    return [
+      for (final l in _lines(text)) RawLine(l.text, FinePrint.toImage(l.box, region, gray)),
+    ];
+  }
+
   /// Ein Graustufenbild im Format, das ML Kit auf dem jeweiligen System
   /// aus Bytes annimmt: NV21 unter Android, BGRA unter iOS.
   static InputImage _grayInput(GrayImage gray) {

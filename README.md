@@ -29,6 +29,14 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
   App kauft und verkauft nicht selbst, der Status wird von Hand gepflegt.
   Die Einkaufsliste lässt sich für die Wants bei Cardmarket kopieren (je
   Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen).
+- **Sammlung teilen** (Bibliothek, Menü): eine HTML-Datei über WhatsApp, Mail
+  und Co. Jeder öffnet sie im Browser, sucht darin, wählt Karten aus und
+  kopiert sie als Liste; ohne Skript (etwa in einer Dateivorschau) steht dort
+  nur die Liste. Deckfux liest dieselbe Datei unter „Geteilte Sammlungen“ als
+  eigene, nur lesbare Sammlung ein, getrennt von der eigenen, mit dem Filter
+  „Fehlt in meinen Decks“ und „Was meinen Decks fehlt, auswählen“.
+  Einkaufspreise stehen nicht in der Datei, kein Server
+  (`lib/share/`).
 - **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
   Produktseite, zur Suche und zu den Wants.
 - **Einstellungen** (Zahnrad oben rechts): Darstellung hell, dunkel oder wie
@@ -156,6 +164,16 @@ Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
   zu nah zum Scharfstellen, darüber rechnet die Kamera nur noch hoch.
   Er ist ein eigener Schalter im Feld für Zoom und Schärfe; wer den Regler
   bewegt oder mit zwei Fingern zoomt, schaltet ihn damit aus.
+
+Bei Yu-Gi-Oh wird der Ausschnitt für den Druckcode vor dem Lesen
+aufbereitet (`lib/scan/print_code_boost.dart`). Versuch an den sieben
+Yu-Gi-Oh-Testfotos in fünf Bildgrößen und Schärfen (`integration_test/
+druckcode_test.dart`, 35 Fälle): Schärfen 15 Codes richtig, Kontrast und
+Schärfen 12, enger Streifen um den Code 10, Kontrast 9, ohne Aufbereitung 8,
+Schwarzweiß (Otsu) 0. Weich gezeichnete Bilder (wie bei Wackeln oder ohne
+Fokus) las fast keine Variante. Der Scan beginnt mit Schärfen, bleibt bei
+der Aufbereitung, die zuletzt gewirkt hat (gemerkt über den Neustart), und
+nimmt nach vier Bildern ohne Code die nächste. Magic bleibt ohne.
 
 Der Fototest misst beides: `kennung_gelesen` und je Foto `fuellung` (Soll
 1,0, weil die Lage der Karte im Foto bekannt ist).
