@@ -59,6 +59,7 @@ Future<SessionEntry?> chooseVersion(
   ScanSession session,
   SessionEntry entry, {
   CardLookup? lookup,
+  CardmarketNavigator? cardmarket,
 }) async {
   var alternatives = entry.alternatives;
   if (lookup != null && entry.card.game == Game.yugioh) {
@@ -89,7 +90,14 @@ Future<SessionEntry?> chooseVersion(
         summary: 'Welche Version ist es? Die Wahl gilt künftig für diesen Druck.',
       ),
       readout: entry.shown.displayName,
-      onOpenCardmarket: null,
+      // Der Pfeil öffnet die Version auf Cardmarket; dabei merkt sich die App
+      // die Seltenheit, die Cardmarket zeigt.
+      onOpenCardmarket: cardmarket == null
+          ? null
+          : (card) {
+              Navigator.of(context).pop();
+              cardmarket.open(CardmarketUrls.product(card.game, card.cardmarketId!));
+            },
       onManualSearch: null,
     ),
   );
@@ -308,7 +316,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           final canSwitch = e.alternatives.length > 1;
           Future<void> switchVersion() async {
             Navigator.pop(context);
-            await chooseVersion(this.context, _lib, e, lookup: widget.lookup);
+            await chooseVersion(this.context, _lib, e, lookup: widget.lookup, cardmarket: widget.cardmarket);
           }
 
           return SheetBody(
