@@ -254,17 +254,23 @@ class _DecksScreenState extends State<DecksScreen> {
                           : ListView(
                               padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.xl),
                               children: [
-                                Group(
-                                  children: [
-                                    for (final d in shown)
-                                      _DeckRow(
-                                        deck: d,
-                                        lines: store.lines(d),
-                                        colors: d.game == Game.magic ? _deckColors(d) : null,
-                                        onTap: () => _open(context, d),
-                                      ),
-                                  ],
-                                ),
+                                // Je Spiel ein Abschnitt; unter „Alle“ mit Überschrift,
+                                // damit Magic und Yu-Gi-Oh getrennt bleiben.
+                                for (final g in Game.values)
+                                  if (shown.any((d) => d.game == g))
+                                    Group(
+                                      title: _game == null ? g.label : null,
+                                      children: [
+                                        for (final d in shown)
+                                          if (d.game == g)
+                                            _DeckRow(
+                                              deck: d,
+                                              lines: store.lines(d),
+                                              colors: d.game == Game.magic ? _deckColors(d) : null,
+                                              onTap: () => _open(context, d),
+                                            ),
+                                      ],
+                                    ),
                               ],
                             ),
                     ),

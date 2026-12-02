@@ -255,9 +255,12 @@ void main() {
       db.db.execute('INSERT INTO mtg_colors VALUES (?, ?)', [n, c]);
     }
     await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket));
-    for (final t in ['Alle', 'Magic', 'Yu-Gi-Oh', 'Burn', 'Gruul', 'Orcust']) {
+    for (final t in ['Alle', 'Burn', 'Gruul', 'Orcust']) {
       expect(find.text(t), findsOneWidget, reason: t);
     }
+    // Unter „Alle“ stehen die Spiele getrennt: Chip und Abschnittsüberschrift.
+    expect(find.text('Magic'), findsNWidgets(2));
+    expect(find.text('Yu-Gi-Oh'), findsNWidgets(2));
     // Rot: beide Magic-Decks, kein Yu-Gi-Oh.
     await tester.tap(find.byTooltip('Rot'));
     await tester.pump();
@@ -270,9 +273,9 @@ void main() {
     expect(find.text('Burn'), findsNothing);
     expect(find.text('Gruul'), findsOneWidget);
     // Yu-Gi-Oh: Farben gelten dort nicht.
-    await tester.ensureVisible(find.text('Yu-Gi-Oh'));
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Yu-Gi-Oh'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh'));
     await tester.pump();
     expect(find.text('Orcust'), findsOneWidget);
     expect(find.byTooltip('Rot'), findsNothing);
