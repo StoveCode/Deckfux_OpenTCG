@@ -9,6 +9,7 @@ import '../cardmarket/cardmarket_tab.dart';
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/foil.dart';
+import '../core/grouped.dart';
 import '../core/keep_awake.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
@@ -700,7 +701,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         result.best!,
         alternatives: result.candidates.length > 1 ? result.candidates : const [],
       );
-      _confirmAdded(entry);
+      _confirmAdded(await _withRarity(entry, result.best!));
       return;
     }
     // Ist die Version offen, wird immer gefragt: Set und Seltenheit stehen
@@ -734,10 +735,52 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       final entry = session.add(picked, alternatives: result.candidates);
       // Lag die gewählte Version schon in der Bibliothek, steht die Karte
       // danach in jenem Eintrag.
-      _confirmAdded(result.candidates.length > 1 ? session.chooseVersion(entry, picked) : entry);
+      final placed = result.candidates.length > 1 ? session.chooseVersion(entry, picked) : entry;
+      _confirmAdded(await _withRarity(placed, picked));
     } else if (manual) {
       await _manualSearch(initial: result.game);
     }
+  }
+
+  /// Mit „Seltenheit abfragen“ (Yu-Gi-Oh): Nach dem Scan fragt die App nach
+  /// der Seltenheit des Exemplars, zuerst die, in denen es den Druck gibt.
+  /// Das gerade gescannte Exemplar kommt dann in den Eintrag dieser
+  /// Seltenheit. Überspringen lässt alles, wie es ist.
+  Future<SessionEntry> _withRarity(SessionEntry entry, CardCandidate card) async {
+    if (card.game != Game.yugioh || widget.lookup.db.meta('ygo_ask_version') != '1' || !mounted) return entry;
+    final (known, others) = ygoRaritiesOf(widget.lookup.db, card);
+    final picked = await showModalBottomSheet<String>(
+      context: _dark,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+      builder: (context) => SheetBody(
+        title: 'Seltenheit',
+        children: [
+          Text(
+            '${card.displayName} · ${card.setCode ?? card.setName}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: Space.m),
+          if (known.isNotEmpty)
+            Group(
+              title: 'In diesem Set',
+              children: [for (final r in known) GroupRow(title: r, onTap: () => Navigator.pop(context, r))],
+            ),
+          Group(
+            title: known.isEmpty ? 'Seltenheit wählen' : 'Andere',
+            children: [for (final r in others) GroupRow(title: r, onTap: () => Navigator.pop(context, r))],
+          ),
+          Group(
+            footer: 'Abschalten unter Einstellungen, Scan, „Seltenheit abfragen“.',
+            children: [GroupRow(title: 'Überspringen', action: true, onTap: () => Navigator.pop(context, ''))],
+          ),
+        ],
+      ),
+    );
+    if (picked == null || picked.isEmpty || !mounted) return entry;
+    return widget.session.splitRarity(entry, picked);
   }
 
   Future<void> _manualSearch({Game? initial}) async {

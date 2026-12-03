@@ -22,6 +22,25 @@ const List<String> ygoRarities = [
   'Mosaic Rare', 'Parallel Rare', 'Short Print',
 ];
 
+/// Seltenheiten eines Yu-Gi-Oh-Drucks: zuerst die, in denen es ihn laut
+/// Kartendaten in diesem Set gibt, dann die übrigen aus [ygoRarities].
+(List<String>, List<String>) ygoRaritiesOf(AppDb db, CardCandidate card) {
+  final known = <String>[];
+  try {
+    final rows = db.db.select('SELECT json FROM ygo_cards WHERE name_norm = ? LIMIT 1', [normYgoName(card.name)]);
+    if (rows.isNotEmpty) {
+      final sets = ((jsonDecode(rows.first['json'] as String) as Map<String, dynamic>)['card_sets'] as List?) ?? const [];
+      for (final s in sets.cast<Map<String, dynamic>>()) {
+        final r = s['set_rarity'] as String?;
+        if (s['set_name'] == card.setName && r != null && !known.contains(r)) known.add(r);
+      }
+    }
+  } catch (_) {
+    // Ohne lesbare Kartendaten gilt die allgemeine Liste.
+  }
+  return (known, [for (final r in ygoRarities) if (!known.contains(r)) r]);
+}
+
 /// Ein Eintrag der Bibliothek: eine Kartenversion mit Stückzahl und Angaben
 /// zum eigenen Exemplar.
 class SessionEntry {

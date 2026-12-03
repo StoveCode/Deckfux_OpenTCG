@@ -297,9 +297,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         Group(
           title: 'Yu-Gi-Oh',
-          footer: 'Die Seltenheit steht nicht auf der Karte, und Cardmarket nennt sie nur auf seiner Webseite. '
-              'An: Gibt es einen Druck in mehreren Cardmarket-Versionen, fragt der Scan, welche es ist; '
-              'jede Version zeigt ihren Preis, der Pfeil öffnet sie auf Cardmarket. Aus: Es gilt die günstigste.',
+          footer: 'Die Seltenheit steht nicht auf der Karte. An: Nach jedem Yu-Gi-Oh-Scan fragt die App nach ihr, '
+              'zuerst die, in denen es den Druck gibt; sie steht dann am Eintrag in der Bibliothek. Führt Cardmarket den '
+              'Druck in mehreren Versionen, wählst du vorher die Version mit ihrem Preis. Aus: keine Frage, es gilt die '
+              'günstigste Version. Von Hand lässt sich die Seltenheit in der Bibliothek jederzeit setzen.',
           children: [
             GroupSwitch(
               title: 'Seltenheit abfragen',

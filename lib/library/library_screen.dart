@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -465,7 +464,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
           listenable: _lib,
           builder: (context, _) {
             final entries = [for (final e in _lib.entries) if (cardKey(e) == key) e];
-            if (entries.isEmpty) return const SizedBox.shrink();
+            if (entries.isEmpty) {
+              // Das letzte Exemplar ist entfernt: Das Blatt schließt sich.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (context.mounted) Navigator.maybePop(context);
+              });
+              return const SizedBox.shrink();
+            }
             final theme = Theme.of(context);
             final s = theme.colorScheme;
             final first = entries.first.shown;
@@ -755,21 +760,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   /// Seltenheiten zur Wahl für einen Yu-Gi-Oh-Druck: zuerst die, in denen
   /// es ihn laut Kartendaten gibt, danach alle übrigen.
   List<String> _raritiesFor(SessionEntry e) {
-    final known = <String>[];
-    try {
-      final rows = widget.lookup.db.db
-          .select('SELECT json FROM ygo_cards WHERE name_norm = ? LIMIT 1', [normYgoName(e.card.name)]);
-      if (rows.isNotEmpty) {
-        final sets = ((jsonDecode(rows.first['json'] as String) as Map<String, dynamic>)['card_sets'] as List?) ?? const [];
-        for (final s in sets.cast<Map<String, dynamic>>()) {
-          final r = s['set_rarity'] as String?;
-          if (s['set_name'] == e.card.setName && r != null && !known.contains(r)) known.add(r);
-        }
-      }
-    } catch (_) {
-      // Ohne lesbare Kartendaten gilt die allgemeine Liste.
-    }
-    return [...known, for (final r in ygoRarities) if (!known.contains(r)) r];
+    final (known, others) = ygoRaritiesOf(widget.lookup.db, e.card);
+    return [...known, ...others];
   }
 
   /// Seltenheit wählen, als Blatt mit Überschrift. Leer heißt: keine Angabe.
