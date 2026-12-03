@@ -78,8 +78,12 @@ class _CardTextViewState extends State<CardTextView> {
                       AnimatedSize(
                         duration: const Duration(milliseconds: 200),
                         alignment: Alignment.topCenter,
-                        child: Text(
-                          t.text.isEmpty ? 'Ohne Kartentext.' : t.text,
+                        // Symbole wie {T} oder {W} im Text als Zeichen, wie
+                        // auf der Karte.
+                        child: Text.rich(
+                          t.text.isEmpty
+                              ? const TextSpan(text: 'Ohne Kartentext.')
+                              : symbolSpan(t.text, (theme.textTheme.bodyMedium?.fontSize ?? 14) * 1.15),
                           maxLines: _open ? null : 6,
                           overflow: _open ? TextOverflow.visible : TextOverflow.fade,
                           style: theme.textTheme.bodyMedium,
@@ -104,8 +108,74 @@ class _CardTextViewState extends State<CardTextView> {
   }
 }
 
-/// Manakosten als Symbole: farbige für Weiß, Blau, Schwarz, Rot und Grün,
-/// graue Kreise für Zahlen und alles andere („{2}{U}{U}“).
+/// Text mit Magic-Symbolen: „{1}, {T}: Erzeuge {W}{B}.“ wird zu Text mit
+/// den Zeichen dazwischen.
+TextSpan symbolSpan(String text, double size) {
+  final spans = <InlineSpan>[];
+  var at = 0;
+  for (final m in RegExp(r'\{([^}]{1,5})\}').allMatches(text)) {
+    if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
+    spans.add(WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 1), child: MagicSymbol(m.group(1)!, size: size)),
+    ));
+    at = m.end;
+  }
+  if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+  return TextSpan(children: spans);
+}
+
+/// Ein Magic-Symbol: farbig für Weiß, Blau, Schwarz, Rot und Grün, das
+/// Tappen als Pfeil, alles andere (Zahlen, X, Hybrid) als grauer Kreis.
+class MagicSymbol extends StatelessWidget {
+  const MagicSymbol(this.symbol, {super.key, this.size = 18});
+
+  final String symbol;
+  final double size;
+
+  static const Map<String, String> _names = {
+    'T': 'tappen',
+    'Q': 'enttappen',
+    'C': 'farblos',
+    'X': 'X',
+    'S': 'Schnee',
+    'E': 'Energie',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    if (ManaSymbol.fills.containsKey(symbol)) return ManaSymbol(symbol, size: size);
+    final icon = switch (symbol) {
+      'T' => Icons.rotate_right,
+      'Q' => Icons.rotate_left,
+      _ => null,
+    };
+    return Semantics(
+      label: _names[symbol] ?? symbol,
+      excludeSemantics: true,
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: s.surfaceContainerHighest, shape: BoxShape.circle),
+        child: icon != null
+            ? Icon(icon, size: size * 0.75, color: s.onSurface)
+            : Text(
+                symbol.replaceAll('/', ''),
+                style: TextStyle(
+                  fontSize: size * (symbol.length > 1 ? 0.45 : 0.6),
+                  fontWeight: FontWeight.w700,
+                  color: s.onSurface,
+                  height: 1,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// Manakosten als Symbole („{2}{U}{U}“), bei doppelseitigen Karten je Seite.
 class ManaCost extends StatelessWidget {
   const ManaCost(this.cost, {super.key, this.size = 18});
 
@@ -119,22 +189,7 @@ class ManaCost extends StatelessWidget {
     for (final face in cost.split(' // ')) {
       if (parts.isNotEmpty) parts.add(Text(' / ', style: TextStyle(color: s.onSurfaceVariant)));
       for (final m in RegExp(r'\{([^}]+)\}').allMatches(face)) {
-        final sym = m.group(1)!;
-        parts.add(Padding(
-          padding: const EdgeInsets.only(left: 2),
-          child: ManaSymbol.fills.containsKey(sym)
-              ? ManaSymbol(sym, size: size)
-              : Container(
-                  width: size,
-                  height: size,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: s.surfaceContainerHighest, shape: BoxShape.circle),
-                  child: Text(
-                    sym.replaceAll('/', ''),
-                    style: TextStyle(fontSize: size * (sym.length > 1 ? 0.45 : 0.6), fontWeight: FontWeight.w700),
-                  ),
-                ),
-        ));
+        parts.add(Padding(padding: const EdgeInsets.only(left: 2), child: MagicSymbol(m.group(1)!, size: size)));
       }
     }
     return Semantics(label: 'Manakosten $cost', excludeSemantics: true, child: Row(mainAxisSize: MainAxisSize.min, children: parts));
