@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
+import '../scan/scan_session.dart';
 import 'api_client.dart';
 import 'app_db.dart';
 import 'models.dart';
@@ -99,8 +100,8 @@ class CardTexts {
     List<String> of(Map<String, dynamic>? card) {
       final out = <String>[];
       for (final s in ((card?['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
-        final r = s['set_rarity'] as String?;
-        if (s['set_name'] == c.setName && r != null && r.isNotEmpty && !out.contains(r)) out.add(r);
+        final r = ygoRarityName(s['set_rarity'] as String? ?? '');
+        if (s['set_name'] == c.setName && r != null && !out.contains(r)) out.add(r);
       }
       return out;
     }

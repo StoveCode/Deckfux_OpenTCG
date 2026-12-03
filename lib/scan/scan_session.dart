@@ -13,14 +13,32 @@ import '../scan/frame_reading.dart';
 const List<String> cardConditions = ['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
 const List<String> cardLanguages = ['DE', 'EN', 'FR', 'IT', 'ES', 'PT', 'JP', 'KR'];
 
-/// Seltenheiten von Yu-Gi-Oh-Karten (TCG) zur Wahl von Hand. Welche ein
-/// Druck wirklich hat, steht vorn, wenn die Kartendaten es wissen.
+/// Seltenheiten von Yu-Gi-Oh-Karten (TCG) zur Wahl von Hand, nach Stufe
+/// geordnet. Welche ein Druck wirklich hat, steht im Blatt vorn, wenn die
+/// Kartendaten es wissen. Overframe (Stove, 03.12.2026) fehlt in den Daten
+/// von YGOPRODeck und steht darum hier fest.
 const List<String> ygoRarities = [
   'Common', 'Rare', 'Super Rare', 'Ultra Rare', 'Secret Rare', 'Ultimate Rare', 'Ghost Rare',
-  'Gold Rare', 'Premium Gold Rare', 'Platinum Rare', 'Platinum Secret Rare', 'Prismatic Secret Rare',
-  'Starlight Rare', "Collector's Rare", 'Quarter Century Secret Rare', 'Starfoil Rare', 'Shatterfoil Rare',
-  'Mosaic Rare', 'Parallel Rare', 'Short Print',
+  'Gold Rare', 'Premium Gold Rare', 'Gold Secret Rare', 'Ghost/Gold Rare',
+  'Platinum Rare', 'Platinum Secret Rare', 'Prismatic Secret Rare', 'Starlight Rare', "Collector's Rare",
+  'Quarter Century Secret Rare', 'Overframe Ultra Rare', 'Overframe Starlight Rare', 'Grand Master Rare',
+  'Extra Secret Rare', 'Ultra Secret Rare', '10000 Secret Rare', "Ultra Rare (Pharaoh's Rare)",
+  'Starfoil Rare', 'Shatterfoil Rare', 'Mosaic Rare',
+  'Normal Parallel Rare', 'Super Parallel Rare', 'Ultra Parallel Rare',
+  'Duel Terminal Normal Parallel Rare', 'Duel Terminal Rare Parallel Rare',
+  'Duel Terminal Super Parallel Rare', 'Duel Terminal Ultra Parallel Rare',
+  'Short Print', 'Super Short Print',
 ];
+
+/// Schreibweisen aus den Kartendaten, die zu einer Seltenheit der Liste
+/// gehören; Einträge ohne Seltenheit („New“, „Reprint“ …) fallen weg.
+String? ygoRarityName(String raw) {
+  final r = raw.trim();
+  const fixes = {'PLatinum Secret Rare': 'Platinum Secret Rare', 'Starfoil': 'Starfoil Rare', 'Extra Secret': 'Extra Secret Rare'};
+  final fixed = fixes[r] ?? r;
+  if (ygoRarities.contains(fixed)) return fixed;
+  return RegExp(r'(Rare|Print)$').hasMatch(fixed) ? fixed : null;
+}
 
 /// Ein Eintrag der Bibliothek: eine Kartenversion mit Stückzahl und Angaben
 /// zum eigenen Exemplar.

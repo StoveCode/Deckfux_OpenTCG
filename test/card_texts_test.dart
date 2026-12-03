@@ -11,6 +11,7 @@ import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_texts.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/scan_session.dart';
 
 void main() {
   late Directory dir;
@@ -162,17 +163,26 @@ void main() {
           {'set_name': 'Brothers of Legend', 'set_code': 'BROL-EN062', 'set_rarity': 'Ultra Rare'},
           {'set_name': 'Metal Raiders', 'set_code': 'MRD-EN071', 'set_rarity': 'Common'},
           {'set_name': 'Metal Raiders', 'set_code': 'MRD-E071', 'set_rarity': 'Common'},
+          {'set_name': 'Metal Raiders', 'set_code': 'MRD-E071', 'set_rarity': 'Reprint'},
+          {'set_name': 'Brothers of Legend', 'set_code': 'BROL-EN062', 'set_rarity': 'PLatinum Secret Rare'},
         ],
       }),
     ]);
     final s = texts();
     CardCandidate kuri(String set) => CardCandidate(game: Game.yugioh, name: 'Kuriboh', setName: set);
-    expect(await s.setRarities(kuri('Brothers of Legend')), ['Ultra Rare']);
-    expect(await s.setRarities(kuri('Metal Raiders')), ['Common']);
+    expect(await s.setRarities(kuri('Brothers of Legend')), ['Ultra Rare', 'Platinum Secret Rare'],
+        reason: 'Schreibfehler der Daten verbessert');
+    expect(await s.setRarities(kuri('Metal Raiders')), ['Common'], reason: '„Reprint“ ist keine Seltenheit');
     expect(asked, isEmpty, reason: 'aus den Kartendaten');
     // Set unbekannt auf dem Gerät: YGOPRODeck fragen (die Antwort hier kennt es auch nicht).
     expect(await s.setRarities(kuri('Unbekannt')), isEmpty);
     expect(asked, hasLength(1));
     expect(await s.setRarities(mtg('Lightning Bolt')), isEmpty);
+  });
+
+  test('Seltenheitsliste enthält Overframe', () {
+    expect(ygoRarities, containsAll(['Overframe Ultra Rare', 'Overframe Starlight Rare', 'Quarter Century Secret Rare']));
+    expect(ygoRarityName('New'), isNull);
+    expect(ygoRarityName('Starfoil'), 'Starfoil Rare');
   });
 }
