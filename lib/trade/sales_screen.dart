@@ -653,7 +653,9 @@ class _TradeTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final shown = card.named(card.language ?? 'EN');
+    // Wie im Blatt: Trägt die Karte einen gedruckten deutschen Namen, ist es
+    // ein deutsches Exemplar.
+    final shown = card.named(card.language ?? (card.printedName != null ? 'DE' : 'EN'));
     final version = [
       if (card.setName.isNotEmpty) card.setName else 'beliebige Version',
       ?card.setCode,

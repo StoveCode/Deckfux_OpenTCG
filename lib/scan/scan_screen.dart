@@ -1306,7 +1306,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   loading ??
                       _status ??
                       _distanceHint ??
-                      '${_autoZoom ? 'Karte in den Rahmen halten, der Zoom stellt sich selbst ein' : _zoom > 1.2 ? 'Karte aus etwa ${(_zoom * 10).round()} cm in den Rahmen bringen' : 'Karte in den Rahmen legen'}. '
+                      '${_autoZoom && _maxZoom > 1.05 ? 'Karte in den Rahmen halten, der Zoom stellt sich selbst ein' : _autoZoom ? 'Karte in den Rahmen halten' : _zoom > 1.2 ? 'Karte aus etwa ${(_zoom * 10).round()} cm in den Rahmen bringen' : 'Karte in den Rahmen legen'}. '
                           'Gelesen: ${_readout(_snapshot)}${_waitingForNumber ? ' · warte auf Nummer oder Code, bitte ruhig halten' : ''}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 4)]),

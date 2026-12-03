@@ -157,6 +157,7 @@ class _DecksScreenState extends State<DecksScreen> {
       ban: _ban.status,
       bracket: CommanderBracket.of(d.bracket),
       edh: f.hasBrackets ? _edh.report(d, lines) : null,
+      colors: _magicColors.of,
     );
   }
 
@@ -1308,6 +1309,7 @@ class _DeckScreenState extends State<DeckScreen> {
                 ban: _ban.status,
                 bracket: CommanderBracket.of(_deck.bracket),
                 edh: edh,
+                colors: _colors.of,
               );
         final missing = lines.fold<int>(0, (s, l) => s + l.toBuy);
         return Scaffold(

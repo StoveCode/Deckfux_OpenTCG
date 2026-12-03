@@ -126,6 +126,7 @@ class DeckRules {
     String? Function(String name)? ban,
     CommanderBracket? bracket,
     EdhReport? edh,
+    String? Function(String name)? colors,
   }) {
     final issues = <DeckIssue>[];
     final total = lines.fold<int>(0, (s, l) => s + l.quantity);
@@ -169,6 +170,26 @@ class DeckRules {
       }
       if (max != null && n > max) {
         issues.add(DeckIssue('$name: $n Stück, erlaubt ${max == 1 ? 'eine' : max}.', card: name));
+      }
+    }
+    // EDH: Jede Karte muss in die Farbidentität des Commanders passen.
+    // [colors] liefert sie je Karte („WU“, leer für farblos, „?“ oder null
+    // für unbekannt).
+    final leaders = [for (final l in lines) if (l.commander) l.card?.name ?? l.name];
+    if (f.hasBrackets && colors != null && leaders.isNotEmpty) {
+      final identity = [for (final n in leaders) colors(n)];
+      if (identity.every((c) => c != null && c != '?')) {
+        final allowed = identity.join();
+        for (final l in lines) {
+          if (l.commander) continue;
+          final name = l.card?.name ?? l.name;
+          final own = colors(name);
+          if (own == null || own == '?') continue;
+          final outside = own.split('').where((c) => !allowed.contains(c)).toList();
+          if (outside.isNotEmpty) {
+            issues.add(DeckIssue('$name liegt außerhalb der Farben des Commanders.', card: l.name));
+          }
+        }
       }
     }
     if (f.hasBrackets && bracket != null && edh != null) {

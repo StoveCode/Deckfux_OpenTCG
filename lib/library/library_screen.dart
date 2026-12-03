@@ -264,6 +264,46 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
+  /// Liste kopieren: ein Eintrag im Menü, die Form wählt man im Blatt, mit
+  /// Beispiel. Kopiert wird, was gerade zu sehen ist.
+  Future<void> _chooseCopy() async {
+    final n = _filtered.length;
+    final style = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => SheetBody(
+        title: 'Liste kopieren',
+        children: [
+          Group(
+            footer: 'Kopiert wird, was gerade angezeigt wird: $n ${n == 1 ? 'Eintrag' : 'Einträge'}.',
+            children: [
+              GroupRow(
+                leading: const Icon(Icons.content_copy_outlined, size: 22),
+                title: 'Nur Namen',
+                subtitle: '2 Wall of Omens',
+                onTap: () => Navigator.pop(context, 'name'),
+              ),
+              GroupRow(
+                leading: const Icon(Icons.copy_all_outlined, size: 22),
+                title: 'Mit Set-Kürzel',
+                subtitle: '2 Wall of Omens (ROE)',
+                onTap: () => Navigator.pop(context, 'code'),
+              ),
+              GroupRow(
+                leading: const Icon(Icons.storefront_outlined, size: 22),
+                title: 'Cardmarket-Format',
+                subtitle: '2 Wall of Omens (Rise of the Eldrazi), für die Wants',
+                onTap: () => Navigator.pop(context, 'cardmarket'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    if (style != null) await _copy(style);
+  }
+
   Future<void> _copy(String style) async {
     final list = _filtered;
     if (list.isEmpty) return _toast('Es gibt nichts zu kopieren.');
@@ -796,18 +836,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
-                  'name' => _copy('name'),
-                  'code' => _copy('code'),
-                  'cardmarket' => _copy('cardmarket'),
+                  'copy' => _chooseCopy(),
                   'text' => _importText(),
                   'shared' => _openShared(),
                   'reload' => _lib.reload(),
                   _ => _clear(),
                 },
                 itemBuilder: (context) => [
-                  menuEntry('name', Icons.content_copy_outlined, 'Kopieren'),
-                  menuEntry('code', Icons.copy_all_outlined, 'Kopieren mit Set-Kürzel'),
-                  menuEntry('cardmarket', Icons.storefront_outlined, 'Kopieren im Cardmarket-Format'),
+                  menuEntry('copy', Icons.content_copy_outlined, 'Liste kopieren'),
                   menuEntry('text', Icons.playlist_add, 'Kartenliste einfügen'),
                   const PopupMenuDivider(),
                   menuEntry('shared', Icons.people_outline, 'Geteilte Sammlungen'),

@@ -110,6 +110,19 @@ void main() {
     expect(asked, isEmpty);
   });
 
+  test('Yu-Gi-Oh ohne Text in den Kartendaten: englisch über die Nummer aus dem Netz', () async {
+    db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [
+      70902743,
+      'Red Dragon Archfiend',
+      normYgoName('Red Dragon Archfiend'),
+      jsonEncode({'id': 70902743, 'name': 'Red Dragon Archfiend', 'card_sets': []}),
+    ]);
+    final s = texts();
+    expect(s.cached(ygo('Red Dragon Archfiend'), 'EN'), isNull, reason: 'gespeicherte Daten ohne Text');
+    expect(await s.load(ygo('Red Dragon Archfiend'), 'EN'), isNotNull);
+    expect(asked.single.queryParameters, {'id': '70902743'});
+  });
+
   test('Yu-Gi-Oh deutsch von YGOPRODeck, danach gemerkt', () async {
     final s = texts();
     final t = (await s.load(ygo('Dark Magician'), 'DE'))!;
@@ -121,13 +134,15 @@ void main() {
   test('Magic deutsch: gedruckter Text des neuesten deutschen Drucks', () async {
     final t = (await texts().load(mtg('Lightning Bolt'), 'DE'))!;
     expect(t.text, 'Blitzschlag fügt einem Ziel deiner Wahl 3 Schadenspunkte zu.');
-    expect(t.type, 'Spontanzauber · {R}');
+    expect(t.type, 'Spontanzauber');
+    expect(t.cost, '{R}');
     expect(asked.single.queryParameters['q'], '!"Lightning Bolt" lang:de');
   });
 
   test('Magic englisch: Regeltext und Werte', () async {
     final t = (await texts().load(mtg('Grizzly Bears'), 'EN'))!;
-    expect(t.type, 'Creature — Bear · {1}{G}');
+    expect(t.type, 'Creature — Bear');
+    expect(t.cost, '{1}{G}');
     expect(t.stats, '2/2');
   });
 

@@ -30,7 +30,13 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
   late final TextEditingController _text = TextEditingController(text: widget.initial);
   late Game _game = widget.game;
   List<CardSuggestion> _hits = const [];
+
+  /// Treffer im anderen Spiel, wenn das gewählte keine hat: Wer im Modus
+  /// Magic nach „Dunkler Magier“ sucht, bekommt den Weg zu Yu-Gi-Oh gezeigt.
+  List<CardSuggestion> _other = const [];
   Timer? _debounce;
+
+  Game get _otherGame => _game == Game.magic ? Game.yugioh : Game.magic;
 
   bool get _local => widget.search.hasLocal(_game);
 
@@ -51,7 +57,12 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
     super.dispose();
   }
 
-  void _update() => _hits = _local ? widget.search.suggest(_game, _text.text) : const [];
+  void _update() {
+    _hits = _local ? widget.search.suggest(_game, _text.text) : const [];
+    _other = _hits.isEmpty && widget.search.hasLocal(_otherGame)
+        ? widget.search.suggest(_otherGame, _text.text, limit: 3)
+        : const [];
+  }
 
   void _onChanged(String _) {
     _debounce?.cancel();
@@ -129,6 +140,16 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
                       style: theme.textTheme.bodyMedium,
                       textAlign: TextAlign.center,
                     ),
+                  ),
+                if (_other.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.swap_horiz),
+                    title: Text('Bei ${_otherGame.label}: ${_other.map((h) => h.german ?? h.name).join(', ')}'),
+                    subtitle: Text('Antippen, um bei ${_otherGame.label} zu suchen'),
+                    onTap: () => setState(() {
+                      _game = _otherGame;
+                      _update();
+                    }),
                   ),
                 for (final h in _hits)
                   ListTile(

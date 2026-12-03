@@ -4,6 +4,7 @@ import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../data/card_texts.dart';
 import '../data/models.dart';
+import '../trade/decks_screen.dart' show ManaSymbol;
 
 /// Kartentext unter dem Kartenbild in der Bibliothek: Typ, Werte und was die
 /// Karte macht, in der Sprache des Exemplars. Lange Texte sind gekürzt und
@@ -64,7 +65,14 @@ class _CardTextViewState extends State<CardTextView> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if ((t.type ?? '').isNotEmpty) Text(t.type!, style: theme.textTheme.labelLarge),
+                      if ((t.type ?? '').isNotEmpty || (t.cost ?? '').isNotEmpty)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: Text(t.type ?? '', style: theme.textTheme.labelLarge)),
+                            if ((t.cost ?? '').isNotEmpty) ManaCost(t.cost!),
+                          ],
+                        ),
                       if ((t.stats ?? '').isNotEmpty) Text(t.stats!, style: small),
                       if ((t.type ?? '').isNotEmpty || (t.stats ?? '').isNotEmpty) const SizedBox(height: Space.s),
                       AnimatedSize(
@@ -93,5 +101,42 @@ class _CardTextViewState extends State<CardTextView> {
         ),
       ),
     );
+  }
+}
+
+/// Manakosten als Symbole: farbige für Weiß, Blau, Schwarz, Rot und Grün,
+/// graue Kreise für Zahlen und alles andere („{2}{U}{U}“).
+class ManaCost extends StatelessWidget {
+  const ManaCost(this.cost, {super.key, this.size = 18});
+
+  final String cost;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final parts = <Widget>[];
+    for (final face in cost.split(' // ')) {
+      if (parts.isNotEmpty) parts.add(Text(' / ', style: TextStyle(color: s.onSurfaceVariant)));
+      for (final m in RegExp(r'\{([^}]+)\}').allMatches(face)) {
+        final sym = m.group(1)!;
+        parts.add(Padding(
+          padding: const EdgeInsets.only(left: 2),
+          child: ManaSymbol.fills.containsKey(sym)
+              ? ManaSymbol(sym, size: size)
+              : Container(
+                  width: size,
+                  height: size,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: s.surfaceContainerHighest, shape: BoxShape.circle),
+                  child: Text(
+                    sym.replaceAll('/', ''),
+                    style: TextStyle(fontSize: size * (sym.length > 1 ? 0.45 : 0.6), fontWeight: FontWeight.w700),
+                  ),
+                ),
+        ));
+      }
+    }
+    return Semantics(label: 'Manakosten $cost', excludeSemantics: true, child: Row(mainAxisSize: MainAxisSize.min, children: parts));
   }
 }

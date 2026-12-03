@@ -8,9 +8,12 @@ import 'models.dart';
 
 /// Was eine Karte macht: Typ, Werte und Kartentext.
 class CardText {
-  const CardText({required this.text, this.type, this.stats, this.english = false});
+  const CardText({required this.text, this.type, this.stats, this.cost, this.english = false});
 
   final String text;
+
+  /// Manakosten einer Magic-Karte, etwa „{1}{G}“.
+  final String? cost;
 
   /// Typzeile, etwa „Kreatur — Goblin“ oder „Effect Monster · Spellcaster“.
   final String? type;
@@ -22,12 +25,13 @@ class CardText {
   /// Text zu finden).
   final bool english;
 
-  Map<String, dynamic> toJson() => {'text': text, 'type': ?type, 'stats': ?stats, if (english) 'en': true};
+  Map<String, dynamic> toJson() => {'text': text, 'type': ?type, 'stats': ?stats, 'cost': ?cost, if (english) 'en': true};
 
   static CardText fromJson(Map<String, dynamic> j) => CardText(
         text: j['text'] as String? ?? '',
         type: j['type'] as String?,
         stats: j['stats'] as String?,
+        cost: j['cost'] as String?,
         english: j['en'] == true,
       );
 }
@@ -54,10 +58,11 @@ class CardTexts {
         return CardText.fromJson(jsonDecode(rows.first['json'] as String) as Map<String, dynamic>);
       } catch (_) {}
     }
-    // Englischer Yu-Gi-Oh-Text liegt in den Kartendaten.
+    // Englischer Yu-Gi-Oh-Text, wenn die Kartendaten ihn enthalten (die
+    // App speichert sie meist ohne Text, dann kommt er aus dem Netz).
     if (c.game == Game.yugioh && !german) {
       final card = _localYgo(c.name);
-      if (card != null) return _ygoText(card);
+      if (card != null && (card['desc'] as String? ?? '').isNotEmpty) return _ygoText(card);
     }
     return null;
   }
@@ -112,9 +117,13 @@ class CardTexts {
 
   Future<CardText?> _loadYgo(CardCandidate c, bool german) async {
     var card = _localYgo(c.name);
-    if (card == null) {
+    if (card == null || (card['desc'] as String? ?? '').isEmpty) {
       final res = await _api.getJson(
-        Uri.https('db.ygoprodeck.com', '/api/v7/cardinfo.php', {'name': c.name}),
+        Uri.https(
+          'db.ygoprodeck.com',
+          '/api/v7/cardinfo.php',
+          card?['id'] != null ? {'id': '${card!['id']}'} : {'name': c.name},
+        ),
         nullOn400: true,
       ) as Map<String, dynamic>?;
       card = ((res?['data'] as List?)?.firstOrNull as Map?)?.cast<String, dynamic>();
@@ -149,15 +158,15 @@ class CardTexts {
         ].join('\n\n'),
         type: [for (final f in faces) type(f)].whereType<String>().join(' // '),
         stats: [for (final f in faces) stats(f)].where((s) => s.isNotEmpty).join(' // '),
+        cost: faces.first['mana_cost'] as String? ?? c['mana_cost'] as String?,
         english: english,
       );
     }
     final s = stats(c);
     return CardText(
       text: (text(c) ?? '').trim(),
-      type: [type(c), if ((c['mana_cost'] as String? ?? '').isNotEmpty) c['mana_cost']]
-          .whereType<String>()
-          .join(' · '),
+      type: type(c),
+      cost: (c['mana_cost'] as String? ?? '').isEmpty ? null : c['mana_cost'] as String,
       stats: s.isEmpty ? null : s,
       english: english,
     );

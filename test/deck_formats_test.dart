@@ -64,4 +64,18 @@ void main() {
     expect(DeckFormat.of(Game.yugioh).map((f) => f.key), contains('advanced'));
     expect(DeckFormat.byKey('gibt es nicht'), isNull);
   });
+
+  test('EDH: Karten außerhalb der Farben des Commanders', () {
+    final f = DeckFormat.byKey('commander')!;
+    const jace = DeckLine(id: 1, name: 'Jace, Multiverse Architect', quantity: 1, commander: true);
+    final lines = [jace, line('Counterspell', 1), line('Lightning Bolt', 1), line('Sol Ring', 1), line('Island', 96)];
+    final colors = {'Jace, Multiverse Architect': 'U', 'Counterspell': 'U', 'Lightning Bolt': 'R', 'Sol Ring': '', 'Island': ''};
+    final issues = DeckRules.check(f, lines, colors: (n) => colors[n]);
+    expect(issues.map((i) => i.text), ['Lightning Bolt liegt außerhalb der Farben des Commanders.']);
+    expect(issues.single.card, 'Lightning Bolt');
+    // Farben noch unbekannt: keine Warnung.
+    expect(DeckRules.check(f, lines, colors: (n) => n == 'Lightning Bolt' ? 'R' : null), isEmpty);
+    // Ohne Commander: keine Warnung.
+    expect(DeckRules.check(f, lines.skip(1).toList(), colors: (n) => colors[n]).where((i) => i.text.contains('Farben')), isEmpty);
+  });
 }
