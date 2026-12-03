@@ -86,5 +86,8 @@ has been checked in the slicer but not yet printed.
 
 ## License
 
-See [LICENSE](LICENSE). The scan tower files are licensed separately, see
-[THIRD_PARTY.md](THIRD_PARTY.md).
+The code is licensed under the [Apache License 2.0](LICENSE), see also
+[NOTICE](NOTICE). The scan tower files are licensed separately under
+CC BY-NC-SA 4.0 (private, non-commercial use only), see
+[THIRD_PARTY.md](THIRD_PARTY.md). Card data are not part of this repository
+and keep the terms of their sources.

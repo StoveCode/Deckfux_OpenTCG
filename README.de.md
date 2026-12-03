@@ -284,7 +284,7 @@ Die Release-Datei ist vorerst mit dem Debug-Schlüssel dieses Rechners signiert.
 
 - Bedingungen der Datenquellen, Marken und der Scan-Turm: [THIRD_PARTY.md](THIRD_PARTY.md)
 - Datenschutz: [PRIVACY.md](PRIVACY.md)
-- Lizenz des Codes: [LICENSE](LICENSE); der Scan-Turm steht unter CC BY-NC-SA 4.0, nur für private Nutzung.
+- Lizenz des Codes: [Apache License 2.0](LICENSE), dazu [NOTICE](NOTICE); der Scan-Turm steht unter CC BY-NC-SA 4.0, nur für private Nutzung. Kartendaten sind nicht Teil des Repos und behalten die Bedingungen ihrer Quellen.
 
 Deckfux ist inoffizielle Fan-Software. Kartennamen, -texte und -bilder:
 © Wizards of the Coast (Magic: The Gathering) und © Konami (Yu-Gi-Oh!).

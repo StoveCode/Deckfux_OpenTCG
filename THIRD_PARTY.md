@@ -1,5 +1,10 @@
 # Fremde Inhalte und Lizenzen / Third-party content and licenses
 
+Der Code von Deckfux steht unter der Apache License 2.0 (`LICENSE`). Die
+folgenden Inhalte gehören nicht dazu und behalten ihre eigenen Bedingungen.
+The Deckfux code is licensed under the Apache License 2.0 (`LICENSE`). The
+content below is not covered by it and keeps its own terms.
+
 ## Daten zur Laufzeit / Data at runtime
 
 Deckfux enthält keine Kartendaten. Es lädt sie beim Benutzen von diesen

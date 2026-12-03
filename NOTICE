@@ -1,0 +1,12 @@
+Deckfux
+Copyright 2026 StoveCode
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The scan tower files in assets/downloads/scanturm_v3.zip are licensed
+separately under CC BY-NC-SA 4.0 (private, non-commercial use only).
+
+Card data, card text and card images are not part of this repository. They are
+downloaded at runtime from third-party sources under their own terms (see
+THIRD_PARTY.md). Magic: The Gathering is a trademark of Wizards of the Coast
+LLC; Yu-Gi-Oh! is a trademark of Konami. This is unofficial fan software.
