@@ -12,6 +12,7 @@ import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../core/keep_awake.dart';
+import '../core/update_check.dart';
 import '../data/card_data.dart';
 import '../data/card_lookup.dart';
 import '../data/cardmarket_data.dart';
@@ -29,12 +30,16 @@ class SettingsScreen extends StatefulWidget {
     required this.session,
     required this.trade,
     required this.settings,
+    required this.updates,
   });
 
   final CardLookup lookup;
   final ScanSession session;
   final TradeStore trade;
   final AppSettings settings;
+
+  /// Nachsehen, ob auf GitHub eine neuere Version liegt.
+  final UpdateCheck updates;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -311,7 +316,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Listenable get _changes =>
-      Listenable.merge([widget.lookup.cards, widget.settings, ScanLog.instance, _cm.status, _tick]);
+      Listenable.merge([widget.lookup.cards, widget.settings, ScanLog.instance, _cm.status, _tick, widget.updates]);
 
   // --- Inhalte der Unterseiten --------------------------------------------
 
@@ -483,7 +488,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ];
   }
 
-  List<Widget> _about() => [
+  List<Widget> _about() {
+    final u = widget.updates;
+    final next = u.available;
+    final android = Theme.of(context).platform == TargetPlatform.android;
+    final last = u.lastCheck;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return [
         Group(
           children: [
             GroupRow(
@@ -491,6 +502,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: appName,
               subtitle: appTagline,
               value: appVersion,
+            ),
+          ],
+        ),
+        Group(
+          title: 'Updates',
+          footer: next == null
+              ? 'Einmal am Tag fragt $appName bei GitHub nach einer neuen Version. GitHub sieht dabei nur die '
+                  'IP-Adresse des Geräts.'
+              : android && next.apk != null
+                  ? 'Die APK lädt im Browser. Tippe sie danach an und erlaube einmal das Installieren. '
+                      'Bibliothek, Decks und Einstellungen bleiben erhalten.'
+                  : 'Auf dem iPhone baust du die neue Version aus dem Code, wie in der Anleitung auf GitHub. '
+                      'Bibliothek, Decks und Einstellungen bleiben erhalten.',
+          children: [
+            if (next != null) ...[
+              GroupRow(
+                key: const ValueKey('update-laden'),
+                leading: Icon(Icons.system_update_outlined, color: Theme.of(context).colorScheme.primary),
+                title: '$appName ${next.version} ist da',
+                subtitle: android && next.apk != null ? 'APK laden' : 'Auf GitHub ansehen',
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => _openRelease(next),
+              ),
+              GroupRow(
+                title: 'Was ist neu',
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => _openLink(next.page),
+              ),
+            ],
+            GroupRow(
+              key: const ValueKey('update-pruefen'),
+              title: 'Jetzt nachsehen',
+              subtitle: last == null ? null : 'Zuletzt am ${two(last.day)}.${two(last.month)}.${last.year}',
+              value: u.busy ? 'sucht …' : (next == null && last != null ? 'Aktuell' : null),
+              action: true,
+              onTap: u.busy ? null : _checkUpdate,
+            ),
+            GroupSwitch(
+              title: 'Automatisch nachsehen',
+              value: u.enabled,
+              onChanged: (v) => u.enabled = v,
             ),
           ],
         ),
@@ -518,11 +570,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ];
+  }
 
   /// Öffnet die Seite auf Ko-fi im Browser, nicht in der App.
-  Future<void> _openKofi() async {
-    final ok = await launchUrl(Uri.parse('https://ko-fi.com/stovecode'), mode: LaunchMode.externalApplication);
+  Future<void> _openKofi() => _openLink('https://ko-fi.com/stovecode');
+
+  /// Öffnet einen Link im Browser, nicht in der App.
+  Future<void> _openLink(String url) async {
+    var ok = false;
+    try {
+      ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {}
     if (!ok) _toast('Der Browser ließ sich nicht öffnen.');
+  }
+
+  /// Android lädt die APK im Browser, sonst geht es zur Seite des Release.
+  Future<void> _openRelease(AppRelease release) {
+    final android = Theme.of(context).platform == TargetPlatform.android;
+    return _openLink(android && release.apk != null ? release.apk! : release.page);
+  }
+
+  Future<void> _checkUpdate() async {
+    final next = await widget.updates.check(force: true);
+    if (!mounted) return;
+    _toast(widget.updates.error ??
+        (next != null ? '$appName ${next.version} ist da.' : 'Du hast die neueste Version.'));
   }
 
   /// Öffnet eine Unterseite. Sie baut sich mit dieser Seite neu.
@@ -567,6 +639,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xl),
             children: [
+              if (widget.updates.available case final next?)
+                Group(
+                  children: [
+                    GroupRow(
+                      key: const ValueKey('update-hinweis'),
+                      leading: const _IconTile(icon: Icons.system_update_outlined, color: Color(0xFF0E5A49)),
+                      title: '$appName ${next.version} ist da',
+                      subtitle: 'Neue Version auf GitHub',
+                      onTap: () => _open('Über $appName', _about),
+                    ),
+                  ],
+                ),
               Group(
                 children: [
                   category(Icons.contrast, const Color(0xFF4E5A55), 'Darstellung', mode,

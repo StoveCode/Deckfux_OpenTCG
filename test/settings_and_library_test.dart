@@ -9,6 +9,7 @@ import 'package:tcg_collector/core/app_settings.dart';
 import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/cached_image.dart';
 import 'package:tcg_collector/core/keep_awake.dart';
+import 'package:tcg_collector/core/update_check.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_data.dart';
@@ -72,7 +73,7 @@ void main() {
     final settings = AppSettings(db);
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light,
-      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings, updates: UpdateCheck(db)),
     ));
     await tester.pump();
     expect(find.text('Einstellungen'), findsOneWidget);
@@ -183,7 +184,7 @@ void main() {
     final settings = AppSettings(db);
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light,
-      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings, updates: UpdateCheck(db)),
     ));
     await tester.pump();
     await tester.tap(find.text('Kartendaten'));
@@ -213,7 +214,7 @@ void main() {
       ..setMeta('names_de_magic_images', '1');
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.dark,
-      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings, updates: UpdateCheck(db)),
     ));
     await tester.pump();
     await tester.tap(find.text('Kartendaten'));
@@ -279,7 +280,7 @@ void main() {
     final settings = AppSettings(db);
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light,
-      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings, updates: UpdateCheck(db)),
     ));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Scan-Halter (3D-Druck)'), 200, scrollable: find.byType(Scrollable).first);

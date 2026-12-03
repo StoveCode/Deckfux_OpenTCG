@@ -41,13 +41,34 @@ Requirements: Flutter 3.38 or newer, Xcode for iOS, Android SDK for Android.
     flutter build apk --release --target-platform android-arm64
     flutter build ios --release
 
-The Android release build is signed with the debug key unless you configure
-your own signing (see `android/app/build.gradle.kts`). For iOS, open
-`ios/Runner.xcworkspace` in Xcode and choose your own team for signing.
+The Android release build is signed with the debug key unless you create
+`android/key.properties` (never commit it):
+
+    storeFile=/path/to/release.jks
+    storePassword=...
+    keyAlias=...
+    keyPassword=...
+
+For iOS, open `ios/Runner.xcworkspace` in Xcode and choose your own team for
+signing.
 
 On first start the app offers to download the card data (Magic about 81 MB,
 German Magic names about 408 MB, Yu-Gi-Oh about 4 MB, German Yu-Gi-Oh about
 25 MB). Without them it searches online.
+
+## Installing and updates
+
+Android: download the APK from the
+[latest release](https://github.com/StoveCode/CrdCollector/releases/latest)
+and open it on the phone. Once a day Deckfux checks the releases of this
+repository; when a newer version exists, it says so and offers the APK
+(Settings, *Über Deckfux*, can be turned off). Updates install over the old
+version and keep your data, because every release is signed with the same key.
+
+iOS: there is no App Store version. Build it yourself with Xcode as described
+above.
+
+How a release is made: [RELEASING.md](RELEASING.md) (German).
 
 ## Data sources and terms
 

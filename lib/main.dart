@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'cardmarket/cardmarket_tab.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
+import 'core/update_check.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
 import 'scan/scan_screen.dart';
@@ -98,6 +99,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final CardmarketNavigator _cardmarket = CardmarketNavigator();
   late final TradeStore _trade = TradeStore(widget.db, _lookup.cardmarket, _session);
   final TextRecognitionService _ocr = TextRecognitionService();
+  late final UpdateCheck _updates = UpdateCheck(widget.db);
   int _tab = 0;
 
   @override
@@ -124,6 +126,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// die Werte der Bibliothek mit den neuen Preisen.
   void _refresh() {
     _refreshing ??= _lookup.warmUp().then((_) => _session.reload()).whenComplete(() => _refreshing = null);
+    _lookForUpdate();
+  }
+
+  /// Höchstens einmal am Tag bei GitHub nachsehen. Eine neue Version meldet
+  /// die App einmal unten, danach steht sie oben in den Einstellungen.
+  Future<void> _lookForUpdate() async {
+    final next = await _updates.check();
+    if (next == null || !mounted || !_updates.firstNotice(next)) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('$appName ${next.version} ist da.'),
+      duration: const Duration(seconds: 8),
+      action: SnackBarAction(label: 'Ansehen', onPressed: _openSettings),
+    ));
   }
 
   @override
@@ -136,6 +151,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _ocr.dispose();
+    _updates.dispose();
     super.dispose();
   }
 
@@ -147,6 +163,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           session: _session,
           trade: _trade,
           settings: widget.settings,
+          updates: _updates,
         ),
       ),
     );

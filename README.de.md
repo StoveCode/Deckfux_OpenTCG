@@ -62,6 +62,21 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
   bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks und
   Handel), Scan-Protokoll.
 
+## Installieren und Updates
+
+Android: die APK aus dem
+[neuesten Release](https://github.com/StoveCode/CrdCollector/releases/latest)
+laden und auf dem Handy öffnen. Einmal am Tag sieht Deckfux bei den Releases
+dieses Repositorys nach; gibt es eine neuere Version, meldet die App das und
+bietet die APK an (Einstellungen, Über Deckfux, abschaltbar). Updates
+installieren sich über die alte Version und behalten alle Daten, weil jedes
+Release mit demselben Schlüssel signiert ist.
+
+iOS: Es gibt keine Fassung im App Store. Selbst mit Xcode bauen
+(`ios/Runner.xcworkspace`, eigenes Team zum Signieren wählen).
+
+Wie ein Release entsteht: [RELEASING.md](RELEASING.md).
+
 ## Aufbau
 
 - `lib/scan/` Kamera mit Kartenrahmen, Texterkennung (ML Kit), Abstimmung
@@ -105,7 +120,7 @@ und gelten für alle Seiten:
   ein Eintrag; sein Blatt listet die Versionen mit Stückzahl und Wert, und
   „Weitere Version/Weiteren Druck hinzufügen“ trägt eine neue ein.
 - Yu-Gi-Oh und Magic haben eigene Zeilen: Magic Version (Set und Nummer) und
-  Foil, Yu-Gi-Oh den Druck, kein Foil und keine Seltenheit.
+  Foil, Yu-Gi-Oh den Druck und die Seltenheit (von Hand), kein Foil.
 
 Der Scan ist immer dunkel.
 

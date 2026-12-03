@@ -16,6 +16,10 @@ die Kartennamen eines Decks an Commander Spellbook, um Combos zu finden. Dabei
 werden nur Kartennamen übertragen, keine Daten über dich. Die Anbieter sehen,
 wie bei jedem Abruf, die IP-Adresse des Geräts.
 
+**Updates:** Einmal am Tag fragt die App bei GitHub nach, ob es eine neue
+Version gibt. Dabei wird nur die laufende Versionsnummer mitgeschickt. Das
+lässt sich unter Einstellungen, Über Deckfux, abschalten.
+
 **Cardmarket:** Der Tab Cardmarket zeigt die Webseite von Cardmarket. Wenn du
 dich dort anmeldest, gilt die Datenschutzerklärung von Cardmarket.
 
@@ -37,6 +41,10 @@ YGOPRODeck, yaml-yugi (GitHub Pages) and Cardmarket. For EDH decks it sends the
 card names of the deck to Commander Spellbook to find combos. Only card names
 are sent, no personal data. As with any request, providers see the device's IP
 address.
+
+**Updates:** once a day the app asks GitHub whether a new version exists. Only
+the running version number is sent. You can turn this off under Settings,
+Über Deckfux.
 
 **Cardmarket:** the Cardmarket tab shows Cardmarket's website. If you sign in
 there, Cardmarket's privacy policy applies.
