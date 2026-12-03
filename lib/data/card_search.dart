@@ -393,10 +393,65 @@ class CardSearch {
   /// Die Versionen der Karte mit dem englischen Namen [name]: je Version
   /// Bild, Set, Nummer, Seltenheit und Preis. Ohne lokale Daten fragt das
   /// im Netz nach und kann fehlschlagen.
-  Future<List<CardCandidate>> versions(Game game, String name) async {
-    final result = await _lookup.searchByName(game, name, maxVersions: _allVersions);
-    return _versionsOf(game, name, result.candidates);
+  /// [language] „DE“: für ein deutsches Exemplar. Yu-Gi-Oh nennt dann die
+  /// deutschen Druckcodes und Sets, die es nur auf Deutsch gibt; Magic nimmt
+  /// Drucke dazu, die es nur auf Deutsch gibt (etwa Foreign Black Border).
+  Future<List<CardCandidate>> versions(Game game, String name, {String? language}) async {
+    final result = await _lookup.searchByName(game, name, maxVersions: _allVersions, language: language);
+    final out = _versionsOf(game, name, result.candidates);
+    if (game == Game.magic && language == 'DE') {
+      try {
+        out.addAll(await _germanOnlyMagic(name, out));
+      } catch (_) {
+        // Ohne Netz bleiben die englischen Drucke.
+      }
+    }
+    return out;
   }
+
+  /// Magic-Drucke, die es nur auf Deutsch gibt: Scryfall kennt sie, die
+  /// englischen Daten nicht. Eine Anfrage, nur für deutsche Exemplare.
+  Future<List<CardCandidate>> _germanOnlyMagic(String name, List<CardCandidate> have) async {
+    final oracle = _db.db
+        .select('SELECT oracle_id FROM mtg_prints WHERE name_norm = ? AND oracle_id IS NOT NULL LIMIT 1', [normName(name)])
+        .firstOrNull?['oracle_id'] as String?;
+    final query = oracle != null ? 'oracleid:$oracle lang:de game:paper' : '!"${name.replaceAll('"', '')}" lang:de game:paper';
+    final res = await _lookup.api.getJson(
+      Uri.https('api.scryfall.com', '/cards/search', {'q': query, 'unique': 'prints', 'order': 'released', 'dir': 'desc'}),
+      nullOn400: true,
+    ) as Map<String, dynamic>?;
+    final known = {for (final c in have) '${(c.setCode ?? '').toLowerCase()}|${c.collectorNumber}'};
+    final german = germanNames(Game.magic, [name])[name];
+    return [
+      for (final p in ((res?['data'] as List?) ?? const []).cast<Map<String, dynamic>>())
+        if (!known.contains('${p['set']}|${p['collector_number']}'))
+          CardCandidate(
+            game: Game.magic,
+            name: name,
+            printedName: p['printed_name'] as String? ?? german,
+            germanName: p['printed_name'] as String? ?? german,
+            language: 'DE',
+            setName: p['set_name'] as String? ?? '',
+            setCode: (p['set'] as String?)?.toUpperCase(),
+            collectorNumber: p['collector_number'] as String?,
+            variant: p['rarity'] is String ? _rarityLabel(p['rarity'] as String) : null,
+            cardmarketId: p['cardmarket_id'] as int?,
+            imageUrl: ((p['image_uris'] as Map?) ??
+                    ((p['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['image_uris'] as Map?))?['small']
+                as String?,
+            releasedAt: p['released_at'] as String?,
+            note: 'Nur auf Deutsch erschienen',
+          ),
+    ];
+  }
+
+  static String _rarityLabel(String r) => switch (r) {
+        'common' => 'Common',
+        'uncommon' => 'Uncommon',
+        'rare' => 'Rare',
+        'mythic' => 'Mythic Rare',
+        _ => r[0].toUpperCase() + r.substring(1),
+      };
 
   /// Sucht eine Karte über einen frei getippten Namen: für Spiele ohne
   /// lokale Daten und für Deckzeilen, deren Name nicht der englische ist.

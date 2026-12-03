@@ -370,6 +370,34 @@ class ScanSession extends ChangeNotifier {
     return copy;
   }
 
+  /// Druckcode eines Yu-Gi-Oh-Exemplars passend zur Sprache: Wird aus einem
+  /// englischen Exemplar ein deutsches, steht dort MAMS-DE016 statt
+  /// MAMS-EN016, wenn die Kartendaten den deutschen Druck kennen, und
+  /// umgekehrt.
+  void matchCodeToLanguage(SessionEntry e) {
+    final db = _db;
+    if (db == null || e.card.game != Game.yugioh) return;
+    try {
+      final card = db.db.select('SELECT id, json FROM ygo_cards WHERE name_norm = ? LIMIT 1', [normYgoName(e.card.name)]);
+      if (card.isEmpty) return;
+      String? code;
+      if (e.language == 'DE') {
+        code = db.db
+            .select('SELECT set_code FROM ygo_prints_de WHERE id = ? AND set_name = ? LIMIT 1', [card.first['id'], e.card.setName])
+            .firstOrNull?['set_code'] as String?;
+      } else {
+        final sets = ((jsonDecode(card.first['json'] as String) as Map<String, dynamic>)['card_sets'] as List?) ?? const [];
+        code = sets
+            .cast<Map<String, dynamic>>()
+            .where((x) => x['set_name'] == e.card.setName && '${x['set_code']}'.contains('-EN'))
+            .firstOrNull?['set_code'] as String?;
+      }
+      if (code != null && code != e.card.setCode) e.card = e.card.copyWith(setCode: code);
+    } catch (_) {
+      // Ohne lesbare Daten bleibt der Code, wie er ist.
+    }
+  }
+
   void setQuantity(SessionEntry entry, int quantity) {
     if (quantity <= 0) {
       _delete(entry);

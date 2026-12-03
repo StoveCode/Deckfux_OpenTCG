@@ -16,14 +16,14 @@ import 'package:tcg_collector/scan/manual_search_screen.dart';
 
 /// Liefert feste Versionen statt im Netz zu suchen.
 class _FakeLookup extends CardLookup {
-  _FakeLookup(super.db);
+  _FakeLookup(super.db, {super.api});
 
   List<CardCandidate> candidates = const [];
   bool fail = false;
   int? askedFor;
 
   @override
-  Future<ScanResult> searchByName(Game game, String name, {int? maxVersions}) async {
+  Future<ScanResult> searchByName(Game game, String name, {int? maxVersions, String? language}) async {
     askedFor = maxVersions;
     if (fail) throw Exception('kein Netz');
     return ScanResult(game: game, confidence: Confidence.auswahl, candidates: candidates, summary: '');
@@ -165,6 +165,47 @@ void main() {
     await tester.tap(find.text('Bone Archfiend'));
     await tester.pumpAndSettle();
     expect(picked, (Game.magic, 'Bone Archfiend'));
+  });
+
+  test('Magic, deutsches Exemplar: Drucke, die es nur auf Deutsch gibt, kommen dazu', () async {
+    Uri? asked;
+    final german = _FakeLookup(
+      db,
+      api: ApiClient(
+        client: MockClient((req) async {
+          asked = req.url;
+          return http.Response.bytes(
+              utf8.encode(jsonEncode({
+                'data': [
+                  // Gibt es auch englisch: nicht doppelt.
+                  {'set': 'tst', 'collector_number': '1', 'set_name': 'Testset', 'printed_name': 'Mauer der Omen'},
+                  {
+                    'set': 'fbb',
+                    'collector_number': '42',
+                    'set_name': 'Foreign Black Border',
+                    'printed_name': 'Mauer der Omen',
+                    'rarity': 'uncommon',
+                    'cardmarket_id': 777,
+                    'released_at': '1995-04-01',
+                  },
+                ],
+              })),
+              200);
+        }),
+      ),
+    )..candidates = [
+        const CardCandidate(game: Game.magic, name: 'Wall of Omens', setName: 'Testset', setCode: 'TST', collectorNumber: '1'),
+      ];
+    final search = CardSearch(db, german);
+    final en = await search.versions(Game.magic, 'Wall of Omens');
+    expect(en, hasLength(1), reason: 'englisches Exemplar: kein Abruf');
+    expect(asked, isNull);
+    final de = await search.versions(Game.magic, 'Wall of Omens', language: 'DE');
+    expect(de.map((c) => c.setCode), ['TST', 'FBB']);
+    expect(de.last.printedName, 'Mauer der Omen');
+    expect(de.last.variant, 'Uncommon');
+    expect(de.last.cardmarketId, 777);
+    expect(asked!.queryParameters['q'], 'oracleid:o-wall of omens lang:de game:paper');
   });
 
   test('Abstand: jedes Wort muss passen', () {

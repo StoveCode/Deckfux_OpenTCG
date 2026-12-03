@@ -416,7 +416,9 @@ class YgoResolver {
   /// geht höchstens 60 Sets durch, der Deckbau hebt die Grenze mit
   /// [maxSets] an. Das gilt nur mit den Kartendaten auf dem Gerät: Ohne sie
   /// kostet jedes Set Abrufe, dann bleibt es bei 6 Sets.
-  Future<ScanResult> searchByName(String name, {int? maxSets}) async {
+  /// [language] „DE“: Die Drucke tragen ihre deutschen Codes, und Sets, die
+  /// es nur auf Deutsch gibt, stehen mit in der Liste.
+  Future<ScanResult> searchByName(String name, {int? maxSets, String? language}) async {
     final before = _api.requests;
     final steps = <String>[];
     ScanResult done(Confidence c, List<CardCandidate> cands, String summary) => ScanResult(
@@ -430,7 +432,7 @@ class YgoResolver {
     await _cm.ensure(Game.yugioh);
     final hit = await _byName(name, steps);
     if (hit == null) return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
-    final result = await _forCard(hit.$1, null, name, false, steps, done, setLimit: maxSets);
+    final result = await _forCard(hit.$1, null, name, false, steps, done, setLimit: maxSets, textLang: language);
     if (!hit.$2 && result.candidates.isNotEmpty) {
       // Nur ein ähnlicher Titel: Das kann eine Schwesterkarte sein.
       return done(Confidence.unsicher, result.candidates, 'Der Titel wurde nur ähnlich gefunden. Ist das die Karte?');
@@ -516,9 +518,19 @@ class YgoResolver {
         for (final r in _db.db.select('SELECT set_code FROM ygo_prints_de WHERE id = ?', [card['id']]))
           if (ygoCodeKey(r['set_code'] as String? ?? '') case final k?) '${k.$1}#${k.$2}': r['set_code'] as String,
     };
+    // Deutsche Drucke je Set, auch aus Sets, die die englischen Daten nicht
+    // führen (yaml-yugi kennt sie mit Namen).
+    final germanBySet = <String, String>{
+      if (language == 'DE' && code == null)
+        for (final r in _db.db.select('SELECT set_code, set_name FROM ygo_prints_de WHERE id = ?', [card['id']]))
+          if (r['set_name'] case final String n) n: r['set_code'] as String,
+    };
     final setNames = <String>[];
     for (final e in entries) {
       final n = e['set_name'] as String;
+      if (!setNames.contains(n)) setNames.add(n);
+    }
+    for (final n in germanBySet.keys) {
       if (!setNames.contains(n)) setNames.add(n);
     }
     var ambiguousSet = false;
@@ -546,12 +558,12 @@ class YgoResolver {
     final maxSets = setLimit ?? (_local ? 60 : 6);
     for (final setName in setNames.take(maxSets)) {
       final ofSet = entries.where((e) => e['set_name'] == setName).toList();
-      final english = ofSet.first['set_code'] as String?;
+      final english = ofSet.isEmpty ? null : ofSet.first['set_code'] as String?;
       final key = english == null ? null : ygoCodeKey(english);
       // Gedeutet: Am Treffer steht der Code aus den Daten, nicht der verlesene.
       final setCode = code != null && codeExact
           ? code.printed
-          : (key == null ? null : germanCodes['${key.$1}#${key.$2}']) ?? english;
+          : (key == null ? null : germanCodes['${key.$1}#${key.$2}']) ?? germanBySet[setName] ?? english;
       final map = metas.isEmpty ? null : await _expansion(setName, steps);
       final products = map == null || map.$1 == null
           ? const <int>[]

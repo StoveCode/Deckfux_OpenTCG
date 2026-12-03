@@ -36,7 +36,7 @@ class _FakeLookup extends CardLookup {
   final List<String> asked = [];
 
   @override
-  Future<ScanResult> searchByName(Game game, String name, {int? maxVersions}) async {
+  Future<ScanResult> searchByName(Game game, String name, {int? maxVersions, String? language}) async {
     asked.add(name);
     await hold[name]?.future;
     if (fail) throw Exception('kein Netz');

@@ -145,13 +145,14 @@ class CardCandidate {
     String? variant,
     String? germanName,
     String? imageUrl,
+    String? setCode,
   }) =>
       CardCandidate(
         game: game,
         name: name,
         printedName: printedName,
         setName: setName,
-        setCode: setCode,
+        setCode: setCode ?? this.setCode,
         collectorNumber: collectorNumber,
         variant: variant ?? this.variant,
         cardmarketId: cardmarketId,

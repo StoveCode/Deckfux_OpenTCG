@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
@@ -118,6 +119,35 @@ void bibliothekTests() {
     expect({for (final x in again.entries) x.rarity: x.quantity}, {null: 1, 'Ultra Rare': 2, 'Secret Rare': 1});
     final copy = ScanSession()..importBackup(again.exportBackup(), replace: true);
     expect({for (final x in copy.entries) x.rarity: x.quantity}, {null: 1, 'Ultra Rare': 2, 'Secret Rare': 1});
+  });
+
+  test('Yu-Gi-Oh: Der Druckcode folgt der Sprache des Exemplars', () {
+    final dir = Directory.systemTemp.createTempSync('sprache');
+    final db = AppDb.at('${dir.path}/t.sqlite');
+    addTearDown(() {
+      db.db.close();
+      dir.deleteSync(recursive: true);
+    });
+    db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [
+      1,
+      'Dingirsu, the Orcust of the Evening Star',
+      normYgoName('Dingirsu, the Orcust of the Evening Star'),
+      jsonEncode({
+        'card_sets': [
+          {'set_name': 'Magnificent Maestros', 'set_code': 'MAMS-EN036'},
+        ],
+      }),
+    ]);
+    db.db.execute("INSERT INTO ygo_prints_de (id, set_code, set_name) VALUES (1, 'MAMS-DE036', 'Magnificent Maestros')");
+    final s = ScanSession(db);
+    final e = s.add(c(1, 0.5));
+    expect(e.card.setCode, 'MAMS-EN036');
+    e.language = 'DE';
+    s.matchCodeToLanguage(e);
+    expect(e.card.setCode, 'MAMS-DE036');
+    e.language = 'EN';
+    s.matchCodeToLanguage(e);
+    expect(e.card.setCode, 'MAMS-EN036');
   });
 
   test('Textliste lesen und schreiben', () {

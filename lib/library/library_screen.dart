@@ -527,6 +527,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   items: [for (final c in cardLanguages) (c, c)],
                   onChanged: (v) {
                     e.language = v;
+                    // Yu-Gi-Oh: Der Druckcode folgt der Sprache (DE oder EN).
+                    _lib.matchCodeToLanguage(e);
                     save();
                   },
                 ),
@@ -648,7 +650,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ],
                 ),
                 const SizedBox(height: Space.m),
-                CardTextView(card: entries.first.card, language: entries.first.language, texts: _texts),
+                // Neu laden, wenn sich die Sprache ändert (deutscher oder englischer Text).
+                CardTextView(
+                  key: ValueKey('${entries.first.card.name}|${entries.first.language}'),
+                  card: entries.first.card,
+                  language: entries.first.language,
+                  texts: _texts,
+                ),
                 Group(
                   title: magic ? 'Versionen' : 'Drucke',
                   footer: 'Antippen zum Bearbeiten.',
@@ -696,7 +704,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final magic = e.card.game == Game.magic;
     setState(() => _busy = 'Suche alle ${magic ? 'Versionen' : 'Drucke'} …');
     try {
-      final all = await CardSearch(widget.lookup.db, widget.lookup).versions(e.card.game, e.card.name);
+      final all = await CardSearch(widget.lookup.db, widget.lookup).versions(e.card.game, e.card.name, language: e.language);
       if (all.length > e.alternatives.length) e.alternatives = all;
     } catch (_) {
       // Ohne Netz bleibt die Liste des Scans.
@@ -714,7 +722,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     setState(() => _busy = 'Suche alle ${like.card.game == Game.yugioh ? 'Drucke' : 'Versionen'} von ${like.shown.displayName} …');
     List<CardCandidate> all;
     try {
-      all = await CardSearch(widget.lookup.db, widget.lookup).versions(like.card.game, like.card.name);
+      all = await CardSearch(widget.lookup.db, widget.lookup).versions(like.card.game, like.card.name, language: like.language);
     } catch (e) {
       if (mounted) setState(() => _busy = null);
       _toast('Die Suche ist fehlgeschlagen. Besteht eine Internetverbindung?');
