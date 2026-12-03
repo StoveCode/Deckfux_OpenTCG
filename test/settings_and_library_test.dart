@@ -274,6 +274,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Einstellungen: Scan-Halter mit Bild, Hinweis zur privaten Nutzung und Download', (tester) async {
+    await phone(tester);
+    final settings = AppSettings(db);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings),
+    ));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Scan-Halter (3D-Druck)'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Scan-Halter (3D-Druck)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scan-Turm V3'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('Nur für private Nutzung.'), 200,
+        scrollable: find.byType(Scrollable).last);
+    expect(find.text('Dateien speichern oder teilen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Bibliothek: Kartenliste einfügen liest die Zwischenablage erst auf Knopfdruck, passt mit Tastatur', (tester) async {
     await phone(tester);
     // Tastatur offen: unten fehlen 336 Punkte.

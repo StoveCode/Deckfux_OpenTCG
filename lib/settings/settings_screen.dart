@@ -56,6 +56,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
+  /// Der Scan-Turm zum Selberdrucken liegt als ZIP in der App: STL-Dateien,
+  /// Passungstests, OpenSCAD-Quelle und Anleitung. Teilen oder in Dateien
+  /// sichern, je nach Handy.
+  Future<void> _shareTower() async {
+    try {
+      final data = await rootBundle.load('assets/downloads/scanturm_v3.zip');
+      final dir = await getTemporaryDirectory();
+      final file = File(p.join(dir.path, 'deckfux-scanturm-v3.zip'));
+      await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/zip')]));
+    } catch (e) {
+      _toast('Die Datei ließ sich nicht bereitstellen: $e');
+    }
+  }
+
+  List<Widget> _tower() => [
+        ClipRRect(
+          borderRadius: Corner.smallAll,
+          child: ColoredBox(
+            color: const Color(0xFFF7F7F7),
+            child: Image.asset('assets/scanturm_vorschau.png', height: 240, fit: BoxFit.contain),
+          ),
+        ),
+        const SizedBox(height: Space.l),
+        Group(
+          title: 'Scan-Turm V3',
+          footer: 'Steckteile ohne Kleber, ohne Stützen druckbar. Höhe 22 bis 30 cm stufenlos, Schublade für ein '
+              'ganzes Deck (100 Karten doppelt in Hüllen). Zuerst die Passungstests drucken, die Anleitung in der ZIP '
+              'sagt, was sich nachstellen lässt.',
+          children: const [
+            GroupRow(title: 'Material', subtitle: 'ca. 400 g PETG oder PLA'),
+            GroupRow(title: 'Druckzeit', subtitle: 'ca. 31 Stunden (laut Slicer, gemächlich)'),
+            GroupRow(title: 'Bauraum', subtitle: 'mindestens 200 × 200 × 215 mm'),
+          ],
+        ),
+        Group(
+          footer: 'Nur für private Nutzung. Eigener Entwurf; das Prinzip ähnelt dem Card Slinger 3.0, für den der '
+              'Autor ein Patent angemeldet hat. Am Modell geprüft, noch nicht gedruckt.',
+          children: [
+            GroupRow(
+              leading: Icon(Icons.download_outlined, size: 22, color: Theme.of(context).colorScheme.primary),
+              title: 'Dateien speichern oder teilen',
+              subtitle: 'ZIP, 2,8 MB: STL, Passungstests, OpenSCAD, Anleitung',
+              action: true,
+              onTap: _shareTower,
+            ),
+          ],
+        ),
+      ];
+
   Future<void> _exportBackup() async {
     try {
       final dir = await getTemporaryDirectory();
@@ -539,6 +589,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       () => _open('Sicherung', _backup)),
                   category(Icons.receipt_long_outlined, const Color(0xFF6B6F6D), 'Scan-Protokoll',
                       '${log.length}', () => _open('Scan-Protokoll', _log)),
+                ],
+              ),
+              Group(
+                children: [
+                  category(Icons.view_in_ar_outlined, const Color(0xFF5B4A7A), 'Scan-Halter (3D-Druck)', 'V3',
+                      () => _open('Scan-Halter', _tower)),
                 ],
               ),
               Group(
