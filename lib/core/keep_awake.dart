@@ -17,6 +17,17 @@ class DeviceState {
     }
   }
 
+  /// Kennwerte der Kamera mit dieser Kennung (Android): Brennweite, Größe des
+  /// Sensors und Naheinstellgrenze, siehe `ZoomPlan.fromFacts`. Null, wenn
+  /// das Gerät sie nicht nennt.
+  static Future<Map<Object?, Object?>?> camera(String id) async {
+    try {
+      return await _channel.invokeMapMethod<Object?, Object?>('kamera', id);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Beschränkt den Autofokus der Rückkamera auf den Nahbereich (iPhone).
   /// Für Karten in 15 bis 40 cm Abstand findet er die Schärfe dann schneller
   /// und pendelt nicht in die Ferne.

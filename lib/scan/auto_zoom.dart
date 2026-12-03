@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'frame_mapper.dart';
@@ -17,6 +18,112 @@ class CardFill {
 
   @override
   String toString() => 'CardFill(${fill.toStringAsFixed(2)}, anchored: $anchored)';
+}
+
+/// Ausgang und Grenzen des automatischen Zooms für eine Kamera.
+///
+/// Füllt die Karte den Rahmen, hängt der Abstand zum Handy nur am Zoom: Bei
+/// 1,0-fach sind es mit einer üblichen Hauptkamera rund 10 cm. So nah
+/// stellen viele Hauptkameras nicht scharf, das Handy wirft Schatten, und
+/// die Schärfe reicht nur über wenige Millimeter. Der Zoom soll deshalb so
+/// stehen, dass die Karte den Rahmen aus 20 bis 33 cm füllt.
+class ZoomPlan {
+  const ZoomPlan({required this.base, required this.min, required this.max, this.fillDistance, this.nearLimit});
+
+  /// Zoom beim Start und nach dem Einschalten des automatischen Zooms.
+  final double base;
+
+  /// Grenzen des automatischen Zooms.
+  final double min, max;
+
+  /// Abstand in Millimetern, aus dem die Karte bei 1,0-fach den Rahmen
+  /// füllt, aus Brennweite und Sensorgröße der Kamera gerechnet. Null, wenn
+  /// das Gerät die Werte nicht nennt.
+  final double? fillDistance;
+
+  /// Naheinstellgrenze in Millimetern laut Gerät, falls bekannt.
+  final double? nearLimit;
+
+  /// iPhone: Die Hauptkamera stellt erst ab etwa 20 cm scharf, unter
+  /// 2,2-fach wäre die Karte dafür zu nah. Über 3,5-fach rechnet die Kamera
+  /// das Bild nur noch hoch.
+  static const ZoomPlan iphone = ZoomPlan(base: 2.5, min: 2.2, max: 3.5);
+
+  /// Breite einer Karte in Millimetern und ihr Anteil an der Bildbreite,
+  /// wenn sie den Rahmen füllt.
+  static const double _cardWidth = 63, _frameShare = 0.8;
+
+  /// Abstand bei 1,0-fach für eine übliche Hauptkamera (24 bis 26 mm
+  /// Kleinbild), wenn das Gerät nichts nennt.
+  static const double _usualFillDistance = 95;
+
+  /// Android: aus den Kennwerten der Kamera. [focalLength] und die Größe des
+  /// Sensors in Millimetern geben den Bildwinkel, [nearDiopters] die
+  /// Naheinstellgrenze (10 heißt: scharf ab 10 cm). Fehlende oder unsinnige
+  /// Werte zählen nicht; dann gelten die Werte einer üblichen Hauptkamera.
+  factory ZoomPlan.fromCamera({double? focalLength, double? sensorWidth, double? sensorHeight, double? nearDiopters}) {
+    double? fill;
+    if (focalLength != null && sensorWidth != null && sensorHeight != null && focalLength > 0) {
+      final long = math.max(sensorWidth, sensorHeight), short = math.min(sensorWidth, sensorHeight);
+      // Das Kamerabild ist 16:9: Von einem 4:3-Sensor bleibt die volle
+      // Länge, die kurze Seite wird beschnitten. Die Breite des aufrechten
+      // Bildes ist diese kurze Seite.
+      final across = math.min(short, long * 9 / 16);
+      if (across > 0) {
+        final d = _cardWidth / _frameShare * focalLength / across;
+        if (d >= 55 && d <= 170) fill = d;
+      }
+    }
+    final at1 = fill ?? _usualFillDistance;
+    final near = nearDiopters != null && nearDiopters > 1.5 && nearDiopters < 40 ? 1000 / nearDiopters : null;
+    // Abstände wie am iPhone (2,2-, 2,5- und 3,5-fach bei rund 93 mm).
+    var minDistance = 195.0, baseDistance = 235.0, maxDistance = 330.0;
+    // Stellt die Kamera erst weiter weg scharf, rückt alles nach hinten.
+    if (near != null && near * 1.15 > minDistance) {
+      minDistance = near * 1.15;
+      baseDistance = math.max(baseDistance, minDistance * 1.15);
+      maxDistance = math.max(maxDistance, baseDistance * 1.35);
+    }
+    double zoom(double distance) => math.max(1, (distance / at1 * 10).round() / 10);
+    return ZoomPlan(
+      base: zoom(baseDistance),
+      min: zoom(minDistance),
+      max: zoom(maxDistance),
+      fillDistance: fill,
+      nearLimit: near,
+    );
+  }
+
+  /// Wählt aus den Angaben des Geräts die der Hauptlinse. [facts] sind die
+  /// Kennwerte der Kamera (Schlüssel brennweite, sensorBreite, sensorHoehe,
+  /// nahDioptrien), bei einer Kamera aus mehreren Linsen unter "teile"
+  /// zusätzlich die der einzelnen Linsen. Für so eine Kamera nennt das Gerät
+  /// als Naheinstellgrenze oft die der Linse, die am nächsten scharfstellt
+  /// (Ultraweitwinkel für Makro); bei 1-fach und mehr arbeitet aber die
+  /// Hauptlinse, also die mit derselben Brennweite wie die ganze Kamera.
+  factory ZoomPlan.fromFacts(Map<Object?, Object?>? facts) {
+    if (facts == null) return ZoomPlan.fromCamera();
+    double? value(Map<Object?, Object?> m, String key) => (m[key] as num?)?.toDouble();
+    var lens = facts;
+    final focal = value(facts, 'brennweite');
+    final parts = facts['teile'];
+    if (focal != null && parts is List) {
+      for (final p in parts) {
+        if (p is! Map) continue;
+        final f = value(p, 'brennweite');
+        if (f != null && (f - focal).abs() <= focal * 0.02) {
+          lens = p;
+          break;
+        }
+      }
+    }
+    return ZoomPlan.fromCamera(
+      focalLength: value(lens, 'brennweite') ?? focal,
+      sensorWidth: value(lens, 'sensorBreite') ?? value(facts, 'sensorBreite'),
+      sensorHeight: value(lens, 'sensorHoehe') ?? value(facts, 'sensorHoehe'),
+      nearDiopters: value(lens, 'nahDioptrien') ?? value(facts, 'nahDioptrien'),
+    );
+  }
 }
 
 /// Automatischer Zoom: hält die Karte so groß im Bild, dass sie den Rahmen
@@ -104,6 +211,9 @@ class AutoZoom {
     );
   }
 
+  static const double _sideReach = 0.1;
+  static const double _endReach = 0.16;
+
   /// Zeilen aus der Spalte des Rahmens, von oben nach unten. Die Zugabe
   /// entspricht dem, was die Vorschau um den Rahmen herum zeigt: Eine zu nah
   /// gehaltene Karte ragt so weit über den Rahmen hinaus, mehr ist nicht im
@@ -112,10 +222,10 @@ class AutoZoom {
     final fh = frame.height, fw = frame.width;
     return [
       for (final l in lines)
-        if (l.box.center.dx > frame.left - fw * 0.1 &&
-            l.box.center.dx < frame.right + fw * 0.1 &&
-            l.box.center.dy > frame.top - fh * 0.16 &&
-            l.box.center.dy < frame.bottom + fh * 0.16)
+        if (l.box.center.dx > frame.left - fw * _sideReach &&
+            l.box.center.dx < frame.right + fw * _sideReach &&
+            l.box.center.dy > frame.top - fh * _endReach &&
+            l.box.center.dy < frame.bottom + fh * _endReach)
           l,
     ]..sort((a, b) => a.box.center.dy.compareTo(b.box.center.dy));
   }

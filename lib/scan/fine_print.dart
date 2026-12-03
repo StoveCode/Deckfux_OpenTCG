@@ -29,6 +29,22 @@ class FinePrint {
   /// füllt, liegt der Druckcode noch im Ausschnitt.
   static const Rect part = Rect.fromLTRB(-0.03, 0.60, 1.03, 1.04);
 
+  /// Der Teil des Bildes über der kleinen Schrift: vom oberen Rand des
+  /// Rahmens (mit Zugabe, weil niemand die Karte genau in den Rahmen hält)
+  /// bis unter die Typzeile. Liest der zweite Durchgang den unteren Teil
+  /// ohnehin vergrößert, genügt dem ersten dieser Teil: Titel und Typzeile.
+  /// Den Kartentext lesen dann nicht beide.
+  static Rect above(Rect frameInImage, {double end = aboveEnd}) => Rect.fromLTRB(
+        frameInImage.left - frameInImage.width * 0.1,
+        frameInImage.top - frameInImage.height * 0.16,
+        frameInImage.right + frameInImage.width * 0.1,
+        frameInImage.top + frameInImage.height * end,
+      );
+
+  /// Bis hierhin (Anteil der Rahmenhöhe) reicht [above]. Der Ausschnitt für
+  /// die kleine Schrift beginnt bei 60 %: Beide überlappen sich.
+  static const double aboveEnd = 0.70;
+
   /// Wo der Druckcode einer Yu-Gi-Oh-Karte steht, als Anteile der Karte:
   /// rechts unter dem Bild.
   static const Offset ygoSetCodeAt = Offset(0.74, 0.735);
@@ -56,37 +72,43 @@ class FinePrint {
     if (sw < 2 || sh < 2) return GrayImage(Uint8List(0), 0, 0);
     // Erst der Ausschnitt in Originalgröße: Jeder Bildpunkt wird genau
     // einmal aus dem Kamerabild geholt.
-    final src = Uint8List(sw * sh);
-    final left = region.left.round(), top = region.top.round();
-    for (var y = 0; y < sh; y++) {
-      final row = y * sw;
-      for (var x = 0; x < sw; x++) {
-        src[row + x] = luma.at(left + x, top + y);
-      }
-    }
+    final src = luma.crop(region.left.round(), region.top.round(), sw, sh);
     final w = (sw * scale).round() & ~1, h = (sh * scale).round() & ~1;
     if (w == sw && h == sh) return GrayImage(src, sw, sh);
+    return GrayImage(resize(src, sw, sh, w, h), w, h);
+  }
+
+  /// Rechnet ein Graustufenbild weich auf [w] mal [h] Bildpunkte um
+  /// (bilinear). Mit ganzen Zahlen und Gewichten in 256steln: Die Spalten
+  /// werden einmal vorab berechnet, je Bildpunkt bleiben vier Zugriffe und
+  /// eine Handvoll Multiplikationen.
+  static Uint8List resize(Uint8List src, int sw, int sh, int w, int h) {
     final out = Uint8List(w * h);
     final fx = sw / w, fy = sh / h;
+    final x0s = Int32List(w), wxs = Int32List(w);
+    for (var x = 0; x < w; x++) {
+      var u = (x + 0.5) * fx - 0.5;
+      if (u < 0) u = 0;
+      var x0 = u.floor();
+      if (x0 > sw - 2) x0 = sw - 2;
+      x0s[x] = x0;
+      wxs[x] = ((u - x0).clamp(0.0, 1.0) * 256).round();
+    }
     for (var y = 0; y < h; y++) {
       var v = (y + 0.5) * fy - 0.5;
       if (v < 0) v = 0;
       var y0 = v.floor();
       if (y0 > sh - 2) y0 = sh - 2;
-      final wy = (v - y0).clamp(0.0, 1.0);
+      final wy = ((v - y0).clamp(0.0, 1.0) * 256).round(), vy = 256 - wy;
       final r0 = y0 * sw, r1 = r0 + sw, o = y * w;
       for (var x = 0; x < w; x++) {
-        var u = (x + 0.5) * fx - 0.5;
-        if (u < 0) u = 0;
-        var x0 = u.floor();
-        if (x0 > sw - 2) x0 = sw - 2;
-        final wx = (u - x0).clamp(0.0, 1.0);
-        final a = src[r0 + x0] * (1 - wx) + src[r0 + x0 + 1] * wx;
-        final b = src[r1 + x0] * (1 - wx) + src[r1 + x0 + 1] * wx;
-        out[o + x] = (a * (1 - wy) + b * wy).round();
+        final i = x0s[x], wx = wxs[x], vx = 256 - wx;
+        final a = src[r0 + i] * vx + src[r0 + i + 1] * wx;
+        final b = src[r1 + i] * vx + src[r1 + i + 1] * wx;
+        out[o + x] = (a * vy + b * wy + 32768) >> 16;
       }
     }
-    return GrayImage(out, w, h);
+    return out;
   }
 
   /// Rechnet eine Zeile aus dem vergrößerten Ausschnitt zurück in Bildpunkte

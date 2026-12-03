@@ -115,6 +115,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Was der zweite Lesedurchgang im letzten Bild gelesen hat, fürs Protokoll.
   String _lastFineText = '';
 
+  /// Im vorigen Bild lag eine Karte im Rahmen (ein Titel oder ein Spiel war
+  /// erkannt): Dann startet der zweite Lesedurchgang beim nächsten Bild
+  /// zugleich mit dem ersten.
+  bool _cardInFrame = false;
+
   /// Aufbereitung des Ausschnitts für den Druckcode bei Yu-Gi-Oh, gemerkt
   /// unter [_boostKey]. Siehe [BoostChooser].
   late final BoostChooser _boost = BoostChooser(
@@ -162,6 +167,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   late bool _autoExposure = widget.lookup.db.meta(_exposureKey) != '0';
   static const String _exposureKey = 'scan_autohelligkeit';
   DateTime _exposureChangedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _exposureSending = false;
   double _minExposure = 0;
   double _maxExposure = 0;
 
@@ -193,12 +199,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Hinweis, wenn der automatische Zoom am Anschlag ist.
   String? _distanceHint;
 
-  /// Ausgangswert und Grenzen des automatischen Zooms. Die Hauptkamera des
-  /// iPhones stellt erst ab etwa 20 cm scharf: Unter 2,2-fach wäre die Karte
-  /// dafür zu nah. Über 3,5-fach rechnet die Kamera das Bild nur noch hoch.
-  static double get _autoBase => Platform.isIOS ? 2.5 : 1.0;
-  double get _autoMin => (Platform.isIOS ? 2.2 : 1.0).clamp(1.0, _maxZoom);
-  double get _autoMax => (Platform.isIOS ? 3.5 : 3.0).clamp(1.0, _maxZoom);
+  /// Ausgangswert und Grenzen des automatischen Zooms: so, dass die Karte
+  /// den Rahmen aus 20 bis 33 cm füllt. Auf dem iPhone fest, unter Android
+  /// beim Start aus den Kennwerten der Kamera gerechnet (bis 1.0.13 stand
+  /// der Zoom dort bei 1,0-fach: Die Karte füllte den Rahmen erst aus rund
+  /// 10 cm, und aus üblichem Abstand war sie zum Lesen zu klein).
+  ZoomPlan _zoomPlan = Platform.isIOS ? ZoomPlan.iphone : ZoomPlan.fromCamera();
+  double get _autoBase => _zoomPlan.base;
+  double get _autoMin => _zoomPlan.min.clamp(1.0, _maxZoom);
+  double get _autoMax => _zoomPlan.max.clamp(1.0, _maxZoom);
   DateTime _lastDiag = DateTime.fromMillisecondsSinceEpoch(0);
   Game? _forced;
   final ScanAggregator _aggregator = ScanAggregator();
@@ -275,6 +284,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     widget.settings?.removeListener(_onSettings);
     _flashTimer?.cancel();
     _focusMarkTimer?.cancel();
+    _streamTimer?.cancel();
+    _streamWatch?.cancel();
     _camera?.dispose();
     super.dispose();
   }
@@ -354,11 +365,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       }
       var maxZoom = 1.0;
       var zoom = 1.0;
+      if (Platform.isAndroid) _zoomPlan = ZoomPlan.fromFacts(await DeviceState.camera(back.name));
       try {
         maxZoom = await controller.getMaxZoomLevel();
         final saved = double.tryParse(widget.lookup.db.meta(_zoomKey) ?? '');
         _autoZoom = widget.lookup.db.meta(_zoomModeKey) != '0';
-        // Auf dem iPhone ist 2,5-fach der Ausgangswert, siehe [_autoBase].
+        // Der Ausgangswert liegt über 1,0-fach, siehe [_zoomPlan].
         zoom = (_autoZoom ? _autoBase : (saved ?? _autoBase)).clamp(1.0, maxZoom);
         if (zoom > 1) await controller.setZoomLevel(zoom);
       } catch (_) {
@@ -373,8 +385,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       try {
         minExposure = await controller.getMinExposureOffset();
         maxExposure = await controller.getMaxExposureOffset();
-        // Die Helligkeit gilt nur, solange die Kamera läuft.
-        await controller.setExposureOffset(0);
+        // Die Helligkeit gilt nur, solange die Kamera läuft. Unter Android
+        // meldet die Kamera erst zurück, wenn die Belichtung eingeschwungen
+        // ist: Darauf wartet der Start nicht.
+        final reset = controller.setExposureOffset(0);
+        if (Platform.isAndroid) {
+          unawaited(reset.catchError((Object _) => 0.0));
+        } else {
+          await reset;
+        }
       } catch (_) {
         minExposure = maxExposure = 0;
       }
@@ -383,6 +402,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         return;
       }
       await controller.startImageStream(_onImage);
+      _lastDelivered = DateTime.now();
+      _streamWatch?.cancel();
+      if (_holdStream) _streamWatch = Timer.periodic(const Duration(seconds: 2), (_) => _watchStream());
       _aggregator.reset();
       _frameTimes.clear();
       setState(() {
@@ -434,6 +456,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final controller = _camera;
     if (controller == null) return;
     _camera = null;
+    _streamTimer?.cancel();
+    _streamWatch?.cancel();
+    _streamStop = null;
+    _streamParked = false;
+    _cardInFrame = false;
     if (mounted) setState(() {});
     final done = () async {
       try {
@@ -451,96 +478,294 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   void _onImage(CameraImage image) {
-    if (_busy || _paused || !mounted) return;
+    _delivered++;
+    _lastDelivered = DateTime.now();
+    if (!mounted) return;
+    if (_paused) {
+      // Eine Rückfrage oder Suche ist offen: Bis sie zu ist, braucht es
+      // keine Bilder. (Vor der Prüfung auf [_busy]: Während eine Rückfrage
+      // offen ist, gilt das Bild, das zu ihr führte, noch als in Arbeit.)
+      if (_holdStream) _parkStream();
+      return;
+    }
+    if (_busy) return;
     final now = DateTime.now();
-    // Liegt seit einer Weile nichts Lesbares im Rahmen, reicht ein Blick alle
-    // 350 ms: Die Texterkennung ist das Teuerste am Scan, und im Leerlauf
-    // soll das Handy nicht warm werden. Sobald etwas gelesen wird, geht es
-    // wieder mit jedem Bild weiter.
-    final gap = _emptyFrames >= _idleAfter ? const Duration(milliseconds: 350) : const Duration(milliseconds: 60);
-    if (now.difference(_lastFrame) < gap) return;
+    if (now.difference(_lastFrame) < _frameGap) return;
     _lastFrame = now;
     _busy = true;
-    _process(image).catchError((Object _) {}).whenComplete(() => _busy = false);
+    _handle(image);
+  }
+
+  /// Mindestabstand zwischen zwei gelesenen Bildern. Liegt seit einer Weile
+  /// nichts Lesbares im Rahmen, reicht ein Blick alle 350 ms: Die
+  /// Texterkennung ist das Teuerste am Scan, und im Leerlauf soll das Handy
+  /// nicht warm werden. Sobald etwas gelesen wird, geht es wieder zügig
+  /// weiter.
+  Duration get _frameGap =>
+      _emptyFrames >= _idleAfter ? const Duration(milliseconds: 350) : const Duration(milliseconds: 60);
+
+  /// Unter Android ruht der Bildstrom, wenn der Scan gerade keine Bilder
+  /// braucht: im Leerlauf zwischen zwei Blicken und solange eine Rückfrage
+  /// offen ist. Das Kamera-Plugin reicht dort jedes Bild in mehreren
+  /// Schritten und mit rund 7 MB über den Haupt-Thread der App nach Dart,
+  /// 30-mal je Sekunde, ob der Scan es liest oder nicht; das füllt laufend
+  /// den Speicher. Liegt eine Karte im Rahmen, läuft der Strom durch: Dann
+  /// soll das nächste Bild sofort da sein (das Wiederanlaufen kostete im
+  /// Emulator rund 60 ms je Bild). Unter iOS kopiert das Plugin im
+  /// Hintergrund, dort bleibt der Strom immer an.
+  static final bool _holdStream = Platform.isAndroid && !const bool.fromEnvironment('STROM_DURCHGEHEND');
+
+  /// Der Strom ruht wegen einer offenen Rückfrage und läuft danach weiter.
+  bool _streamParked = false;
+  Timer? _streamTimer;
+
+  /// Bilder, die die Kamera geliefert hat, und Bilder, die gelesen wurden:
+  /// nur für die Messwerte.
+  int _delivered = 0;
+  int _handled = 0;
+
+  Future<void> _handle(CameraImage image) async {
+    final controller = _camera;
+    final hold = _holdStream && controller != null && _emptyFrames >= _idleAfter;
+    if (hold) _stopStream(controller);
+    try {
+      _handled++;
+      await _process(image);
+    } catch (_) {
+      // Dieses Bild zählt nicht, das nächste wird wieder gelesen.
+    } finally {
+      _busy = false;
+      if (hold) _resumeStream(controller);
+    }
+  }
+
+  /// Hält den Bildstrom an. Das Anhalten läuft im Hintergrund zu Ende;
+  /// [_startStream] wartet darauf, damit ein neuer Anlauf den alten Abbruch
+  /// nicht überholt (sonst bliebe die Kamera ohne Abnehmer für ihre Bilder).
+  void _stopStream(CameraController controller) {
+    if (!controller.value.isStreamingImages) return;
+    final before = _streamStop;
+    _streamStop = () async {
+      await before;
+      try {
+        if (controller.value.isStreamingImages) await controller.stopImageStream();
+      } catch (_) {
+        // Die Kamera wird gerade geschlossen.
+      }
+    }();
+  }
+
+  Future<void>? _streamStop;
+
+  void _parkStream() {
+    final controller = _camera;
+    if (controller == null) return;
+    _streamParked = true;
+    _stopStream(controller);
+  }
+
+  /// Lässt den Bildstrom weiterlaufen, sobald das nächste Bild gebraucht wird.
+  void _resumeStream(CameraController controller) {
+    if (!mounted || !identical(_camera, controller)) return;
+    if (_paused) {
+      _streamParked = true;
+      return;
+    }
+    _streamTimer?.cancel();
+    // Bis nach dem Anlaufen das erste Bild kommt, vergeht etwas Zeit (im
+    // Emulator rund 200 ms): Im Leerlauf läuft der Strom darum etwas früher
+    // an, damit der nächste Blick nicht später kommt als bisher.
+    final lead = _emptyFrames >= _idleAfter ? const Duration(milliseconds: 100) : Duration.zero;
+    final wait = _frameGap - lead - DateTime.now().difference(_lastFrame);
+    if (wait > Duration.zero) {
+      _streamTimer = Timer(wait, () => _startStream(controller));
+    } else {
+      _startStream(controller);
+    }
+  }
+
+  Future<void> _startStream(CameraController controller) async {
+    await _streamStop;
+    if (!mounted || !identical(_camera, controller) || controller.value.isStreamingImages) return;
+    if (_paused) {
+      _streamParked = true;
+      return;
+    }
+    _lastDelivered = DateTime.now();
+    try {
+      await controller.startImageStream(_onImage);
+    } catch (_) {
+      // Die Kamera wird gerade geschlossen oder neu gestartet.
+    }
+  }
+
+  /// Wann die Kamera zuletzt ein Bild geliefert hat.
+  DateTime _lastDelivered = DateTime.now();
+  Timer? _streamWatch;
+
+  /// Sicherung für den angehaltenen Bildstrom: Alle zwei Sekunden wird
+  /// geprüft, ob Bilder kommen, wenn welche kommen sollten. Kommt nichts,
+  /// wird der Strom neu angestoßen. So bleibt der Scan nie stehen, falls ein
+  /// Anhalten und ein Anlaufen sich doch einmal in die Quere kommen.
+  void _watchStream() {
+    final controller = _camera;
+    if (controller == null || !mounted || _paused || _busy) return;
+    if (!controller.value.isStreamingImages) {
+      if (!(_streamTimer?.isActive ?? false)) _startStream(controller);
+      return;
+    }
+    if (DateTime.now().difference(_lastDelivered) > const Duration(seconds: 3)) {
+      _stopStream(controller);
+      _startStream(controller);
+    }
+  }
+
+  /// Eine Rückfrage oder Suche ist zu: Der Scan liest wieder.
+  void _unpause() {
+    _pauseDepth--;
+    if (_pauseDepth > 0 || !_streamParked) return;
+    _streamParked = false;
+    final controller = _camera;
+    if (controller != null) _resumeStream(controller);
+  }
+
+  /// Wie der zweite Lesedurchgang den Ausschnitt mit der kleinen Schrift
+  /// aufbereitet. Von Hand eingestellt: gilt für beide Spiele. Sonst wird
+  /// bei Yu-Gi-Oh der Ausschnitt für den Druckcode automatisch aufbereitet,
+  /// bei Magic bleibt er, wie er ist (dort ungeprüft).
+  ({ReadTuning? manual, Boost boost, bool strip, bool ygo}) _finePlan(Game? game) {
+    final manual = _tuning;
+    final ygo = game == Game.yugioh;
+    final boost = manual == null && ygo ? _boost.current : Boost.none;
+    return (manual: manual, boost: boost, strip: manual?.strip ?? boost == Boost.codeStrip, ygo: ygo);
   }
 
   Future<void> _process(CameraImage image) async {
     final controller = _camera;
     if (controller == null || _viewSize.isEmpty) return;
     final ocrWatch = Stopwatch()..start();
-    final frame = await widget.ocr.processCameraImage(
-      image,
-      controller.description,
-      controller.value.deviceOrientation,
-    );
-    if (frame == null || !mounted || _paused) return;
-    var ocrMs = ocrWatch.elapsedMilliseconds;
+    final camera = widget.ocr.prepare(image, controller.description, controller.value.deviceOrientation);
+    if (camera == null) return;
+    final luma = camera.luma;
     final frameInImage =
-        FrameMapper.viewToImage(FrameMapper.frameInView(_viewSize), _viewSize, frame.imageSize);
+        FrameMapper.viewToImage(FrameMapper.frameInView(_viewSize), _viewSize, camera.imageSize);
+
+    (GrayImage, Rect) cut(({ReadTuning? manual, Boost boost, bool strip, bool ygo}) plan) => plan.manual != null
+        ? PrintCodeBoost.prepareTuned(luma, frameInImage, camera.imageSize, plan.manual!)
+        : PrintCodeBoost.prepare(luma, frameInImage, camera.imageSize, plan.boost);
+
+    // Lag im vorigen Bild eine Karte im Rahmen, laufen beide Lesedurchgänge
+    // gleichzeitig: Der zweite (unterer Kartenteil, vergrößert) wartet nicht
+    // auf den ersten. Bei Magic liest der erste dann nur den oberen Teil mit
+    // Titel und Typzeile; den Kartentext darunter läse er sonst doppelt,
+    // und der ist das meiste an der Arbeit. Bei Yu-Gi-Oh bleibt es beim
+    // ganzen Bild: Den Druckcode unter dem Bild liest oft nur der erste
+    // Durchgang (an den Testfotos 46 von 56 gegen 32 von 56).
+    final ahead = widget.ocr.concurrent && _cardInFrame;
+    var plan = _finePlan(_forced ?? _snapshot?.game);
+    final Future<OcrFrame> first;
+    Future<List<RawLine>?>? second;
+    var upperOnly = false;
+    if (ahead) {
+      upperOnly = (_forced ?? _snapshot?.game) == Game.magic && !plan.strip;
+      first = widget.ocr.read(camera, within: upperOnly ? FinePrint.above(frameInImage) : null);
+      // Erst den ersten Durchgang auf den Weg bringen: Der Aufruf geht hinaus,
+      // sobald Dart die Kontrolle abgibt, nicht während der Rechnung hier.
+      await Future<void>.delayed(Duration.zero);
+      try {
+        final (gray, region) = cut(plan);
+        second = widget.ocr.readGray(gray, region).then<List<RawLine>?>((v) => v, onError: (Object _) => null);
+      } catch (_) {
+        second = null;
+      }
+    } else {
+      first = widget.ocr.read(camera);
+    }
+    final OcrFrame frame;
+    try {
+      frame = await first;
+    } catch (_) {
+      await second;
+      rethrow;
+    }
+    if (!mounted || _paused) return;
     final inFrame = FrameMapper.linesInFrame(frame, frameInImage);
     var reading = SignalParser.parse(inFrame, forced: _forced);
     // Zweiter Durchgang für die kleine Schrift: der untere Teil der Karte als
     // Ausschnitt in voller Auflösung.
-    final luma = frame.luma;
-    var fineMs = 0;
     var fineLines = const <RawLine>[];
-    if (luma != null && FinePrint.wanted(reading, inFrame.length)) {
-      final fineWatch = Stopwatch()..start();
+    List<RawLine>? fine;
+    if (second != null) {
+      fine = await second;
+    } else if (!ahead && FinePrint.wanted(reading, inFrame.length)) {
+      plan = _finePlan(_forced ?? reading.game);
       try {
-        // Von Hand eingestellt: gilt für beide Spiele. Sonst wird bei
-        // Yu-Gi-Oh der Ausschnitt für den Druckcode automatisch aufbereitet,
-        // bei Magic bleibt er, wie er ist (dort ungeprüft).
-        final manual = _tuning;
-        final ygo = (_forced ?? reading.game) == Game.yugioh;
-        final boost = manual == null && ygo ? _boost.current : Boost.none;
-        final strip = manual?.strip ?? boost == Boost.codeStrip;
-        final (gray, region) = manual != null
-            ? PrintCodeBoost.prepareTuned(luma, frameInImage, frame.imageSize, manual)
-            : PrintCodeBoost.prepare(luma, frameInImage, frame.imageSize, boost);
-        final fine = await widget.ocr.readGray(gray, region);
-        if (!mounted || _paused) return;
-        fineLines = fine;
-        _lastBoostLabel = manual != null
-            ? tr('von Hand: ${manual.label}', 'manual: ${manual.label}')
-            : boost == Boost.none
-                ? ''
-                : BoostChooser.label(boost);
-        final sorted = [...fine]..sort((a, b) => a.box.top.compareTo(b.box.top));
-        _lastFineText = sorted.map((l) => l.text.trim()).where((t) => t.isNotEmpty).join(' | ');
-        reading = FinePrint.read(
-          inFrame,
-          FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), frameInImage, margin: 0.06),
-          forced: _forced,
-          // Der Streifen deckt nur den Druckcode ab: Kartencode und Titel
-          // kommen dann weiter aus dem ganzen Bild.
-          part: strip ? PrintCodeBoost.codeStrip : FinePrint.part,
-        );
-        // Fehlschläge zählen nur, solange der Code für diese Karte noch fehlt.
-        final read = reading.ygoSetCode != null;
-        if (manual == null && ygo && reading.game == Game.yugioh && (read || _snapshot?.ygoSetCode == null)) {
-          final worked = _boost.report(codeRead: read);
-          if (worked != null && widget.lookup.db.meta(_boostKey) != worked.name) {
-            widget.lookup.db.setMeta(_boostKey, worked.name);
-          }
-        }
+        final (gray, region) = cut(plan);
+        fine = await widget.ocr.readGray(gray, region);
       } catch (_) {
         // Dann gilt der erste Durchgang.
       }
-      fineMs = fineWatch.elapsedMilliseconds;
     }
+    if (!mounted || _paused) return;
+    var fineCount = 0;
+    if (fine != null) {
+      final manual = plan.manual, boost = plan.boost;
+      fineLines = fine;
+      _lastBoostLabel = manual != null
+          ? tr('von Hand: ${manual.label}', 'manual: ${manual.label}')
+          : boost == Boost.none
+              ? ''
+              : BoostChooser.label(boost);
+      final sorted = [...fine]..sort((a, b) => a.box.top.compareTo(b.box.top));
+      _lastFineText = sorted.map((l) => l.text.trim()).where((t) => t.isNotEmpty).join(' | ');
+      final fineInFrame = FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), frameInImage, margin: 0.06);
+      fineCount = fineInFrame.length;
+      reading = FinePrint.read(
+        inFrame,
+        fineInFrame,
+        forced: _forced,
+        // Der Streifen deckt nur den Druckcode ab: Kartencode und Titel
+        // kommen dann weiter aus dem ganzen Bild.
+        part: plan.strip ? PrintCodeBoost.codeStrip : FinePrint.part,
+      );
+      // Fehlschläge zählen nur, solange der Code für diese Karte noch fehlt.
+      final read = reading.ygoSetCode != null;
+      if (manual == null && plan.ygo && reading.game == Game.yugioh && (read || _snapshot?.ygoSetCode == null)) {
+        final worked = _boost.report(codeRead: read);
+        if (worked != null && widget.lookup.db.meta(_boostKey) != worked.name) {
+          widget.lookup.db.setMeta(_boostKey, worked.name);
+        }
+      }
+    }
+    // Liegt eine Karte im Rahmen? Dann lohnt beim nächsten Bild der zweite
+    // Durchgang von Anfang an.
+    _cardInFrame = FinePrint.wanted(reading, inFrame.length + fineCount);
+    var ocrMs = ocrWatch.elapsedMilliseconds;
 
     if (_scanDiagnostics && DateTime.now().difference(_lastDiag) > const Duration(seconds: 2)) {
+      final secs = DateTime.now().difference(_lastDiag).inMilliseconds / 1000;
       _lastDiag = DateTime.now();
-      // Auf die Fehlerausgabe: Nur die liest der Mac vom iPhone mit.
-      stderr.writeln('SCANDIAG puffer=${image.width}x${image.height} aufrecht=${frame.imageSize.width.round()}x'
+      final line = 'SCANDIAG puffer=${image.width}x${image.height} aufrecht=${frame.imageSize.width.round()}x'
           '${frame.imageSize.height.round()} zeilen=${frame.lines.length} imRahmen=${inFrame.length} '
-          'ocr=${ocrMs}ms fein=${fineMs}ms zoom=$_zoom name=${reading.name} nr=${reading.collector} '
-          'code=${reading.passcode} set=${reading.ygoSetCode} spiel=${reading.game?.name}');
+          'lesen=${ocrMs}ms ${ahead ? 'gleichzeitig' : 'nacheinander'}${upperOnly ? ' oben' : ''} '
+          'geliefert=${secs > 100 ? '-' : (_delivered / secs).toStringAsFixed(1)}/s '
+          'gelesen=${secs > 100 ? '-' : (_handled / secs).toStringAsFixed(1)}/s direkt=${widget.ocr.concurrent} ' // l10n-ok
+          'zoom=$_zoom name=${reading.name} '
+          'nr=${reading.collector} code=${reading.passcode} set=${reading.ygoSetCode} spiel=${reading.game?.name}';
+      _delivered = 0;
+      _handled = 0;
+      // iPhone: auf die Fehlerausgabe, nur die liest der Mac mit. Android:
+      // ins Geräteprotokoll.
+      if (Platform.isAndroid) {
+        // ignore: avoid_print
+        print(line);
+      } else {
+        stderr.writeln(line);
+      }
     }
 
-    ocrMs += fineMs;
     if (_autoZoom) _adjustZoom([...frame.lines, ...fineLines], frameInImage);
-    if (_autoExposure && luma != null) _adjustExposure(luma, frameInImage, hasText: inFrame.isNotEmpty);
+    if (_autoExposure) _adjustExposure(luma, frameInImage, hasText: inFrame.isNotEmpty);
     if (reading.isEmpty) {
       _emptyFrames++;
       // Die Karte ist weg: nach vier leeren Bildern, oder nach zweien, wenn
@@ -668,6 +893,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           '${tr('Kamerabild $imageSize, Zoom ${_zoomLabel(_zoom)}', 'Camera image $imageSize, zoom ${_zoomLabel(_zoom)}')}'
               '${_autoFocus ? '' : tr(', Autofokus aus', ', autofocus off')}'
               '${_exposure.abs() >= 0.05 ? tr(', Helligkeit $brightness', ', brightness $brightness') : ''}',
+          if (Platform.isAndroid) _zoomNote(),
           ...result.steps,
           // Was im unteren Kartenteil wörtlich gelesen wurde: Daran sieht
           // man, warum eine Nummer oder ein Druckcode nicht erkannt wurde.
@@ -690,8 +916,23 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     } finally {
       _aggregator.reset();
       _resetTiming();
-      _pauseDepth--;
+      _unpause();
     }
+  }
+
+  /// Fürs Protokoll: womit der automatische Zoom unter Android rechnet. Die
+  /// Werte nennt das Gerät; an ihnen sieht man, ob Ausgang und Grenzen zur
+  /// Kamera passen.
+  String _zoomNote() {
+    final p = _zoomPlan;
+    String cm(double mm) => (mm / 10).round().toString();
+    final range = '${_zoomLabel(_autoMin)}–${_zoomLabel(_autoMax)}';
+    final fill = p.fillDistance, near = p.nearLimit;
+    final device = fill == null
+        ? tr('Gerät nennt keine Kamerawerte', 'device reports no camera data')
+        : tr('laut Gerät füllt die Karte den Rahmen bei 1× aus ${cm(fill)} cm', 'per device the card fills the frame at 1× from ${cm(fill)} cm') +
+            (near == null ? '' : tr(', scharf ab ${cm(near)} cm', ', sharp from ${cm(near)} cm'));
+    return tr('Auto-Zoom $range, $device', 'Auto zoom $range, $device');
   }
 
   /// Sichtbare Rückmeldung, dass eine Karte in der Bibliothek liegt: Der
@@ -813,7 +1054,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
     } finally {
       _aggregator.reset();
-      _pauseDepth--;
+      _unpause();
     }
   }
 
@@ -846,10 +1087,22 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Rahmens. Danach arbeitet der Autofokus der Kamera ohne Zutun.
   Future<void> _applyFocus(CameraController controller) async {
     try {
-      await controller.setFocusMode(_autoFocus ? FocusMode.auto : FocusMode.locked);
-      if (_autoFocus) {
-        await controller.setFocusPoint(const Offset(0.5, 0.5));
-        await controller.setExposurePoint(const Offset(0.5, 0.5));
+      if (Platform.isAndroid) {
+        // Android stellt von sich aus durchgehend scharf. Ein Schärfe- oder
+        // Belichtungspunkt löst dort dagegen eine einzelne Messung aus:
+        // Danach steht die Schärfe fünf Sekunden fest, wo beim Start
+        // gemessen wurde (oft der Tisch), und der Start wartet auf die
+        // Messung. Darum hier keiner. Das Plugin merkt sich den Modus über
+        // den Neustart der Kamera hinweg, ohne ihn neu zu setzen: erst
+        // "auto", dann bei Bedarf "fest", damit es wirklich ankommt.
+        await controller.setFocusMode(FocusMode.auto);
+        if (!_autoFocus) await controller.setFocusMode(FocusMode.locked);
+      } else {
+        await controller.setFocusMode(_autoFocus ? FocusMode.auto : FocusMode.locked);
+        if (_autoFocus) {
+          await controller.setFocusPoint(const Offset(0.5, 0.5));
+          await controller.setExposurePoint(const Offset(0.5, 0.5));
+        }
       }
     } catch (_) {
       // Nicht jede Kamera erlaubt das.
@@ -895,7 +1148,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Kamera nachkommt. Nur mit Karte im Rahmen (Text gelesen) oder bei
   /// Spiegelung, die das Lesen ganz verhindern kann.
   void _adjustExposure(FrameLuma luma, Rect frameInImage, {required bool hasText}) {
-    if (_maxExposure - _minExposure < 0.1) return;
+    if (_maxExposure - _minExposure < 0.1 || _exposureSending) return;
     final now = DateTime.now();
     if (now.difference(_exposureChangedAt) < const Duration(milliseconds: 500)) return;
     final light = AutoExposure.measure(luma, frameInImage);
@@ -913,10 +1166,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (controller == null) return;
     final value = v.clamp(_minExposure, _maxExposure);
     setState(() => _exposure = value);
+    // Unter Android meldet die Kamera erst zurück, wenn die Belichtung
+    // eingeschwungen ist; ein neuer Wert bräche den laufenden ab.
+    _exposureSending = true;
     try {
       await controller.setExposureOffset(value);
     } catch (_) {
       // Dann bleibt die Belichtung, wie sie ist.
+    } finally {
+      _exposureSending = false;
     }
   }
 
@@ -1086,7 +1344,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     );
     try {
       await controller.setFocusPoint(point);
-      await controller.setExposurePoint(point);
+      // Unter Android stößt jeder der beiden Aufrufe eine eigene Messung der
+      // Schärfe an: Einer genügt. Die Helligkeit regelt die App selbst.
+      if (!Platform.isAndroid) await controller.setExposurePoint(point);
     } catch (_) {
       // Nicht jede Kamera erlaubt einen Fokuspunkt.
     }
@@ -1497,7 +1757,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                           final now = await chooseVersion(_dark, session, last, cardmarket: widget.cardmarket);
                           if (now != null && mounted) setState(() => _lastAdded = now);
                         } finally {
-                          _pauseDepth--;
+                          _unpause();
                         }
                       },
                     ),

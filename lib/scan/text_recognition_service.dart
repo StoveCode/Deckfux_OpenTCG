@@ -23,13 +23,25 @@ class TextRecognitionService {
     DeviceOrientation.landscapeRight: 270,
   };
 
-  /// Liest ein Bild aus dem Kamerastrom. Gibt null zurück, wenn das
-  /// Bildformat nicht passt.
-  Future<OcrFrame?> processCameraImage(
+  /// Unter Android ruft der Scan ML Kit direkt auf (MainActivity, Kanal
+  /// tcg_collector/lesen) statt über das Plugin: mit zwei Erkennern, die
+  /// gleichzeitig arbeiten, und nur den Zeilen als Antwort. Das Plugin
+  /// schickt unter Android jedes einzelne Zeichen mit, und alle seine
+  /// Aufrufe teilen sich einen Thread.
+  static const MethodChannel _direct = MethodChannel('tcg_collector/lesen');
+  bool _useDirect = Platform.isAndroid;
+
+  /// Können beide Lesedurchgänge eines Bildes gleichzeitig laufen?
+  bool get concurrent => _useDirect;
+
+  /// Bereitet ein Bild aus dem Kamerastrom für das Lesen vor. Gibt null
+  /// zurück, wenn das Bildformat nicht passt. Die Helligkeit des Bildes
+  /// steht danach sofort bereit, gelesen wird erst mit [read].
+  CameraFrame? prepare(
     CameraImage image,
     CameraDescription camera,
     DeviceOrientation deviceOrientation,
-  ) async {
+  ) {
     final sensor = camera.sensorOrientation;
     InputImageRotation? rotation;
     if (Platform.isIOS) {
@@ -50,34 +62,6 @@ class TextRecognitionService {
     if (Platform.isIOS && format != InputImageFormat.bgra8888) return null;
     if (image.planes.length != 1) return null;
     final plane = image.planes.first;
-
-    // Ein Bild in hoher Auflösung (4K) geht halbiert in den ersten Durchgang:
-    // Titel und große Schrift liest er so gut wie vorher und genauso schnell.
-    // Die volle Auflösung nutzt der zweite Durchgang für die kleine Schrift.
-    final half = Platform.isIOS && image.width * image.height > 4000000
-        ? halveBgra(plane.bytes, image.width, image.height, plane.bytesPerRow)
-        : null;
-    final input = half != null
-        ? InputImage.fromBytes(
-            bytes: half.bytes,
-            metadata: InputImageMetadata(
-              size: ui.Size(half.width.toDouble(), half.height.toDouble()),
-              rotation: rotation,
-              format: format,
-              bytesPerRow: half.width * 4,
-            ),
-          )
-        : InputImage.fromBytes(
-            bytes: plane.bytes,
-            metadata: InputImageMetadata(
-              size: ui.Size(image.width.toDouble(), image.height.toDouble()),
-              rotation: rotation,
-              format: format,
-              bytesPerRow: plane.bytesPerRow,
-            ),
-          );
-    final text = await _recognizer.processImage(input);
-    final factor = half == null ? 1.0 : image.width / half.width;
 
     // Android liefert die Koordinaten im gedrehten, aufrechten Bild. Unter iOS
     // steht der Bildpuffer bereits aufrecht.
@@ -103,19 +87,188 @@ class TextRecognitionService {
             rowStride: plane.bytesPerRow,
             layout: PixelLayout.bgra,
           );
-    return OcrFrame(
-      factor == 1
-          ? _lines(text)
-          : [
-              for (final l in _lines(text))
-                RawLine(
-                  l.text,
-                  ui.Rect.fromLTRB(l.box.left * factor, l.box.top * factor, l.box.right * factor, l.box.bottom * factor),
-                ),
-            ],
-      upright,
-      luma: luma,
-    );
+    return CameraFrame._(image, plane, rotation, format, upright, luma);
+  }
+
+  /// Erster Lesedurchgang: das ganze Kamerabild. Mit [within] (Rechteck im
+  /// aufrechten Bild) liest er unter Android nur diesen Teil: den Rahmen mit
+  /// etwas Rand statt des ganzen Bildes. Was daneben liegt, wertet der Scan
+  /// ohnehin nicht aus.
+  Future<OcrFrame> read(CameraFrame frame, {ui.Rect? within}) async {
+    final image = frame._image, plane = frame._plane;
+    final big = image.width * image.height > 4000000;
+    // Ein Bild in hoher Auflösung (4K) geht halbiert in den ersten Durchgang:
+    // Titel und große Schrift liest er so gut wie vorher und genauso schnell.
+    // Die volle Auflösung nutzt der zweite Durchgang für die kleine Schrift.
+    if (Platform.isAndroid && _useDirect) {
+      final dense = plane.bytesPerRow == image.width;
+      final half = big && dense ? halveNv21(plane.bytes, image.width, image.height) : null;
+      final cut = half == null && within != null && dense
+          ? cropNv21(plane.bytes, image.width, image.height, frame._rotation.rawValue, within)
+          : null;
+      final lines = await _readDirect(
+        half?.bytes ?? cut?.bytes ?? plane.bytes,
+        half?.width ?? cut?.width ?? image.width,
+        half?.height ?? cut?.height ?? image.height,
+        frame._rotation.rawValue,
+        0,
+      );
+      if (lines != null) {
+        return OcrFrame(
+          half != null
+              ? _scaled(lines, 2)
+              : cut != null
+                  ? [for (final l in lines) RawLine(l.text, l.box.shift(cut.origin))]
+                  : lines,
+          frame.imageSize,
+          luma: frame.luma,
+        );
+      }
+    }
+    final half = Platform.isIOS && big ? halveBgra(plane.bytes, image.width, image.height, plane.bytesPerRow) : null;
+    final input = half != null
+        ? InputImage.fromBytes(
+            bytes: half.bytes,
+            metadata: InputImageMetadata(
+              size: ui.Size(half.width.toDouble(), half.height.toDouble()),
+              rotation: frame._rotation,
+              format: frame._format,
+              bytesPerRow: half.width * 4,
+            ),
+          )
+        : InputImage.fromBytes(
+            bytes: plane.bytes,
+            metadata: InputImageMetadata(
+              size: ui.Size(image.width.toDouble(), image.height.toDouble()),
+              rotation: frame._rotation,
+              format: frame._format,
+              bytesPerRow: plane.bytesPerRow,
+            ),
+          );
+    final text = await _recognizer.processImage(input);
+    final factor = half == null ? 1.0 : image.width / half.width;
+    return OcrFrame(factor == 1 ? _lines(text) : _scaled(_lines(text), factor), frame.imageSize, luma: frame.luma);
+  }
+
+  /// Liest ein Bild aus dem Kamerastrom. Gibt null zurück, wenn das
+  /// Bildformat nicht passt.
+  Future<OcrFrame?> processCameraImage(
+    CameraImage image,
+    CameraDescription camera,
+    DeviceOrientation deviceOrientation,
+  ) async {
+    final frame = prepare(image, camera, deviceOrientation);
+    return frame == null ? null : read(frame);
+  }
+
+  static List<RawLine> _scaled(List<RawLine> lines, double factor) => [
+        for (final l in lines)
+          RawLine(
+            l.text,
+            ui.Rect.fromLTRB(l.box.left * factor, l.box.top * factor, l.box.right * factor, l.box.bottom * factor),
+          ),
+      ];
+
+  /// Liest ein NV21-Bild über den eigenen Kanal. [slot] wählt den Erkenner:
+  /// 0 für das ganze Bild, 1 für den Ausschnitt. Null, wenn der Kanal fehlt
+  /// oder scheitert; dann gilt für den Rest der Sitzung wieder das Plugin.
+  Future<List<RawLine>?> _readDirect(Uint8List nv21, int width, int height, int rotation, int slot) async {
+    try {
+      final flat = await _direct.invokeListMethod<Object?>('lesen', {
+        'bytes': nv21,
+        'breite': width,
+        'hoehe': height,
+        'drehung': rotation,
+        'kanal': slot,
+      });
+      if (flat == null) return const [];
+      return [
+        for (var i = 0; i + 4 < flat.length; i += 5)
+          RawLine(
+            flat[i] as String,
+            ui.Rect.fromLTRB(
+              (flat[i + 1] as int).toDouble(),
+              (flat[i + 2] as int).toDouble(),
+              (flat[i + 3] as int).toDouble(),
+              (flat[i + 4] as int).toDouble(),
+            ),
+          ),
+      ];
+    } catch (_) {
+      _useDirect = false;
+      return null;
+    }
+  }
+
+  /// Schneidet aus einem NV21-Bild den Teil, der im aufrechten Bild das
+  /// Rechteck [within] ist. [rotation] sagt, um wie viel Grad der Puffer im
+  /// Uhrzeigersinn zu drehen ist, damit das Bild aufrecht steht. Der
+  /// Ausschnitt wird auf gerade Bildpunkte gelegt und auf das Bild begrenzt;
+  /// [origin] ist seine linke obere Ecke im aufrechten Bild. Null, wenn der
+  /// Ausschnitt leer wäre oder fast das ganze Bild umfasst.
+  static ({Uint8List bytes, int width, int height, ui.Offset origin})? cropNv21(
+    Uint8List bytes,
+    int width,
+    int height,
+    int rotation,
+    ui.Rect within,
+  ) {
+    if (width.isOdd || height.isOdd || bytes.length < width * height * 3 ~/ 2) return null;
+    final uw = rotation % 180 == 0 ? width : height, uh = rotation % 180 == 0 ? height : width;
+    int even(double v, int max) => (v < 0 ? 0 : (v > max ? max : v.round())) & ~1;
+    final l = even(within.left, uw), t = even(within.top, uh);
+    final r = even(within.right, uw), b = even(within.bottom, uh);
+    if (r - l < 32 || b - t < 32) return null;
+    if ((r - l) * (b - t) > uw * uh * 0.9) return null;
+    // Dasselbe Rechteck im Puffer.
+    final int x0, y0, w, h;
+    switch (rotation) {
+      case 90:
+        (x0, y0, w, h) = (t, height - r, b - t, r - l);
+      case 180:
+        (x0, y0, w, h) = (width - r, height - b, r - l, b - t);
+      case 270:
+        (x0, y0, w, h) = (width - b, l, b - t, r - l);
+      default:
+        (x0, y0, w, h) = (l, t, r - l, b - t);
+    }
+    final out = Uint8List(w * h * 3 ~/ 2);
+    for (var y = 0; y < h; y++) {
+      final from = (y0 + y) * width + x0;
+      out.setRange(y * w, y * w + w, bytes, from);
+    }
+    // Farbe: halb so viele Zeilen, je Zeile Paare aus V und U.
+    final chroma = width * height, chromaOut = w * h;
+    for (var y = 0; y < h ~/ 2; y++) {
+      final from = chroma + (y0 ~/ 2 + y) * width + x0;
+      out.setRange(chromaOut + y * w, chromaOut + y * w + w, bytes, from);
+    }
+    return (bytes: out, width: w, height: h, origin: ui.Offset(l.toDouble(), t.toDouble()));
+  }
+
+  /// Halbiert ein NV21-Bild in Breite und Höhe: jeder zweite Bildpunkt jeder
+  /// zweiten Zeile, die Farbe ebenso. [width] und [height] müssen durch vier
+  /// teilbar sein, sonst bleibt das Bild, wie es ist (null).
+  static ({Uint8List bytes, int width, int height})? halveNv21(Uint8List bytes, int width, int height) {
+    if (width % 4 != 0 || height % 4 != 0 || bytes.length < width * height * 3 ~/ 2) return null;
+    final w = width ~/ 2, h = height ~/ 2;
+    final out = Uint8List(w * h * 3 ~/ 2);
+    for (var y = 0; y < h; y++) {
+      final from = y * 2 * width, to = y * w;
+      for (var x = 0; x < w; x++) {
+        out[to + x] = bytes[from + x * 2];
+      }
+    }
+    // Farbe: Paare aus V und U, je eines für 2 x 2 Bildpunkte.
+    final chroma = width * height, chromaOut = w * h;
+    for (var y = 0; y < h ~/ 2; y++) {
+      final from = chroma + y * 2 * width, to = chromaOut + y * w;
+      for (var x = 0; x < w; x += 2) {
+        out[to + x] = bytes[from + x * 2];
+        out[to + x + 1] = bytes[from + x * 2 + 1];
+      }
+    }
+    return (bytes: out, width: w, height: h);
   }
 
   /// Halbiert ein BGRA-Bild in Breite und Höhe: jeder zweite Bildpunkt jeder
@@ -177,12 +330,7 @@ class TextRecognitionService {
   /// Bildes (aufrechte Bildpunkte) vergrößert. Die Zeilen kommen in
   /// Bildpunkten des ganzen Bildes zurück, wie beim ersten Durchgang.
   Future<List<RawLine>> readFinePrint(FrameLuma luma, Rect region) async {
-    final gray = FinePrint.enlarge(luma, region);
-    if (gray.width < 32 || gray.height < 32) return const [];
-    final text = await _recognizer.processImage(_grayInput(gray));
-    return [
-      for (final l in _lines(text)) RawLine(l.text, FinePrint.toImage(l.box, region, gray)),
-    ];
+    return readGray(FinePrint.enlarge(luma, region), region);
   }
 
   /// Liest ein schon aufbereitetes Graustufenbild, etwa einen Ausschnitt
@@ -191,10 +339,21 @@ class TextRecognitionService {
   /// entstand.
   Future<List<RawLine>> readGray(GrayImage gray, Rect region) async {
     if (gray.width < 32 || gray.height < 32) return const [];
-    final text = await _recognizer.processImage(_grayInput(gray));
+    List<RawLine>? lines;
+    if (_useDirect) lines = await _readDirect(_grayNv21(gray), gray.width, gray.height, 0, 1);
+    lines ??= _lines(await _recognizer.processImage(_grayInput(gray)));
     return [
-      for (final l in _lines(text)) RawLine(l.text, FinePrint.toImage(l.box, region, gray)),
+      for (final l in lines) RawLine(l.text, FinePrint.toImage(l.box, region, gray)),
     ];
+  }
+
+  /// Ein Graustufenbild als NV21: Helligkeit, danach die Farbanteile in
+  /// halber Auflösung, alle neutral.
+  static Uint8List _grayNv21(GrayImage gray) {
+    final n = gray.width * gray.height;
+    return Uint8List(n + n ~/ 2)
+      ..setRange(0, n, gray.bytes)
+      ..fillRange(n, n + n ~/ 2, 128);
   }
 
   /// Ein Graustufenbild im Format, das ML Kit auf dem jeweiligen System
@@ -203,12 +362,8 @@ class TextRecognitionService {
     final w = gray.width, h = gray.height;
     final size = ui.Size(w.toDouble(), h.toDouble());
     if (Platform.isAndroid) {
-      // Helligkeit, danach die Farbanteile in halber Auflösung, alle neutral.
-      final bytes = Uint8List(w * h + w * h ~/ 2)
-        ..setRange(0, w * h, gray.bytes)
-        ..fillRange(w * h, w * h + w * h ~/ 2, 128);
       return InputImage.fromBytes(
-        bytes: bytes,
+        bytes: _grayNv21(gray),
         metadata: InputImageMetadata(
           size: size,
           rotation: InputImageRotation.rotation0deg,
@@ -242,4 +397,20 @@ class TextRecognitionService {
       ];
 
   Future<void> dispose() => _recognizer.close();
+}
+
+/// Ein Bild aus dem Kamerastrom, bereit zum Lesen. Die Helligkeit steht
+/// schon vor dem ersten Lesedurchgang bereit: Aus ihr entsteht der
+/// Ausschnitt für den zweiten Durchgang, der damit nicht warten muss.
+class CameraFrame {
+  CameraFrame._(this._image, this._plane, this._rotation, this._format, this.imageSize, this.luma);
+
+  final CameraImage _image;
+  final Plane _plane;
+  final InputImageRotation _rotation;
+  final InputImageFormat _format;
+
+  /// Größe des aufrecht stehenden Bildes.
+  final ui.Size imageSize;
+  final FrameLuma luma;
 }

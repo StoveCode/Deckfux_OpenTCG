@@ -318,6 +318,21 @@ Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
   zu nah zum Scharfstellen, darüber rechnet die Kamera nur noch hoch.
   Er ist ein eigener Schalter im Feld für Zoom und Schärfe; wer den Regler
   bewegt oder mit zwei Fingern zoomt, schaltet ihn damit aus.
+- Unter Android rechnet der automatische Zoom seinen Bereich aus den
+  Kennwerten der Kamera (Brennweite, Sensorgröße, Naheinstellgrenze;
+  `ZoomPlan`): so, dass die Karte den Rahmen wie am iPhone aus 20 bis 33 cm
+  füllt. Bis 1.0.13 stand er dort bei 1,0-fach; die Karte füllte den Rahmen
+  dann erst aus rund 10 cm. Das Scan-Protokoll nennt die Werte des Geräts.
+- Unter Android ruft der Scan die Texterkennung direkt auf (`MainActivity`,
+  Kanal `tcg_collector/lesen`) statt über das Plugin: mit zwei Erkennern,
+  die beide Lesedurchgänge gleichzeitig lesen, und nur den Zeilen als
+  Antwort. Bei Magic liest der erste Durchgang dann nur den oberen Teil der
+  Karte, den Kartentext läse er sonst doppelt. Der Bildstrom der Kamera ruht
+  im Leerlauf und solange eine Rückfrage offen ist, weil das Kamera-Plugin
+  dort jedes Bild über den Haupt-Thread der App reicht. Gemessen wird mit
+  `integration_test/tempo_test.dart` (die Testfotos als Kamerabilder, im
+  Profil-Bau über `flutter drive`); `tool/emulator_kamera.py` stellt die
+  Kamera eines Emulators vor ein Poster mit einer Karte.
 
 Bei Yu-Gi-Oh wird der Ausschnitt für den Druckcode vor dem Lesen
 aufbereitet (`lib/scan/print_code_boost.dart`). Versuch an den sieben

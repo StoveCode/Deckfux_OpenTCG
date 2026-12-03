@@ -76,6 +76,46 @@ class FrameLuma {
     }
   }
 
+  /// Schneidet [w] mal [h] Bildpunkte ab ([left], [top]) aus dem aufrechten
+  /// Bild, Helligkeit je Punkt. Liegt der Ausschnitt ganz im Bild, läuft
+  /// das ohne Umweg über [at]: zeilenweise durch den Puffer, auch wenn der
+  /// gedreht ist. Das ist die Arbeit je Kamerabild, sie soll kurz sein.
+  Uint8List crop(int left, int top, int w, int h) {
+    final out = Uint8List(w * h);
+    final inside = left >= 0 && top >= 0 && left + w <= uprightWidth && top + h <= uprightHeight;
+    if (inside && layout == PixelLayout.gray && rotation == 0) {
+      for (var y = 0; y < h; y++) {
+        final from = (top + y) * rowStride + left;
+        out.setRange(y * w, y * w + w, bytes, from);
+      }
+    } else if (inside && layout == PixelLayout.gray && rotation == 90) {
+      // Eine Spalte des aufrechten Bildes ist eine Zeile des Puffers.
+      for (var x = 0; x < w; x++) {
+        final from = (height - 1 - (left + x)) * rowStride + top;
+        for (var y = 0, o = x; y < h; y++, o += w) {
+          out[o] = bytes[from + y];
+        }
+      }
+    } else if (inside && layout != PixelLayout.gray && rotation == 0) {
+      final red = layout == PixelLayout.bgra ? 2 : 0, blue = 2 - red;
+      for (var y = 0; y < h; y++) {
+        var i = (top + y) * rowStride + left * 4;
+        final row = y * w;
+        for (var x = 0; x < w; x++, i += 4) {
+          out[row + x] = (bytes[i + red] * 77 + bytes[i + 1] * 150 + bytes[i + blue] * 29) >> 8;
+        }
+      }
+    } else {
+      for (var y = 0; y < h; y++) {
+        final row = y * w;
+        for (var x = 0; x < w; x++) {
+          out[row + x] = at(left + x, top + y);
+        }
+      }
+    }
+    return out;
+  }
+
   /// Verkleinert einen Ausschnitt (aufrechte Bildpunkte) auf [size] mal
   /// [size] Helligkeitswerte. Jeder Wert ist das Mittel über sein Feld.
   GrayThumb thumb(Rect region, {int size = GrayThumb.defaultSize}) {

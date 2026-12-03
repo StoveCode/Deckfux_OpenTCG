@@ -62,3 +62,10 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Die Texterkennung ruft der Scan unter Android auch direkt auf
+    // (MainActivity, Kanal tcg_collector/lesen). Dieselbe Bibliothek und
+    // Version wie im Plugin google_mlkit_text_recognition.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+}

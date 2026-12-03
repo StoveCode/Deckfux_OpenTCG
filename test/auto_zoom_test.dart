@@ -117,4 +117,65 @@ void main() {
     expect(size, inInclusiveRange(0.86, 1.10));
     expect(AutoZoom.next(zoom, CardFill(size, anchored: true), min: 2.2, max: 3.5), isNull);
   });
+
+  group('Zoom für die Kamera des Geräts (Android)', () {
+    test('Übliche Hauptkamera: Die Karte füllt den Rahmen aus 20 bis 33 cm', () {
+      // Hauptkamera eines Pixel 9 (Werte aus dem Datenblatt des Sensors):
+      // 6,9 mm Brennweite, Sensor 9,8 x 7,35 mm.
+      final p = ZoomPlan.fromCamera(focalLength: 6.9, sensorWidth: 9.8, sensorHeight: 7.35, nearDiopters: 10);
+      expect(p.fillDistance, closeTo(98.6, 0.5));
+      expect(p.base, 2.4);
+      expect(p.min, 2.0);
+      expect(p.max, 3.3);
+      // Abstand bei gefülltem Rahmen: Zoom mal Abstand bei 1,0-fach.
+      expect(p.min * p.fillDistance!, inInclusiveRange(185, 205));
+      expect(p.max * p.fillDistance!, inInclusiveRange(320, 340));
+    });
+
+    test('Ohne Angaben des Geräts gelten die Werte einer üblichen Hauptkamera', () {
+      final p = ZoomPlan.fromCamera();
+      expect((p.base, p.min, p.max), (2.5, 2.1, 3.5));
+      expect(p.fillDistance, isNull);
+      // Unsinnige Angaben zählen nicht.
+      final odd = ZoomPlan.fromCamera(focalLength: 0.2, sensorWidth: 9, sensorHeight: 7, nearDiopters: 0);
+      expect((odd.base, odd.min, odd.max), (2.5, 2.1, 3.5));
+      expect(odd.nearLimit, isNull);
+      expect(ZoomPlan.fromFacts(null).base, 2.5);
+    });
+
+    test('Stellt die Kamera erst ab 25 cm scharf, liegt der Zoom höher', () {
+      final p = ZoomPlan.fromCamera(focalLength: 6.9, sensorWidth: 9.8, sensorHeight: 7.35, nearDiopters: 4);
+      expect(p.nearLimit, 250);
+      // Mit Reserve: Die Karte füllt den Rahmen frühestens aus 29 cm.
+      expect(p.min * p.fillDistance!, greaterThanOrEqualTo(250 * 1.1));
+      expect(p.base, greaterThan(p.min));
+      expect(p.max, greaterThan(p.base));
+    });
+
+    test('Kamera aus mehreren Linsen: Es zählt die Hauptlinse, nicht die Makro-Linse', () {
+      final p = ZoomPlan.fromFacts({
+        'brennweite': 6.9,
+        'sensorBreite': 9.8,
+        'sensorHoehe': 7.35,
+        // Für die ganze Kamera nennt das Gerät die Grenze des Ultraweitwinkels.
+        'nahDioptrien': 33.0,
+        'teile': [
+          {'brennweite': 2.0, 'sensorBreite': 5.6, 'sensorHoehe': 4.2, 'nahDioptrien': 33.0},
+          {'brennweite': 6.9, 'sensorBreite': 9.8, 'sensorHoehe': 7.35, 'nahDioptrien': 4.0},
+        ],
+      });
+      expect(p.nearLimit, 250);
+      expect(p.fillDistance, closeTo(98.6, 0.5));
+    });
+
+    test('Kleiner Sensor im Format 16:9 und fehlende Einzelwerte', () {
+      // Schon 16:9: Die kurze Seite gilt ganz.
+      final wide = ZoomPlan.fromCamera(focalLength: 4.0, sensorWidth: 5.76, sensorHeight: 3.24);
+      expect(wide.fillDistance, closeTo(63 / 0.8 * 4.0 / 3.24, 0.5));
+      final part = ZoomPlan.fromFacts({'brennweite': 5.0, 'nahDioptrien': 8.0});
+      expect(part.fillDistance, isNull);
+      expect(part.nearLimit, 125);
+      expect(part.min, 2.1);
+    });
+  });
 }

@@ -175,40 +175,50 @@ class PrintCodeBoost {
 
   /// Unscharf maskieren: Bild plus [amount] mal (Bild minus Weichzeichnung).
   /// Die Weichzeichnung ist ein Kastenfilter mit Radius [radius], getrennt
-  /// nach Zeilen und Spalten gerechnet.
+  /// nach Zeilen und Spalten gerechnet, mit ganzen Zahlen und laufenden
+  /// Summen: je Bildpunkt wenige Additionen, Zeile für Zeile durch den
+  /// Speicher.
   static GrayImage sharpen(GrayImage g, {int radius = 2, double amount = 1.0}) {
     final w = g.width, h = g.height;
     if (w < 3 || h < 3) return g;
-    final tmp = Float32List(w * h);
-    final blur = Float32List(w * h);
-    final k = 2 * radius + 1;
-    // Zeilen.
+    final src = g.bytes;
+    final k = 2 * radius + 1, kk = k * k;
+    // Je Bildpunkt die Summe seiner k Nachbarn in der Zeile.
+    final rows = Uint16List(w * h);
     for (var y = 0; y < h; y++) {
       final row = y * w;
-      var sum = 0.0;
+      var sum = 0;
       for (var x = -radius; x <= radius; x++) {
-        sum += g.bytes[row + x.clamp(0, w - 1)];
+        sum += src[row + (x < 0 ? 0 : (x >= w ? w - 1 : x))];
       }
       for (var x = 0; x < w; x++) {
-        tmp[row + x] = sum / k;
-        sum += g.bytes[row + math.min(x + radius + 1, w - 1)] - g.bytes[row + math.max(x - radius, 0)];
+        rows[row + x] = sum;
+        final add = x + radius + 1, sub = x - radius;
+        sum += src[row + (add >= w ? w - 1 : add)] - src[row + (sub < 0 ? 0 : sub)];
       }
     }
-    // Spalten.
-    for (var x = 0; x < w; x++) {
-      var sum = 0.0;
-      for (var y = -radius; y <= radius; y++) {
-        sum += tmp[y.clamp(0, h - 1) * w + x];
-      }
-      for (var y = 0; y < h; y++) {
-        blur[y * w + x] = sum / k;
-        sum += tmp[math.min(y + radius + 1, h - 1) * w + x] - tmp[math.max(y - radius, 0) * w + x];
+    // Je Spalte die Summe über k Zeilen, von Zeile zu Zeile fortgeschrieben.
+    final cols = Int32List(w);
+    for (var y = -radius; y <= radius; y++) {
+      final row = (y < 0 ? 0 : (y >= h ? h - 1 : y)) * w;
+      for (var x = 0; x < w; x++) {
+        cols[x] += rows[row + x];
       }
     }
     final out = Uint8List(w * h);
-    for (var i = 0; i < w * h; i++) {
-      final v = g.bytes[i] + amount * (g.bytes[i] - blur[i]);
-      out[i] = v < 0 ? 0 : (v > 255 ? 255 : v.round());
+    // Bild + amount * (Bild - Summe / kk), in 256steln gerechnet.
+    final a = (amount * 256).round(), den = kk * 256, half = den >> 1;
+    for (var y = 0; y < h; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        final v = src[row + x];
+        final n = v * den + a * (v * kk - cols[x]) + half;
+        out[row + x] = n <= 0 ? 0 : (n >= 255 * den ? 255 : n ~/ den);
+      }
+      final add = math.min(y + radius + 1, h - 1) * w, sub = math.max(y - radius, 0) * w;
+      for (var x = 0; x < w; x++) {
+        cols[x] += rows[add + x] - rows[sub + x];
+      }
     }
     return GrayImage(out, w, h);
   }
