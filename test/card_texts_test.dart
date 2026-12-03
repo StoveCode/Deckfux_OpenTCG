@@ -149,4 +149,30 @@ void main() {
   test('Ohne Netz: kein Text, kein Fehler', () async {
     expect(await texts(offline: true).load(mtg('Lightning Bolt'), 'EN'), isNull);
   });
+
+  test('Seltenheiten des Sets: aus den Kartendaten, sonst von YGOPRODeck, danach gemerkt', () async {
+    db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [
+      40640057,
+      'Kuriboh',
+      normYgoName('Kuriboh'),
+      jsonEncode({
+        'id': 40640057,
+        'name': 'Kuriboh',
+        'card_sets': [
+          {'set_name': 'Brothers of Legend', 'set_code': 'BROL-EN062', 'set_rarity': 'Ultra Rare'},
+          {'set_name': 'Metal Raiders', 'set_code': 'MRD-EN071', 'set_rarity': 'Common'},
+          {'set_name': 'Metal Raiders', 'set_code': 'MRD-E071', 'set_rarity': 'Common'},
+        ],
+      }),
+    ]);
+    final s = texts();
+    CardCandidate kuri(String set) => CardCandidate(game: Game.yugioh, name: 'Kuriboh', setName: set);
+    expect(await s.setRarities(kuri('Brothers of Legend')), ['Ultra Rare']);
+    expect(await s.setRarities(kuri('Metal Raiders')), ['Common']);
+    expect(asked, isEmpty, reason: 'aus den Kartendaten');
+    // Set unbekannt auf dem Gerät: YGOPRODeck fragen (die Antwort hier kennt es auch nicht).
+    expect(await s.setRarities(kuri('Unbekannt')), isEmpty);
+    expect(asked, hasLength(1));
+    expect(await s.setRarities(mtg('Lightning Bolt')), isEmpty);
+  });
 }

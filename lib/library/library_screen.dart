@@ -27,6 +27,7 @@ import '../share/shared_screens.dart';
 import '../share/shared_store.dart';
 import '../trade/trade_store.dart';
 import 'card_text_view.dart';
+import 'rarity_picker.dart';
 
 /// Minus, Stückzahl, Plus.
 class QuantityStepper extends StatelessWidget {
@@ -499,14 +500,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   subtitleColor: e.versionOpen ? s.tertiary : null,
                   onTap: () => Navigator.pop(context, ('version', e)),
                 ),
-                // Yu-Gi-Oh: Seltenheit von Hand, der Scan fragt sie nicht ab.
+                // Yu-Gi-Oh: Seltenheit von Hand, oben die des Sets.
                 if (!magic)
-                  GroupMenu<String>(
-                    label: 'Seltenheit',
-                    value: e.rarity ?? '',
-                    items: [('', 'Keine Angabe'), for (final r in _raritiesFor(e)) (r, r)],
-                    onChanged: (v) {
-                      e.rarity = v.isEmpty ? null : v;
+                  GroupRow(
+                    title: 'Seltenheit',
+                    value: e.rarity ?? 'Keine Angabe',
+                    onTap: () async {
+                      final r = await pickRarity(context, card: e.card, texts: _texts, current: e.rarity);
+                      if (r == null) return;
+                      e.rarity = r.isEmpty ? null : r;
                       save();
                     },
                   ),
@@ -673,7 +675,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       case 'version':
         await _switchVersion(e);
       case 'split':
-        final rarity = await _pickRarity(e, title: 'Ein Exemplar als …');
+        final rarity = await pickRarity(context, card: e.card, texts: _texts, title: 'Ein Exemplar als …');
         if (rarity == null || !mounted) return;
         final moved = _lib.splitRarity(e, rarity.isEmpty ? null : rarity);
         _toast('Ein Exemplar liegt jetzt als ${rarity.isEmpty ? 'ohne Seltenheit' : rarity} in der Bibliothek.');
@@ -756,36 +758,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
   static String versionLabelOf(CardCandidate c) => c.game == Game.yugioh
       ? c.setCode ?? c.setName
       : [c.setCode, c.collectorNumber].whereType<String>().join(' ');
-
-  /// Seltenheiten zur Wahl für einen Yu-Gi-Oh-Druck: zuerst die, in denen
-  /// es ihn laut Kartendaten gibt, danach alle übrigen.
-  List<String> _raritiesFor(SessionEntry e) {
-    final (known, others) = ygoRaritiesOf(widget.lookup.db, e.card);
-    return [...known, ...others];
-  }
-
-  /// Seltenheit wählen, als Blatt mit Überschrift. Leer heißt: keine Angabe.
-  Future<String?> _pickRarity(SessionEntry e, {required String title}) {
-    final options = _raritiesFor(e);
-    return showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => SheetBody(
-        title: title,
-        children: [
-          Group(
-            children: [
-              GroupCheck(title: 'Keine Angabe', selected: false, onTap: () => Navigator.pop(context, '')),
-              for (final r in options)
-                GroupCheck(title: r, selected: e.rarity == r, onTap: () => Navigator.pop(context, r)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {

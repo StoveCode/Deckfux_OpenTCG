@@ -84,6 +84,45 @@ class CardTexts {
     return out;
   }
 
+  /// Seltenheiten, in denen es den Yu-Gi-Oh-Druck in seinem Set gibt: aus
+  /// den Kartendaten auf dem Gerät, sonst einmal von YGOPRODeck geholt und
+  /// gemerkt. Leer, wenn nichts bekannt ist (dann gilt die ganze Liste).
+  Future<List<String>> setRarities(CardCandidate c) async {
+    if (c.game != Game.yugioh) return const [];
+    final key = 'rar|${normYgoName(c.name)}|${c.setName}';
+    final rows = _db.db.select('SELECT json FROM card_texts WHERE k = ?', [key]);
+    if (rows.isNotEmpty) {
+      try {
+        return [for (final r in jsonDecode(rows.first['json'] as String) as List) r.toString()];
+      } catch (_) {}
+    }
+    List<String> of(Map<String, dynamic>? card) {
+      final out = <String>[];
+      for (final s in ((card?['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
+        final r = s['set_rarity'] as String?;
+        if (s['set_name'] == c.setName && r != null && r.isNotEmpty && !out.contains(r)) out.add(r);
+      }
+      return out;
+    }
+
+    var found = of(_localYgo(c.name));
+    if (found.isEmpty) {
+      try {
+        final res = await _api.getJson(
+          Uri.https('db.ygoprodeck.com', '/api/v7/cardinfo.php', {'name': c.name}),
+          nullOn400: true,
+        ) as Map<String, dynamic>?;
+        found = of(((res?['data'] as List?)?.firstOrNull as Map?)?.cast<String, dynamic>());
+      } catch (_) {
+        return const [];
+      }
+    }
+    if (found.isNotEmpty) {
+      _db.db.execute('INSERT OR REPLACE INTO card_texts (k, json) VALUES (?, ?)', [key, jsonEncode(found)]);
+    }
+    return found;
+  }
+
   Map<String, dynamic>? _localYgo(String name) {
     final rows = _db.db.select('SELECT json FROM ygo_cards WHERE name_norm = ? LIMIT 1', [normYgoName(name)]);
     if (rows.isEmpty) return null;
