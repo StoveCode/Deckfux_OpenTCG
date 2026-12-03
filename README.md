@@ -1,281 +1,90 @@
 # Deckfux
 
-Version 1.0 (3. Dezember 2026).
+*Scanner and collection app for Magic: The Gathering and Yu-Gi-Oh! (iOS and Android, Flutter).*
+[Deutsche Fassung: README.de.md](README.de.md)
 
-Scanner und Sammlung für MTG & YGO. Flutter-App für iOS und Android: Magic- und Yu-Gi-Oh-Karten mit der Kamera
-erkennen, sammeln, bewerten, Decks bauen, kaufen und verkaufen. Ohne eigenen
-Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
+Deckfux recognises cards with the phone camera, keeps your collection with
+Cardmarket prices, builds decks with format checks and tracks what you buy and
+sell. It runs without its own server and without paid services: all data lives
+on the device, card data and prices are downloaded from public sources.
 
-## Was die App kann
+The app's interface is German.
 
-- **Scan:** Karte in den Rahmen halten. Ist sie sicher erkannt, liegt sie
-  sofort in der Bibliothek (grüner Rahmen und Meldung), sonst steht die Auswahl mit
-  Set (bei Magic mit Seltenheit) da. Deutsche und englische Karten. Der Zoom stellt sich
-  selbst so ein, dass die Karte den Rahmen füllt, und die Kamera stellt von
-  selbst auf die Karte scharf, die Helligkeit regelt sich gegen Spiegelungen
-  nach. Die kleine Anzeige oben rechts zeigt, was gerade aktiv ist (Zoom,
-  Fokus, Lesbarkeit, 4K, Helligkeit); antippen öffnet das Feld für Zoom
-  (Regler, Auto-Zoom als eigener Schalter), Schärfe (auf dem iPhone auch von
-  Hand), Helligkeit und Lesbarkeit (Schärfen, Kontrast, nur der Streifen um
-  den Druckcode). Zwei Finger zoomen, Antippen stellt an der Stelle scharf
-  (Quadrat als Rückmeldung).
-- **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
-  je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
-  jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
-  Wert. Kopieren als Text in drei Formaten, Kartenliste als Text einfügen.
-- **Decks:** nach Spiel, Format und (bei Magic) enthaltenen Farben filterbar,
-  Suche über Deck- und Kartennamen. Neues Deck auf eigener Seite, Listen aus
-  Arena, Moxfield, Archidekt und MTGO einfügen (Set-Kürzel und Markierungen
-  fallen weg). Karten suchen mit Bild, Set, Seltenheit (Magic) und Preis,
-  Version festlegen oder offen lassen, Abgleich mit der Bibliothek („4 von 6
-  da · 2 fehlen“), Preis je Karte. Fehlende Karten als Proxy markieren;
-  „Kopieren“ klappt auf und kopiert die Wants, die Proxys oder die ganze
-  Liste, oder merkt Fehlendes zum Kauf vor.
-- **Formate:** Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper,
-  EDH, Brawl, Limited) und Yu-Gi-Oh (Advanced, Traditional, Speed Duel, GOAT,
-  Edison). Die App warnt bei Größe, Anzahl je Karte und nicht erlaubten
-  Karten (Scryfall, TCG-Liste von YGOPRODeck), sie verbietet nichts.
-- **EDH:** Commander wählen (Suche bei Scryfall mit `is:commander`, Vorschläge
-  aus dem Deck, bis zu zwei für Partner), er ist das Bild der Deck-Kachel.
-  Bracket 1 bis 5 je Deck; die App empfiehlt ein Bracket nach den Regeln von
-  Wizards: Game Changer (Liste von Scryfall), Massen-Landzerstörung,
-  Extrazüge und Zwei-Karten-Combos (Commander Spellbook).
-- **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
-  angekommen) und Einkauf (vorgemerkt, bestellt, unterwegs, angekommen). Die
-  App kauft und verkauft nicht selbst, der Status wird von Hand gepflegt.
-  Die Einkaufsliste lässt sich für die Wants bei Cardmarket kopieren (je
-  Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen).
-- **Sammlung teilen** (Bibliothek, Menü): eine HTML-Datei über WhatsApp, Mail
-  und Co. Jeder öffnet sie im Browser, sucht darin, wählt Karten aus und
-  kopiert sie als Liste; ohne Skript (etwa in einer Dateivorschau) steht dort
-  nur die Liste. Deckfux liest dieselbe Datei unter „Geteilte Sammlungen“ als
-  eigene, nur lesbare Sammlung ein, getrennt von der eigenen, mit dem Filter
-  „Fehlt in meinen Decks“ und „Was meinen Decks fehlt, auswählen“.
-  Einkaufspreise stehen nicht in der Datei, kein Server
-  (`lib/share/`).
-- **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
-  Produktseite, zur Suche und zu den Wants.
-- **Einstellungen** (Zahnrad oben rechts): Darstellung hell, dunkel oder wie
-  das Gerät, Kartendaten und Preise laden und aktuell halten, entweder alles
-  in einem Zug („Alle Kartendaten laden“, danach „Alle Kartendaten
-  aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens
-  bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks und
-  Handel), Scan-Protokoll.
+## Features
 
-## Aufbau
+- **Scan:** hold a card in the frame. German and English cards, Magic and
+  Yu-Gi-Oh. Auto zoom, focus, brightness and readability tuning for the small
+  print code. A card that is recognised for sure goes straight into the
+  library; otherwise the app asks for the version. Manual search with typo
+  tolerance.
+- **Library:** quantity, condition, language, foil, purchase price, rarity
+  (Yu-Gi-Oh, set by hand), trend price and total value. Card view with image,
+  card text (German or English), every version expandable for editing. Search
+  in German and English, list or album, copy as text, paste a list, share the
+  collection as a read-only HTML file.
+- **Decks:** formats for Magic (Standard … EDH, Brawl, Limited) and Yu-Gi-Oh
+  (Advanced, Traditional, Speed Duel, GOAT, Edison) with rule hints; EDH with
+  commander, colour identity and the Commander Brackets (Game Changers, mass
+  land denial, extra turns, two-card combos). Ownership per card, proxies, copy
+  wants for Cardmarket.
+- **Trade:** sales and purchases with status, multi-select, wants list.
+- **Cardmarket:** embedded website with your own account.
+- **Scan tower:** a 3D-printable stand for scanning (Settings, *Scan-Halter*),
+  for private use only, see below.
 
-- `lib/scan/` Kamera mit Kartenrahmen, Texterkennung (ML Kit), Abstimmung
-  über mehrere Bilder, Bildabgleich, Bibliothek (`scan_session.dart`)
-- `lib/data/` Zuordnung zur Karte (`magic_resolver.dart`, `ygo_resolver.dart`),
-  Kartendaten und Preise in SQLite, Kartensuche für den Deckbau
-- `lib/library/` Bibliothek
-- `lib/trade/` Decks, Formate (`deck_formats.dart`), EDH-Brackets
-  (`edh_brackets.dart`), Commander (`commander_picker.dart`), Verkauf und Einkauf
-- `lib/share/` Sammlung teilen
-- `lib/cardmarket/` eingebettete Cardmarket-Seite
-- `lib/settings/` Einstellungen
-- `lib/core/` Aussehen (`app_theme.dart`, `foil.dart`), Kartenbild, Einstellungen
-- `assets_src/` Quellen von App-Symbol und Startbild
+## Build
 
-## Aussehen, Name und Symbol
+Requirements: Flutter 3.38 or newer, Xcode for iOS, Android SDK for Android.
 
-Farben, Schrift, Abstände und Ecken stehen in `lib/core/app_theme.dart`
-und gelten für alle Seiten:
-
-- Farben mit fester Bedeutung: Filzgrün für alles, was man antippen kann oder
-  was ausgewählt und sicher ist; Bernstein für das, was offen ist (unsichere
-  Erkennung, ungeprüfte Version, fehlende Deckkarten); Rot nur für Fehler.
-  Beträge in der Textfarbe, kräftig. Keine Verläufe, keine Schatten.
-- Schrift: Zilla Slab (`assets/fonts`, SIL Open Font License) nur in
-  Seitentiteln und beim Wert der Sammlung, alles andere in der Schrift des
-  Systems.
-- Abstände 4, 8, 12, 16, 24 (`Space`), Rand der Seiten 16. Ein Eckenradius
-  von 12 für Knöpfe, Felder, Karten und Kacheln, 20 für Blätter und Dialoge
-  (`Corner`). Knöpfe 44 hoch: gefüllt für die Hauptaktion, umrandet für
-  alles daneben.
-- Schilder (`Tag` in `lib/core/foil.dart`) für Stückzahl, Foil und Offenes.
-- Einstellungen und alle Blätter von unten als Gruppenliste
-  (`lib/core/grouped.dart`): leise Überschrift, helle Fläche mit Zeilen,
-  Beschriftung links, Wert oder Schalter rechts, Befehle als Zeilen in
-  Grün (Löschen in Rot). Schalter in der Art der Plattform. Die Tab-Leiste
-  zeigt das gewählte Ziel nur über die Farbe.
-- Einstellungen: erst eine Übersicht mit Kategorien (Darstellung, Scan,
-  Kartendaten, Preise, Sicherung, Protokoll, Über), jede mit eigener Seite.
-- Bibliothek: Dieselbe Karte in mehreren Versionen oder Drucken steht als
-  ein Eintrag; sein Blatt listet die Versionen mit Stückzahl und Wert, und
-  „Weitere Version/Weiteren Druck hinzufügen“ trägt eine neue ein.
-- Yu-Gi-Oh und Magic haben eigene Zeilen: Magic Version (Set und Nummer) und
-  Foil, Yu-Gi-Oh den Druck, kein Foil und keine Seltenheit.
-
-Der Scan ist immer dunkel.
-
-Der Name steht an drei Stellen: `appName` in `lib/core/app_theme.dart`,
-`android:label` in `android/app/src/main/AndroidManifest.xml` und
-`CFBundleDisplayName` in `ios/Runner/Info.plist`. Die Kennungen der App
-(Android `com.stovecode.tcg_collector`, iOS `com.stovecode.tcgCollector`)
-bleiben, sonst gingen die Daten auf dem Gerät verloren.
-
-Der Fuchs entsteht aus `assets_src/fuchs.py` (schreibt die SVG-Dateien),
-`sh assets_src/build_icons.sh` baut daraus alle Größen für iOS und Android
-und das Bild für leere Listen (`assets/fuchs.png`).
-
-## Wann der Scan ohne Rückfrage übernimmt
-
-Eine Karte gilt als sicher erkannt, wenn zwei unabhängige Belege zu genau
-einer Version führen:
-
-- Magic: Set und Nummer plus der Name (englisch, oder deutsch aus den
-  Sprachdaten), oder Name, Nummer und Gesamtzahl. Bei doppelseitigen und
-  Abenteuer-Karten genügt der Name der gelesenen Seite.
-- Yu-Gi-Oh: Kartencode plus Druckcode, oder Druckcode plus Name, und das Set
-  führt genau ein Cardmarket-Produkt. Ohne gelesenen Druckcode nur, wenn es
-  die Karte überhaupt nur in einem Set gibt (Stoves Vorgabe vom 02.12.2026):
-  dann Kartencode plus Titel (kleine Lesefehler erlaubt) oder plus ein
-  Bruchstück wie „DE009“ aus MAMS-DE009. Der
-  Druckcode ist sehr klein. Kennt der Kartencode die Karte, genügt deshalb ein
-  einziges Bild mit dem Code oder eine Zeile, die mit dem Set-Kürzel eines
-  Drucks dieser Karte beginnt und deren Ziffern zu dessen Nummer passen
-  („MAMS O6“ für MAMS-DE016). Die Sprache kommt dann aus dem Kartentext.
-- Führt nur eine Kennung zu genau einer Version, zählt ein deutlich passendes
-  Motiv im Kamerabild als zweiter Beleg (`lib/scan/art_decision.dart`): bei
-  Yu-Gi-Oh der Druckcode allein, bei Magic Set und Nummer einer deutschen
-  Karte ohne deutsche Sprachdaten, oder der Name einer Karte, die überhaupt
-  nur einen Druck hat.
-- Bei Magic wird ein sicheres Ergebnis mit dem Bild gegengeprüft: Zeigt das
-  Bild ein anderes Motiv, fragt die App nach.
-
-Immer eine Auswahl bleiben:
-
-- Yu-Gi-Oh zeigt keine Seltenheit: Sie steht nicht auf der Karte, und welches
-  Cardmarket-Produkt welche Seltenheit ist, steht nur auf der Webseite von
-  Cardmarket, in keiner Datei. Führt Cardmarket in einem Druck mehrere
-  Produkte, gilt das günstigste; sein Preis ist der Wert der Karte. Mit der
-  Einstellung „Seltenheit abfragen“ (Scan, Yu-Gi-Oh; Vorgabe aus) stehen
-  alle Versionen zur Wahl, nach Preis geordnet, als „Cardmarket-Version n
-  von N“, ohne Namen der Seltenheit.
-- Fassungen mit derselben gedruckten Nummer: Prerelease- und Promo-Pack-Karten
-  (nur ein Stempel im Bild unterscheidet sie), The List, Mystery Booster.
-- Nachdrucke mit gleichem Motiv, wenn die Nummer nicht lesbar ist. Das
-  gelesene Copyright-Jahr engt die Auswahl ein, macht aber keinen Druck sicher.
-- Karten in anderen Sprachen als Deutsch und Englisch, wenn der Titel nicht
-  gegenzuprüfen ist.
-
-## Wie der Scan die kleine Schrift liest
-
-Sammlernummer, Druckcode und Kartencode sind auf der Karte unter einem
-Millimeter hoch. Die Texterkennung (ML Kit) braucht dafür mindestens 16
-Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
-
-- Die Kamera läuft auf dem iPhone mit doppelter Auflösung (4K, 20 Bilder
-  pro Sekunde; Schalter „Kleine Schrift genauer lesen“ in den
-  Einstellungen). Der erste Lesedurchgang bekommt das Bild halbiert und
-  bleibt so schnell wie vorher (`TextRecognitionService.halveBgra`).
-- Ein zweiter Durchgang liest den unteren Teil der Karte als Ausschnitt in
-  voller Auflösung (`lib/scan/fine_print.dart`). Was er liest, geht dem
-  ersten Durchgang vor.
-- Bei einer neuen Karte stellt die App auf ihre Mitte scharf, und einmal
-  auf den unteren Rand, wenn die kleine Schrift nach 1,5 s noch fehlt.
-- Der automatische Zoom (`lib/scan/auto_zoom.dart`) misst die Größe der
-  Karte am Abstand von Titelzeile (7 % der Kartenhöhe) und Fußzeile (95 %)
-  und stellt nach, bis die Karte den Rahmen füllt. Auf dem iPhone bleibt er
-  zwischen 2,2- und 3,5-fach: Darunter wäre die Karte für die Hauptkamera
-  zu nah zum Scharfstellen, darüber rechnet die Kamera nur noch hoch.
-  Er ist ein eigener Schalter im Feld für Zoom und Schärfe; wer den Regler
-  bewegt oder mit zwei Fingern zoomt, schaltet ihn damit aus.
-
-Bei Yu-Gi-Oh wird der Ausschnitt für den Druckcode vor dem Lesen
-aufbereitet (`lib/scan/print_code_boost.dart`). Versuch an den sieben
-Yu-Gi-Oh-Testfotos in fünf Bildgrößen und Schärfen (`integration_test/
-druckcode_test.dart`, 35 Fälle): Schärfen 15 Codes richtig, Kontrast und
-Schärfen 12, enger Streifen um den Code 10, Kontrast 9, ohne Aufbereitung 8,
-Schwarzweiß (Otsu) 0. Weich gezeichnete Bilder (wie bei Wackeln oder ohne
-Fokus) las fast keine Variante. Der Scan beginnt mit Schärfen, bleibt bei
-der Aufbereitung, die zuletzt gewirkt hat (gemerkt über den Neustart), und
-nimmt nach vier Bildern ohne Code die nächste. Magic bleibt ohne.
-
-Ende zu Ende gemessen (seit 0.9.31, `integration_test/druckcode_test.dart`):
-je Fall fünf Kamerabilder mit Rauschen und leicht verschobenem Rahmen,
-Abstimmung über die Bilder und Nachschlagen wie in der App, feste Saat.
-Mit abgeschalteter Ein-Set-Regel (der Druckcode muss den Druck allein
-bestimmen, wie bei Karten mit Nachdrucken): ohne Aufbereitung 15 von 35,
-Schärfen 15, mit dem Abgleich gegen die Drucke der Karte (ein Lesefehler mit
-Kartencode, Bruchstücke wie „8DE009“) Schärfen 18, Kontrast mit Schärfen
-dreifach 17, Wechsel der Aufbereitung von Bild zu Bild 14; keine Variante
-übernahm je einen falschen Druck. Mit der Ein-Set-Regel 19 von 35. Was
-fehlt, sind Bilder, in denen weder Kartencode noch Titel lesbar sind
-(halbe Größe und weich): Das holt keine Aufbereitung zurück.
-
-Der Fototest misst beides: `kennung_gelesen` und je Foto `fuellung` (Soll
-1,0, weil die Lage der Karte im Foto bekannt ist).
-
-Aus der Layout-Vorgabe (`kartenlayouts.json`, Thread „Kartenlayouts für den
-Scan erfassen“) übernommen: Nummer ohne Gesamtzahl unten links und am Ende
-der Retro-Copyright-Zeile, die Regel „U 0123“ nicht in der Copyright-Zeile,
-Druckcodes von Sondereditionen, T statt 7, kein Warten auf eine Nummer bei
-Karten, die es nur vor Exodus (Juni 1998) gab, und Zweitnamen in großer
-Schrift (`flavor_name`) als Suchnamen. Bewusst nicht: fester Schärfepunkt je
-Muster (der Autofokus läuft ruhiger ungestört), schmalere Lesezone (im
-Ersatztest kein Gewinn), eigenes Motivfeld für Pendel (Kamera- und
-Vergleichsbild nutzen ohnehin dasselbe Feld), gedrehte Layouts (bräuchte
-ein gedrehtes Lesen jedes Bildes) und eigene Felder `frame`/`layout` (das
-Erscheinungsdatum reicht für die Regel oben).
-
-## Datenquellen
-
-Alle Daten lädt die App selbst und hält sie aktuell (Bibliothek, Daten). Es
-gibt keine fest eingebauten Listen.
-
-| Was | Quelle | Aktualisierung |
-| --- | --- | --- |
-| Preise und Katalog | Cardmarket, öffentliche Dateien | von selbst: beim Öffnen, beim Zurückkommen und stündlich, solange die App läuft; geladen wird höchstens alle drei Stunden und nur eine geänderte Datei (Cardmarket legt sie täglich neu ab) |
-| Magic, englisch, mit Bildern | Scryfall, Gesamtabzug `default_cards` | täglich: neue und gewachsene Sets |
-| Magic, deutsche Namen und Bilder der deutschen Drucke | Scryfall, Gesamtabzug `all_cards`, danach je Set | mit jedem neuen oder gewachsenen Set |
-| Yu-Gi-Oh, englisch, mit Bildern | YGOPRODeck | bei neuer Datenfassung |
-| Yu-Gi-Oh, deutsche Namen und deutsche Drucke mit Seltenheit | DawnbrandBots/yaml-yugi (`cards.json`, dazu `skill.json` für Skill-Karten) | bei neuen Karten, sonst wöchentlich, auf Knopfdruck jederzeit |
-
-Für Decks fragt die App online nach, was die Kartendaten nicht enthalten:
-Farben, Typen und erlaubte Formate je Karte (Scryfall, auf dem Gerät gemerkt),
-die Game Changer (Scryfall, täglich), die TCG-Liste der verbotenen und
-limitierten Yu-Gi-Oh-Karten (YGOPRODeck, täglich) und Combos,
-Landzerstörung und Extrazüge eines EDH-Decks (Commander Spellbook, erneut nur
-bei geänderter Liste). Ohne Netz bleibt der letzte Stand.
-
-Geladen wird eine Datei nur, wenn sie sich geändert hat (ETag). Stand der
-Messung am 01.12.2026: rund 13.300 von 14.709 Yu-Gi-Oh-Karten haben einen
-deutschen Namen (der Rest ist großteils nie auf Deutsch erschienen), 30.555
-Magic-Karten ebenso, zu 49.920 deutschen Magic-Drucken gibt es
-ein Bild der deutschen Karte. Deutsche Bilder für Yu-Gi-Oh bietet keine der
-Quellen. Yugipedia wird nicht abgerufen: Die Seite sperrt automatische Abrufe.
-
-## Prüfen
-
-    flutter analyze
+    flutter pub get
     flutter test
-
-Rundgang durch alle Bildschirme mit Beispielkarten, ohne Netz und ohne
-Kamera, zum Ansehen auf einem Gerät oder im iOS-Simulator (der Test wartet
-an jeder Station, Bildschirmfotos macht man von außen):
-
-    flutter test integration_test/rundgang_test.dart -d <gerät>
-
-Stresstest: alles schnell und durcheinander, wie es ein Mensch tun könnte
-(Tabs im Takt, Kamera an und aus, Blätter und Menüs, App in den Hintergrund,
-zum Schluss ein Zufallslauf mit rund 400 Schritten). Er sammelt jede
-Meldung von Flutter und nennt den Abschnitt. Im Android-Emulator vorher die
-Kamera erlauben (`adb shell pm grant com.stovecode.tcg_collector
-android.permission.CAMERA`), sonst steht die Frage danach im Weg:
-
-    flutter test integration_test/stresstest_test.dart -d <gerät>
-
-Fototest mit ML Kit auf Gerät oder Emulator (Fotos liegen in den
-Projektdateien, lokal unter `fototest/fotos/`):
-
-    python3 -m http.server 8765 --bind 127.0.0.1 --directory fototest/fotos
-    adb reverse tcp:8765 tcp:8765
-    flutter test integration_test/fototest_test.dart -d <gerät>
-
-## Bauen
-
     flutter build apk --release --target-platform android-arm64
+    flutter build ios --release
 
-Die Release-Datei ist vorerst mit dem Debug-Schlüssel dieses Rechners signiert.
+The Android release build is signed with the debug key unless you configure
+your own signing (see `android/app/build.gradle.kts`). For iOS, open
+`ios/Runner.xcworkspace` in Xcode and choose your own team for signing.
+
+On first start the app offers to download the card data (Magic about 81 MB,
+German Magic names about 408 MB, Yu-Gi-Oh about 4 MB, German Yu-Gi-Oh about
+25 MB). Without them it searches online.
+
+## Data sources and terms
+
+Deckfux bundles no card data. It downloads them at runtime from:
+
+| Source | Used for | Terms |
+| --- | --- | --- |
+| [Scryfall](https://scryfall.com/docs/api) | Magic cards, images, formats, Game Changers | Free API; no paywall, add value, do not imply endorsement, keep artist and copyright visible on images, respect rate limits |
+| [YGOPRODeck](https://ygoprodeck.com/api-guide/) | Yu-Gi-Oh cards, images, ban list, card text | Rate limit 20 requests/s; download data and images once and store them locally (the app caches every image on the device) |
+| [yaml-yugi](https://github.com/DawnbrandBots/yaml-yugi) (DawnbrandBots) | German Yu-Gi-Oh names, prints and rarities | AGPL-3.0 |
+| [Cardmarket](https://www.cardmarket.com) | Public price guide and product catalogue files, embedded website | Cardmarket's terms of service; Deckfux does not buy or sell on its own |
+| [Commander Spellbook](https://commanderspellbook.com) | Combos, mass land denial, extra turns for EDH brackets | Public API, MIT-licensed code |
+| [Wizards of the Coast](https://magic.wizards.com/en/formats/commander) | Commander Bracket rules (text summarised) | — |
+
+Card names, card text and card images are © Wizards of the Coast (Magic: The
+Gathering) and © Konami (Yu-Gi-Oh!). Deckfux is unofficial fan content and is
+not approved or endorsed by Wizards of the Coast, Konami, Cardmarket, Scryfall,
+YGOPRODeck or Commander Spellbook. Magic: The Gathering is a trademark of
+Wizards of the Coast LLC; Yu-Gi-Oh! is a trademark of Konami.
+
+Font: [Zilla Slab](https://fonts.google.com/specimen/Zilla+Slab), SIL Open Font
+License (`assets/fonts/OFL.txt`). Text recognition: Google ML Kit (on-device).
+
+## Privacy
+
+See [PRIVACY.md](PRIVACY.md). In short: no account, no analytics, no server of
+its own. Camera images are processed on the device.
+
+## Scan tower
+
+`assets/downloads/scanturm_v3.zip` contains STL files, fit tests, the OpenSCAD
+source and instructions (German) for a printable scanning stand. It is our own
+design; only the principle resembles the *Card Slinger 3.0*, whose author
+states "patent pending". **For private, non-commercial use only.** The model
+has been checked in the slicer but not yet printed.
+
+## License
+
+See [LICENSE](LICENSE). The scan tower files are licensed separately, see
+[THIRD_PARTY.md](THIRD_PARTY.md).

@@ -53,3 +53,8 @@ app.*.map.json
 # Signatur-Team dieses Rechners
 /ios/Flutter/Signing.xcconfig
 assets_src/vorschau.png
+
+# Signierschlüssel für Veröffentlichungen, nie ins Repo
+android/key.properties
+*.jks
+*.keystore
