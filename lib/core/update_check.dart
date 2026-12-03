@@ -83,7 +83,7 @@ class UpdateCheck extends ChangeNotifier {
     }
   }
 
-  static const repository = 'StoveCode/CrdCollector';
+  static const repository = 'StoveCode/Deckfux_OpenTCG';
   static const releasesPage = 'https://github.com/$repository/releases';
   static final latestUrl = Uri.https('api.github.com', '/repos/$repository/releases/latest');
 

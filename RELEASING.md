@@ -1,7 +1,7 @@
 # Ein Release machen
 
 Neue Versionen erscheinen als Release auf GitHub. Die App sieht einmal am Tag
-unter `https://api.github.com/repos/StoveCode/CrdCollector/releases/latest`
+unter `https://api.github.com/repos/StoveCode/Deckfux_OpenTCG/releases/latest`
 nach und bietet auf Android die angehängte APK an. Das klappt erst, wenn das
 Repository öffentlich ist.
 
@@ -23,26 +23,26 @@ Fingerabdruck des Zertifikats (SHA-256):
 ## Jedes Mal
 
 1. Version erhöhen, an zwei Stellen gleich:
-   `version: 1.0.12+70` in `pubspec.yaml` (die Zahl nach `+` immer um eins
-   höher) und `appVersion = '1.0.12'` in `lib/core/app_theme.dart`.
+   `version: 1.0.13+71` in `pubspec.yaml` (die Zahl nach `+` immer um eins
+   höher) und `appVersion = '1.0.13'` in `lib/core/app_theme.dart`.
 2. Testen und bauen:
 
        flutter test
        flutter build apk --release --target-platform android-arm64
 
    Die APK liegt dann unter `build/app/outputs/flutter-apk/app-release.apk`.
-   Umbenennen in `Deckfux-1.0.12-android.apk`.
+   Umbenennen in `Deckfux-1.0.13-android.apk`.
 3. Prüfen, dass sie mit dem eigenen Schlüssel signiert ist (nicht mit dem
    Debug-Schlüssel):
 
        export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-       ~/Library/Android/sdk/build-tools/36.1.0/apksigner verify --print-certs Deckfux-1.0.12-android.apk
+       ~/Library/Android/sdk/build-tools/36.1.0/apksigner verify --print-certs Deckfux-1.0.13-android.apk
 
    Dort muss `CN=Deckfux, O=StoveCode` stehen. (Die erste Zeile braucht es,
    weil auf dem Mac kein eigenes Java installiert ist.)
 4. Commit und Push auf `main`.
-5. Auf GitHub: Releases, „Draft a new release“, neuer Tag `v1.0.12` auf
-   `main`, Titel `Deckfux 1.0.12`, darunter kurz, was neu ist. Die APK als
+5. Auf GitHub: Releases, „Draft a new release“, neuer Tag `v1.0.13` auf
+   `main`, Titel `Deckfux 1.0.13`, darunter kurz, was neu ist. Die APK als
    Datei anhängen. Nicht als „pre-release“ markieren, sonst sieht die App es
    nicht. „Publish release“.
 

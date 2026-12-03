@@ -18,7 +18,7 @@ import 'package:tcg_collector/trade/trade_store.dart';
 
 Map<String, dynamic> release(String tag, {List<String> files = const ['Deckfux-1.0.11-android.apk']}) => {
       'tag_name': tag,
-      'html_url': 'https://github.com/StoveCode/CrdCollector/releases/tag/$tag',
+      'html_url': 'https://github.com/StoveCode/Deckfux_OpenTCG/releases/tag/$tag',
       'draft': false,
       'prerelease': false,
       'assets': [
@@ -51,7 +51,7 @@ void main() {
     var now = DateTime(2026, 12, 3, 10);
     final client = MockClient((req) async {
       calls++;
-      expect(req.url.toString(), 'https://api.github.com/repos/StoveCode/CrdCollector/releases/latest');
+      expect(req.url.toString(), 'https://api.github.com/repos/StoveCode/Deckfux_OpenTCG/releases/latest');
       expect(req.headers['User-Agent'], startsWith('Deckfux/'));
       return http.Response.bytes(utf8.encode(jsonEncode(release('v1.0.11'))), 200);
     });
@@ -115,6 +115,8 @@ void main() {
     await tester.tap(find.text('Über $appName'));
     await tester.pumpAndSettle();
     expect(find.text('Automatisch nachsehen'), findsOneWidget);
+    expect(find.text('Code auf GitHub'), findsOneWidget);
+    expect(find.text('github.com/StoveCode/Deckfux_OpenTCG'), findsOneWidget);
     expect(find.byKey(const ValueKey('update-laden')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('update-pruefen')));
     await tester.pumpAndSettle();

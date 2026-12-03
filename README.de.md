@@ -1,12 +1,142 @@
-# Deckfux
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="Symbol von Deckfux">
+</p>
 
-Version 1.0 (3. Dezember 2026). [English version: README.md](README.md)
+<h1 align="center">Deckfux</h1>
 
-Scanner und Sammlung für MTG & YGO. Flutter-App für iOS und Android: Magic- und Yu-Gi-Oh-Karten mit der Kamera
-erkennen, sammeln, bewerten, Decks bauen, kaufen und verkaufen. Ohne eigenen
-Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
+<p align="center">
+  <b>Scanner und Sammlung für Magic: The Gathering und Yu-Gi-Oh!</b><br>
+  Karten mit dem Handy scannen, die Sammlung mit Cardmarket-Preisen führen, Decks bauen, Handel im Blick.<br>
+  Ohne Konto, ohne Werbung, ohne Abo, ohne eigenen Server.
+</p>
+
+<p align="center">
+  <a href="https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest"><img src="https://img.shields.io/github/v/release/StoveCode/Deckfux_OpenTCG?label=Version&color=0E5A49" alt="Neueste Version"></a>
+  <img src="https://img.shields.io/badge/Plattform-Android%20%7C%20iOS-4E5A55" alt="Android und iOS">
+  <img src="https://img.shields.io/badge/Flutter-3.38-02569B?logo=flutter&logoColor=white" alt="Flutter 3.38">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-Apache%202.0-0E5A49" alt="Apache 2.0"></a>
+  <a href="https://ko-fi.com/stovecode"><img src="https://img.shields.io/badge/Ko--fi-Kaffee%20ausgeben-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest"><b>Für Android laden</b></a>
+  &nbsp;·&nbsp; <a href="#was-die-app-kann">Was die App kann</a>
+  &nbsp;·&nbsp; <a href="#installieren-und-updates">Installieren</a>
+  &nbsp;·&nbsp; <a href="#unterstützen">Unterstützen</a>
+  &nbsp;·&nbsp; <a href="README.md">English</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/ios/bibliothek.jpg" width="200" alt="Bibliothek mit Wert der Sammlung">
+  <img src="docs/screenshots/ios/karte.jpg" width="200" alt="Karte mit Kartentext und Versionen">
+  <img src="docs/screenshots/ios/decks.jpg" width="200" alt="Decks mit Wert und Abgleich">
+  <img src="docs/screenshots/ios/edh.jpg" width="200" alt="EDH-Deck mit Commander und Bracket">
+</p>
 
 ## Was die App kann
+
+### Scan
+
+Karte in den Rahmen halten. Deckfux liest Name, Set-Nummer und Druckcode auf
+dem Gerät (Google ML Kit), vergleicht das Motiv und schlägt die Karte nach.
+Ist sie sicher erkannt, liegt sie sofort in der Bibliothek, sonst fragt die
+App nach der Version. Auto-Zoom, Fokus, Helligkeit und Lesbarkeit helfen beim
+winzigen Druckcode. Die Suche von Hand verzeiht Tippfehler.
+
+<p align="center">
+  <img src="docs/screenshots/ios/scan-auswahl.jpg" width="200" alt="Version wählen nach dem Scan">
+  <img src="docs/screenshots/ios/suche.jpg" width="200" alt="Suche von Hand mit Vorschlägen">
+</p>
+
+### Bibliothek
+
+Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Seltenheit (Yu-Gi-Oh, von
+Hand), Trendpreis und Gesamtwert. Die Kartenansicht zeigt Bild, Kartentext
+auf Deutsch oder Englisch und jede Version, die du hast, zum Aufklappen und
+Bearbeiten. Suche auf Deutsch und Englisch, Liste oder Album, als Text
+kopieren, Liste einfügen, Sammlung als HTML-Datei teilen.
+
+<p align="center">
+  <img src="docs/screenshots/ios/album.jpg" width="200" alt="Bibliothek als Album">
+  <img src="docs/screenshots/ios/bibliothek-dunkel.jpg" width="200" alt="Bibliothek dunkel">
+  <img src="docs/screenshots/ios/album-dunkel.jpg" width="200" alt="Album dunkel">
+</p>
+
+### Decks
+
+Formate für Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper, EDH,
+Brawl, Limited) und Yu-Gi-Oh (Advanced, Traditional, Speed Duel, GOAT,
+Edison) mit Hinweisen zu den Regeln. EDH mit Commander, Farbidentität und den
+Commander Brackets: Game Changer, Massen-Landzerstörung, Extrazüge und
+Zwei-Karten-Combos. Zu jeder Karte steht, wie viele du hast, Proxys lassen
+sich markieren, Fehlendes geht als Wants-Liste zu Cardmarket.
+
+<p align="center">
+  <img src="docs/screenshots/ios/deck.jpg" width="200" alt="Yu-Gi-Oh-Deck">
+  <img src="docs/screenshots/ios/edh-dunkel.jpg" width="200" alt="EDH-Deck dunkel">
+  <img src="docs/screenshots/ios/decks-dunkel.jpg" width="200" alt="Decks dunkel">
+</p>
+
+### Handel, Cardmarket und mehr
+
+- **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
+  angekommen) und Einkauf mit Status, Mehrfachauswahl und Wants-Liste.
+  Deckfux kauft und verkauft nicht selbst.
+- **Cardmarket:** die Webseite in der App, mit deinem eigenen Konto.
+- **Hell und dunkel**, oder wie das Gerät.
+- **Sicherung** von Bibliothek, Decks und Handel als Datei.
+- **Updates** aus diesem Repository, einmal am Tag geprüft (Android).
+- **Scan-Turm:** ein Ständer zum Scannen aus dem 3D-Drucker, siehe [unten](#scan-turm).
+
+<p align="center">
+  <img src="docs/screenshots/ios/handel.jpg" width="200" alt="Verkauf mit Status">
+  <img src="docs/screenshots/ios/ueber.jpg" width="200" alt="Über Deckfux mit Updates">
+  <img src="docs/screenshots/ios/scanhalter.jpg" width="200" alt="Scan-Halter in den Einstellungen">
+</p>
+
+### Auf Android
+
+<p align="center">
+  <img src="docs/screenshots/android/bibliothek.jpg" width="200" alt="Bibliothek auf Android">
+  <img src="docs/screenshots/android/karte.jpg" width="200" alt="Kartenansicht auf Android">
+  <img src="docs/screenshots/android/deck.jpg" width="200" alt="Yu-Gi-Oh-Deck auf Android">
+  <img src="docs/screenshots/android/album-dunkel.jpg" width="200" alt="Album dunkel auf Android">
+</p>
+
+<sub>Bildschirmfotos mit Beispielkarten, Preise von Cardmarket vom 3. Dezember 2026.</sub>
+
+## Installieren und Updates
+
+**Android:** `Deckfux-x.y.z-android.apk` aus dem
+[neuesten Release](https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest)
+laden und auf dem Handy öffnen (einmal das Installieren aus dem Browser
+erlauben). Einmal am Tag sieht Deckfux bei den Releases dieses Repositorys
+nach. Gibt es eine neuere Version, meldet die App das und bietet die neue APK
+an (Einstellungen, Über Deckfux, abschaltbar). Updates installieren sich über
+die alte Version und behalten alle Daten, weil jedes Release mit demselben
+Schlüssel signiert ist.
+
+**iOS:** Es gibt keine Fassung im App Store. Selbst mit Xcode bauen
+(`ios/Runner.xcworkspace`, eigenes Team zum Signieren wählen).
+
+Beim ersten Start bietet die App die Kartendaten an (Magic rund 81 MB,
+deutsche Magic-Namen rund 408 MB, Yu-Gi-Oh rund 4 MB, deutsche Yu-Gi-Oh-Namen
+rund 25 MB). Ohne sie sucht sie online.
+
+Wie ein Release entsteht: [RELEASING.md](RELEASING.md).
+
+## Unterstützen
+
+Deckfux ist kostenlos, ohne Werbung und ohne Abo. Wenn dir die App hilft,
+freue ich mich über einen Kaffee:
+
+<p>
+  <a href="https://ko-fi.com/stovecode"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Deckfux auf Ko-fi unterstützen"></a>
+</p>
+
+Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/issues).
+
+## Alles im Detail
 
 - **Scan:** Karte in den Rahmen halten. Ist sie sicher erkannt, liegt sie
   sofort in der Bibliothek (grüner Rahmen und Meldung), sonst steht die Auswahl mit
@@ -61,21 +191,6 @@ Server, ohne kostenpflichtige Dienste. Alle Daten liegen auf dem Gerät.
   aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens
   bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks und
   Handel), Scan-Protokoll.
-
-## Installieren und Updates
-
-Android: die APK aus dem
-[neuesten Release](https://github.com/StoveCode/CrdCollector/releases/latest)
-laden und auf dem Handy öffnen. Einmal am Tag sieht Deckfux bei den Releases
-dieses Repositorys nach; gibt es eine neuere Version, meldet die App das und
-bietet die APK an (Einstellungen, Über Deckfux, abschaltbar). Updates
-installieren sich über die alte Version und behalten alle Daten, weil jedes
-Release mit demselben Schlüssel signiert ist.
-
-iOS: Es gibt keine Fassung im App Store. Selbst mit Xcode bauen
-(`ios/Runner.xcworkspace`, eigenes Team zum Signieren wählen).
-
-Wie ein Release entsteht: [RELEASING.md](RELEASING.md).
 
 ## Aufbau
 
@@ -273,6 +388,11 @@ an jeder Station, Bildschirmfotos macht man von außen):
 
     flutter test integration_test/rundgang_test.dart -d <gerät>
 
+Die Bilder in dieser README entstehen mit echten Beispielkarten und Preisen
+(braucht Netz, lädt die Kartendaten in eine eigene Datenbank des Tests):
+
+    flutter test integration_test/readme_bilder_test.dart -d <gerät>
+
 Stresstest: alles schnell und durcheinander, wie es ein Mensch tun könnte
 (Tabs im Takt, Kamera an und aus, Blätter und Menüs, App in den Hintergrund,
 zum Schluss ein Zufallslauf mit rund 400 Schritten). Er sammelt jede
@@ -293,7 +413,21 @@ Projektdateien, lokal unter `fototest/fotos/`):
 
     flutter build apk --release --target-platform android-arm64
 
-Die Release-Datei ist vorerst mit dem Debug-Schlüssel dieses Rechners signiert.
+Mit `android/key.properties` (nicht im Git) signiert der eigene Schlüssel,
+sonst der Debug-Schlüssel des Rechners. Ablauf eines Release: [RELEASING.md](RELEASING.md).
+
+## Scan-Turm
+
+<img src="assets/scanturm_vorschau.png" width="220" align="right" alt="Vorschau des Scan-Turms">
+
+`assets/downloads/scanturm_v3.zip` enthält STL-Dateien, Passungstests, die
+OpenSCAD-Quelle und eine Anleitung für einen Ständer zum Scannen aus dem
+3D-Drucker. Die App bietet ihn unter Einstellungen, Scan-Halter, zum
+Speichern an. Eigener Entwurf; nur das Prinzip ähnelt dem *Card Slinger 3.0*,
+dessen Autor ein Patent angemeldet hat. **Nur für private, nicht kommerzielle
+Nutzung.** Im Slicer geprüft, noch nicht gedruckt.
+
+<br clear="right">
 
 ## Datenquellen, Marken, Datenschutz, Lizenz
 

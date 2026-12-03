@@ -547,6 +547,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         Group(
+          footer: '$appName ist Open Source (Apache 2.0). Fehler und Ideen gern als Issue auf GitHub.',
+          children: [
+            GroupRow(
+              key: const ValueKey('github'),
+              title: 'Code auf GitHub',
+              subtitle: 'github.com/${UpdateCheck.repository}',
+              leading: Icon(Icons.code, color: Theme.of(context).colorScheme.primary),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => _openLink('https://github.com/${UpdateCheck.repository}'),
+            ),
+          ],
+        ),
+        Group(
           footer: 'Deckfux bleibt ohne Werbung und ohne Abo. Wer mag, gibt über Ko-fi einen Kaffee aus.',
           children: [
             GroupRow(

@@ -1,36 +1,139 @@
-# Deckfux
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="Deckfux app icon">
+</p>
 
-*Scanner and collection app for Magic: The Gathering and Yu-Gi-Oh! (iOS and Android, Flutter).*
-[Deutsche Fassung: README.de.md](README.de.md)
+<h1 align="center">Deckfux</h1>
 
-Deckfux recognises cards with the phone camera, keeps your collection with
-Cardmarket prices, builds decks with format checks and tracks what you buy and
-sell. It runs without its own server and without paid services: all data lives
-on the device, card data and prices are downloaded from public sources.
+<p align="center">
+  <b>Scanner and collection app for Magic: The Gathering and Yu-Gi-Oh!</b><br>
+  Scan cards with your phone, keep your collection with Cardmarket prices, build decks, track trades.<br>
+  No account, no ads, no subscription, no server of its own.
+</p>
 
-The app's interface is German.
+<p align="center">
+  <a href="https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest"><img src="https://img.shields.io/github/v/release/StoveCode/Deckfux_OpenTCG?label=release&color=0E5A49" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-4E5A55" alt="Android and iOS">
+  <img src="https://img.shields.io/badge/Flutter-3.38-02569B?logo=flutter&logoColor=white" alt="Flutter 3.38">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-0E5A49" alt="Apache 2.0"></a>
+  <a href="https://ko-fi.com/stovecode"><img src="https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest"><b>Download for Android</b></a>
+  &nbsp;·&nbsp; <a href="#features">Features</a>
+  &nbsp;·&nbsp; <a href="#installing-and-updates">Install</a>
+  &nbsp;·&nbsp; <a href="#support">Support</a>
+  &nbsp;·&nbsp; <a href="README.de.md">Deutsch</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/ios/bibliothek.jpg" width="200" alt="Library with collection value">
+  <img src="docs/screenshots/ios/karte.jpg" width="200" alt="Card view with card text and versions">
+  <img src="docs/screenshots/ios/decks.jpg" width="200" alt="Decks with value and ownership">
+  <img src="docs/screenshots/ios/edh.jpg" width="200" alt="EDH deck with commander and bracket">
+</p>
+
+> The app's interface is German. Magic and Yu-Gi-Oh cards in German and English.
 
 ## Features
 
-- **Scan:** hold a card in the frame. German and English cards, Magic and
-  Yu-Gi-Oh. Auto zoom, focus, brightness and readability tuning for the small
-  print code. A card that is recognised for sure goes straight into the
-  library; otherwise the app asks for the version. Manual search with typo
-  tolerance.
-- **Library:** quantity, condition, language, foil, purchase price, rarity
-  (Yu-Gi-Oh, set by hand), trend price and total value. Card view with image,
-  card text (German or English), every version expandable for editing. Search
-  in German and English, list or album, copy as text, paste a list, share the
-  collection as a read-only HTML file.
-- **Decks:** formats for Magic (Standard … EDH, Brawl, Limited) and Yu-Gi-Oh
-  (Advanced, Traditional, Speed Duel, GOAT, Edison) with rule hints; EDH with
-  commander, colour identity and the Commander Brackets (Game Changers, mass
-  land denial, extra turns, two-card combos). Ownership per card, proxies, copy
-  wants for Cardmarket.
-- **Trade:** sales and purchases with status, multi-select, wants list.
-- **Cardmarket:** embedded website with your own account.
-- **Scan tower:** a 3D-printable stand for scanning (Settings, *Scan-Halter*),
-  for private use only, see below.
+### Scan
+
+Hold a card in the frame. Deckfux reads name, set number and print code
+on the device (Google ML Kit), compares the artwork and looks the card up. A
+card that is recognised for sure goes straight into the library; otherwise the
+app asks which version it is. Auto zoom, focus, brightness and readability
+tuning help with the tiny print code. Manual search forgives typos.
+
+<p align="center">
+  <img src="docs/screenshots/ios/scan-auswahl.jpg" width="200" alt="Choosing the version after a scan">
+  <img src="docs/screenshots/ios/suche.jpg" width="200" alt="Manual search with suggestions">
+</p>
+
+### Library
+
+Quantity, condition, language, foil, purchase price, rarity (Yu-Gi-Oh, set by
+hand), trend price and total value. The card view shows the image, the card
+text in German or English and every version you own, each one expandable for
+editing. Search in German and English, list or album, copy as text, paste a
+list, share the collection as a read-only HTML file.
+
+<p align="center">
+  <img src="docs/screenshots/ios/album.jpg" width="200" alt="Library as album">
+  <img src="docs/screenshots/ios/bibliothek-dunkel.jpg" width="200" alt="Library in dark mode">
+  <img src="docs/screenshots/ios/album-dunkel.jpg" width="200" alt="Album in dark mode">
+</p>
+
+### Decks
+
+Formats for Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper, EDH,
+Brawl, Limited) and Yu-Gi-Oh (Advanced, Traditional, Speed Duel, GOAT, Edison)
+with rule hints. EDH with commander, colour identity and the Commander
+Brackets: Game Changers, mass land denial, extra turns and two-card combos.
+For each card the app shows how many you own, marks proxies and copies the
+missing cards as a wants list for Cardmarket.
+
+<p align="center">
+  <img src="docs/screenshots/ios/deck.jpg" width="200" alt="Yu-Gi-Oh deck">
+  <img src="docs/screenshots/ios/edh-dunkel.jpg" width="200" alt="EDH deck in dark mode">
+  <img src="docs/screenshots/ios/decks-dunkel.jpg" width="200" alt="Deck overview in dark mode">
+</p>
+
+### Trade, Cardmarket and more
+
+- **Trade:** sales (planned, sold, to ship, shipped, arrived) and purchases
+  with status, multi-select and a wants list. Deckfux does not buy or sell by
+  itself.
+- **Cardmarket:** the website embedded in the app, with your own account.
+- **Light and dark mode**, or as the device.
+- **Backup** of library, decks and trades as a file.
+- **Updates** from this repository, checked once a day (Android).
+- **Scan tower:** a 3D-printable stand for scanning, see [below](#scan-tower).
+
+<p align="center">
+  <img src="docs/screenshots/ios/handel.jpg" width="200" alt="Sales with status">
+  <img src="docs/screenshots/ios/ueber.jpg" width="200" alt="About page with updates">
+  <img src="docs/screenshots/ios/scanhalter.jpg" width="200" alt="Scan tower in the settings">
+</p>
+
+### On Android
+
+<p align="center">
+  <img src="docs/screenshots/android/bibliothek.jpg" width="200" alt="Library on Android">
+  <img src="docs/screenshots/android/karte.jpg" width="200" alt="Card view on Android">
+  <img src="docs/screenshots/android/deck.jpg" width="200" alt="Yu-Gi-Oh deck on Android">
+  <img src="docs/screenshots/android/album-dunkel.jpg" width="200" alt="Album in dark mode on Android">
+</p>
+
+<sub>Screenshots with sample cards, prices from Cardmarket as of 3 December 2026.</sub>
+
+## Installing and updates
+
+**Android:** download `Deckfux-x.y.z-android.apk` from the
+[latest release](https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest)
+and open it on the phone (allow installing from your browser once). Once a
+day Deckfux checks the releases of this repository. When a newer version
+exists, it says so and offers the new APK (Settings, *Über Deckfux*, can be
+turned off). Updates install over the old version and keep your data, because
+every release is signed with the same key.
+
+**iOS:** there is no App Store version. Build it yourself with Xcode, see
+[Build](#build).
+
+On first start the app offers to download the card data (Magic about 81 MB,
+German Magic names about 408 MB, Yu-Gi-Oh about 4 MB, German Yu-Gi-Oh about
+25 MB). Without them it searches online.
+
+## Support
+
+Deckfux is free, without ads and without a subscription. If it helps you, I'm
+happy about a coffee:
+
+<p>
+  <a href="https://ko-fi.com/stovecode"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support Deckfux on Ko-fi"></a>
+</p>
+
+Bugs and ideas are welcome as [issues](https://github.com/StoveCode/Deckfux_OpenTCG/issues).
 
 ## Build
 
@@ -50,25 +153,7 @@ The Android release build is signed with the debug key unless you create
     keyPassword=...
 
 For iOS, open `ios/Runner.xcworkspace` in Xcode and choose your own team for
-signing.
-
-On first start the app offers to download the card data (Magic about 81 MB,
-German Magic names about 408 MB, Yu-Gi-Oh about 4 MB, German Yu-Gi-Oh about
-25 MB). Without them it searches online.
-
-## Installing and updates
-
-Android: download the APK from the
-[latest release](https://github.com/StoveCode/CrdCollector/releases/latest)
-and open it on the phone. Once a day Deckfux checks the releases of this
-repository; when a newer version exists, it says so and offers the APK
-(Settings, *Über Deckfux*, can be turned off). Updates install over the old
-version and keep your data, because every release is signed with the same key.
-
-iOS: there is no App Store version. Build it yourself with Xcode as described
-above.
-
-How a release is made: [RELEASING.md](RELEASING.md) (German).
+signing. How a release is made: [RELEASING.md](RELEASING.md) (German).
 
 ## Data sources and terms
 
@@ -99,11 +184,16 @@ its own. Camera images are processed on the device.
 
 ## Scan tower
 
+<img src="assets/scanturm_vorschau.png" width="220" align="right" alt="Scan tower preview">
+
 `assets/downloads/scanturm_v3.zip` contains STL files, fit tests, the OpenSCAD
-source and instructions (German) for a printable scanning stand. It is our own
-design; only the principle resembles the *Card Slinger 3.0*, whose author
-states "patent pending". **For private, non-commercial use only.** The model
-has been checked in the slicer but not yet printed.
+source and instructions (German) for a printable scanning stand. The app
+offers it under Settings, *Scan-Halter*. It is our own design; only the
+principle resembles the *Card Slinger 3.0*, whose author states "patent
+pending". **For private, non-commercial use only.** The model has been checked
+in the slicer but not yet printed.
+
+<br clear="right">
 
 ## License
 
