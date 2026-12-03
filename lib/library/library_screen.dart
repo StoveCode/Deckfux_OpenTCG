@@ -722,7 +722,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
     setState(() => _busy = 'Suche alle ${like.card.game == Game.yugioh ? 'Drucke' : 'Versionen'} von ${like.shown.displayName} …');
     List<CardCandidate> all;
     try {
-      all = await CardSearch(widget.lookup.db, widget.lookup).versions(like.card.game, like.card.name, language: like.language);
+      final search = CardSearch(widget.lookup.db, widget.lookup);
+      if (like.card.game == Game.yugioh) {
+        // Yu-Gi-Oh: englische und deutsche Drucke stehen beide zur Wahl, die
+        // deutschen mit ihrem eigenen Code (MAMS-DE016). Die Sprache des
+        // gewählten Drucks gilt dann für das neue Exemplar.
+        final en = await search.versions(Game.yugioh, like.card.name, language: 'EN');
+        final de = await search.versions(Game.yugioh, like.card.name, language: 'DE');
+        final enCodes = {for (final c in en) c.setCode};
+        final german = [for (final c in de) if (c.setCode != null && !enCodes.contains(c.setCode)) c];
+        all = like.language == 'DE' ? [...german, ...en] : [...en, ...german];
+      } else {
+        all = await search.versions(Game.magic, like.card.name, language: like.language);
+      }
     } catch (e) {
       if (mounted) setState(() => _busy = null);
       _toast('Die Suche ist fehlgeschlagen. Besteht eine Internetverbindung?');
@@ -747,8 +759,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           confidence: Confidence.auswahl,
           candidates: r.candidates,
           summary: like.card.game == Game.yugioh
-              ? 'Welcher Druck kommt dazu? ${r.candidates.length} Drucke, die Seltenheit wählst du danach in der Bibliothek.'
-              : 'Welche Version kommt dazu? ${r.candidates.length} Versionen, die neuesten oben.',
+              ? 'Welcher Druck kommt dazu? ${r.candidates.length == 1 ? 'Ein Druck' : '${r.candidates.length} Drucke'}, '
+                  'deutsche und englische. Die Seltenheit wählst du danach in der Bibliothek.'
+              : 'Welche Version kommt dazu? ${r.candidates.length == 1 ? 'Eine Version' : '${r.candidates.length} Versionen'}, '
+                  'die neuesten oben.',
         ),
         readout: like.shown.displayName,
         onOpenCardmarket: (card) {
@@ -759,7 +773,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ),
     );
     if (picked == null || !mounted) return;
-    _lib.add(picked, alternatives: r.candidates, language: like.language);
+    // Ein deutscher Yu-Gi-Oh-Druck wird ein deutsches Exemplar, ein englischer ein englisches.
+    final language = picked.game == Game.yugioh ? (picked.language ?? like.language) : like.language;
+    _lib.add(picked, alternatives: [for (final c in r.candidates) if (c.language == picked.language) c], language: language);
     _toast('Hinzugefügt: ${versionLabelOf(picked)}');
   }
 
