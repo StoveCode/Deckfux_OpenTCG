@@ -562,6 +562,8 @@ void main() {
       const blocked = [
         'einstellungen', 'kartendaten', 'laden', 'aktualisieren', 'sicherung', 'export', 'import', 'teilen',
         'browser', 'leeren', 'preise neu', 'protokoll', 'datenschutz', 'github', 'lizenz', 'datei',
+        // Ko-fi öffnet den Browser, die App läuft dann im Hintergrund weiter.
+        'ko-fi', 'unterstützen', 'kaffee', 'zwischenablage',
       ];
       String describe(Element e) {
         final parts = <String>[];

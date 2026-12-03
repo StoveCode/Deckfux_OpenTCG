@@ -89,6 +89,37 @@ void bibliothekTests() {
     expect(jsonDecode(s.exportBackup())['version'], 3);
   });
 
+  test('Yu-Gi-Oh: Seltenheit von Hand, Exemplare aufteilen, gespeichert und in der Sicherung', () {
+    final dir = Directory.systemTemp.createTempSync('seltenheit');
+    final db = AppDb.at('${dir.path}/t.sqlite');
+    addTearDown(() {
+      db.db.close();
+      dir.deleteSync(recursive: true);
+    });
+    final s = ScanSession(db);
+    final e = s.add(c(1, 0.5), quantity: 3);
+    // Ein Exemplar als Ultra Rare: eigener Eintrag, der alte hat noch zwei.
+    final ultra = s.splitRarity(e, 'Ultra Rare');
+    expect(e.quantity, 2);
+    expect(ultra.quantity, 1);
+    expect(ultra.rarity, 'Ultra Rare');
+    // Noch eins in dieselbe Seltenheit: kommt zum vorhandenen Eintrag.
+    expect(identical(s.splitRarity(e, 'Ultra Rare'), ultra), isTrue);
+    expect(ultra.quantity, 2);
+    expect(e.quantity, 1);
+    // Das letzte Exemplar ändert nur seine Seltenheit.
+    s.splitRarity(e, 'Secret Rare');
+    expect({for (final x in s.entries) x.rarity: x.quantity}, {'Ultra Rare': 2, 'Secret Rare': 1});
+    // Ein neuer Scan legt die Karte ohne Seltenheit ab, nicht in einen der Einträge.
+    s.add(c(1, 0.5));
+    expect({for (final x in s.entries) x.rarity: x.quantity}, {null: 1, 'Ultra Rare': 2, 'Secret Rare': 1});
+    // Nach dem Neustart und in der Sicherung bleibt die Seltenheit.
+    final again = ScanSession(db);
+    expect({for (final x in again.entries) x.rarity: x.quantity}, {null: 1, 'Ultra Rare': 2, 'Secret Rare': 1});
+    final copy = ScanSession()..importBackup(again.exportBackup(), replace: true);
+    expect({for (final x in copy.entries) x.rarity: x.quantity}, {null: 1, 'Ultra Rare': 2, 'Secret Rare': 1});
+  });
+
   test('Textliste lesen und schreiben', () {
     expect(ScanSession.parseText('2 Wall of Omens\n4x Plains (ZEN)\nDingirsu, the Orcust of the Evening Star\n\n# Kommentar'), [
       (2, 'Wall of Omens'),

@@ -13,6 +13,15 @@ import '../scan/frame_reading.dart';
 const List<String> cardConditions = ['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
 const List<String> cardLanguages = ['DE', 'EN', 'FR', 'IT', 'ES', 'PT', 'JP', 'KR'];
 
+/// Seltenheiten von Yu-Gi-Oh-Karten (TCG) zur Wahl von Hand. Welche ein
+/// Druck wirklich hat, steht vorn, wenn die Kartendaten es wissen.
+const List<String> ygoRarities = [
+  'Common', 'Rare', 'Super Rare', 'Ultra Rare', 'Secret Rare', 'Ultimate Rare', 'Ghost Rare',
+  'Gold Rare', 'Premium Gold Rare', 'Platinum Rare', 'Platinum Secret Rare', 'Prismatic Secret Rare',
+  'Starlight Rare', "Collector's Rare", 'Quarter Century Secret Rare', 'Starfoil Rare', 'Shatterfoil Rare',
+  'Mosaic Rare', 'Parallel Rare', 'Short Print',
+];
+
 /// Ein Eintrag der Bibliothek: eine Kartenversion mit Stückzahl und Angaben
 /// zum eigenen Exemplar.
 class SessionEntry {
@@ -26,6 +35,7 @@ class SessionEntry {
     this.language = 'EN',
     this.foil = false,
     this.buyPrice,
+    this.rarity,
     DateTime? addedAt,
   }) : addedAt = addedAt ?? DateTime.now();
 
@@ -44,6 +54,10 @@ class SessionEntry {
 
   /// Einkaufspreis pro Stück in Euro.
   double? buyPrice;
+
+  /// Seltenheit, von Hand gewählt (Yu-Gi-Oh). Der Scan fragt sie nicht ab;
+  /// sie ändert den Preis nicht, der bleibt der des Drucks.
+  String? rarity;
   final DateTime addedAt;
 
   /// Die Karte, benannt in der Sprache dieses Exemplars: Ein deutsches
@@ -61,6 +75,7 @@ class SessionEntry {
         'language': language,
         'foil': foil,
         if (buyPrice != null) 'buyPrice': buyPrice,
+        if (rarity != null) 'rarity': rarity,
         'versionOpen': versionOpen,
         'addedAt': addedAt.toIso8601String(),
       };
@@ -139,6 +154,7 @@ class ScanSession extends ChangeNotifier {
           language: r['language'] as String,
           foil: r['foil'] == 1,
           buyPrice: (r['buy_price'] as num?)?.toDouble(),
+          rarity: r['rarity'] as String?,
           addedAt: DateTime.tryParse(r['added_at'] as String? ?? ''),
         ));
       } catch (_) {
@@ -201,18 +217,19 @@ class ScanSession extends ChangeNotifier {
       e.foil ? 1 : 0,
       e.buyPrice,
       e.versionOpen ? 1 : 0,
+      e.rarity,
     ];
     if (e.id == null) {
       db.db.execute(
         'INSERT INTO library (card_json, alternatives_json, quantity, condition, language, foil, buy_price, '
-        'version_open, added_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        'version_open, rarity, added_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
         [...values, e.addedAt.toIso8601String()],
       );
       e.id = db.db.lastInsertRowId;
     } else {
       db.db.execute(
         'UPDATE library SET card_json = ?, alternatives_json = ?, quantity = ?, condition = ?, language = ?, '
-        'foil = ?, buy_price = ?, version_open = ? WHERE id = ?',
+        'foil = ?, buy_price = ?, version_open = ?, rarity = ? WHERE id = ?',
         [...values, e.id],
       );
     }
@@ -232,7 +249,7 @@ class ScanSession extends ChangeNotifier {
   }
 
   static bool _sameCopy(SessionEntry a, SessionEntry b) =>
-      a.condition == b.condition && a.language == b.language && a.foil == b.foil;
+      a.condition == b.condition && a.language == b.language && a.foil == b.foil && a.rarity == b.rarity;
 
   static String _key(List<CardCandidate> cands) {
     final first = cands.first;
@@ -269,7 +286,7 @@ class ScanSession extends ChangeNotifier {
       card = card.withPrintedName(card.germanName);
     }
     for (final e in _entries) {
-      if (sameCard(e.card, card) && e.condition == 'NM' && e.language == lang && !e.foil) {
+      if (sameCard(e.card, card) && e.condition == 'NM' && e.language == lang && !e.foil && e.rarity == null) {
         // Ein älterer Eintrag ohne deutschen Namen übernimmt ihn von der
         // eben gescannten Karte.
         if (e.card.printedName == null && card.printedName != null) e.card = e.card.withPrintedName(card.printedName);
@@ -295,6 +312,44 @@ class ScanSession extends ChangeNotifier {
     _save(entry);
     notifyListeners();
     return entry;
+  }
+
+  /// Legt ein Exemplar von [entry] in der Seltenheit [rarity] ab: Bei
+  /// mehreren Exemplaren wandert eins in einen eigenen Eintrag, bei einem
+  /// ändert sich nur die Seltenheit. Gibt den Eintrag zurück, in dem das
+  /// Exemplar danach liegt.
+  SessionEntry splitRarity(SessionEntry entry, String? rarity) {
+    if (entry.quantity <= 1) {
+      entry.rarity = rarity;
+      update(entry);
+      return _entries.firstWhere(
+        (e) => sameCard(e.card, entry.card) && _sameCopy(e, entry),
+        orElse: () => entry,
+      );
+    }
+    entry.quantity -= 1;
+    _save(entry);
+    final copy = SessionEntry(
+      entry.card,
+      alternatives: entry.alternatives,
+      condition: entry.condition,
+      language: entry.language,
+      foil: entry.foil,
+      buyPrice: entry.buyPrice,
+      rarity: rarity,
+    );
+    // Gibt es den Eintrag in dieser Seltenheit schon, kommt das Exemplar dazu.
+    final twin = _entries.where((e) => sameCard(e.card, copy.card) && _sameCopy(e, copy)).firstOrNull;
+    if (twin != null) {
+      twin.quantity += 1;
+      _save(twin);
+      notifyListeners();
+      return twin;
+    }
+    _entries.insert(_entries.indexOf(entry) + 1, copy);
+    _save(copy);
+    notifyListeners();
+    return copy;
   }
 
   void setQuantity(SessionEntry entry, int quantity) {
@@ -392,6 +447,7 @@ class ScanSession extends ChangeNotifier {
         language: raw['language'] as String? ?? 'EN',
         foil: raw['foil'] == true,
         buyPrice: (raw['buyPrice'] as num?)?.toDouble(),
+        rarity: raw['rarity'] as String?,
         addedAt: DateTime.tryParse(raw['addedAt'] as String? ?? ''),
       ));
     }

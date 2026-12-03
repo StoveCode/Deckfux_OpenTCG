@@ -255,12 +255,73 @@ void main() {
     expect(find.text('SDY-006 · Starter Deck: Yugi'), findsOneWidget);
     expect(find.text('Weiteren Druck hinzufügen'), findsOneWidget);
     expect(find.textContaining('Foil'), findsNothing, reason: 'bei Yu-Gi-Oh gibt es kein Foil');
-    // Eine Version antippen öffnet ihr Blatt.
+    // Ein Druck klappt zum Bearbeiten auf, der andere bleibt zu.
     await tester.tap(find.text('SDY-006 · Starter Deck: Yugi'));
     await tester.pumpAndSettle();
     expect(find.text('Druck'), findsOneWidget);
     expect(find.textContaining('Ultra Rare'), findsNothing);
     expect(find.text('Aus der Bibliothek entfernen'), findsOneWidget);
+    // Seltenheit von Hand.
+    await tester.ensureVisible(find.text('Seltenheit'));
+    await tester.tap(find.text('Seltenheit'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Secret Rare').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Secret Rare').last);
+    await tester.pumpAndSettle();
+    expect(lib.entries.firstWhere((e) => e.card.setCode == 'SDY-006').rarity, 'Secret Rare');
+    expect(find.textContaining('Secret Rare · NM'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: Kartenliste einfügen liest die Zwischenablage erst auf Knopfdruck, passt mit Tastatur', (tester) async {
+    await phone(tester);
+    // Tastatur offen: unten fehlen 336 Punkte.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    var reads = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') {
+        reads++;
+        return {'text': '2 Wall of Omens\n1 Plains'};
+      }
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.adaptive.more).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kartenliste einfügen'));
+    await tester.pumpAndSettle();
+    expect(reads, 0, reason: 'ungefragt fragt das iPhone sonst jedes Mal nach');
+    await tester.enterText(find.byType(TextField).last, List.filled(12, '1 Lightning Bolt').join('\n'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Aus der Zwischenablage'));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(find.text('2 Wall of Omens\n1 Plains'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: Kartenblatt mit offener Tastatur ragt nirgends über den Rand', (tester) async {
+    await phone(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    lib.add(card('Adler', 2, 9), quantity: 3);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('Adler').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Stückzahl'), findsOneWidget, reason: 'ein Eintrag ist gleich aufgeklappt');
+    await tester.ensureVisible(find.text('Einkaufspreis'));
+    await tester.tap(find.text('Einkaufspreis'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 

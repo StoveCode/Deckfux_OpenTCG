@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -16,6 +17,8 @@ import '../core/cached_image.dart';
 import '../core/foil.dart';
 import '../core/grouped.dart';
 import '../data/card_lookup.dart';
+import '../data/card_search.dart';
+import '../data/card_texts.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
@@ -24,6 +27,7 @@ import '../share/collection_share.dart';
 import '../share/shared_screens.dart';
 import '../share/shared_store.dart';
 import '../trade/trade_store.dart';
+import 'card_text_view.dart';
 
 /// Minus, Stückzahl, Plus.
 class QuantityStepper extends StatelessWidget {
@@ -269,37 +273,53 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _importText() async {
     var game = _game ?? Game.magic;
-    final clip = (await Clipboard.getData('text/plain'))?.text ?? '';
-    if (!mounted) return;
-    final text = TextEditingController(text: clip);
+    // Die Zwischenablage liest die App erst auf Knopfdruck: Ungefragt
+    // fragt das iPhone sonst jedes Mal, ob Deckfux einsetzen darf.
+    final text = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
           title: const Text('Kartenliste einfügen'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SegmentedButton<Game>(
-                showSelectedIcon: false,
-                segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
-                selected: {game},
-                onSelectionChanged: (s) => setLocal(() => game = s.first),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: text,
-                maxLines: 8,
-                decoration: const InputDecoration(
-                  hintText: 'Eine Karte pro Zeile, zum Beispiel\n2 Wall of Omens\n1 Plains (ZEN)',
-                  border: OutlineInputBorder(),
+          // Scrollbar, damit mit Tastatur nichts über den Rand ragt.
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SegmentedButton<Game>(
+                  showSelectedIcon: false,
+                  segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
+                  selected: {game},
+                  onSelectionChanged: (s) => setLocal(() => game = s.first),
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                TextField(
+                  controller: text,
+                  minLines: 4,
+                  maxLines: 7,
+                  decoration: const InputDecoration(
+                    hintText: 'Eine Karte pro Zeile, zum Beispiel\n2 Wall of Omens\n1 Plains (ZEN)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () async {
+                      final clip = (await Clipboard.getData('text/plain'))?.text ?? '';
+                      if (clip.trim().isNotEmpty) setLocal(() => text.text = clip);
+                    },
+                    icon: const Icon(Icons.content_paste, size: 18),
+                    label: const Text('Aus der Zwischenablage'),
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Einfügen')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Hinzufügen')),
           ],
         ),
       ),
@@ -382,94 +402,280 @@ class _LibraryScreenState extends State<LibraryScreen> {
     ].where((x) => x.isNotEmpty).join(' · ');
   }
 
-  /// Blatt einer Karte mit mehreren Versionen: jede Version mit Stückzahl
-  /// und Wert, dazu eine weitere hinzufügen.
-  Future<void> _openGroup(List<SessionEntry> group) async {
-    if (group.length == 1) return _edit(group.single);
-    final key = cardKey(group.first);
-    final picked = await showModalBottomSheet<Object>(
+  /// Blatt einer Karte: oben Bild und Kartentext, darunter jede Version
+  /// (bei Yu-Gi-Oh jeder Druck) als Zeile, die zum Bearbeiten aufklappt.
+  Future<void> _openGroup(List<SessionEntry> group) => _openCard(group.first, open: group.length == 1 ? group.single : null);
+
+  Future<void> _edit(SessionEntry e) => _openCard(e, open: e);
+
+  late final CardTexts _texts = CardTexts(widget.lookup.db, widget.lookup.api);
+
+  Future<void> _openCard(SessionEntry like, {SessionEntry? open}) async {
+    final key = cardKey(like);
+    final expanded = <SessionEntry>{?open};
+    final prices = <SessionEntry, TextEditingController>{};
+    // Was das Blatt schließt und danach geschehen soll.
+    final picked = await showModalBottomSheet<(String, SessionEntry)>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => ListenableBuilder(
-        listenable: _lib,
-        builder: (context, _) {
-          final entries = [for (final e in _lib.entries) if (cardKey(e) == key) e];
-          if (entries.isEmpty) return const SizedBox.shrink();
-          final first = entries.first.shown;
-          final qty = entries.fold<int>(0, (s, e) => s + e.quantity);
-          final theme = Theme.of(context);
-          return SheetBody(
-            title: 'In der Bibliothek',
-            children: [
-              Row(
-                children: [
-                  CardImage(url: first.imageUrl),
-                  const SizedBox(width: Space.m),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(first.displayName, style: theme.textTheme.titleMedium),
-                        if (first.otherName != null) Text(first.otherName!, style: theme.textTheme.bodySmall),
-                        Text(
-                          '$qty ${qty == 1 ? 'Karte' : 'Karten'} in ${entries.length} '
-                          '${first.game == Game.yugioh ? 'Drucken' : 'Versionen'} · '
-                          'zusammen ${formatEuro(ScanSession.valueOf(entries))}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => ListenableBuilder(
+          listenable: _lib,
+          builder: (context, _) {
+            final entries = [for (final e in _lib.entries) if (cardKey(e) == key) e];
+            if (entries.isEmpty) return const SizedBox.shrink();
+            final theme = Theme.of(context);
+            final s = theme.colorScheme;
+            final first = entries.first.shown;
+            final magic = first.game == Game.magic;
+            final qty = entries.fold<int>(0, (n, e) => n + e.quantity);
+            final indent = Space.l;
+
+            Widget editor(SessionEntry e) {
+              void save() {
+                _lib.update(e);
+                setLocal(() {});
+              }
+
+              final price = prices.putIfAbsent(
+                e,
+                () => TextEditingController(text: e.buyPrice?.toStringAsFixed(2).replaceAll('.', ',') ?? ''),
+              );
+              final rows = <Widget>[
+                GroupStepper(label: 'Stückzahl', value: e.quantity, onChanged: (v) => _lib.setQuantity(e, v)),
+                GroupRow(
+                  title: magic ? 'Version' : 'Druck',
+                  value: magic
+                      ? [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' ')
+                      : e.shown.setCode ?? e.shown.setName,
+                  subtitle: e.versionOpen ? 'Ungeprüft' : null,
+                  subtitleColor: e.versionOpen ? s.tertiary : null,
+                  onTap: () => Navigator.pop(context, ('version', e)),
+                ),
+                // Yu-Gi-Oh: Seltenheit von Hand, der Scan fragt sie nicht ab.
+                if (!magic)
+                  GroupMenu<String>(
+                    label: 'Seltenheit',
+                    value: e.rarity ?? '',
+                    items: [('', 'Keine Angabe'), for (final r in _raritiesFor(e)) (r, r)],
+                    onChanged: (v) {
+                      e.rarity = v.isEmpty ? null : v;
+                      save();
+                    },
                   ),
-                ],
-              ),
-              const SizedBox(height: Space.m),
-              Group(
-                title: first.game == Game.yugioh ? 'Drucke' : 'Versionen',
-                children: [
-                  for (final e in entries)
-                    GroupRow(
-                      title: versionLabel(e),
-                      subtitle: [e.condition, e.language, if (e.foil) 'Foil', if (e.versionOpen) 'ungeprüft'].join(' · '),
-                      value: '${e.quantity}× · ${formatEuro(e.unitValue)}',
-                      onTap: () => Navigator.pop(context, e),
-                    ),
-                ],
-              ),
-              Group(
+                GroupMenu<String>(
+                  label: 'Zustand',
+                  value: e.condition,
+                  items: [for (final c in cardConditions) (c, c)],
+                  onChanged: (v) {
+                    e.condition = v;
+                    save();
+                  },
+                ),
+                GroupMenu<String>(
+                  label: 'Sprache',
+                  value: cardLanguages.contains(e.language) ? e.language : 'EN',
+                  items: [for (final c in cardLanguages) (c, c)],
+                  onChanged: (v) {
+                    e.language = v;
+                    save();
+                  },
+                ),
+                if (magic)
+                  GroupSwitch(
+                    title: 'Foil',
+                    subtitle: e.card.price?.foilValue == null ? null : 'Wert als Foil ${formatEuro(e.card.price?.foilValue)}',
+                    value: e.foil,
+                    onChanged: (v) {
+                      e.foil = v;
+                      save();
+                    },
+                  ),
+                GroupField(
+                  label: 'Einkaufspreis',
+                  controller: price,
+                  number: true,
+                  suffix: '€',
+                  hint: '0,00',
+                  onChanged: (v) {
+                    e.buyPrice = double.tryParse(v.trim().replaceAll(',', '.'));
+                    _lib.update(e);
+                  },
+                ),
+                GroupRow(title: 'Zum Verkauf vormerken', action: true, onTap: () => Navigator.pop(context, ('offer', e))),
+                if (!magic && e.quantity > 1)
+                  GroupRow(
+                    title: 'Ein Exemplar in anderer Seltenheit',
+                    action: true,
+                    onTap: () => Navigator.pop(context, ('split', e)),
+                  ),
+                if (e.card.cardmarketId != null)
+                  GroupRow(
+                    title: 'Auf Cardmarket ansehen',
+                    action: true,
+                    onTap: () => Navigator.pop(context, ('cardmarket', e)),
+                  ),
+                GroupRow(
+                  title: 'Aus der Bibliothek entfernen',
+                  destructive: true,
+                  onTap: () {
+                    expanded.remove(e);
+                    _lib.remove(e);
+                  },
+                ),
+              ];
+              return ColoredBox(
+                color: s.surfaceContainerHighest.withValues(alpha: 0.45),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, r) in rows.indexed) ...[
+                      if (i > 0) Divider(height: 1, indent: indent, color: s.outlineVariant),
+                      r,
+                    ],
+                  ],
+                ),
+              );
+            }
+
+            Widget entry(SessionEntry e) {
+              final isOpen = expanded.contains(e);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   GroupRow(
-                    title: first.game == Game.yugioh ? 'Weiteren Druck hinzufügen' : 'Weitere Version hinzufügen',
-                    action: true,
-                    onTap: () => Navigator.pop(context, 'add'),
+                    key: ValueKey('eintrag-${e.id ?? identityHashCode(e)}'),
+                    title: versionLabel(e),
+                    subtitle: [
+                      if (e.rarity != null) e.rarity!,
+                      e.condition,
+                      e.language,
+                      if (e.foil) 'Foil',
+                      if (e.versionOpen) 'ungeprüft',
+                    ].join(' · '),
+                    value: '${e.quantity}× · ${formatEuro(e.unitValue)}',
+                    trailing: AnimatedRotation(
+                      turns: isOpen ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: Icon(Icons.expand_more, color: s.onSurfaceVariant),
+                    ),
+                    onTap: () => setLocal(() => isOpen ? expanded.remove(e) : expanded.add(e)),
+                  ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: isOpen ? editor(e) : const SizedBox(width: double.infinity),
                   ),
                 ],
-              ),
-            ],
-          );
-        },
+              );
+            }
+
+            return SheetBody(
+              title: 'In der Bibliothek',
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CardImage(url: first.imageUrl, width: 112, label: first.displayName),
+                    const SizedBox(width: Space.m),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(first.displayName, style: theme.textTheme.titleLarge),
+                          if (first.otherName != null)
+                            Text(first.otherName!, style: theme.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant)),
+                          const SizedBox(height: Space.s),
+                          Text(formatEuro(ScanSession.valueOf(entries)), style: theme.textTheme.headlineSmall),
+                          Text(
+                            '$qty ${qty == 1 ? 'Karte' : 'Karten'}'
+                            '${entries.length > 1 ? ' in ${entries.length} ${magic ? 'Versionen' : 'Drucken'}' : ''}',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Space.m),
+                CardTextView(card: entries.first.card, language: entries.first.language, texts: _texts),
+                Group(
+                  title: magic ? 'Versionen' : 'Drucke',
+                  footer: 'Antippen zum Bearbeiten.',
+                  children: [for (final e in entries) entry(e)],
+                ),
+                Group(
+                  children: [
+                    GroupRow(
+                      title: magic ? 'Weitere Version hinzufügen' : 'Weiteren Druck hinzufügen',
+                      action: true,
+                      onTap: () => Navigator.pop(context, ('add', entries.first)),
+                    ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
+    if (picked == null || !mounted) return;
+    final (what, e) = picked;
+    switch (what) {
+      case 'version':
+        await _switchVersion(e);
+      case 'split':
+        final rarity = await _pickRarity(e, title: 'Ein Exemplar als …');
+        if (rarity == null || !mounted) return;
+        final moved = _lib.splitRarity(e, rarity.isEmpty ? null : rarity);
+        _toast('Ein Exemplar liegt jetzt als ${rarity.isEmpty ? 'ohne Seltenheit' : rarity} in der Bibliothek.');
+        await _openCard(moved, open: moved);
+      case 'offer':
+        widget.trade.offer(e);
+        _toast('Vorgemerkt mit ${formatEuro(e.unitValue)} als Preisvorschlag. Siehe Tab Handel.');
+      case 'cardmarket':
+        widget.cardmarket.open(CardmarketUrls.product(e.card.game, e.card.cardmarketId!));
+      case 'add':
+        await _addVersion(e);
+    }
+  }
+
+  /// Version wechseln: Die Liste enthält alle Versionen, nicht nur die, die
+  /// der Scan in Frage zog. Danach öffnet die Karte wieder.
+  Future<void> _switchVersion(SessionEntry e) async {
+    final magic = e.card.game == Game.magic;
+    setState(() => _busy = 'Suche alle ${magic ? 'Versionen' : 'Drucke'} …');
+    try {
+      final all = await CardSearch(widget.lookup.db, widget.lookup).versions(e.card.game, e.card.name);
+      if (all.length > e.alternatives.length) e.alternatives = all;
+    } catch (_) {
+      // Ohne Netz bleibt die Liste des Scans.
+    }
     if (!mounted) return;
-    if (picked is SessionEntry) await _edit(picked);
-    if (picked == 'add') await _addVersion(group.first);
+    setState(() => _busy = null);
+    if (e.alternatives.length < 2) return _toast('Zu dieser Karte ist keine andere Version bekannt.');
+    final now = await chooseVersion(context, _lib, e, cardmarket: widget.cardmarket);
+    if (now != null && mounted) await _openCard(now, open: now);
   }
 
   /// Fügt zu einer Karte eine weitere Version hinzu: Die App sucht alle
   /// Versionen der Karte, der Nutzer wählt eine.
   Future<void> _addVersion(SessionEntry like) async {
-    setState(() => _busy = 'Suche Versionen von ${like.shown.displayName} …');
-    ScanResult r;
+    setState(() => _busy = 'Suche alle ${like.card.game == Game.yugioh ? 'Drucke' : 'Versionen'} von ${like.shown.displayName} …');
+    List<CardCandidate> all;
     try {
-      r = await widget.lookup.searchByName(like.card.game, like.card.name);
+      all = await CardSearch(widget.lookup.db, widget.lookup).versions(like.card.game, like.card.name);
     } catch (e) {
       if (mounted) setState(() => _busy = null);
-      _toast('Die Suche ist fehlgeschlagen: $e');
+      _toast('Die Suche ist fehlgeschlagen. Besteht eine Internetverbindung?');
       return;
     }
     if (!mounted) return;
     setState(() => _busy = null);
+    final r = ScanResult(game: like.card.game, confidence: Confidence.auswahl, candidates: all, summary: '');
     if (r.candidates.isEmpty) {
       _toast('Zu ${like.shown.displayName} sind keine Versionen bekannt.');
       return;
@@ -485,7 +691,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
           game: like.card.game,
           confidence: Confidence.auswahl,
           candidates: r.candidates,
-          summary: like.card.game == Game.yugioh ? 'Welcher Druck kommt dazu?' : 'Welche Version kommt dazu?',
+          summary: like.card.game == Game.yugioh
+              ? 'Welcher Druck kommt dazu? ${r.candidates.length} Drucke, die Seltenheit wählst du danach in der Bibliothek.'
+              : 'Welche Version kommt dazu? ${r.candidates.length} Versionen, die neuesten oben.',
         ),
         readout: like.shown.displayName,
         onOpenCardmarket: (card) {
@@ -504,136 +712,45 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ? c.setCode ?? c.setName
       : [c.setCode, c.collectorNumber].whereType<String>().join(' ');
 
-  Future<void> _edit(SessionEntry e) async {
-    final price = TextEditingController(text: e.buyPrice?.toStringAsFixed(2).replaceAll('.', ',') ?? '');
-    await showModalBottomSheet<void>(
+  /// Seltenheiten zur Wahl für einen Yu-Gi-Oh-Druck: zuerst die, in denen
+  /// es ihn laut Kartendaten gibt, danach alle übrigen.
+  List<String> _raritiesFor(SessionEntry e) {
+    final known = <String>[];
+    try {
+      final rows = widget.lookup.db.db
+          .select('SELECT json FROM ygo_cards WHERE name_norm = ? LIMIT 1', [normYgoName(e.card.name)]);
+      if (rows.isNotEmpty) {
+        final sets = ((jsonDecode(rows.first['json'] as String) as Map<String, dynamic>)['card_sets'] as List?) ?? const [];
+        for (final s in sets.cast<Map<String, dynamic>>()) {
+          final r = s['set_rarity'] as String?;
+          if (s['set_name'] == e.card.setName && r != null && !known.contains(r)) known.add(r);
+        }
+      }
+    } catch (_) {
+      // Ohne lesbare Kartendaten gilt die allgemeine Liste.
+    }
+    return [...known, for (final r in ygoRarities) if (!known.contains(r)) r];
+  }
+
+  /// Seltenheit wählen, als Blatt mit Überschrift. Leer heißt: keine Angabe.
+  Future<String?> _pickRarity(SessionEntry e, {required String title}) {
+    final options = _raritiesFor(e);
+    return showModalBottomSheet<String>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) {
-          void save() {
-            _lib.update(e);
-            setLocal(() {});
-          }
-
-          final magic = e.card.game == Game.magic;
-          final canSwitch = e.alternatives.length > 1;
-          Future<void> switchVersion() async {
-            Navigator.pop(context);
-            await chooseVersion(this.context, _lib, e, cardmarket: widget.cardmarket);
-          }
-
-          return SheetBody(
-            title: 'In der Bibliothek',
+      builder: (context) => SheetBody(
+        title: title,
+        children: [
+          Group(
             children: [
-              CandidateTile(card: e.shown, foil: e.foil),
-              const SizedBox(height: Space.m),
-              Group(
-                children: [
-                  GroupStepper(
-                    label: 'Stückzahl',
-                    value: e.quantity,
-                    onChanged: (v) {
-                      _lib.setQuantity(e, v);
-                      setLocal(() {});
-                    },
-                  ),
-                  // Magic: Set und Nummer bestimmen die Version, dazu Foil.
-                  // Yu-Gi-Oh: kein Foil wie bei Magic und keine Seltenheit
-                  // (steht nirgends maschinenlesbar), der Druck zählt.
-                  GroupRow(
-                    title: magic ? 'Version' : 'Druck',
-                    value: magic
-                        ? [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' ')
-                        : e.shown.setCode ?? e.shown.setName,
-                    subtitle: e.versionOpen ? 'Ungeprüft' : null,
-                    subtitleColor: e.versionOpen ? Theme.of(context).colorScheme.tertiary : null,
-                    onTap: canSwitch ? switchVersion : null,
-                  ),
-                  GroupMenu<String>(
-                    label: 'Zustand',
-                    value: e.condition,
-                    items: [for (final c in cardConditions) (c, c)],
-                    onChanged: (v) {
-                      e.condition = v;
-                      save();
-                    },
-                  ),
-                  GroupMenu<String>(
-                    label: 'Sprache',
-                    value: cardLanguages.contains(e.language) ? e.language : 'EN',
-                    items: [for (final c in cardLanguages) (c, c)],
-                    onChanged: (v) {
-                      e.language = v;
-                      save();
-                    },
-                  ),
-                  if (magic)
-                    GroupSwitch(
-                      title: 'Foil',
-                      subtitle: e.card.price?.foilValue == null ? null : 'Wert als Foil ${formatEuro(e.card.price?.foilValue)}',
-                      value: e.foil,
-                      onChanged: (v) {
-                        e.foil = v;
-                        save();
-                      },
-                    ),
-                  GroupField(
-                    label: 'Einkaufspreis',
-                    controller: price,
-                    number: true,
-                    suffix: '€',
-                    hint: '0,00',
-                    onChanged: (v) {
-                      e.buyPrice = double.tryParse(v.trim().replaceAll(',', '.'));
-                      _lib.update(e);
-                    },
-                  ),
-                ],
-              ),
-              Group(
-                children: [
-                  GroupRow(
-                    title: 'Zum Verkauf vormerken',
-                    action: true,
-                    onTap: () {
-                      Navigator.pop(context);
-                      widget.trade.offer(e);
-                      _toast('Vorgemerkt mit ${formatEuro(e.unitValue)} als Preisvorschlag. Siehe Tab Handel.');
-                    },
-                  ),
-                  GroupRow(
-                    title: magic ? 'Weitere Version hinzufügen' : 'Weiteren Druck hinzufügen',
-                    action: true,
-                    onTap: () {
-                      Navigator.pop(context);
-                      _addVersion(e);
-                    },
-                  ),
-                  if (e.card.cardmarketId != null)
-                    GroupRow(
-                      title: 'Auf Cardmarket ansehen',
-                      action: true,
-                      onTap: () {
-                        Navigator.pop(context);
-                        widget.cardmarket.open(CardmarketUrls.product(e.card.game, e.card.cardmarketId!));
-                      },
-                    ),
-                  GroupRow(
-                    title: 'Aus der Bibliothek entfernen',
-                    destructive: true,
-                    onTap: () {
-                      Navigator.pop(context);
-                      _lib.remove(e);
-                    },
-                  ),
-                ],
-              ),
+              GroupCheck(title: 'Keine Angabe', selected: false, onTap: () => Navigator.pop(context, '')),
+              for (final r in options)
+                GroupCheck(title: r, selected: e.rarity == r, onTap: () => Navigator.pop(context, r)),
             ],
-          );
-        },
+          ),
+        ],
       ),
     );
   }
@@ -836,6 +953,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             card: e.shown,
                             onTap: () => _edit(e),
                             subtitle: [
+                              if (e.rarity != null) e.rarity!,
                               e.condition,
                               e.language,
                               if (e.foil) 'Foil',

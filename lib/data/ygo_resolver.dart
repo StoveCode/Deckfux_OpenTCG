@@ -541,7 +541,9 @@ class YgoResolver {
     final cands = <CardCandidate>[];
     var uncertain = false;
     // Mit lokalen Daten kostet ein Set keinen Abruf, dann kommen alle in Frage.
-    final maxSets = _local ? (setLimit ?? 60) : 6;
+    // Ohne Daten kostet jedes Set einen Abruf: Der Scan nimmt dann nur
+    // wenige, eine ausdrückliche Suche nach allen Drucken alle.
+    final maxSets = setLimit ?? (_local ? 60 : 6);
     for (final setName in setNames.take(maxSets)) {
       final ofSet = entries.where((e) => e['set_name'] == setName).toList();
       final english = ofSet.first['set_code'] as String?;
