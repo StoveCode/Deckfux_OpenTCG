@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/app_theme.dart';
 import '../core/cached_image.dart';
+import '../core/language.dart';
 import '../data/card_search.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
@@ -130,9 +131,10 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
       _searching = null;
       if (failed) {
         _failed = true;
-        _message = 'Die Suche ist fehlgeschlagen. Besteht eine Internetverbindung?';
+        _message = tr('Die Suche ist fehlgeschlagen. Besteht eine Internetverbindung?',
+            'The search failed. Are you connected to the internet?');
       } else if (found == null) {
-        _message = 'Zu „$text“ gibt es keinen Treffer.';
+        _message = tr('Zu „$text“ gibt es keinen Treffer.', 'No results for “$text”.');
       }
     });
     if (found != null) await _open(found.$1, versions: found.$2);
@@ -169,7 +171,9 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
           autofocus: true,
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
-            hintText: widget.purchase ? 'Karte zum Kauf, deutsch oder englisch' : 'Karte zum Verkauf, deutsch oder englisch',
+            hintText: widget.purchase
+                ? tr('Karte zum Kauf, deutsch oder englisch', 'Card to buy, German or English')
+                : tr('Karte zum Verkauf, deutsch oder englisch', 'Card to sell, German or English'),
             border: InputBorder.none,
           ),
           onChanged: _onChanged,
@@ -177,7 +181,7 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Eingabe löschen',
+            tooltip: tr('Eingabe löschen', 'Clear input'),
             icon: const Icon(Icons.close),
             onPressed: () {
               _text.clear();
@@ -214,16 +218,22 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
 
   Widget _body(BuildContext context) {
     final theme = Theme.of(context);
-    if (_searching != null) return const _Notice(text: 'Suche Karte …', busy: true);
+    if (_searching != null) return _Notice(text: tr('Suche Karte …', 'Searching for card …'), busy: true);
     if (_message != null) return _Notice(text: _message!, onRetry: _failed ? _submit : null);
     if (_suggestions.isEmpty) {
       return _Notice(
         text: !_local
-            ? 'Vorschläge beim Tippen brauchen die Kartendaten für ${_game.label}. Ohne sie findet die App eine '
-                'Karte, wenn du den vollständigen Namen eingibst und die Suchtaste drückst.'
+            ? tr(
+                'Vorschläge beim Tippen brauchen die Kartendaten für ${_game.label}. Ohne sie findet die App eine '
+                    'Karte, wenn du den vollständigen Namen eingibst und die Suchtaste drückst.',
+                'Suggestions while typing need the card data for ${_game.label}. Without it, the app finds a card '
+                    'when you enter the full name and press the search key.',
+              )
             : _query.length < 2
-                ? 'Tippe mindestens zwei Buchstaben. Gesucht wird in deutschen und englischen Namen.'
-                : 'Kein Vorschlag zu „$_query“. Mit der Suchtaste sucht die App auch im Netz.',
+                ? tr('Tippe mindestens zwei Buchstaben. Gesucht wird in deutschen und englischen Namen.',
+                    'Type at least two letters. The search covers German and English names.')
+                : tr('Kein Vorschlag zu „$_query“. Mit der Suchtaste sucht die App auch im Netz.',
+                    'No suggestions for “$_query”. The search key also searches online.'),
       );
     }
     return ListView.separated(
@@ -317,13 +327,16 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
 
   void _add(CardCandidate card) {
     final n = widget.store.addFromSearch(card, purchase: widget.purchase);
-    final where = card.setName.isEmpty ? 'beliebige Version' : card.setName;
+    final where = card.setName.isEmpty ? tr('beliebige Version', 'any version') : card.setName;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         duration: const Duration(seconds: 2),
-        content: Text('${card.name} ($where) ${widget.purchase ? 'zum Kauf' : 'zum Verkauf'} vorgemerkt'
-            '${n > 1 ? ', jetzt $n×' : ''}.'),
+        content: Text(tr(
+          '${card.name} ($where) ${widget.purchase ? 'zum Kauf' : 'zum Verkauf'} vorgemerkt'
+              '${n > 1 ? ', jetzt $n×' : ''}.',
+          '${card.name} ($where) planned to ${widget.purchase ? 'buy' : 'sell'}${n > 1 ? ', now $n×' : ''}.',
+        )),
       ));
   }
 
@@ -332,12 +345,12 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           IconButton.filledTonal(
-            tooltip: widget.purchase ? 'Zum Kauf vormerken' : 'Zum Verkauf vormerken',
+            tooltip: widget.purchase ? tr('Zum Kauf vormerken', 'Plan to buy') : tr('Zum Verkauf vormerken', 'Plan to sell'),
             icon: const Icon(Icons.add),
             onPressed: () => _add(card),
           ),
           IconButton(
-            tooltip: 'Auf Cardmarket ansehen',
+            tooltip: tr('Auf Cardmarket ansehen', 'View on Cardmarket'),
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.open_in_new),
             onPressed: () => showOnCardmarket(
@@ -354,8 +367,8 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
   String? _note(CardCandidate card, int owned) {
     final planned = widget.store.planned(card, purchase: widget.purchase);
     return [
-      if (planned > 0) 'vorgemerkt $planned',
-      if (owned > 0) 'besitzt $owned',
+      if (planned > 0) tr('vorgemerkt $planned', 'planned $planned'),
+      if (owned > 0) tr('besitzt $owned', 'owned $owned'),
     ].join(' · ').nullIfEmpty;
   }
 
@@ -380,7 +393,7 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
               children: [
                 Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text(
-                  widget.purchase ? 'Zum Kauf vormerken' : 'Zum Verkauf vormerken',
+                  widget.purchase ? tr('Zum Kauf vormerken', 'Plan to buy') : tr('Zum Verkauf vormerken', 'Plan to sell'),
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -400,13 +413,14 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
               if (versions == null)
                 _failed
                     ? _Notice(
-                        text: 'Die Versionen ließen sich nicht laden. Besteht eine Internetverbindung?',
+                        text: tr('Die Versionen ließen sich nicht laden. Besteht eine Internetverbindung?',
+                            'The versions could not be loaded. Are you connected to the internet?'),
                         onRetry: _load,
                         fill: false,
                       )
-                    : const _Notice(text: 'Lade Versionen …', busy: true, fill: false)
+                    : _Notice(text: tr('Lade Versionen …', 'Loading versions …'), busy: true, fill: false)
               else if (versions.isEmpty)
-                const _Notice(text: 'Zu dieser Karte wurde keine Version gefunden.', fill: false)
+                _Notice(text: tr('Zu dieser Karte wurde keine Version gefunden.', 'No version of this card was found.'), fill: false)
               else
                 for (final v in versions)
                   Padding(
@@ -451,7 +465,7 @@ class _Notice extends StatelessWidget {
           Text(text, textAlign: TextAlign.center),
           if (onRetry != null) ...[
             const SizedBox(height: Space.m),
-            OutlinedButton(onPressed: onRetry, child: const Text('Erneut versuchen')),
+            OutlinedButton(onPressed: onRetry, child: Text(tr('Erneut versuchen', 'Try again'))),
           ],
         ],
       ),

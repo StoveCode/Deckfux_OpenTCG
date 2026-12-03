@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
+import '../core/language.dart';
 import 'print_code_boost.dart';
 
 /// Zoom als Text, etwa „2,5×“.
-String zoomLabel(double z) =>
-    '${z == z.roundToDouble() ? z.toStringAsFixed(0) : z.toStringAsFixed(1).replaceAll('.', ',')}×';
+String zoomLabel(double z) => '${z == z.roundToDouble() ? z.toStringAsFixed(0) : formatNumber(z, digits: 1)}×';
 
 /// Belichtung als Text, etwa „+0,7“ oder „0“.
 String exposureLabel(double v) {
   if (v.abs() < 0.05) return '0';
-  final text = v.abs().toStringAsFixed(1).replaceAll('.', ',');
+  final text = formatNumber(v.abs(), digits: 1);
   return v > 0 ? '+$text' : '−$text';
 }
 
@@ -165,9 +165,9 @@ class CameraPanel extends StatelessWidget {
             children: [
               // Zoom
               head(
-                'Zoom',
-                _canZoom ? zoomLabel(zoom) : 'fest',
-                _canZoom ? autoSwitch('Auto-Zoom', autoZoom, onAutoZoom) : null,
+                'Zoom', // l10n-ok
+                _canZoom ? zoomLabel(zoom) : tr('fest', 'fixed'),
+                _canZoom ? autoSwitch(tr('Auto-Zoom', 'Auto zoom'), autoZoom, onAutoZoom) : null,
               ),
               if (_canZoom)
                 Slider(
@@ -184,30 +184,30 @@ class CameraPanel extends StatelessWidget {
               else
                 Padding(
                   padding: const EdgeInsets.only(bottom: Space.s),
-                  child: Text('Diese Kamera kann nicht zoomen.', style: small),
+                  child: Text(tr('Diese Kamera kann nicht zoomen.', "This camera can't zoom."), style: small),
                 ),
               // Fokus
               head(
-                'Fokus',
-                autoFocus ? 'Autofokus' : 'fest',
-                autoSwitch('Autofokus', autoFocus, onAutoFocus),
+                tr('Fokus', 'Focus'),
+                autoFocus ? tr('Autofokus', 'Autofocus') : tr('fest', 'fixed'),
+                autoSwitch(tr('Autofokus', 'Autofocus'), autoFocus, onAutoFocus),
               ),
               if (!autoFocus && onLens != null)
                 Row(
                   children: [
-                    Text('nah', style: small),
+                    Text(tr('nah', 'near'), style: small),
                     Expanded(
                       child: Slider(
                         key: const ValueKey('linsenregler'),
                         value: lensValue,
-                        semanticFormatterCallback: (v) => v < 0.5 ? 'nah' : 'fern',
+                        semanticFormatterCallback: (v) => v < 0.5 ? tr('nah', 'near') : tr('fern', 'far'),
                         onChanged: onLens,
                         onChangeEnd: onLensEnd,
                       ),
                     ),
                     Padding(
                       padding: const EdgeInsets.only(right: Space.s),
-                      child: Text('fern', style: small),
+                      child: Text(tr('fern', 'far'), style: small),
                     ),
                   ],
                 ),
@@ -215,22 +215,26 @@ class CameraPanel extends StatelessWidget {
                 padding: const EdgeInsets.only(right: Space.s, bottom: Space.xs),
                 child: Text(
                   autoFocus
-                      ? 'Tippe ins Bild, um dort scharfzustellen.'
+                      ? tr('Tippe ins Bild, um dort scharfzustellen.', 'Tap the image to focus there.')
                       : onLens != null
-                          ? 'Der Fokus bleibt fest. Stell ihn mit dem Regler ein oder tippe ins Bild.'
-                          : 'Der Fokus bleibt fest. Tippe ins Bild, um einmal scharfzustellen.',
+                          ? tr('Der Fokus bleibt fest. Stell ihn mit dem Regler ein oder tippe ins Bild.',
+                              'Focus stays fixed. Set it with the slider or tap the image.')
+                          : tr('Der Fokus bleibt fest. Tippe ins Bild, um einmal scharfzustellen.',
+                              'Focus stays fixed. Tap the image to focus once.'),
                   style: small,
                 ),
               ),
               // Helligkeit
               if (_canExpose) ...[
                 head(
-                  'Helligkeit',
-                  autoExposure ? 'automatisch, ${exposureLabel(exposure)}' : exposureLabel(exposure),
+                  tr('Helligkeit', 'Brightness'),
+                  autoExposure
+                      ? tr('automatisch, ${exposureLabel(exposure)}', 'automatic, ${exposureLabel(exposure)}')
+                      : exposureLabel(exposure),
                   onAutoExposure != null
-                      ? autoSwitch('Automatische Helligkeit', autoExposure, onAutoExposure!)
+                      ? autoSwitch(tr('Automatische Helligkeit', 'Automatic brightness'), autoExposure, onAutoExposure!)
                       : exposure.abs() >= 0.05
-                          ? TextButton(onPressed: () => onExposure!(0), child: const Text('Zurück auf 0'))
+                          ? TextButton(onPressed: () => onExposure!(0), child: Text(tr('Zurück auf 0', 'Reset to 0')))
                           : null,
                 ),
                 Slider(
@@ -247,8 +251,11 @@ class CameraPanel extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(right: Space.s, bottom: Space.xs),
                     child: Text(
-                      'Die App misst die Karte im Rahmen: Spiegelt die Folie, wird das Bild dunkler, '
-                      'liegt sie im Schatten, heller. Der Regler schaltet die Automatik aus.',
+                      tr(
+                          'Die App misst die Karte im Rahmen: Spiegelt die Folie, wird das Bild dunkler, '
+                              'liegt sie im Schatten, heller. Der Regler schaltet die Automatik aus.',
+                          'The app measures the card in the frame: if the foil reflects, the image gets darker; '
+                              'if it lies in shadow, brighter. The slider turns automatic mode off.'),
                       style: small,
                     ),
                   ),
@@ -256,15 +263,15 @@ class CameraPanel extends StatelessWidget {
               // Lesbarkeit der kleinen Schrift
               if (onTuning != null) ...[
                 head(
-                  'Lesbarkeit',
-                  tuning == null ? 'automatisch' : 'von Hand',
-                  autoSwitch('Lesbarkeit automatisch', tuning == null,
+                  tr('Lesbarkeit', 'Readability'),
+                  tuning == null ? tr('automatisch', 'automatic') : tr('von Hand', 'manual'),
+                  autoSwitch(tr('Lesbarkeit automatisch', 'Automatic readability'), tuning == null,
                       (auto) => onTuning!(auto ? null : (tuning ?? const ReadTuning()))),
                 ),
                 if (tuning != null) ...[
                   Row(
                     children: [
-                      SizedBox(width: 92, child: Text('Schärfen', style: small)),
+                      SizedBox(width: 92, child: Text(tr('Schärfen', 'Sharpen'), style: small)),
                       Expanded(
                         child: Slider(
                           key: const ValueKey('schaerfenregler'),
@@ -282,32 +289,35 @@ class CameraPanel extends StatelessWidget {
                       ),
                     ],
                   ),
-                  _switchRow('Kontrast verstärken', tuning!.contrast, small,
+                  _switchRow(tr('Kontrast verstärken', 'Boost contrast'), tuning!.contrast, small,
                       (v) => onTuning!(tuning!.copyWith(contrast: v))),
-                  _switchRow('Nur der Streifen um den Druckcode', tuning!.strip, small,
+                  _switchRow(tr('Nur der Streifen um den Druckcode', 'Only the strip around the set code'), tuning!.strip, small,
                       (v) => onTuning!(tuning!.copyWith(strip: v))),
                 ],
                 Padding(
                   padding: const EdgeInsets.only(right: Space.s, bottom: Space.xs),
                   child: Text(
                     tuning == null
-                        ? 'Bei Yu-Gi-Oh probiert die App selbst, was den Druckcode lesbar macht, und merkt sich, was wirkt.'
-                        : 'Gilt für die kleine Schrift beider Spiele. Der Streifen hilft nur bei Yu-Gi-Oh.',
+                        ? tr('Bei Yu-Gi-Oh probiert die App selbst, was den Druckcode lesbar macht, und merkt sich, was wirkt.',
+                            'For Yu-Gi-Oh, the app tries on its own what makes the set code readable and remembers what works.')
+                        : tr('Gilt für die kleine Schrift beider Spiele. Der Streifen hilft nur bei Yu-Gi-Oh.',
+                            'Applies to the small print of both games. The strip only helps with Yu-Gi-Oh.'),
                     style: small,
                   ),
                 ),
               ],
               if (onHighRes != null)
-                _switchRow('Kamera in 4K (liest kleinere Schrift, wird wärmer)', highRes ?? false, small, onHighRes!),
+                _switchRow(tr('Kamera in 4K (liest kleinere Schrift, wird wärmer)', 'Camera in 4K (reads smaller print, runs warmer)'),
+                    highRes ?? false, small, onHighRes!),
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      _canZoom ? 'Mit zwei Fingern im Bild zoomen.' : '',
+                      _canZoom ? tr('Mit zwei Fingern im Bild zoomen.', 'Pinch the image to zoom.') : '',
                       style: small,
                     ),
                   ),
-                  TextButton(onPressed: onClose, child: const Text('Fertig')),
+                  TextButton(onPressed: onClose, child: Text(tr('Fertig', 'Done'))),
                 ],
               ),
             ],
@@ -354,14 +364,16 @@ class CameraStatus extends StatelessWidget {
 
   /// Die Teile als Text, für Bildschirmleser und Tests.
   String get summary => [
-        if (canZoom) '${autoZoom ? 'Auto-Zoom' : 'Zoom'} ${zoomLabel(zoom)}',
-        autoFocus ? 'Autofokus' : 'Fokus fest',
-        tuning == null ? 'Lesbarkeit automatisch' : 'Lesbarkeit von Hand: ${tuning!.label}',
+        if (canZoom) '${autoZoom ? tr('Auto-Zoom', 'Auto zoom') : 'Zoom'} ${zoomLabel(zoom)}',
+        autoFocus ? tr('Autofokus', 'Autofocus') : tr('Fokus fest', 'Focus fixed'),
+        tuning == null
+            ? tr('Lesbarkeit automatisch', 'Automatic readability')
+            : tr('Lesbarkeit von Hand: ${tuning!.label}', 'Readability manual: ${tuning!.label}'),
         if (highRes) '4K',
         if (autoExposure)
-          'Helligkeit automatisch${exposure.abs() >= 0.05 ? ' ${exposureLabel(exposure)}' : ''}'
+          '${tr('Helligkeit automatisch', 'Brightness automatic')}${exposure.abs() >= 0.05 ? ' ${exposureLabel(exposure)}' : ''}'
         else if (exposure.abs() >= 0.05)
-          'Helligkeit ${exposureLabel(exposure)}',
+          '${tr('Helligkeit', 'Brightness')} ${exposureLabel(exposure)}',
       ].join(', ');
 
   @override

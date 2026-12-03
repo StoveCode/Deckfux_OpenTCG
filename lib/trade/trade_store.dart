@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../data/app_db.dart';
 import '../data/cardmarket_data.dart';
@@ -85,22 +86,23 @@ class DeckLine {
 }
 
 /// Stationen eines Verkaufs. Die App kann Bestellungen bei Cardmarket nicht
-/// auslesen, der Status wird von Hand gepflegt.
-const List<(String, String)> saleStatuses = [
-  ('vorgemerkt', 'Vorgemerkt'),
-  ('verkauft', 'Verkauft'),
-  ('zu_verschicken', 'Zu verschicken'),
-  ('verschickt', 'Verschickt'),
-  ('angekommen', 'Angekommen'),
-];
+/// auslesen, der Status wird von Hand gepflegt. Der erste Wert ist der
+/// gespeicherte Schlüssel, der zweite die Beschriftung.
+List<(String, String)> get saleStatuses => [
+      ('vorgemerkt', tr('Vorgemerkt', 'Planned')),
+      ('verkauft', tr('Verkauft', 'Sold')),
+      ('zu_verschicken', tr('Zu verschicken', 'To ship')),
+      ('verschickt', tr('Verschickt', 'Shipped')),
+      ('angekommen', tr('Angekommen', 'Arrived')),
+    ];
 
 /// Stationen eines Einkaufs. Auch sie werden von Hand gepflegt.
-const List<(String, String)> purchaseStatuses = [
-  ('vorgemerkt', 'Vorgemerkt'),
-  ('bestellt', 'Bestellt'),
-  ('unterwegs', 'Unterwegs'),
-  ('angekommen', 'Angekommen'),
-];
+List<(String, String)> get purchaseStatuses => [
+      ('vorgemerkt', tr('Vorgemerkt', 'Planned')),
+      ('bestellt', tr('Bestellt', 'Ordered')),
+      ('unterwegs', tr('Unterwegs', 'In transit')),
+      ('angekommen', tr('Angekommen', 'Arrived')),
+    ];
 
 String saleStatusLabel(String s) =>
     [...saleStatuses, ...purchaseStatuses].firstWhere((e) => e.$1 == s, orElse: () => (s, s)).$2;

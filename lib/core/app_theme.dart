@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 
+import 'language.dart';
+
 /// Name der App. Er steht nur hier und in den zwei Plattformdateien
 /// (android/app/src/main/AndroidManifest.xml und ios/Runner/Info.plist),
 /// damit er sich leicht tauschen lässt.
 const appName = 'Deckfux';
 
 /// Beschreibung, die sagt, wofür die App da ist. Gehört nicht zum Namen.
-const appTagline = 'Scanner und Sammlung für MTG & YGO';
+String get appTagline => tr('Scanner und Sammlung für MTG & YGO', 'Scanner and collection for MTG & YGO');
 
 /// Version, wie sie in den Einstellungen steht. Ein Test hält sie mit der
 /// pubspec.yaml gleich.
-const appVersion = '1.0.12';
+const appVersion = '1.0.13';
 
 /// Schrift für Überschriften, Kartennamen und Beträge: eine Serifenbetonte,
 /// wie auf Karteikarten. Fließtext bleibt in der Schrift des Systems.

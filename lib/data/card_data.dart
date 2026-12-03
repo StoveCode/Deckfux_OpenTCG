@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 import 'api_client.dart';
@@ -27,7 +27,8 @@ import 'json_object_stream.dart';
 typedef DataPackage = ({Game game, bool german, int megabytes});
 
 /// Beschriftung eines Pakets, etwa „Magic Deutsch“.
-String packageLabel(DataPackage p) => '${p.game.label} ${p.german ? 'Deutsch' : 'Englisch'}';
+String packageLabel(DataPackage p) =>
+    '${p.game.label} ${p.german ? tr('Deutsch', 'German') : tr('Englisch', 'English')}';
 
 class CardData extends ChangeNotifier {
   CardData(this._db, this._api);
@@ -170,15 +171,20 @@ class CardData extends ChangeNotifier {
   /// 408 MB, alle Sprachen). Behalten werden nur die deutschen Namen, rund
   /// 2 MB. Die Datei wird nach dem Einlesen gelöscht.
   Future<void> _downloadMagicGerman() async {
-    _say('Frage Dateiliste ab …');
+    _say(tr('Frage Dateiliste ab …', 'Requesting file list …'));
     final list = await _api.getJson(Uri.parse('https://api.scryfall.com/bulk-data')) as Map<String, dynamic>?;
     final entry = ((list?['data'] as List?) ?? const [])
         .cast<Map<String, dynamic>>()
         .firstWhere((e) => e['type'] == 'all_cards', orElse: () => const {});
     final uri = entry['jsonl_download_uri'] as String?;
-    if (uri == null) throw const FormatException('Scryfall nennt keine Datei "all_cards".');
-    final file = await _fetch(Uri.parse(uri), 'all_cards.jsonl.gz', 'deutsche Magic-Namen');
-    _say('Lese deutsche Magic-Namen ein, das dauert ein paar Minuten …');
+    if (uri == null) {
+      throw FormatException(tr('Scryfall nennt keine Datei "all_cards".', 'Scryfall lists no file "all_cards".'));
+    }
+    final file = await _fetch(Uri.parse(uri), 'all_cards.jsonl.gz', tr('deutsche Magic-Namen', 'German Magic names'));
+    _say(tr(
+      'Lese deutsche Magic-Namen ein, das dauert ein paar Minuten …',
+      'Reading German Magic names, this takes a few minutes …',
+    ));
     try {
       await _importMagicGerman(_db.path, file.path);
     } finally {
@@ -190,7 +196,7 @@ class CardData extends ChangeNotifier {
   }
 
   static Future<int> _importMagicGerman(String dbPath, String filePath) =>
-      Isolate.run(() => importScryfallGermanFile(dbPath, filePath));
+      runInIsolate(() => importScryfallGermanFile(dbPath, filePath));
 
   /// Löscht Dateien, die ein abgebrochener Download hinterlassen hat (bis zu
   /// 408 MB), zum Beispiel nach einem Neustart des Handys mitten im Laden.
@@ -280,7 +286,12 @@ class CardData extends ChangeNotifier {
           shown = mb;
           // Gepackt übertragene Dateien kommen entpackt an und sind dann
           // größer als angekündigt: Dann zählt die App die MB.
-          _say(total > 0 && got <= total ? 'Lade $label … ${got * 100 ~/ total} %' : 'Lade $label … $mb MB');
+          if (total > 0 && got <= total) {
+            final pct = got * 100 ~/ total;
+            _say(tr('Lade $label … $pct %', 'Loading $label … $pct%'));
+          } else {
+            _say(tr('Lade $label … $mb MB', 'Loading $label … $mb MB'));
+          }
         }
       }
       await sink.close();
@@ -298,19 +309,22 @@ class CardData extends ChangeNotifier {
   // --- Magic --------------------------------------------------------------
 
   Future<void> _downloadMagic() async {
-    _say('Frage Dateiliste ab …');
+    _say(tr('Frage Dateiliste ab …', 'Requesting file list …'));
     final list = await _api.getJson(Uri.parse('https://api.scryfall.com/bulk-data')) as Map<String, dynamic>?;
     final entry = ((list?['data'] as List?) ?? const [])
         .cast<Map<String, dynamic>>()
         .firstWhere((e) => e['type'] == 'default_cards', orElse: () => const {});
     // Die Adresse enthält einen Zeitstempel und wechselt täglich.
     final uri = entry['jsonl_download_uri'] as String?;
-    if (uri == null) throw const FormatException('Scryfall nennt keine Datei "default_cards".');
+    if (uri == null) {
+      throw FormatException(
+          tr('Scryfall nennt keine Datei "default_cards".', 'Scryfall lists no file "default_cards".'));
+    }
     final watch = Stopwatch()..start();
-    final file = await _fetch(Uri.parse(uri), 'default_cards.jsonl.gz', 'Magic-Karten');
+    final file = await _fetch(Uri.parse(uri), 'default_cards.jsonl.gz', tr('Magic-Karten', 'Magic cards'));
     final bytes = await file.length();
     final download = watch.elapsed;
-    _say('Lese Magic-Karten ein …');
+    _say(tr('Lese Magic-Karten ein …', 'Reading Magic cards …'));
     watch
       ..reset()
       ..start();
@@ -334,7 +348,7 @@ class CardData extends ChangeNotifier {
   }
 
   static Future<int> _importMagic(String dbPath, String filePath) =>
-      Isolate.run(() => importScryfallFile(dbPath, filePath));
+      runInIsolate(() => importScryfallFile(dbPath, filePath));
 
   /// Lädt nur Sets nach, die lokal noch fehlen.
   /// Holt, was seit dem letzten Mal dazugekommen ist: neue Sets und Sets,
@@ -342,7 +356,7 @@ class CardData extends ChangeNotifier {
   /// neue Karten). Wer Deutsch geladen hat, bekommt zu diesen Sets auch die
   /// deutschen Namen und Bilder.
   Future<void> _updateMagic() async {
-    _say('Suche neue Magic-Karten …');
+    _say(tr('Suche neue Magic-Karten …', 'Looking for new Magic cards …'));
     final res = await _api.getJson(Uri.parse('https://api.scryfall.com/sets')) as Map<String, dynamic>?;
     final local = {
       for (final r in _db.db.select('SELECT set_code, COUNT(*) AS n FROM mtg_prints GROUP BY set_code'))
@@ -364,7 +378,7 @@ class CardData extends ChangeNotifier {
     var changed = false;
     for (final s in due.take(40)) {
       final code = s['code'] as String;
-      _say('Lade Magic-Set ${s['name']} …');
+      _say(tr('Lade Magic-Set ${s['name']} …', 'Loading Magic set ${s['name']} …'));
       final stmt = prepareMagicInsert(_db.db);
       try {
         await _searchPages('e:$code game:paper', (cards) {
@@ -418,9 +432,9 @@ class CardData extends ChangeNotifier {
     final file = await _fetch(
       Uri.parse('https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes'),
       'ygo_all.json',
-      'Yu-Gi-Oh-Karten',
+      tr('Yu-Gi-Oh-Karten', 'Yu-Gi-Oh cards'),
     );
-    _say('Lese Yu-Gi-Oh-Karten ein …');
+    _say(tr('Lese Yu-Gi-Oh-Karten ein …', 'Reading Yu-Gi-Oh cards …'));
     final int cards;
     try {
       cards = await _importYgo(_db.path, file.path);
@@ -462,17 +476,17 @@ class CardData extends ChangeNotifier {
       url: ygoYamlUrl,
       file: _yamlFile,
       etagKey: 'ygo_de_yaml_etag',
-      label: 'deutsche Yu-Gi-Oh-Daten',
+      label: tr('deutsche Yu-Gi-Oh-Daten', 'German Yu-Gi-Oh data'),
       force: force,
-      import: (db, path) => Isolate.run(() => importYamlYugiFile(db, path, source: 'yamlyugi')),
+      import: (db, path) => runInIsolate(() => importYamlYugiFile(db, path, source: 'yamlyugi')),
     );
     await _downloadYgoSource(
       url: ygoSkillUrl,
       file: _skillFile,
       etagKey: 'ygo_de_skill_etag',
-      label: 'deutsche Namen der Skill-Karten',
+      label: tr('deutsche Namen der Skill-Karten', 'German names of Skill cards'),
       force: force,
-      import: (db, path) => Isolate.run(() => importYamlYugiFile(db, path, source: 'yamlskill')),
+      import: (db, path) => runInIsolate(() => importYamlYugiFile(db, path, source: 'yamlskill')),
     );
     final now = DateTime.now().toIso8601String();
     _db.setMeta('names_de_yugioh_at', now);
@@ -500,7 +514,7 @@ class CardData extends ChangeNotifier {
       onEtag: (e) => etag = e,
     );
     if (loaded == null) return;
-    _say('Lese $label ein …');
+    _say(tr('Lese $label ein …', 'Reading $label …'));
     try {
       await import(_db.path, loaded.path);
     } finally {
@@ -516,10 +530,10 @@ class CardData extends ChangeNotifier {
   int? get germanYgoNames => int.tryParse(_db.meta('cards_yugioh_de_n') ?? '');
 
   static Future<int> _importYgo(String dbPath, String filePath) =>
-      Isolate.run(() => importYgoFile(dbPath, filePath));
+      runInIsolate(() => importYgoFile(dbPath, filePath));
 
   Future<void> _updateYgo() async {
-    _say('Prüfe Yu-Gi-Oh-Daten …');
+    _say(tr('Prüfe Yu-Gi-Oh-Daten …', 'Checking Yu-Gi-Oh data …'));
     final version = await _ygoVersion();
     if (version == null || version != _db.meta('cards_yugioh_version')) {
       // Neue Karten. Wer Deutsch geladen hat, bekommt dabei auch neue Namen.
@@ -664,7 +678,8 @@ int writeYgoGermanNames(Database db, String source, Iterable<YgoGermanName> name
   }
   // Eine leere oder fremde Datei darf die vorhandenen Namen nicht löschen.
   if (rows.length < minimum && cards.english.length > 5000) {
-    throw FormatException('Die Datei ($source) enthält zu wenige deutsche Namen.');
+    throw FormatException(
+        tr('Die Datei ($source) enthält zu wenige deutsche Namen.', 'The file ($source) contains too few German names.'));
   }
   final live = ygoGermanSources.map((s) => "'$s'").join(',');
   db.execute('BEGIN IMMEDIATE');
@@ -834,7 +849,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
     await for (final chunk in File(filePath).openRead()) {
       stream.add(chunk);
     }
-    if (n == 0) throw const FormatException('Abzug ohne Karten');
+    if (n == 0) throw FormatException(tr('Abzug ohne Karten', 'Data dump contains no cards'));
     db.execute('COMMIT');
   } catch (_) {
     if (!db.autocommit) db.execute('ROLLBACK');
@@ -972,7 +987,7 @@ Future<int> importScryfallGermanFile(String dbPath, String filePath) async {
     if (!line.contains('"lang":"de"') && !line.contains('"lang": "de"')) continue;
     batch.add(jsonDecode(line.endsWith(',') ? line.substring(0, line.length - 1) : line) as Map<String, dynamic>);
   }
-  if (batch.isEmpty) throw const FormatException('Datei ohne deutsche Namen');
+  if (batch.isEmpty) throw FormatException(tr('Datei ohne deutsche Namen', 'File contains no German names'));
   final db = AppDb.openAt(dbPath);
   try {
     // Die Datei enthält alle deutschen Drucke: Was sie nicht nennt, gibt es nicht.

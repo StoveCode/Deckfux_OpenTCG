@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../core/language.dart';
+
 /// Ein Eintrag im Scan-Protokoll.
 class ScanLogEntry {
   ScanLogEntry({
@@ -40,9 +42,18 @@ class ScanLogEntry {
 
   String get line {
     String two(int v) => v.toString().padLeft(2, '0');
-    return '${two(at.hour)}:${two(at.minute)}:${two(at.second)} | gelesen: $readout | $outcome | '
-        'Lesen $readMs ms ($frames Bilder, $ocrMs ms je Bild) | Suche $lookupMs ms, $requests Abrufe | '
-        '${steps.join('; ')}';
+    // Uhrzeit in 24 Stunden, in beiden Sprachen gleich.
+    final time = '${two(at.hour)}:${two(at.minute)}:${two(at.second)}';
+    final trail = steps.join('; ');
+    return tr(
+      '$time | gelesen: $readout | $outcome | '
+          'Lesen $readMs ms ($frames Bilder, $ocrMs ms je Bild) | Suche $lookupMs ms, $requests Abrufe | '
+          '$trail',
+      '$time | read: $readout | $outcome | '
+          'reading $readMs ms (${frames == 1 ? '1 frame' : '$frames frames'}, $ocrMs ms per frame) | '
+          'lookup $lookupMs ms, ${requests == 1 ? '1 request' : '$requests requests'} | '
+          '$trail',
+    );
   }
 }
 

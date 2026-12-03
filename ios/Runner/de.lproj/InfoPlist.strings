@@ -1,0 +1,2 @@
+/* Texte von iOS, die außerhalb der App erscheinen (Rückfrage nach der Kamera). */
+"NSCameraUsageDescription" = "Die Kamera liest Kartennamen und Kartennummern, um Karten zu erkennen.";

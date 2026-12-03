@@ -10,6 +10,7 @@ import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/foil.dart';
 import '../core/keep_awake.dart';
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
 import '../data/card_search.dart';
@@ -73,6 +74,9 @@ class ScanScreen extends StatefulWidget {
 
 class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   CameraController? _camera;
+
+  /// Warum die Kamera nicht läuft: der Code der Kamera, oder 'Timeout'. Der
+  /// Text dazu entsteht erst beim Anzeigen, siehe [_cameraMessage].
   String? _cameraError;
   bool _starting = false;
   bool _busy = false;
@@ -309,7 +313,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     CameraController? controller;
     try {
       final cameras = await availableCameras().timeout(_cameraWait);
-      if (cameras.isEmpty) throw CameraException('NoCamera', 'Keine Kamera gefunden.');
+      if (cameras.isEmpty) throw CameraException('NoCamera', 'Keine Kamera gefunden.'); // l10n-ok
       // Die Hauptkamera, nicht Tele oder Ultraweitwinkel.
       final backs = cameras.where((c) => c.lensDirection == CameraLensDirection.back).toList();
       final back = backs.firstWhere(
@@ -399,8 +403,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       final stale = controller;
       if (stale != null) unawaited(stale.dispose().catchError((Object _) {}));
       if (!mounted) return;
-      setState(() => _cameraError =
-          'Die Kamera antwortet nicht. Vielleicht benutzt sie gerade eine andere App; schließe sie und versuche es noch einmal.');
+      setState(() => _cameraError = 'Timeout');
     } on CameraException catch (e) {
       await controller?.dispose();
       if (!mounted) return;
@@ -409,17 +412,23 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // Sobald die Abfrage beantwortet ist, kommt die App zurück in den
       // Vordergrund und startet die Kamera von selbst.
       if (e.code == 'CameraPermissionsRequestOngoing') return;
-      setState(() {
-        _cameraError = e.code.contains('AccessDenied')
-            ? 'Die App braucht die Kamera, um Karten zu lesen. Bitte erlaube den Zugriff in den Einstellungen.'
-            : e.code == 'NoCamera'
-                ? 'Dieses Gerät hat keine Kamera. Im iOS-Simulator ist das normal, die Suche von Hand geht trotzdem.'
-                : 'Die Kamera ließ sich nicht starten (${e.code}).';
-      });
+      setState(() => _cameraError = e.code);
     } finally {
       _starting = false;
     }
   }
+
+  /// Hinweis zu [_cameraError] in der Sprache der Oberfläche.
+  static String _cameraMessage(String code) => code == 'Timeout'
+      ? tr('Die Kamera antwortet nicht. Vielleicht benutzt sie gerade eine andere App; schließe sie und versuche es noch einmal.',
+          'The camera is not responding. Another app may be using it; close that app and try again.')
+      : code.contains('AccessDenied')
+          ? tr('Die App braucht die Kamera, um Karten zu lesen. Bitte erlaube den Zugriff in den Einstellungen.',
+              'The app needs the camera to read cards. Please allow access in Settings.')
+          : code == 'NoCamera'
+              ? tr('Dieses Gerät hat keine Kamera. Im iOS-Simulator ist das normal, die Suche von Hand geht trotzdem.',
+                  'This device has no camera. That is normal in the iOS simulator; manual search still works.')
+              : tr('Die Kamera ließ sich nicht starten ($code).', "The camera couldn't be started ($code).");
 
   Future<void> _stop() async {
     final controller = _camera;
@@ -492,7 +501,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         if (!mounted || _paused) return;
         fineLines = fine;
         _lastBoostLabel = manual != null
-            ? 'von Hand: ${manual.label}'
+            ? tr('von Hand: ${manual.label}', 'manual: ${manual.label}')
             : boost == Boost.none
                 ? ''
                 : BoostChooser.label(boost);
@@ -600,7 +609,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _lookup(ScanSnapshot snapshot, OcrFrame frame, Rect frameInImage, List<RawLine> lines) async {
     _pauseDepth++;
     try {
-      setState(() => _status = 'Suche Karte …');
+      setState(() => _status = tr('Suche Karte …', 'Searching for card …'));
       final readMs = _firstReadingAt == null ? 0 : DateTime.now().difference(_firstReadingAt!).inMilliseconds;
       final frames = _framesRead;
       final ocrMs = frames == 0 ? 0 : _ocrMsTotal ~/ frames;
@@ -613,7 +622,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           game: snapshot.game ?? Game.magic,
           confidence: Confidence.nichtGefunden,
           candidates: const [],
-          summary: 'Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
+          summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
+              'The request failed. Is there an internet connection? ($e)'),
         );
       }
       // Das Kamerabild mit den Abbildungen vergleichen: mehrere Versionen
@@ -621,7 +631,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       ArtRanking? ranking;
       final luma = frame.luma;
       if (luma != null && result.candidates.length > 1 && result.confidence != Confidence.nichtGefunden) {
-        if (mounted) setState(() => _status = 'Vergleiche Bilder …');
+        if (mounted) setState(() => _status = tr('Vergleiche Bilder …', 'Comparing images …'));
         try {
           ranking = await _art.rank(luma, frameInImage, result.candidates, lines: lines);
         } catch (_) {
@@ -631,7 +641,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           result = ArtDecision.ranked(result, ranking, listLimit: MagicResolver.maxCandidates);
         }
       } else if (luma != null && ArtDecision.wantsSingle(result)) {
-        if (mounted) setState(() => _status = 'Prüfe Bild …');
+        if (mounted) setState(() => _status = tr('Prüfe Bild …', 'Checking image …'));
         double? score;
         try {
           score = await _art.scoreOne(luma, frameInImage, result.best!, lines: lines);
@@ -640,10 +650,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         }
         result = ArtDecision.single(result, score);
       }
+      final hits = result.candidates.length;
+      final imageSize = '${frame.imageSize.width.round()}x${frame.imageSize.height.round()}';
+      final brightness = '${exposureLabel(_exposure)}${_autoExposure ? ' (auto)' : ''}';
       ScanLog.instance.add(ScanLogEntry(
         at: DateTime.now(),
         readout: _readout(snapshot),
-        outcome: '${result.confidence.name}, ${result.candidates.length} Treffer',
+        outcome: tr('${result.confidence.name}, $hits Treffer',
+            '${result.confidence.name}, $hits ${hits == 1 ? 'match' : 'matches'}'),
         readMs: readMs,
         lookupMs: watch.elapsedMilliseconds,
         frames: frames,
@@ -651,19 +665,21 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         requests: result.requests,
         steps: [
           // Für die Fehlersuche: Auflösung und Zoom, mit denen gelesen wurde.
-          'Kamerabild ${frame.imageSize.width.round()}x${frame.imageSize.height.round()}, Zoom ${_zoomLabel(_zoom)}'
-              '${_autoFocus ? '' : ', Autofokus aus'}'
-              '${_exposure.abs() >= 0.05 ? ', Helligkeit ${exposureLabel(_exposure)}${_autoExposure ? ' (auto)' : ''}' : ''}',
+          '${tr('Kamerabild $imageSize, Zoom ${_zoomLabel(_zoom)}', 'Camera image $imageSize, zoom ${_zoomLabel(_zoom)}')}'
+              '${_autoFocus ? '' : tr(', Autofokus aus', ', autofocus off')}'
+              '${_exposure.abs() >= 0.05 ? tr(', Helligkeit $brightness', ', brightness $brightness') : ''}',
           ...result.steps,
           // Was im unteren Kartenteil wörtlich gelesen wurde: Daran sieht
           // man, warum eine Nummer oder ein Druckcode nicht erkannt wurde.
           if (snapshot.ygoSetCodesSeen.isNotEmpty)
-            'Druckcode gelesen: ${snapshot.ygoSetCodesSeen.map((v) => '${v.value.printed}×${v.votes}').join(', ')}',
+            '${tr('Druckcode gelesen', 'Set code read')}: '
+                '${snapshot.ygoSetCodesSeen.map((v) => '${v.value.printed}×${v.votes}').join(', ')}',
           if (snapshot.ygoCodeLines.isNotEmpty)
-            'Druckcode in Bruchstücken: ${snapshot.ygoCodeLines.map((v) => '${v.value}×${v.votes}').join(', ')}',
-          if (snapshot.game == Game.yugioh && snapshot.textLang != null) 'Kartentext: ${snapshot.textLang}',
+            '${tr('Druckcode in Bruchstücken', 'Set code in fragments')}: '
+                '${snapshot.ygoCodeLines.map((v) => '${v.value}×${v.votes}').join(', ')}',
+          if (snapshot.game == Game.yugioh && snapshot.textLang != null) tr('Kartentext: ${snapshot.textLang}', 'Card text: ${snapshot.textLang}'),
           if (_lastFineText.isNotEmpty)
-            'Kleine Schrift${_lastBoostLabel.isEmpty ? '' : ' ($_lastBoostLabel)'}: '
+            '${tr('Kleine Schrift', 'Small print')}${_lastBoostLabel.isEmpty ? '' : ' ($_lastBoostLabel)'}: '
                 '${_lastFineText.length > 360 ? '${_lastFineText.substring(0, 360)} …' : _lastFineText}',
         ],
       ));
@@ -753,8 +769,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _dark,
       card: card,
       texts: CardTexts(widget.lookup.db, widget.lookup.api),
-      noneLabel: 'Überspringen',
-      footer: 'Abschalten unter Einstellungen, Scan, „Seltenheit abfragen“.',
+      noneLabel: tr('Überspringen', 'Skip'),
+      footer: tr('Abschalten unter Einstellungen, Scan, „Seltenheit abfragen“.',
+          'Turn off under Settings, Scan, “Ask for rarity”.'),
     );
     if (picked == null || picked.isEmpty || !mounted) return entry;
     return widget.session.splitRarity(entry, picked);
@@ -776,7 +793,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final game = picked?.$1 ?? game0;
     final query = picked?.$2;
     if (query != null && query.trim().isNotEmpty && mounted) {
-      setState(() => _status = 'Suche Karte …');
+      setState(() => _status = tr('Suche Karte …', 'Searching for card …'));
       ScanResult result;
       try {
         result = await widget.lookup.searchByName(game, query.trim());
@@ -785,13 +802,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           game: game,
           confidence: Confidence.nichtGefunden,
           candidates: const [],
-          summary: 'Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
+          summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
+              'The request failed. Is there an internet connection? ($e)'),
         );
       }
       if (!mounted) return;
       setState(() => _status = null);
       // Eine Suche von Hand übernimmt nie ohne Rückfrage.
-      await _present(result, 'Suche nach „${query.trim()}“', ask: true);
+      await _present(result, tr('Suche nach „${query.trim()}“', 'Search for “${query.trim()}”'), ask: true);
     }
     } finally {
       _aggregator.reset();
@@ -811,16 +829,16 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   String _readout(ScanSnapshot? s) {
-    if (s == null) return 'noch nichts';
+    if (s == null) return tr('noch nichts', 'nothing yet');
     final parts = <String>[
       if (s.bestName != null) s.bestName!,
-      if (s.collector != null) 'Nr. ${s.collector!.value.printed}',
+      if (s.collector != null) tr('Nr. ${s.collector!.value.printed}', 'No. ${s.collector!.value.printed}'),
       if (s.setCode != null) 'Set ${s.setCode}',
       if (s.copyrightYear != null) '© ${s.copyrightYear}',
       if (s.ygoSetCode != null) s.ygoSetCode!.value.printed,
-      if (s.passcode != null) 'Code ${s.passcode!.value}',
+      if (s.passcode != null) tr('Code ${s.passcode!.value}', 'Passcode ${s.passcode!.value}'),
     ];
-    return parts.isEmpty ? 'noch nichts' : parts.join(' · ');
+    return parts.isEmpty ? tr('noch nichts', 'nothing yet') : parts.join(' · ');
   }
 
   /// Stellt die Kamera auf durchgehenden Autofokus (oder hält die Schärfe
@@ -911,14 +929,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (_frameTimes.length > 12) _frameTimes.removeAt(0);
     final slow = _frameTimes.length == 12 && _frameTimes.reduce((a, b) => a + b) / 12 > 220;
     if (slow) {
-      _suspendHighRes('Das Bild ruckelt');
+      _suspendHighRes(tr('Das Bild ruckelt', 'The image is stuttering'));
       return;
     }
     final now = DateTime.now();
     if (now.difference(_thermalCheckedAt) < const Duration(seconds: 5)) return;
     _thermalCheckedAt = now;
     DeviceState.thermal().then((state) {
-      if (state != null && state >= 2) _suspendHighRes('Das Handy wird heiß');
+      if (state != null && state >= 2) _suspendHighRes(tr('Das Handy wird heiß', 'The phone is getting hot'));
     });
   }
 
@@ -929,8 +947,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         duration: const Duration(seconds: 8),
-        content: Text('$why. Die Kamera läuft jetzt mit normaler Auflösung weiter. '
-            'Beim nächsten Start der App ist 4K wieder an; abschalten lässt es sich in den Einstellungen.'),
+        content: Text(tr(
+            '$why. Die Kamera läuft jetzt mit normaler Auflösung weiter. '
+                'Beim nächsten Start der App ist 4K wieder an; abschalten lässt es sich in den Einstellungen.',
+            '$why. The camera continues at normal resolution. '
+                '4K is back on the next time the app starts; you can turn it off in Settings.')),
       ));
     await _stop();
     if (mounted && widget.active) await _start();
@@ -1018,9 +1039,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // Ragt die Karte über den Rahmen hinaus (Titel oder Fußzeile fehlen im
       // Bild) und der Zoom ist schon am Anschlag, hilft nur mehr Abstand.
       if (next == null && !fill.anchored && fill.fill >= 1.10 && _zoom <= _autoMin + 0.01) {
-        hint = 'Die Karte ist zu nah. Bitte etwas weiter weg halten, dann wird sie scharf.';
+        hint = tr('Die Karte ist zu nah. Bitte etwas weiter weg halten, dann wird sie scharf.',
+            'The card is too close. Hold it a little farther away so it comes into focus.');
       } else if (next == null && fill.anchored && fill.fill <= 0.75 && _zoom >= _autoMax - 0.01) {
-        hint = 'Bitte etwas näher an die Karte.';
+        hint = tr('Bitte etwas näher an die Karte.', 'Please move a little closer to the card.');
       }
     }
     if (hint != _distanceHint && mounted) setState(() => _distanceHint = hint);
@@ -1148,7 +1170,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             ),
           ),
           IconButton(
-            tooltip: 'Automatik',
+            tooltip: tr('Automatik', 'Automatic mode'),
             visualDensity: VisualDensity.compact,
             color: _auto ? theme.colorScheme.primary : Colors.white54,
             // Doppelhaken statt Blitz: Neben dem Licht sah ein Blitz wie ein
@@ -1161,20 +1183,21 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ..showSnackBar(SnackBar(
                   duration: const Duration(seconds: 3),
                   content: Text(_auto
-                      ? 'Automatik an: Sicher erkannte Karten werden sofort übernommen. Ist Set oder Seltenheit offen, fragt die App.'
-                      : 'Automatik aus: Die App fragt bei jeder Karte nach.'),
+                      ? tr('Automatik an: Sicher erkannte Karten werden sofort übernommen. Ist Set oder Seltenheit offen, fragt die App.',
+                          'Automatic mode on: Confidently recognized cards are added right away. If the set or rarity is open, the app asks.')
+                      : tr('Automatik aus: Die App fragt bei jeder Karte nach.', 'Automatic mode off: The app asks for every card.')),
                 ));
             },
           ),
           IconButton(
-            tooltip: 'Licht',
+            tooltip: tr('Licht', 'Flashlight'),
             visualDensity: VisualDensity.compact,
             color: _torch ? theme.colorScheme.primary : Colors.white,
             icon: Icon(_torch ? Icons.flashlight_on : Icons.flashlight_off_outlined),
             onPressed: _camera == null ? null : _toggleTorch,
           ),
           IconButton(
-            tooltip: 'Von Hand suchen',
+            tooltip: tr('Von Hand suchen', 'Search manually'),
             visualDensity: VisualDensity.compact,
             color: Colors.white,
             icon: const Icon(Icons.search),
@@ -1182,7 +1205,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           ),
           if (widget.onOpenSettings != null)
             IconButton(
-              tooltip: 'Einstellungen',
+              tooltip: tr('Einstellungen', 'Settings'),
               visualDensity: VisualDensity.compact,
               color: Colors.white,
               icon: const Icon(Icons.settings_outlined),
@@ -1202,9 +1225,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_cameraError!, style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
+              Text(_cameraMessage(_cameraError!), style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
               const SizedBox(height: 16),
-              FilledButton(onPressed: _start, child: const Text('Noch einmal versuchen')),
+              FilledButton(onPressed: _start, child: Text(tr('Noch einmal versuchen', 'Try again'))),
             ],
           ),
         ),
@@ -1297,7 +1320,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               right: 8,
               top: 8,
               child: Tooltip(
-                message: 'Kamera und Lesbarkeit einstellen',
+                message: tr('Kamera und Lesbarkeit einstellen', 'Adjust camera and readability'),
                 child: CameraStatus(
                   key: const ValueKey('kamera'),
                   zoom: _zoom,
@@ -1323,11 +1346,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 // Beim ersten Scan eines Spiels werden erst die Preise geladen.
                 valueListenable: widget.lookup.cardmarket.status,
                 builder: (context, loading, _) => Text(
-                  loading ??
-                      _status ??
-                      _distanceHint ??
-                      '${_autoZoom && _maxZoom > 1.05 ? 'Karte in den Rahmen halten, der Zoom stellt sich selbst ein' : _autoZoom ? 'Karte in den Rahmen halten' : _zoom > 1.2 ? 'Karte aus etwa ${(_zoom * 10).round()} cm in den Rahmen bringen' : 'Karte in den Rahmen legen'}. '
-                          'Gelesen: ${_readout(_snapshot)}${_waitingForNumber ? ' · warte auf Nummer oder Code, bitte ruhig halten' : ''}',
+                  loading ?? _status ?? _distanceHint ?? _aimHint(),
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 4)]),
                 ),
@@ -1374,6 +1393,23 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Hinweis unter dem Rahmen: wie die Karte zu halten ist und was gelesen wurde.
+  String _aimHint() {
+    final cm = (_zoom * 10).round();
+    final aim = _autoZoom && _maxZoom > 1.05
+        ? tr('Karte in den Rahmen halten, der Zoom stellt sich selbst ein',
+            'Hold the card in the frame, the zoom adjusts itself')
+        : _autoZoom
+            ? tr('Karte in den Rahmen halten', 'Hold the card in the frame')
+            : _zoom > 1.2
+                ? tr('Karte aus etwa $cm cm in den Rahmen bringen', 'Bring the card into the frame from about $cm cm')
+                : tr('Karte in den Rahmen legen', 'Place the card in the frame');
+    final wait = _waitingForNumber
+        ? tr(' · warte auf Nummer oder Code, bitte ruhig halten', ' · waiting for number or code, please hold still')
+        : '';
+    return '$aim. ${tr('Gelesen', 'Read')}: ${_readout(_snapshot)}$wait';
+  }
+
   /// Solange für kein Spiel Kartendaten auf dem Gerät liegen, sucht der Scan
   /// im Netz. Der Hinweis führt zu den Einstellungen und lässt sich wegtippen.
   Widget _dataHint(ThemeData theme) {
@@ -1394,13 +1430,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Mit Kartendaten auf dem Handy erkennt der Scan schneller und auch ohne Netz.',
+                    tr('Mit Kartendaten auf dem Handy erkennt der Scan schneller und auch ohne Netz.',
+                        'With card data on the phone, the scan recognizes cards faster and also works offline.'),
                     style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
                   ),
                 ),
-                TextButton(onPressed: widget.onOpenSettings, child: const Text('Laden')),
+                TextButton(onPressed: widget.onOpenSettings, child: Text(tr('Laden', 'Download'))),
                 IconButton(
-                  tooltip: 'Hinweis schließen',
+                  tooltip: tr('Hinweis schließen', 'Dismiss hint'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.close, size: 18),
                   onPressed: settings.dismissDataHint,
@@ -1451,7 +1488,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   ),
                   if (last.alternatives.length > 1)
                     IconButton(
-                      tooltip: last.versionOpen ? 'Version prüfen' : 'Version ändern',
+                      tooltip: last.versionOpen ? tr('Version prüfen', 'Check version') : tr('Version ändern', 'Change version'),
                       color: last.versionOpen ? theme.colorScheme.tertiary : null,
                       icon: Icon(last.versionOpen ? Icons.help_outline : Icons.swap_horiz),
                       onPressed: () async {
@@ -1476,9 +1513,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                     Expanded(
                       child: Text(
                         session.count == 0
-                            ? 'Noch keine Karte übernommen'
-                            : '${session.count} ${session.count == 1 ? 'Karte' : 'Karten'} · Summe ${formatEuro(session.total)}'
-                                '${session.openVersions > 0 ? ' · ${session.openVersions} Versionen ungeprüft' : ''}',
+                            ? tr('Noch keine Karte übernommen', 'No cards added yet')
+                            : _countLine(session.count, formatEuro(session.total)) +
+                                (session.openVersions > 0 ? _openLine(session.openVersions) : ''),
                         style: theme.textTheme.titleSmall,
                       ),
                     ),
@@ -1493,6 +1530,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     );
   }
 }
+
+String _countLine(int n, String total) => tr('$n ${n == 1 ? 'Karte' : 'Karten'} · Summe $total',
+    '$n ${n == 1 ? 'card' : 'cards'} · Total $total');
+
+String _openLine(int n) =>
+    tr(' · $n Versionen ungeprüft', ' · $n ${n == 1 ? 'version' : 'versions'} unchecked');
 
 /// Rückmeldung nach dem Übernehmen: Bild, Name, Version und Preis der Karte.
 class AddedBanner extends StatelessWidget {
@@ -1529,7 +1572,9 @@ class AddedBanner extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    entry.quantity > 1 ? 'Hinzugefügt · jetzt ${entry.quantity}×' : 'Hinzugefügt',
+                    entry.quantity > 1
+                        ? tr('Hinzugefügt · jetzt ${entry.quantity}×', 'Added · now ${entry.quantity}×')
+                        : tr('Hinzugefügt', 'Added'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: paper.copyWith(fontSize: 12, color: theme.colorScheme.primary, fontWeight: FontWeight.w700),

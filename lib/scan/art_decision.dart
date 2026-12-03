@@ -1,3 +1,4 @@
+import '../core/language.dart';
 import '../data/models.dart';
 import 'art_matcher.dart';
 import 'frame_reading.dart';
@@ -24,17 +25,23 @@ class ArtDecision {
     final note = !sorted
         ? ''
         : k.sameArt == 1
-            ? ' Nach Bild sortiert: Die erste Version zeigt das Motiv der Karte.'
-            : ' Nach Bild sortiert: Die ersten ${k.sameArt} Versionen zeigen das Motiv der Karte.';
+            ? tr(' Nach Bild sortiert: Die erste Version zeigt das Motiv der Karte.',
+                " Sorted by image: the first version shows the card's artwork.")
+            : tr(' Nach Bild sortiert: Die ersten ${k.sameArt} Versionen zeigen das Motiv der Karte.',
+                " Sorted by image: the first ${k.sameArt} versions show the card's artwork.");
+    final best = k.best.toStringAsFixed(2), other = k.nextOther.toStringAsFixed(2);
     return ScanResult(
       game: r.game,
       confidence: decisive ? Confidence.sicher : r.confidence,
       candidates: cards,
-      summary: decisive ? 'Der Name passt, und nur diese Version zeigt das Motiv der Karte.' : '${r.summary}$note',
+      summary: decisive
+          ? tr('Der Name passt, und nur diese Version zeigt das Motiv der Karte.',
+              "The name matches, and only this version shows the card's artwork.")
+          : '${r.summary}$note',
       steps: [
         ...r.steps,
-        'Bildvergleich: bestes ${k.best.toStringAsFixed(2)}, anderes Motiv ${k.nextOther.toStringAsFixed(2)}, '
-            '${k.sameArt} von ${cards.length} mit dem Motiv',
+        tr('Bildvergleich: bestes $best, anderes Motiv $other, ${k.sameArt} von ${cards.length} mit dem Motiv',
+            'Image match: best $best, other artwork $other, ${k.sameArt} of ${cards.length} with the artwork'),
       ],
       requests: r.requests,
       needsSecondProof: !decisive && r.needsSecondProof,
@@ -77,22 +84,26 @@ class ArtDecision {
           requests: r.requests,
           needsSecondProof: c == Confidence.auswahl && r.needsSecondProof,
         );
-    if (score == null) return changed(r.confidence, r.summary, 'Bildprüfung: kein Vergleichsbild');
+    if (score == null) {
+      return changed(r.confidence, r.summary, tr('Bildprüfung: kein Vergleichsbild', 'Image check: no reference image'));
+    }
     final shown = score.toStringAsFixed(2);
     if (r.confidence == Confidence.sicher && r.game == Game.magic && score < ArtMatcher.mismatch) {
       return changed(
         Confidence.unsicher,
-        'Die gelesenen Merkmale passen zu dieser Version, das Motiv im Bild sieht aber anders aus. Bitte prüfen.',
-        'Bildprüfung: $shown, anderes Motiv',
+        tr('Die gelesenen Merkmale passen zu dieser Version, das Motiv im Bild sieht aber anders aus. Bitte prüfen.',
+            'The details read match this version, but the artwork in the picture looks different. Please check.'),
+        tr('Bildprüfung: $shown, anderes Motiv', 'Image check: $shown, different artwork'),
       );
     }
     if (r.confidence == Confidence.auswahl && r.needsSecondProof && score >= ArtMatcher.strong) {
       return changed(
         Confidence.sicher,
-        'Die Kennung führt zu genau dieser Version, und das Motiv im Bild passt dazu.',
-        'Bildprüfung: $shown, Motiv passt',
+        tr('Die Kennung führt zu genau dieser Version, und das Motiv im Bild passt dazu.',
+            'The identifier leads to exactly this version, and the artwork in the picture matches.'),
+        tr('Bildprüfung: $shown, Motiv passt', 'Image check: $shown, artwork matches'),
       );
     }
-    return changed(r.confidence, r.summary, 'Bildprüfung: $shown');
+    return changed(r.confidence, r.summary, tr('Bildprüfung: $shown', 'Image check: $shown'));
   }
 }

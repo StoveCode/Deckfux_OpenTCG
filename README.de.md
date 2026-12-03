@@ -33,6 +33,9 @@
   <img src="docs/screenshots/ios/edh.jpg" width="200" alt="EDH-Deck mit Commander und Bracket">
 </p>
 
+> Die App spricht Deutsch oder Englisch: Wahl beim ersten Start, jederzeit änderbar in den Einstellungen.
+> Karten auf Deutsch und Englisch; Kartennamen und Kartentexte bleiben in der Sprache der Karte.
+
 ## Was die App kann
 
 ### Scan
@@ -204,7 +207,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
 - `lib/share/` Sammlung teilen
 - `lib/cardmarket/` eingebettete Cardmarket-Seite
 - `lib/settings/` Einstellungen
-- `lib/core/` Aussehen (`app_theme.dart`, `foil.dart`), Kartenbild, Einstellungen
+- `lib/core/` Aussehen (`app_theme.dart`, `foil.dart`), Kartenbild, Einstellungen,
+  Sprache (`language.dart`)
 - `assets_src/` Quellen von App-Symbol und Startbild
 
 ## Aussehen, Name und Symbol
@@ -382,16 +386,30 @@ Quellen. Yugipedia wird nicht abgerufen: Die Seite sperrt automatische Abrufe.
     flutter analyze
     flutter test
 
+Sprache: Jeder Text, den die App zeigt, steht als `tr('Deutsch', 'English')`
+(`lib/core/language.dart`), Deutsch zuerst. Zahlen, Beträge und Daten über
+`formatNumber`, `formatEuro`, `formatDate`. Was bewusst deutsch bleibt (Muster
+zum Lesen deutscher Karten), trägt `// l10n-ok`. Das Skript listet deutsch
+aussehende Texte, die noch nicht übersetzt sind:
+
+    python3 tool/l10n_check.py
+
 Rundgang durch alle Bildschirme mit Beispielkarten, ohne Netz und ohne
 Kamera, zum Ansehen auf einem Gerät oder im iOS-Simulator (der Test wartet
 an jeder Station, Bildschirmfotos macht man von außen):
 
     flutter test integration_test/rundgang_test.dart -d <gerät>
 
+Mit `--dart-define=SPRACHE=en` läuft er auf Englisch und meldet an jeder
+Station Texte, die noch deutsch aussehen (Zeilen `DEUTSCH`).
+
 Die Bilder in dieser README entstehen mit echten Beispielkarten und Preisen
 (braucht Netz, lädt die Kartendaten in eine eigene Datenbank des Tests):
 
     flutter test integration_test/readme_bilder_test.dart -d <gerät>
+
+Mit `--dart-define=SPRACHE=en` entstehen die englischen Bilder für die
+README.md (`docs/screenshots/en/`).
 
 Stresstest: alles schnell und durcheinander, wie es ein Mensch tun könnte
 (Tabs im Takt, Kamera an und aus, Blätter und Menüs, App in den Hintergrund,

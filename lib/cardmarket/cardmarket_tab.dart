@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/app_theme.dart';
+import '../core/language.dart';
 import '../scan/frame_reading.dart';
 
 /// Adressen der Cardmarket-Webseite. Die App liest und steuert dort nichts,
@@ -10,7 +11,8 @@ import '../scan/frame_reading.dart';
 class CardmarketUrls {
   const CardmarketUrls._();
 
-  static const _base = 'https://www.cardmarket.com/de';
+  /// Cardmarket in der Sprache der App: /de oder /en.
+  static String get _base => 'https://www.cardmarket.com/${appLanguage.name}';
 
   static Uri home(Game game) => Uri.parse('$_base/${game.cardmarketPath}');
 
@@ -168,7 +170,7 @@ class _CardmarketTabState extends State<CardmarketTab> {
     final ok = await launchUrl(_current, mode: LaunchMode.externalApplication);
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Der Browser ließ sich nicht öffnen.')),
+        SnackBar(content: Text(tr('Der Browser ließ sich nicht öffnen.', 'Could not open the browser.'))),
       );
     }
   }
@@ -180,19 +182,19 @@ class _CardmarketTabState extends State<CardmarketTab> {
         title: const Text('Cardmarket'),
         actions: [
           IconButton(
-            tooltip: 'Zurück',
+            tooltip: tr('Zurück', 'Back'),
             icon: const Icon(Icons.arrow_back),
             onPressed: () async {
               if (await _web.canGoBack()) await _web.goBack();
             },
           ),
           IconButton(
-            tooltip: 'Neu laden',
+            tooltip: tr('Neu laden', 'Reload'),
             icon: const Icon(Icons.refresh),
             onPressed: _loadedOnce ? _web.reload : null,
           ),
           IconButton(
-            tooltip: 'Im Browser öffnen',
+            tooltip: tr('Im Browser öffnen', 'Open in browser'),
             icon: const Icon(Icons.open_in_browser),
             onPressed: _openExternally,
           ),
@@ -228,8 +230,8 @@ class _CardmarketTabState extends State<CardmarketTab> {
                 const SizedBox(width: Space.s),
                 for (final (label, url) in [
                   ('Wants', CardmarketUrls.wants(_game)),
-                  ('Käufe', CardmarketUrls.purchases(_game)),
-                  ('Verkäufe', CardmarketUrls.sales(_game)),
+                  (tr('Käufe', 'Purchases'), CardmarketUrls.purchases(_game)),
+                  (tr('Verkäufe', 'Sales'), CardmarketUrls.sales(_game)),
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: Space.s),
@@ -253,11 +255,11 @@ class _CardmarketTabState extends State<CardmarketTab> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Die Seite ließ sich nicht laden: $_error', textAlign: TextAlign.center),
+              Text(tr('Die Seite ließ sich nicht laden: $_error', 'Could not load the page: $_error'), textAlign: TextAlign.center),
               const SizedBox(height: 16),
-              FilledButton(onPressed: () => _load(_current), child: const Text('Noch einmal versuchen')),
+              FilledButton(onPressed: () => _load(_current), child: Text(tr('Noch einmal versuchen', 'Try again'))),
               const SizedBox(height: 8),
-              OutlinedButton(onPressed: _openExternally, child: const Text('Im Browser öffnen')),
+              OutlinedButton(onPressed: _openExternally, child: Text(tr('Im Browser öffnen', 'Open in browser'))),
             ],
           ),
         ),

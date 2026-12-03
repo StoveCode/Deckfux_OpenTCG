@@ -1,3 +1,4 @@
+import '../core/language.dart';
 import '../scan/frame_reading.dart';
 
 /// Preise eines Cardmarket-Produkts aus der täglichen Preisdatei, in Euro.
@@ -27,7 +28,12 @@ class PriceInfo {
   double? get foilValue => (trendFoil ?? 0) > 0 ? trendFoil : null;
 }
 
-String formatEuro(double? v) => v == null ? 'kein Preis' : '${v.toStringAsFixed(2).replaceAll('.', ',')} €';
+/// Betrag in Euro: „12,50 €“ auf Deutsch, „€12.50“ auf Englisch.
+String formatEuro(double? v) => v == null
+    ? tr('kein Preis', 'no price')
+    : appLanguage == AppLanguage.en
+        ? '€${formatNumber(v)}'
+        : '${formatNumber(v)} €';
 
 /// Ein möglicher Treffer: eine bestimmte Version einer Karte.
 class CardCandidate {
@@ -67,15 +73,22 @@ class CardCandidate {
   /// Cardmarket-Produkt welche Seltenheit ist (Stove am 02.12.2026). Ältere
   /// Einträge tragen noch Schätzungen; sie bleiben gespeichert, aber
   /// unsichtbar.
-  String? get shownVariant => (variant ?? '').isEmpty
-      ? null
-      : game != Game.yugioh || variant!.startsWith(ygoVersionPrefix)
-          ? variant
-          : null;
+  String? get shownVariant {
+    final v = variant ?? '';
+    if (v.isEmpty) return null;
+    if (game != Game.yugioh) return v;
+    if (!v.startsWith(ygoVersionPrefix)) return null;
+    // Gespeichert ist die deutsche Beschriftung, gezeigt die der Oberfläche.
+    final m = _ygoVersion.firstMatch(v);
+    return m == null ? v : tr(v, 'Cardmarket version ${m[1]} of ${m[2]}');
+  }
 
   /// Beschriftung einer Yu-Gi-Oh-Version, wenn die Seltenheit abgefragt wird:
-  /// „Cardmarket-Version 2 von 4“, ohne Namen der Seltenheit.
+  /// „Cardmarket-Version 2 von 4“, ohne Namen der Seltenheit. So wird sie
+  /// gespeichert; [shownVariant] zeigt sie in der Sprache der Oberfläche.
   static const ygoVersionPrefix = 'Cardmarket-Version ';
+
+  static final RegExp _ygoVersion = RegExp(r'^Cardmarket-Version (\d+) von (\d+)$'); // l10n-ok
 
   /// Produktnummer bei Cardmarket (idProduct). Null heißt: kein Produkt bekannt.
   final int? cardmarketId;

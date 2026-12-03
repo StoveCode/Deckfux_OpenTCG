@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/app_db.dart';
+import 'language.dart';
 
 /// Was der Nutzer an der App eingestellt hat. Liegt in der Tabelle `meta`.
 class AppSettings extends ChangeNotifier {
@@ -19,10 +20,17 @@ class AppSettings extends ChangeNotifier {
     // ruckelte; seit 0.9.9 ist 4K eine Wahl und beginnt für alle bei aus.
     _scanHighRes = _db.meta('scan_4k') == '1';
     _ygoAskVersion = _db.meta('ygo_ask_version') == '1';
+    // Ohne Wahl bleibt die Vorgabe stehen; die App fragt beim Start.
+    _language = AppLanguage.parse(_db.meta('app_language'));
+    if (_language case final l?) appLanguage = l;
   }
 
   /// Wonach die Bibliothek sortiert sein kann, mit der Beschriftung.
-  static const librarySorts = {'neu': 'Neueste zuerst', 'name': 'Nach Name', 'wert': 'Wertvollste zuerst'};
+  static Map<String, String> get librarySorts => {
+        'neu': tr('Neueste zuerst', 'Newest first'),
+        'name': tr('Nach Name', 'By name'),
+        'wert': tr('Wertvollste zuerst', 'Most valuable first'),
+      };
 
   final AppDb _db;
   late ThemeMode _themeMode;
@@ -31,6 +39,22 @@ class AppSettings extends ChangeNotifier {
   late bool _dataHintDismissed;
   late bool _scanHighRes;
   late bool _ygoAskVersion;
+  AppLanguage? _language;
+
+  /// Beim ersten Start wählt man die Sprache, bevor die App aufgeht.
+  bool get languageChosen => _language != null;
+
+  /// Sprache der Oberfläche. Ein Wechsel baut alle Seiten neu auf.
+  AppLanguage get language => appLanguage;
+
+  set language(AppLanguage value) {
+    final changed = value != appLanguage;
+    _language = value;
+    appLanguage = value;
+    _db.setMeta('app_language', value.name);
+    notifyListeners();
+    if (changed) rebuildAllWidgets();
+  }
 
   /// Hell, dunkel oder wie das Gerät.
   ThemeMode get themeMode => _themeMode;

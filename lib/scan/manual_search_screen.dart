@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
 import '../core/cached_image.dart';
+import '../core/language.dart';
 import '../data/card_search.dart';
 import 'frame_reading.dart';
 
@@ -87,7 +88,7 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
     final theme = Theme.of(context);
     final query = _text.text.trim();
     return Scaffold(
-      appBar: AppBar(title: const Text('Karte suchen')),
+      appBar: AppBar(title: Text(tr('Karte suchen', 'Search cards'))),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -113,11 +114,11 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
-                hintText: 'Name, deutsch oder englisch',
+                hintText: tr('Name, deutsch oder englisch', 'Name, German or English'),
                 suffixIcon: query.isEmpty
                     ? null
                     : IconButton(
-                        tooltip: 'Eingabe löschen',
+                        tooltip: tr('Eingabe löschen', 'Clear input'),
                         icon: const Icon(Icons.close),
                         onPressed: () => setState(() {
                           _text.clear();
@@ -135,8 +136,11 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
                   Padding(
                     padding: const EdgeInsets.all(Space.l),
                     child: Text(
-                      'Ohne Kartendaten auf dem Gerät gibt es keine Vorschläge beim Tippen. Gib den Namen ein und '
-                      'drück auf Suchen, dann sucht die App im Netz.',
+                      tr(
+                          'Ohne Kartendaten auf dem Gerät gibt es keine Vorschläge beim Tippen. Gib den Namen ein und '
+                              'drück auf Suchen, dann sucht die App im Netz.',
+                          'Without card data on the device there are no suggestions while typing. Enter the name and '
+                              'tap Search, then the app searches online.'),
                       style: theme.textTheme.bodyMedium,
                       textAlign: TextAlign.center,
                     ),
@@ -144,8 +148,9 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
                 if (_other.isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.swap_horiz),
-                    title: Text('Bei ${_otherGame.label}: ${_other.map((h) => h.german ?? h.name).join(', ')}'),
-                    subtitle: Text('Antippen, um bei ${_otherGame.label} zu suchen'),
+                    title: Text(tr('Bei ${_otherGame.label}: ${_other.map((h) => h.german ?? h.name).join(', ')}',
+                        'In ${_otherGame.label}: ${_other.map((h) => h.german ?? h.name).join(', ')}')),
+                    subtitle: Text(tr('Antippen, um bei ${_otherGame.label} zu suchen', 'Tap to search in ${_otherGame.label}')),
                     onTap: () => setState(() {
                       _game = _otherGame;
                       _update();
@@ -161,8 +166,10 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
                 if (query.length >= 2)
                   ListTile(
                     leading: const Icon(Icons.travel_explore),
-                    title: Text('Nach „$query“ suchen'),
-                    subtitle: Text(_local ? 'Genau diesen Namen, alle Versionen' : 'Im Netz, bei Scryfall oder YGOPRODeck'),
+                    title: Text(tr('Nach „$query“ suchen', 'Search for “$query”')),
+                    subtitle: Text(_local
+                        ? tr('Genau diesen Namen, alle Versionen', 'Exactly this name, all versions')
+                        : tr('Im Netz, bei Scryfall oder YGOPRODeck', 'Online, on Scryfall or YGOPRODeck')),
                     onTap: () => _pick(query),
                   ),
               ],

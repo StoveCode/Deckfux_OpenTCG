@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
+import '../core/language.dart';
 import 'art_match.dart';
 import 'fine_print.dart';
 
@@ -37,7 +38,8 @@ class ReadTuning {
   final bool contrast;
   final bool strip;
 
-  static const List<String> sharpenLabels = ['aus', 'schwach', 'mittel', 'stark'];
+  static List<String> get sharpenLabels =>
+      [tr('aus', 'off'), tr('schwach', 'light'), tr('mittel', 'medium'), tr('stark', 'strong')];
   static const List<double> _amounts = [0, 0.6, 1.0, 1.6];
 
   double get sharpenAmount => _amounts[sharpen.clamp(0, 3)];
@@ -51,11 +53,11 @@ class ReadTuning {
   /// Kurz in Worten, etwa „Schärfen mittel, Kontrast“.
   String get label {
     final parts = [
-      if (sharpen > 0) 'Schärfen ${sharpenLabels[sharpen]}',
-      if (contrast) 'Kontrast',
-      if (strip) 'Streifen um den Code',
+      if (sharpen > 0) tr('Schärfen ${sharpenLabels[sharpen]}', 'sharpen ${sharpenLabels[sharpen]}'),
+      if (contrast) tr('Kontrast', 'contrast'),
+      if (strip) tr('Streifen um den Code', 'strip around the code'),
     ];
-    return parts.isEmpty ? 'ohne Aufbereitung' : parts.join(', ');
+    return parts.isEmpty ? tr('ohne Aufbereitung', 'no enhancement') : parts.join(', ');
   }
 
   /// Für die Datenbank: „2,1,0“ (Schärfen, Kontrast, Streifen).
@@ -248,10 +250,10 @@ class BoostChooser {
   }
 
   static String label(Boost b) => switch (b) {
-        Boost.none => 'ohne',
-        Boost.contrast => 'Kontrast',
-        Boost.sharpen => 'Schärfen',
-        Boost.contrastSharpen => 'Kontrast und Schärfen',
-        Boost.codeStrip => 'Streifen um den Code',
+        Boost.none => tr('ohne', 'none'),
+        Boost.contrast => tr('Kontrast', 'contrast'),
+        Boost.sharpen => tr('Schärfen', 'sharpen'),
+        Boost.contrastSharpen => tr('Kontrast und Schärfen', 'contrast and sharpen'),
+        Boost.codeStrip => tr('Streifen um den Code', 'strip around the code'),
       };
 }

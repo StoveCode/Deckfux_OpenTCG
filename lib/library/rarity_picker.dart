@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
+import '../core/language.dart';
 import '../data/card_texts.dart';
 import '../data/models.dart';
 import '../scan/scan_session.dart';
@@ -9,14 +10,15 @@ import '../scan/scan_session.dart';
 /// Seltenheit eines Yu-Gi-Oh-Exemplars wählen: oben immer die, in denen es
 /// den Druck in seinem Set gibt, die übrigen erst auf Wunsch. Rückgabe: die
 /// Seltenheit, leer für „keine Angabe“ beziehungsweise „überspringen“, null,
-/// wenn das Blatt ohne Wahl geschlossen wurde.
+/// wenn das Blatt ohne Wahl geschlossen wurde. Ohne [title] heißt das Blatt
+/// „Seltenheit“, ohne [noneLabel] heißt die leere Wahl „Keine Angabe“.
 Future<String?> pickRarity(
   BuildContext context, {
   required CardCandidate card,
   required CardTexts texts,
   String? current,
-  String title = 'Seltenheit',
-  String noneLabel = 'Keine Angabe',
+  String? title,
+  String? noneLabel,
   String? footer,
 }) =>
     showModalBottomSheet<String>(
@@ -48,8 +50,8 @@ class _RarityPicker extends StatefulWidget {
   final CardCandidate card;
   final CardTexts texts;
   final String? current;
-  final String title;
-  final String noneLabel;
+  final String? title;
+  final String? noneLabel;
   final String? footer;
 
   @override
@@ -82,7 +84,7 @@ class _RarityPickerState extends State<_RarityPicker> {
     // Kennt die App die Seltenheiten des Sets nicht, steht gleich die ganze Liste da.
     final showOthers = _others || (set != null && set.isEmpty);
     return SheetBody(
-      title: widget.title,
+      title: widget.title ?? tr('Seltenheit', 'Rarity'),
       children: [
         Text(
           '${widget.card.displayName} · ${widget.card.setCode ?? widget.card.setName}',
@@ -92,17 +94,25 @@ class _RarityPickerState extends State<_RarityPicker> {
         if (set == null)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.xl),
-            child: Text('Die Seltenheiten des Sets werden geladen …', style: theme.textTheme.bodySmall),
+            child: Text(
+              tr('Die Seltenheiten des Sets werden geladen …', 'Loading the rarities of this set …'),
+              style: theme.textTheme.bodySmall,
+            ),
           )
         else if (set.isNotEmpty)
           Group(
-            title: 'In diesem Set',
+            title: tr('In diesem Set', 'In this set'),
             children: [for (final r in set) _row(r)],
           ),
         if (showOthers)
           Group(
-            title: set == null || set.isEmpty ? 'Seltenheit wählen' : 'Andere',
-            footer: set != null && set.isEmpty ? 'Welche es in diesem Set gibt, war nicht herauszufinden.' : null,
+            title: set == null || set.isEmpty ? tr('Seltenheit wählen', 'Choose rarity') : tr('Andere', 'Other'),
+            footer: set != null && set.isEmpty
+                ? tr(
+                    'Welche es in diesem Set gibt, war nicht herauszufinden.',
+                    'Could not find out which ones exist in this set.',
+                  )
+                : null,
             children: [for (final r in others) _row(r)],
           ),
         Group(
@@ -110,13 +120,15 @@ class _RarityPickerState extends State<_RarityPicker> {
           children: [
             if (!showOthers && set != null)
               GroupRow(
-                title: 'Andere Seltenheit …',
+                title: tr('Andere Seltenheit …', 'Other rarity …'),
                 action: true,
                 onTap: () => setState(() => _others = true),
               ),
             GroupCheck(
-              title: widget.noneLabel,
-              selected: widget.current == null && widget.noneLabel == 'Keine Angabe',
+              title: widget.noneLabel ?? tr('Keine Angabe', 'Not specified'),
+              // Angehakt ist „Keine Angabe“ nur ohne eigene Beschriftung,
+              // nicht etwa bei „Überspringen“.
+              selected: widget.current == null && widget.noneLabel == null,
               onTap: () => Navigator.pop(context, ''),
             ),
           ],

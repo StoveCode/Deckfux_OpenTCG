@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
@@ -9,7 +10,7 @@ import 'models.dart';
 
 /// Was eine Karte macht: Typ, Werte und Kartentext.
 class CardText {
-  const CardText({required this.text, this.type, this.stats, this.cost, this.english = false});
+  const CardText({required this.text, this.type, String? stats, this.cost, this.english = false}) : _stats = stats;
 
   final String text;
 
@@ -19,14 +20,31 @@ class CardText {
   /// Typzeile, etwa „Kreatur — Goblin“ oder „Effect Monster · Spellcaster“.
   final String? type;
 
-  /// Werte, etwa „ATK 2500 · DEF 2100 · Stufe 7 · DARK“ oder „2/2“.
-  final String? stats;
+  /// Werte, wie gespeichert: immer mit deutschen Bezeichnungen, etwa
+  /// „ATK 2500 · DEF 2100 · Stufe 7 · DARK“ oder „2/2“.
+  final String? _stats;
+
+  /// Werte in der Sprache der Oberfläche.
+  String? get stats {
+    final s = _stats;
+    return s == null ? null : tr(s, s.replaceAllMapped(_statLabel, (m) => '${_statEnglish[m[1]]} '));
+  }
+
+  static final RegExp _statLabel = RegExp(r'\b(Stufe|Rang|Skala|Loyalität|Verteidigung) '); // l10n-ok
+  static const Map<String, String> _statEnglish = {
+    'Stufe': 'Level',
+    'Rang': 'Rank',
+    'Skala': 'Scale',
+    'Loyalität': 'Loyalty', // l10n-ok
+    'Verteidigung': 'Defense',
+  };
 
   /// Der Text ist englisch, obwohl die Karte deutsch ist (kein deutscher
   /// Text zu finden).
   final bool english;
 
-  Map<String, dynamic> toJson() => {'text': text, 'type': ?type, 'stats': ?stats, 'cost': ?cost, if (english) 'en': true};
+  Map<String, dynamic> toJson() =>
+      {'text': text, 'type': ?type, 'stats': ?_stats, 'cost': ?cost, if (english) 'en': true};
 
   static CardText fromJson(Map<String, dynamic> j) => CardText(
         text: j['text'] as String? ?? '',
@@ -134,6 +152,8 @@ class CardTexts {
     }
   }
 
+  // Die Bezeichnungen der Werte bleiben deutsch, weil der Text gespeichert
+  // wird; [CardText.stats] zeigt sie in der Sprache der Oberfläche.
   static CardText _ygoText(Map<String, dynamic> c, {bool english = false}) {
     final level = c['linkval'] != null
         ? 'Link-${c['linkval']}'
@@ -188,7 +208,7 @@ class CardTexts {
         (printed ? m['printed_type_line'] as String? : null) ?? m['type_line'] as String?;
     String stats(Map<String, dynamic> m) => [
           if (m['power'] != null) '${m['power']}/${m['toughness']}',
-          if (m['loyalty'] != null) 'Loyalität ${m['loyalty']}',
+          if (m['loyalty'] != null) 'Loyalität ${m['loyalty']}', // l10n-ok
           if (m['defense'] != null) 'Verteidigung ${m['defense']}',
         ].join(' · ');
     if (faces.length > 1 && faces.every((f) => f['oracle_text'] != null)) {

@@ -6,17 +6,17 @@
 library;
 
 const Map<String, String> _fold = {
-  'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'ā': 'a', 'ă': 'a', 'ą': 'a',
+  'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'ā': 'a', 'ă': 'a', 'ą': 'a', // l10n-ok
   'ç': 'c', 'ć': 'c', 'č': 'c',
   'ď': 'd',
   'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e', 'ē': 'e', 'ė': 'e', 'ę': 'e', 'ě': 'e',
   'ì': 'i', 'í': 'i', 'î': 'i', 'ï': 'i', 'ī': 'i', 'į': 'i',
   'ñ': 'n', 'ń': 'n', 'ň': 'n',
-  'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ō': 'o', 'ő': 'o',
+  'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ō': 'o', 'ő': 'o', // l10n-ok
   'ř': 'r',
   'ś': 's', 'š': 's', 'ş': 's',
   'ť': 't',
-  'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u', 'ū': 'u', 'ů': 'u', 'ű': 'u',
+  'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u', 'ū': 'u', 'ů': 'u', 'ű': 'u', // l10n-ok
   'ý': 'y', 'ÿ': 'y',
   'ź': 'z', 'ż': 'z', 'ž': 'z',
 };
@@ -112,8 +112,8 @@ double nameSimilarity(String a, String b) {
 }
 
 const Set<String> _germanSmallWords = {
-  'der', 'die', 'das', 'des', 'dem', 'den', 'von', 'vom', 'und', 'mit', 'im', 'in', 'aus', 'zum', 'zur', 'auf',
-  'am', 'an', 'für', 'zu', 'ohne', 'unter', 'über', 'bei', 'vor', 'nach',
+  'der', 'die', 'das', 'des', 'dem', 'den', 'von', 'vom', 'und', 'mit', 'im', 'in', 'aus', 'zum', 'zur', 'auf', // l10n-ok
+  'am', 'an', 'für', 'zu', 'ohne', 'unter', 'über', 'bei', 'vor', 'nach', // l10n-ok
 };
 
 /// Mögliche Schreibweisen eines Titels, den die Texterkennung in

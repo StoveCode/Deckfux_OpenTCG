@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/language.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
@@ -106,7 +107,7 @@ class SharedCollection {
       final start = json.indexOf(_dataOpen);
       final end = start < 0 ? -1 : json.indexOf('</script>', start);
       if (start < 0 || end < 0) {
-        throw const FormatException('Das ist keine geteilte Deckfux-Sammlung.');
+        throw FormatException(tr('Das ist keine geteilte Deckfux-Sammlung.', 'This is not a shared Deckfux collection.'));
       }
       json = json.substring(start + _dataOpen.length, end);
     }
@@ -114,17 +115,19 @@ class SharedCollection {
     try {
       data = jsonDecode(json);
     } catch (_) {
-      throw const FormatException('Die Datei ist beschädigt.');
+      throw FormatException(tr('Die Datei ist beschädigt.', 'The file is damaged.'));
     }
     if (data is! Map<String, dynamic> || data['format'] != format) {
-      throw const FormatException('Das ist keine geteilte Deckfux-Sammlung.');
+      throw FormatException(tr('Das ist keine geteilte Deckfux-Sammlung.', 'This is not a shared Deckfux collection.'));
     }
     final entries = [
       for (final e in (data['entries'] as List?) ?? const []) ?SharedEntry.fromJson(e),
     ];
     return SharedCollection(
       id: id,
-      owner: (data['owner'] as String?)?.trim().isNotEmpty == true ? (data['owner'] as String).trim() : 'Unbekannt',
+      owner: (data['owner'] as String?)?.trim().isNotEmpty == true
+          ? (data['owner'] as String).trim()
+          : tr('Unbekannt', 'Unknown'),
       createdAt: DateTime.tryParse(data['createdAt'] as String? ?? '') ?? DateTime.now(),
       entries: entries,
     );
@@ -134,20 +137,55 @@ class SharedCollection {
 
   /// Dateiname ohne Zeichen, die ein Dateisystem stören.
   String get fileName {
-    final who = owner.replaceAll(RegExp(r'[^A-Za-z0-9ÄÖÜäöüß_-]+'), '-').replaceAll(RegExp('-+'), '-');
-    return 'Deckfux-Sammlung-${who.isEmpty ? 'geteilt' : who}.html';
+    final who = owner.replaceAll(RegExp(r'[^A-Za-z0-9ÄÖÜäöüß_-]+'), '-').replaceAll(RegExp('-+'), '-'); // l10n-ok
+    return tr(
+      'Deckfux-Sammlung-${who.isEmpty ? 'geteilt' : who}.html',
+      'Deckfux-collection-${who.isEmpty ? 'shared' : who}.html',
+    );
   }
 
   /// Die Webseite: Suche, Filter nach Spiel, Karten auswählen und als Liste
   /// kopieren. Alles steht in der Datei, nur die Kartenbilder lädt der
-  /// Browser aus dem Netz.
+  /// Browser aus dem Netz. Die Texte der Seite folgen der Sprache der App
+  /// beim Erzeugen; die Daten darin sind in jeder Sprache gleich.
   String toHtml() {
     // "</" im Text würde den Skriptblock beenden; als "<\/" ist es gültiges JSON.
     final data = jsonEncode(toJson()).replaceAll('</', r'<\/');
-    final day = '${createdAt.day.toString().padLeft(2, '0')}.${createdAt.month.toString().padLeft(2, '0')}.${createdAt.year}';
+    final day = formatDate(createdAt);
+    // Texte für das Skript der Seite.
+    final texts = jsonEncode({
+      'en': appLanguage == AppLanguage.en,
+      'sprache': appLanguage.name,
+      'alleSpiele': tr('Alle', 'All'),
+      'keinTreffer': tr('Keine Karte gefunden.', 'No cards found.'),
+      'nr': tr('Nr. ', 'No. '),
+      'vorhanden': tr('× vorhanden', '× available'),
+      'weniger': tr('Eine weniger', 'One fewer'),
+      'mehr': tr('Eine mehr', 'One more'),
+      'eineGewaehlt': tr(' Karte gewählt', ' card selected'),
+      'mehrereGewaehlt': tr(' Karten gewählt', ' cards selected'),
+      'trend': tr(', Trend zusammen ', ', Trend total '),
+      'tipp': tr('Tippe auf + bei den Karten, die du brauchst.', 'Tap + on the cards you need.'),
+      'kopiertAn': tr('Liste kopiert. Schick sie an {name}.', 'List copied. Send it to {name}.'),
+      'kopiert': tr('Liste kopiert.', 'List copied.'),
+      'fehler': tr('Kopieren ging nicht.', 'Could not copy.'),
+    }).replaceAll('</', r'<\/');
+    // Feste Texte zuerst, dann was vom Nutzer kommt.
     return _template
-        .replaceAll('{{TITEL}}', _escape('Sammlung von $owner'))
-        .replaceAll('{{STAND}}', _escape('Stand $day · $cards ${cards == 1 ? 'Karte' : 'Karten'}'))
+        .replaceAll('{{SPRACHE}}', appLanguage.name)
+        .replaceAll('{{ANSEHEN}}', _escape(tr('nur zum Ansehen', 'view only')))
+        .replaceAll('{{SUCHE}}', _escape(tr('Name suchen, deutsch oder englisch', 'Search name, German or English')))
+        .replaceAll('{{TIPP}}', _escape(tr('Tippe auf + bei den Karten, die du brauchst.', 'Tap + on the cards you need.')))
+        .replaceAll('{{KOPIEREN}}', _escape(tr('Auswahl kopieren', 'Copy selection')))
+        .replaceAll('{{TEXTE}}', texts)
+        .replaceAll('{{TITEL}}', _escape(tr('Sammlung von $owner', "$owner's collection")))
+        .replaceAll(
+          '{{STAND}}',
+          _escape(tr(
+            'Stand $day · $cards ${cards == 1 ? 'Karte' : 'Karten'}',
+            'As of $day · ${cards == 1 ? '1 card' : '$cards cards'}',
+          )),
+        )
         .replaceAll('{{LISTE}}', _staticList())
         .replaceAll('{{DATEN}}', data);
   }
@@ -161,10 +199,11 @@ class SharedCollection {
     final out = StringBuffer();
     for (final e in sorted) {
       final c = e.shown;
-      final img = c.imageUrl == null ? '<div class="ohne"></div>' : '<img loading="lazy" alt="" src="${_escape(c.imageUrl!)}">';
+      final img =
+          c.imageUrl == null ? '<div class="platzhalter"></div>' : '<img loading="lazy" alt="" src="${_escape(c.imageUrl!)}">';
       final set = [c.setName, ?c.setCode].where((t) => t.isNotEmpty).join(' · ');
       final facts = [
-        '${e.quantity}× vorhanden',
+        tr('${e.quantity}× vorhanden', '${e.quantity}× available'),
         e.condition,
         e.language,
         if (e.foil) 'Foil',
@@ -190,15 +229,17 @@ String selectionText(Iterable<(SharedEntry, int)> picked) => [
 
 String gameLabelOf(SharedEntry e) => e.card.game.label;
 
+// Alle sichtbaren Texte kommen über Platzhalter ({{…}}) und das Objekt
+// texte aus [SharedCollection.toHtml], in der Sprache beim Erzeugen.
 const String _template = r'''<!doctype html>
-<html lang="de">
+<html lang="{{SPRACHE}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{TITEL}}</title>
 <style>
-:root{--grund:#F6F3EA;--flaeche:#FFFFFF;--text:#17201D;--leise:#4E5A55;--linie:#CFCBBD;--gruen:#0E5A49;--gruen-hell:#C4EBDD;--auf-gruen:#FFFFFF}
-@media (prefers-color-scheme: dark){:root{--grund:#0F1614;--flaeche:#18211E;--text:#EDE9DF;--leise:#A9B5AF;--linie:#2F3B36;--gruen:#6FE3C1;--gruen-hell:#14493D;--auf-gruen:#00382B}}
+:root{--grund:#F6F3EA;--flaeche:#FFFFFF;--text:#17201D;--leise:#4E5A55;--linie:#CFCBBD;--gruen:#0E5A49;--gruen-hell:#C4EBDD;--gruen-text:#FFFFFF}
+@media (prefers-color-scheme: dark){:root{--grund:#0F1614;--flaeche:#18211E;--text:#EDE9DF;--leise:#A9B5AF;--linie:#2F3B36;--gruen:#6FE3C1;--gruen-hell:#14493D;--gruen-text:#00382B}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--grund);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{position:sticky;top:0;z-index:2;background:var(--grund);padding:16px 16px 8px;border-bottom:1px solid var(--linie)}
@@ -211,47 +252,48 @@ input[type=search]{width:100%;padding:10px 12px;border:1px solid var(--linie);bo
 main{padding:8px 16px 120px;max-width:760px;margin:0 auto}
 .karte{display:flex;gap:12px;align-items:center;background:var(--flaeche);border-radius:12px;padding:8px;margin:8px 0;border:1px solid var(--linie)}
 .karte.gewaehlt{border-color:var(--gruen);box-shadow:inset 0 0 0 1px var(--gruen)}
-.karte img,.karte .ohne{width:48px;height:67px;border-radius:3px;object-fit:cover;flex:none;background:var(--linie)}
+.karte img,.karte .platzhalter{width:48px;height:67px;border-radius:3px;object-fit:cover;flex:none;background:var(--linie)}
 .info{flex:1;min-width:0}
 .name{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .klein{color:var(--leise);font-size:13px}
 .zahl{display:flex;align-items:center;gap:4px;flex:none}
 .zahl button{width:36px;height:36px;border-radius:18px;border:1px solid var(--linie);background:transparent;color:var(--text);font-size:20px;line-height:1}
 .zahl span{min-width:22px;text-align:center;font-weight:600}
-.leer{color:var(--leise);text-align:center;padding:32px 0}
+.nichts{color:var(--leise);text-align:center;padding:32px 0}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--flaeche);border-top:1px solid var(--linie);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center}
 footer .summe{flex:1;font-size:14px;color:var(--leise)}
-footer button{border:0;border-radius:12px;padding:12px 16px;font-size:16px;font-weight:600;background:var(--gruen);color:var(--auf-gruen)}
+footer button{border:0;border-radius:12px;padding:12px 16px;font-size:16px;font-weight:600;background:var(--gruen);color:var(--gruen-text)}
 footer button:disabled{opacity:.4}
-html:not(.js) .nur-js{display:none}
+html:not(.js) .skript{display:none}
 .hinweis{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:var(--text);color:var(--grund);padding:10px 14px;border-radius:12px;font-size:14px;display:none}
 </style>
 </head>
 <body>
 <header>
 <h1>{{TITEL}}</h1>
-<div class="stand">{{STAND}} · nur zum Ansehen</div>
-<input type="search" id="suche" class="nur-js" placeholder="Name suchen, deutsch oder englisch" autocomplete="off">
-<div class="chips nur-js" id="spiele"></div>
+<div class="stand">{{STAND}} · {{ANSEHEN}}</div>
+<input type="search" id="suche" class="skript" placeholder="{{SUCHE}}" autocomplete="off">
+<div class="chips skript" id="spiele"></div>
 </header>
 <main id="liste">{{LISTE}}</main>
-<footer class="nur-js"><div class="summe" id="summe">Tippe auf + bei den Karten, die du brauchst.</div><button id="kopieren" disabled>Auswahl kopieren</button></footer>
+<footer class="skript"><div class="summe" id="summe">{{TIPP}}</div><button id="kopieren" disabled>{{KOPIEREN}}</button></footer>
 <div class="hinweis" id="hinweis"></div>
 <script id="deckfux-daten" type="application/json">{{DATEN}}</script>
 <script>
 (function(){
 document.documentElement.classList.add('js');
+var texte={{TEXTE}};
 var daten=JSON.parse(document.getElementById('deckfux-daten').textContent);
 var spielName={magic:'Magic',yugioh:'Yu-Gi-Oh'};
 var karten=daten.entries.map(function(e,i){var c=e.card;var de=c.printedName||c.germanName||'';return{i:i,e:e,c:c,de:de,
  suche:((c.name||'')+' '+de+' '+(c.setName||'')+' '+(c.setCode||'')).toLowerCase()};});
 var wahl={},spiel=null;
-function euro(v){return v==null?'':v.toFixed(2).replace('.',',')+' €';}
+function euro(v){if(v==null)return'';var s=v.toFixed(2);return texte.en?'€'+s:s.replace('.',',')+' €';}
 function preis(e){var p=e.card.price||{};var v=e.foil?(p.trendFoil!=null?p.trendFoil:p.trend):p.trend;return v==null?null:v;}
 var spiele={};karten.forEach(function(k){spiele[k.c.game]=true;});
 var chips=document.getElementById('spiele');
 function chip(wert,text){var b=document.createElement('button');b.className='chip';b.textContent=text;b.onclick=function(){spiel=wert;zeigen();};b.dataset.wert=wert||'';chips.appendChild(b);}
-chip(null,'Alle');Object.keys(spiele).forEach(function(g){chip(g,spielName[g]||g);});
+chip(null,texte.alleSpiele);Object.keys(spiele).forEach(function(g){chip(g,spielName[g]||g);});
 if(Object.keys(spiele).length<2)chips.style.display='none';
 function zeigen(){
  var q=document.getElementById('suche').value.trim().toLowerCase();
@@ -259,42 +301,42 @@ function zeigen(){
  var liste=document.getElementById('liste');liste.innerHTML='';
  var treffer=karten.filter(function(k){return(!spiel||k.c.game===spiel)&&(!q||k.suche.indexOf(q)>=0);});
  function titelVon(k){return(k.e.language==='DE'&&k.de)?k.de:k.c.name;}
- treffer.sort(function(a,b){return titelVon(a).localeCompare(titelVon(b),'de');});
- if(!treffer.length){var d=document.createElement('div');d.className='leer';d.textContent='Keine Karte gefunden.';liste.appendChild(d);}
+ treffer.sort(function(a,b){return titelVon(a).localeCompare(titelVon(b),texte.sprache);});
+ if(!treffer.length){var d=document.createElement('div');d.className='nichts';d.textContent=texte.keinTreffer;liste.appendChild(d);}
  treffer.forEach(function(k){
   var n=wahl[k.i]||0,e=k.e,c=k.c;
   var div=document.createElement('div');div.className='karte'+(n?' gewaehlt':'');
-  var bild;if(c.imageUrl){bild=document.createElement('img');bild.loading='lazy';bild.src=c.imageUrl;bild.alt='';bild.onerror=function(){this.removeAttribute('src');this.className='ohne';};}else{bild=document.createElement('div');bild.className='ohne';}
+  var bild;if(c.imageUrl){bild=document.createElement('img');bild.loading='lazy';bild.src=c.imageUrl;bild.alt='';bild.onerror=function(){this.removeAttribute('src');this.className='platzhalter';};}else{bild=document.createElement('div');bild.className='platzhalter';}
   div.appendChild(bild);
   var info=document.createElement('div');info.className='info';
   var titel=document.createElement('div');titel.className='name';titel.textContent=(e.language==='DE'&&k.de)?k.de:c.name;info.appendChild(titel);
   var anders=(e.language==='DE'&&k.de)?c.name:k.de;
   if(anders&&anders!==titel.textContent){var a=document.createElement('div');a.className='klein';a.textContent=anders;info.appendChild(a);}
-  var zeile=[c.setName,c.setCode,c.collectorNumber?('Nr. '+c.collectorNumber):null].filter(Boolean).join(' · ');
+  var zeile=[c.setName,c.setCode,c.collectorNumber?(texte.nr+c.collectorNumber):null].filter(Boolean).join(' · ');
   var z=document.createElement('div');z.className='klein';z.textContent=zeile;info.appendChild(z);
   var z2=document.createElement('div');z2.className='klein';
-  z2.textContent=[e.quantity+'× vorhanden',e.condition,e.language,e.foil?'Foil':null,euro(preis(e))].filter(Boolean).join(' · ');info.appendChild(z2);
+  z2.textContent=[e.quantity+texte.vorhanden,e.condition,e.language,e.foil?'Foil':null,euro(preis(e))].filter(Boolean).join(' · ');info.appendChild(z2);
   div.appendChild(info);
   var zahl=document.createElement('div');zahl.className='zahl';
-  var minus=document.createElement('button');minus.textContent='−';minus.setAttribute('aria-label','Eine weniger');
+  var minus=document.createElement('button');minus.textContent='−';minus.setAttribute('aria-label',texte.weniger);
   var anzeige=document.createElement('span');anzeige.textContent=n||'';
-  var plus=document.createElement('button');plus.textContent='+';plus.setAttribute('aria-label','Eine mehr');
+  var plus=document.createElement('button');plus.textContent='+';plus.setAttribute('aria-label',texte.mehr);
   minus.onclick=function(){if(wahl[k.i]){wahl[k.i]--;if(!wahl[k.i])delete wahl[k.i];zeigen();}};
   plus.onclick=function(){var m=wahl[k.i]||0;if(m<e.quantity){wahl[k.i]=m+1;zeigen();}};
   if(n)zahl.appendChild(minus);if(n)zahl.appendChild(anzeige);zahl.appendChild(plus);
   div.appendChild(zahl);liste.appendChild(div);
  });
  var stueck=0,wert=0;Object.keys(wahl).forEach(function(i){stueck+=wahl[i];var p=preis(karten[i].e);if(p)wert+=p*wahl[i];});
- document.getElementById('summe').textContent=stueck?(stueck+(stueck===1?' Karte':' Karten')+' gewählt'+(wert?', Trend zusammen '+euro(wert):'')):'Tippe auf + bei den Karten, die du brauchst.';
+ document.getElementById('summe').textContent=stueck?(stueck+(stueck===1?texte.eineGewaehlt:texte.mehrereGewaehlt)+(wert?texte.trend+euro(wert):'')):texte.tipp;
  document.getElementById('kopieren').disabled=!stueck;
 }
 function text(){return Object.keys(wahl).map(function(i){var c=karten[i].c;return wahl[i]+' '+c.name+(c.setName?' ('+c.setName+')':'');}).join('\n');}
 function hinweis(t){var h=document.getElementById('hinweis');h.textContent=t;h.style.display='block';setTimeout(function(){h.style.display='none';},2500);}
 document.getElementById('kopieren').onclick=function(){
  var t=text();
- if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){hinweis('Liste kopiert. Schick sie an '+daten.owner+'.');},function(){ersatz(t);});}else{ersatz(t);}
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){hinweis(texte.kopiertAn.split('{name}').join(daten.owner));},function(){ersatz(t);});}else{ersatz(t);}
 };
-function ersatz(t){var f=document.createElement('textarea');f.value=t;document.body.appendChild(f);f.select();try{document.execCommand('copy');hinweis('Liste kopiert.');}catch(e){hinweis('Kopieren ging nicht.');}document.body.removeChild(f);}
+function ersatz(t){var f=document.createElement('textarea');f.value=t;document.body.appendChild(f);f.select();try{document.execCommand('copy');hinweis(texte.kopiert);}catch(e){hinweis(texte.fehler);}document.body.removeChild(f);}
 document.getElementById('suche').oninput=zeigen;
 zeigen();
 })();

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
+import 'language.dart';
 
 /// Gruppierte Liste, wie die Einstellungen von iOS und neuen Android-Geräten:
 /// eine leise Überschrift, darunter eine helle Fläche mit Zeilen, darunter
@@ -202,6 +203,7 @@ class GroupField extends StatelessWidget {
     required this.controller,
     this.hint,
     this.suffix,
+    this.prefix,
     this.subtitle,
     this.number = false,
     this.onChanged,
@@ -211,6 +213,9 @@ class GroupField extends StatelessWidget {
   final TextEditingController controller;
   final String? hint;
   final String? suffix;
+
+  /// Steht vor der Eingabe, etwa „€“ bei englischen Beträgen.
+  final String? prefix;
   final String? subtitle;
   final bool number;
   final ValueChanged<String>? onChanged;
@@ -218,24 +223,34 @@ class GroupField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final field = TextField(
+      controller: controller,
+      textAlign: TextAlign.end,
+      keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+      textCapitalization: number ? TextCapitalization.none : TextCapitalization.sentences,
+      style: theme.textTheme.bodyLarge,
+      decoration: InputDecoration.collapsed(
+        hintText: hint,
+        hintStyle: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+      ).copyWith(suffixText: suffix == null ? null : ' $suffix'),
+      onChanged: onChanged,
+    );
     return GroupRow(
       title: label,
       subtitle: subtitle,
       chevron: false,
       trailing: SizedBox(
         width: number ? 110 : 180,
-        child: TextField(
-          controller: controller,
-          textAlign: TextAlign.end,
-          keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
-          textCapitalization: number ? TextCapitalization.none : TextCapitalization.sentences,
-          style: theme.textTheme.bodyLarge,
-          decoration: InputDecoration.collapsed(
-            hintText: hint,
-            hintStyle: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ).copyWith(suffixText: suffix == null ? null : ' $suffix'),
-          onChanged: onChanged,
-        ),
+        child: prefix == null
+            ? field
+            // Das Zeichen davor steht direkt am Wert, nicht am linken Rand.
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text('$prefix ', style: theme.textTheme.bodyLarge),
+                  Flexible(child: IntrinsicWidth(child: field)),
+                ],
+              ),
       ),
     );
   }
@@ -297,7 +312,7 @@ class GroupStepper extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            tooltip: 'Eine weniger',
+            tooltip: tr('Eine weniger', 'One fewer'),
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.remove_circle_outline),
             onPressed: value > min ? () => onChanged(value - 1) : null,
@@ -307,7 +322,7 @@ class GroupStepper extends StatelessWidget {
             child: Text('$value', textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
           ),
           IconButton(
-            tooltip: 'Eine mehr',
+            tooltip: tr('Eine mehr', 'One more'),
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.add_circle_outline),
             onPressed: () => onChanged(value + 1),
@@ -351,7 +366,7 @@ class SheetBody extends StatelessWidget {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
-                  tooltip: 'Schließen',
+                  tooltip: tr('Schließen', 'Close'),
                   onPressed: () => Navigator.maybePop(context),
                 ),
               ],

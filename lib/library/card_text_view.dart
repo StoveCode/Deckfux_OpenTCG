@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
+import '../core/language.dart';
 import '../data/card_texts.dart';
 import '../data/models.dart';
 import '../trade/decks_screen.dart' show ManaSymbol;
@@ -59,7 +60,12 @@ class _CardTextViewState extends State<CardTextView> {
             padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
             child: t == null
                 ? Text(
-                    _loading ? 'Kartentext wird geladen …' : 'Kartentext nicht verfügbar. Ohne Netz kommt er beim nächsten Mal.',
+                    _loading
+                        ? tr('Kartentext wird geladen …', 'Loading card text …')
+                        : tr(
+                            'Kartentext nicht verfügbar. Ohne Netz kommt er beim nächsten Mal.',
+                            'Card text not available. If you are offline, it will load next time.',
+                          ),
                     style: small,
                   )
                 : Column(
@@ -82,7 +88,7 @@ class _CardTextViewState extends State<CardTextView> {
                         // auf der Karte.
                         child: Text.rich(
                           t.text.isEmpty
-                              ? const TextSpan(text: 'Ohne Kartentext.')
+                              ? TextSpan(text: tr('Ohne Kartentext.', 'No card text.'))
                               : symbolSpan(t.text, (theme.textTheme.bodyMedium?.fontSize ?? 14) * 1.15),
                           maxLines: _open ? null : 6,
                           overflow: _open ? TextOverflow.visible : TextOverflow.fade,
@@ -92,12 +98,18 @@ class _CardTextViewState extends State<CardTextView> {
                       if (t.english && widget.language == 'DE')
                         Padding(
                           padding: const EdgeInsets.only(top: Space.xs),
-                          child: Text('Englisch, ein deutscher Text war nicht zu finden.', style: small),
+                          child: Text(
+                            tr('Englisch, ein deutscher Text war nicht zu finden.', 'English, no German text was found.'),
+                            style: small,
+                          ),
                         ),
                       if (!_open && t.text.split('\n').length + t.text.length ~/ 45 > 6)
                         Padding(
                           padding: const EdgeInsets.only(top: Space.xs),
-                          child: Text('Antippen für den ganzen Text', style: small?.copyWith(color: theme.colorScheme.primary)),
+                          child: Text(
+                            tr('Antippen für den ganzen Text', 'Tap for the full text'),
+                            style: small?.copyWith(color: theme.colorScheme.primary),
+                          ),
                         ),
                     ],
                   ),
@@ -133,14 +145,15 @@ class MagicSymbol extends StatelessWidget {
   final String symbol;
   final double size;
 
-  static const Map<String, String> _names = {
-    'T': 'tappen',
-    'Q': 'enttappen',
-    'C': 'farblos',
-    'X': 'X',
-    'S': 'Schnee',
-    'E': 'Energie',
-  };
+  /// Vorlesetext der Symbole ohne eigenes Zeichen.
+  static Map<String, String> get _names => {
+        'T': tr('tappen', 'tap'),
+        'Q': tr('enttappen', 'untap'),
+        'C': tr('farblos', 'colorless'),
+        'X': 'X',
+        'S': tr('Schnee', 'snow'),
+        'E': tr('Energie', 'energy'),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -192,6 +205,6 @@ class ManaCost extends StatelessWidget {
         parts.add(Padding(padding: const EdgeInsets.only(left: 2), child: MagicSymbol(m.group(1)!, size: size)));
       }
     }
-    return Semantics(label: 'Manakosten $cost', excludeSemantics: true, child: Row(mainAxisSize: MainAxisSize.min, children: parts));
+    return Semantics(label: tr('Manakosten $cost', 'Mana cost $cost'), excludeSemantics: true, child: Row(mainAxisSize: MainAxisSize.min, children: parts));
   }
 }

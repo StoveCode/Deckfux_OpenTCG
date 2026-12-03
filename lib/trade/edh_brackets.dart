@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../data/api_client.dart';
 import '../data/app_db.dart';
@@ -12,9 +13,7 @@ import 'trade_store.dart';
 class CommanderBracket {
   const CommanderBracket(
     this.number,
-    this.name,
-    this.intent,
-    this.rules, {
+    this.name, {
     required this.maxGameChangers,
     required this.landDenial,
     required this.twoCardCombos,
@@ -26,10 +25,32 @@ class CommanderBracket {
   final String name;
 
   /// Wofür die Stufe gedacht ist.
-  final String intent;
+  String get intent => switch (number) {
+        1 => tr('Thema vor Stärke, man zeigt etwas Ungewöhnliches.', 'Theme over power, showing off something unusual.'),
+        2 => tr('Einfache Decks mit Thema, entspannt und gesellig.', 'Straightforward themed decks, relaxed and social.'),
+        3 => tr('Aufgewertet, starke Synergien, gewinnt in einem großen Zug.',
+            'Upgraded, strong synergies, wins in one big turn.'),
+        4 => tr('Schnell, beständig und tödlich, aber nicht aufs Turnier ausgerichtet.',
+            'Fast, consistent and lethal, but not geared towards tournaments.'),
+        _ => tr('Turnier: auf das Metagame abgestimmt, gewinnt so früh wie möglich.',
+            'Tournament: tuned to the metagame, wins as early as possible.'),
+      };
 
   /// Die Erwartungen der Stufe in einem Satz.
-  final String rules;
+  String get rules => switch (number) {
+        1 => tr('Keine Game Changer, keine Zwei-Karten-Combos, keine Massen-Landzerstörung, keine Extrazüge.',
+            'No Game Changers, no two-card combos, no mass land denial, no extra turns.'),
+        2 => tr('Keine Game Changer, keine Zwei-Karten-Combos, keine Massen-Landzerstörung, Extrazüge nur vereinzelt.',
+            'No Game Changers, no two-card combos, no mass land denial, extra turns only occasionally.'),
+        3 => tr(
+            'Bis zu drei Game Changer, keine frühen Zwei-Karten-Combos, keine Massen-Landzerstörung, '
+                'Extrazüge nur wenige und nicht hintereinander.',
+            'Up to three Game Changers, no early two-card combos, no mass land denial, '
+                'only a few extra turns and none chained.'),
+        4 => tr('Keine Grenzen außer der Bannliste.', 'No limits apart from the banned list.'),
+        _ => tr('Keine Grenzen außer der Bannliste. Ob ein Deck cEDH ist, entscheidet sein Ziel, nicht eine Kartenliste.',
+            'No limits apart from the banned list. Whether a deck is cEDH depends on its goal, not on a card list.'),
+      };
 
   /// Höchstzahl an Game Changern, null heißt beliebig viele.
   final int? maxGameChangers;
@@ -55,8 +76,6 @@ class CommanderBracket {
     CommanderBracket(
       1,
       'Exhibition',
-      'Thema vor Stärke, man zeigt etwas Ungewöhnliches.',
-      'Keine Game Changer, keine Zwei-Karten-Combos, keine Massen-Landzerstörung, keine Extrazüge.',
       maxGameChangers: 0,
       landDenial: false,
       twoCardCombos: 0,
@@ -66,8 +85,6 @@ class CommanderBracket {
     CommanderBracket(
       2,
       'Core',
-      'Einfache Decks mit Thema, entspannt und gesellig.',
-      'Keine Game Changer, keine Zwei-Karten-Combos, keine Massen-Landzerstörung, Extrazüge nur vereinzelt.',
       maxGameChangers: 0,
       landDenial: false,
       twoCardCombos: 0,
@@ -77,9 +94,6 @@ class CommanderBracket {
     CommanderBracket(
       3,
       'Upgraded',
-      'Aufgewertet, starke Synergien, gewinnt in einem großen Zug.',
-      'Bis zu drei Game Changer, keine frühen Zwei-Karten-Combos, keine Massen-Landzerstörung, '
-          'Extrazüge nur wenige und nicht hintereinander.',
       maxGameChangers: 3,
       landDenial: false,
       twoCardCombos: 1,
@@ -89,8 +103,6 @@ class CommanderBracket {
     CommanderBracket(
       4,
       'Optimized',
-      'Schnell, beständig und tödlich, aber nicht aufs Turnier ausgerichtet.',
-      'Keine Grenzen außer der Bannliste.',
       maxGameChangers: null,
       landDenial: true,
       twoCardCombos: 2,
@@ -100,8 +112,6 @@ class CommanderBracket {
     CommanderBracket(
       5,
       'cEDH',
-      'Turnier: auf das Metagame abgestimmt, gewinnt so früh wie möglich.',
-      'Keine Grenzen außer der Bannliste. Ob ein Deck cEDH ist, entscheidet sein Ziel, nicht eine Kartenliste.',
       maxGameChangers: null,
       landDenial: true,
       twoCardCombos: 2,
@@ -198,32 +208,42 @@ class EdhReport {
 
     final gc = gameChangers.length;
     if (gc > 3) {
-      need(4, '$gc Game Changer, Bracket 3 erlaubt drei');
+      need(4, tr('$gc Game Changer, Bracket 3 erlaubt drei', '$gc Game Changers, Bracket 3 allows three'));
     } else if (gc > 0) {
-      need(3, '$gc Game Changer');
+      need(3, tr('$gc Game Changer', gc == 1 ? '1 Game Changer' : '$gc Game Changers'));
     }
-    if (landDenial.isNotEmpty) need(4, 'Massen-Landzerstörung: ${landDenial.join(', ')}');
+    if (landDenial.isNotEmpty) {
+      need(4, tr('Massen-Landzerstörung: ${landDenial.join(', ')}', 'Mass land denial: ${landDenial.join(', ')}'));
+    }
     final loops = [
       for (final c in combos)
         if (c.extraTurns || c.landDenial) c,
     ];
     for (final c in loops) {
-      need(4, '${c.extraTurns ? 'Endlose Extrazüge' : 'Dauerhafte Landsperre'}: ${c.cards.join(' + ')}');
+      final kind = c.extraTurns
+          ? tr('Endlose Extrazüge', 'Infinite extra turns')
+          : tr('Dauerhafte Landsperre', 'Permanent land lock');
+      need(4, '$kind: ${c.cards.join(' + ')}');
     }
     final two = [
       for (final c in twoCardCombos)
         if (!loops.contains(c)) c,
     ];
     for (final c in two.where((c) => c.fast)) {
-      need(4, 'Frühe Zwei-Karten-Combo: ${c.cards.join(' + ')}');
+      need(4, tr('Frühe Zwei-Karten-Combo: ${c.cards.join(' + ')}', 'Early two-card combo: ${c.cards.join(' + ')}'));
     }
     for (final c in two.where((c) => !c.fast)) {
-      need(3, 'Zwei-Karten-Combo: ${c.cards.join(' + ')}');
+      need(3, tr('Zwei-Karten-Combo: ${c.cards.join(' + ')}', 'Two-card combo: ${c.cards.join(' + ')}'));
     }
     if (extraTurns.length > 2) {
-      need(3, '${extraTurns.length} Extrazüge');
+      need(3, tr('${extraTurns.length} Extrazüge', '${extraTurns.length} extra turns'));
     } else if (extraTurns.isNotEmpty) {
-      need(2, extraTurns.length == 1 ? 'Ein Extrazug: ${extraTurns.first}' : 'Zwei Extrazüge');
+      need(
+        2,
+        extraTurns.length == 1
+            ? tr('Ein Extrazug: ${extraTurns.first}', 'One extra turn: ${extraTurns.first}')
+            : tr('Zwei Extrazüge', 'Two extra turns'),
+      );
     }
     return (min, why);
   }
@@ -234,36 +254,69 @@ class EdhReport {
     final max = b.maxGameChangers;
     if (max == 0) {
       for (final n in gameChangers) {
-        out.add(('$n ist ein Game Changer, in ${b.short} nicht vorgesehen.', n));
+        out.add((
+          tr('$n ist ein Game Changer, in ${b.short} nicht vorgesehen.', '$n is a Game Changer, not expected in ${b.short}.'),
+          n,
+        ));
       }
     } else if (max != null && gameChangers.length > max) {
-      out.add(('${gameChangers.length} Game Changer, ${b.short} erlaubt $max.', null));
+      out.add((
+        tr('${gameChangers.length} Game Changer, ${b.short} erlaubt $max.',
+            '${gameChangers.length} Game Changers, ${b.short} allows $max.'),
+        null,
+      ));
       for (final n in gameChangers) {
-        out.add(('$n ist ein Game Changer.', n));
+        out.add((tr('$n ist ein Game Changer.', '$n is a Game Changer.'), n));
       }
     }
     if (!b.landDenial) {
       for (final n in landDenial) {
-        out.add(('$n zerstört oder sperrt viele Länder, in ${b.short} nicht vorgesehen.', n));
+        out.add((
+          tr('$n zerstört oder sperrt viele Länder, in ${b.short} nicht vorgesehen.',
+              '$n destroys or locks down many lands, not expected in ${b.short}.'),
+          n,
+        ));
       }
     }
     if (b.extraTurns == 0) {
       for (final n in extraTurns) {
-        out.add(('$n gibt einen Extrazug, in ${b.short} nicht vorgesehen.', n));
+        out.add((
+          tr('$n gibt einen Extrazug, in ${b.short} nicht vorgesehen.', '$n grants an extra turn, not expected in ${b.short}.'),
+          n,
+        ));
       }
     } else if (b.extraTurns == 1 && extraTurns.length > 2) {
-      out.add(('${extraTurns.length} Extrazüge, ${b.short} sieht nur wenige vor.', null));
+      out.add((
+        tr('${extraTurns.length} Extrazüge, ${b.short} sieht nur wenige vor.',
+            '${extraTurns.length} extra turns, ${b.short} expects only a few.'),
+        null,
+      ));
     }
     for (final c in combos) {
       final pair = c.cards.join(' + ');
       if (b.extraTurns < 2 && c.extraTurns) {
-        out.add(('Endlose Extrazüge mit $pair, in ${b.short} nicht vorgesehen.', null));
+        out.add((
+          tr('Endlose Extrazüge mit $pair, in ${b.short} nicht vorgesehen.',
+              'Infinite extra turns with $pair, not expected in ${b.short}.'),
+          null,
+        ));
       } else if (!b.landDenial && c.landDenial) {
-        out.add(('Dauerhafte Landsperre mit $pair, in ${b.short} nicht vorgesehen.', null));
+        out.add((
+          tr('Dauerhafte Landsperre mit $pair, in ${b.short} nicht vorgesehen.',
+              'Permanent land lock with $pair, not expected in ${b.short}.'),
+          null,
+        ));
       } else if (c.twoCard && b.twoCardCombos == 0) {
-        out.add(('Zwei-Karten-Combo $pair, in ${b.short} nicht vorgesehen.', null));
+        out.add((
+          tr('Zwei-Karten-Combo $pair, in ${b.short} nicht vorgesehen.', 'Two-card combo $pair, not expected in ${b.short}.'),
+          null,
+        ));
       } else if (c.twoCard && c.fast && b.twoCardCombos == 1) {
-        out.add(('Frühe Zwei-Karten-Combo $pair, in ${b.short} nicht vorgesehen.', null));
+        out.add((
+          tr('Frühe Zwei-Karten-Combo $pair, in ${b.short} nicht vorgesehen.',
+              'Early two-card combo $pair, not expected in ${b.short}.'),
+          null,
+        ));
       }
     }
     return out;

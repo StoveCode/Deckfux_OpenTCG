@@ -8,6 +8,7 @@ import '../core/app_theme.dart';
 import '../core/cached_image.dart';
 import '../core/empty_state.dart';
 import '../core/grouped.dart';
+import '../core/language.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
@@ -15,7 +16,14 @@ import '../trade/trade_store.dart';
 import 'collection_share.dart';
 import 'shared_store.dart';
 
-String _day(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
+/// „Sammlung von Alex“.
+String _title(SharedCollection c) => tr('Sammlung von ${c.owner}', "${c.owner}'s collection");
+
+/// „Stand 02.12.2026 · 4 Karten“.
+String _stand(SharedCollection c) => tr(
+      'Stand ${formatDate(c.createdAt)} · ${c.cards} ${c.cards == 1 ? 'Karte' : 'Karten'}',
+      'As of ${formatDate(c.createdAt)} · ${c.cards == 1 ? '1 card' : '${c.cards} cards'}',
+    );
 
 /// Die geteilten Sammlungen anderer auf diesem Gerät, und der Weg, eine
 /// neue Datei zu öffnen.
@@ -39,7 +47,10 @@ class SharedListScreen extends StatelessWidget {
       ));
     } catch (e) {
       messenger.showSnackBar(SnackBar(
-        content: Text('Die Datei ließ sich nicht öffnen: ${e is FormatException ? e.message : e}'),
+        content: Text(tr(
+          'Die Datei ließ sich nicht öffnen: ${e is FormatException ? e.message : e}',
+          'Could not open the file: ${e is FormatException ? e.message : e}',
+        )),
       ));
     }
   }
@@ -51,22 +62,29 @@ class SharedListScreen extends StatelessWidget {
       builder: (context, _) {
         final all = store.all;
         return Scaffold(
-          appBar: AppBar(title: const Text('Geteilte Sammlungen')),
+          appBar: AppBar(title: Text(tr('Geteilte Sammlungen', 'Shared collections'))),
           body: all.isEmpty
-              ? const EmptyState(
-                  'Noch keine. Wer seine Sammlung in Deckfux teilt, schickt dir eine Datei. Speichere sie und öffne '
-                  'sie hier. Sie bleibt getrennt von deiner Sammlung und lässt sich nur ansehen.',
+              ? EmptyState(
+                  tr(
+                    'Noch keine. Wer seine Sammlung in Deckfux teilt, schickt dir eine Datei. Speichere sie und öffne '
+                        'sie hier. Sie bleibt getrennt von deiner Sammlung und lässt sich nur ansehen.',
+                    'None yet. Anyone who shares their collection in Deckfux sends you a file. Save it and open '
+                        'it here. It stays separate from your collection and can only be viewed.',
+                  ),
                 )
               : ListView(
                   padding: Space.page,
                   children: [
                     Group(
-                      footer: 'Nur zum Ansehen. Deine eigene Sammlung bleibt, wie sie ist.',
+                      footer: tr(
+                        'Nur zum Ansehen. Deine eigene Sammlung bleibt, wie sie ist.',
+                        'View only. Your own collection stays as it is.',
+                      ),
                       children: [
                         for (final c in all)
                           GroupRow(
-                            title: 'Sammlung von ${c.owner}',
-                            subtitle: 'Stand ${_day(c.createdAt)} · ${c.cards} ${c.cards == 1 ? 'Karte' : 'Karten'}',
+                            title: _title(c),
+                            subtitle: _stand(c),
                             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                               builder: (_) =>
                                   SharedCollectionScreen(collection: c, store: store, trade: trade, library: library),
@@ -82,7 +100,7 @@ class SharedListScreen extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: () => _openFile(context),
                 icon: const Icon(Icons.file_open_outlined),
-                label: const Text('Datei öffnen'),
+                label: Text(tr('Datei öffnen', 'Open file')),
               ),
             ),
           ),
@@ -189,18 +207,26 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Liste kopiert. Schick sie an ${widget.collection.owner}.')));
+      ..showSnackBar(SnackBar(
+        content: Text(tr(
+          'Liste kopiert. Schick sie an ${widget.collection.owner}.',
+          'List copied. Send it to ${widget.collection.owner}.',
+        )),
+      ));
   }
 
   Future<void> _delete() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Von diesem Gerät entfernen?'),
-        content: Text('Die Sammlung von ${widget.collection.owner} verschwindet aus Deckfux. Deine eigene bleibt.'),
+        title: Text(tr('Von diesem Gerät entfernen?', 'Remove from this device?')),
+        content: Text(tr(
+          'Die Sammlung von ${widget.collection.owner} verschwindet aus Deckfux. Deine eigene bleibt.',
+          "${widget.collection.owner}'s collection will be removed from Deckfux. Your own stays.",
+        )),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Entfernen')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Entfernen', 'Remove'))),
         ],
       ),
     );
@@ -222,9 +248,9 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Sammlung von ${c.owner}', maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(_title(c), maxLines: 1, overflow: TextOverflow.ellipsis),
             Text(
-              'Stand ${_day(c.createdAt)} · ${c.cards} ${c.cards == 1 ? 'Karte' : 'Karten'} · nur zum Ansehen',
+              '${_stand(c)} · ${tr('nur zum Ansehen', 'view only')}',
               style: theme.textTheme.bodySmall,
             ),
           ],
@@ -233,9 +259,14 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
           PopupMenuButton<String>(
             onSelected: (v) => v == 'needed' ? _pickNeeded() : _delete(),
             itemBuilder: (context) => [
-              menuEntry('needed', Icons.checklist, 'Was meinen Decks fehlt, auswählen', enabled: _needed.isNotEmpty),
+              menuEntry(
+                'needed',
+                Icons.checklist,
+                tr('Was meinen Decks fehlt, auswählen', 'Select what my decks are missing'),
+                enabled: _needed.isNotEmpty,
+              ),
               const PopupMenuDivider(),
-              menuEntry('delete', Icons.delete_outline, 'Von diesem Gerät entfernen', destructive: true),
+              menuEntry('delete', Icons.delete_outline, tr('Von diesem Gerät entfernen', 'Remove from this device'), destructive: true),
             ],
           ),
         ],
@@ -245,9 +276,9 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xs),
             child: TextField(
-              decoration: const InputDecoration(
-                hintText: 'Name suchen, deutsch oder englisch',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: tr('Name suchen, deutsch oder englisch', 'Search name, German or English'),
+                prefixIcon: const Icon(Icons.search),
                 isDense: true,
               ),
               onChanged: (v) => setState(() => _query = v),
@@ -260,7 +291,7 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
               children: [
                 // Vorn, weil es der Grund ist, warum man fremde Sammlungen ansieht.
                 FilterChip(
-                  label: const Text('Fehlt in meinen Decks'),
+                  label: Text(tr('Fehlt in meinen Decks', 'Missing in my decks')),
                   selected: _onlyNeeded,
                   onSelected: _needed.isEmpty ? null : (v) => setState(() => _onlyNeeded = v),
                 ),
@@ -270,7 +301,7 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
                     Padding(
                       padding: const EdgeInsets.only(right: Space.s),
                       child: ChoiceChip(
-                        label: Text(g?.label ?? 'Alle'),
+                        label: Text(g?.label ?? tr('Alle', 'All')),
                         selected: _game == g,
                         onSelected: (_) => setState(() => _game = g),
                       ),
@@ -282,8 +313,8 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
           Expanded(
             child: shown.isEmpty
                 ? EmptyState(_onlyNeeded
-                    ? 'Nichts davon fehlt in deinen Decks.'
-                    : 'Keine Karte gefunden.')
+                    ? tr('Nichts davon fehlt in deinen Decks.', 'None of these are missing in your decks.')
+                    : tr('Keine Karte gefunden.', 'No cards found.'))
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(Space.s, Space.xs, Space.s, Space.l),
                     itemCount: shown.length,
@@ -312,12 +343,18 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
                 Expanded(
                   child: Text(
                     pickedCards == 0
-                        ? 'Plus bei den Karten, die du brauchst.'
-                        : '$pickedCards ${pickedCards == 1 ? 'Karte' : 'Karten'} gewählt',
+                        ? tr('Plus bei den Karten, die du brauchst.', 'Tap + on the cards you need.')
+                        : tr(
+                            '$pickedCards ${pickedCards == 1 ? 'Karte' : 'Karten'} gewählt',
+                            pickedCards == 1 ? '1 card selected' : '$pickedCards cards selected',
+                          ),
                     style: theme.textTheme.titleSmall,
                   ),
                 ),
-                FilledButton(onPressed: pickedCards == 0 ? null : _copy, child: const Text('Auswahl kopieren')),
+                FilledButton(
+                  onPressed: pickedCards == 0 ? null : _copy,
+                  child: Text(tr('Auswahl kopieren', 'Copy selection')),
+                ),
               ],
             ),
           ),
@@ -369,7 +406,7 @@ class _SharedTile extends StatelessWidget {
                 ),
                 Text(
                   [
-                    '${entry.quantity}× vorhanden',
+                    tr('${entry.quantity}× vorhanden', '${entry.quantity}× available'),
                     entry.condition,
                     entry.language,
                     if (entry.foil) 'Foil',
@@ -379,19 +416,22 @@ class _SharedTile extends StatelessWidget {
                 ),
                 if (needed != null)
                   Text(
-                    'Fehlt dir: ${needed!.$1} in ${needed!.$2.join(', ')}',
+                    tr(
+                      'Fehlt dir: ${needed!.$1} in ${needed!.$2.join(', ')}',
+                      'You need ${needed!.$1} for ${needed!.$2.join(', ')}',
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: small?.copyWith(color: s.primary, fontWeight: FontWeight.w600),
                   )
                 else if (own > 0)
-                  Text('Hast du selbst: $own', style: small),
+                  Text(tr('Hast du selbst: $own', 'You own $own'), style: small),
               ],
             ),
           ),
           if (picked > 0) ...[
             IconButton(
-              tooltip: 'Eine weniger',
+              tooltip: tr('Eine weniger', 'One fewer'),
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.remove_circle_outline),
               onPressed: () => onChanged(picked - 1),
@@ -399,7 +439,7 @@ class _SharedTile extends StatelessWidget {
             Text('$picked', style: theme.textTheme.titleMedium),
           ],
           IconButton(
-            tooltip: 'Eine mehr',
+            tooltip: tr('Eine mehr', 'One more'),
             visualDensity: VisualDensity.compact,
             icon: Icon(picked > 0 ? Icons.add_circle_outline : Icons.add_circle, color: s.primary),
             onPressed: picked < entry.quantity ? () => onChanged(picked + 1) : null,

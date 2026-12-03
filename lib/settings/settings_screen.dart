@@ -12,6 +12,7 @@ import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../core/keep_awake.dart';
+import '../core/language.dart';
 import '../core/update_check.dart';
 import '../data/card_data.dart';
 import '../data/card_lookup.dart';
@@ -68,11 +69,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final data = await rootBundle.load('assets/downloads/scanturm_v3.zip');
       final dir = await getTemporaryDirectory();
-      final file = File(p.join(dir.path, 'deckfux-scanturm-v3.zip'));
+      final file = File(p.join(dir.path, tr('deckfux-scanturm-v3.zip', 'deckfux-scan-tower-v3.zip')));
       await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/zip')]));
     } catch (e) {
-      _toast('Die Datei ließ sich nicht bereitstellen: $e');
+      _toast(tr('Die Datei ließ sich nicht bereitstellen: $e', 'The file could not be prepared: $e'));
     }
   }
 
@@ -86,24 +87,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: Space.l),
         Group(
-          title: 'Scan-Turm V3',
-          footer: 'Steckteile ohne Kleber, ohne Stützen druckbar. Höhe 22 bis 30 cm stufenlos, Schublade für ein '
-              'ganzes Deck (100 Karten doppelt in Hüllen). Zuerst die Passungstests drucken, die Anleitung in der ZIP '
-              'sagt, was sich nachstellen lässt.',
-          children: const [
-            GroupRow(title: 'Material', subtitle: 'ca. 400 g PETG oder PLA'),
-            GroupRow(title: 'Druckzeit', subtitle: 'ca. 31 Stunden (laut Slicer, gemächlich)'),
-            GroupRow(title: 'Bauraum', subtitle: 'mindestens 200 × 200 × 215 mm'),
+          title: tr('Scan-Turm V3', 'Scan tower V3'),
+          footer: tr(
+              'Steckteile ohne Kleber, ohne Stützen druckbar. Höhe 22 bis 30 cm stufenlos, Schublade für ein '
+                  'ganzes Deck (100 Karten doppelt in Hüllen). Zuerst die Passungstests drucken, die Anleitung in der ZIP '
+                  'sagt, was sich nachstellen lässt.',
+              'Snap-fit parts without glue, printable without supports. Height adjustable from 22 to 30 cm, drawer '
+                  'for a whole deck (100 double-sleeved cards). Print the fit tests first; the guide in the ZIP explains '
+                  'what can be adjusted.'),
+          children: [
+            GroupRow(title: 'Material', subtitle: tr('ca. 400 g PETG oder PLA', 'About 400 g PETG or PLA')),
+            GroupRow(
+                title: tr('Druckzeit', 'Print time'),
+                subtitle: tr('ca. 31 Stunden (laut Slicer, gemächlich)', 'About 31 hours (per slicer, slow settings)')),
+            GroupRow(
+                title: tr('Bauraum', 'Build volume'),
+                subtitle: tr('mindestens 200 × 200 × 215 mm', 'At least 200 × 200 × 215 mm')),
           ],
         ),
         Group(
-          footer: 'Nur für private Nutzung. Eigener Entwurf; das Prinzip ähnelt dem Card Slinger 3.0, für den der '
-              'Autor ein Patent angemeldet hat. Am Modell geprüft, noch nicht gedruckt.',
+          footer: tr(
+              'Nur für private Nutzung. Eigener Entwurf; das Prinzip ähnelt dem Card Slinger 3.0, für den der '
+                  'Autor ein Patent angemeldet hat. Am Modell geprüft, noch nicht gedruckt.',
+              'For private use only. Own design; the principle is similar to the Card Slinger 3.0, for which its '
+                  'author has filed a patent. Checked on the model, not printed yet.'),
           children: [
             GroupRow(
               leading: Icon(Icons.download_outlined, size: 22, color: Theme.of(context).colorScheme.primary),
-              title: 'Dateien speichern oder teilen',
-              subtitle: 'ZIP, 2,8 MB: STL, Passungstests, OpenSCAD, Anleitung',
+              title: tr('Dateien speichern oder teilen', 'Save or share files'),
+              subtitle: tr('ZIP, 2,8 MB: STL, Passungstests, OpenSCAD, Anleitung',
+                  'ZIP, 2.8 MB: STL, fit tests, OpenSCAD, guide'),
               action: true,
               onTap: _shareTower,
             ),
@@ -115,12 +128,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final dir = await getTemporaryDirectory();
       final day = DateTime.now().toIso8601String().substring(0, 10);
-      final file = File(p.join(dir.path, 'deckfux-sicherung-$day.json'));
+      final file = File(p.join(dir.path, tr('deckfux-sicherung-$day.json', 'deckfux-backup-$day.json')));
       // Die Sicherung enthält die Bibliothek, die Decks und den Handel.
       await file.writeAsString(widget.session.exportBackup(extra: widget.trade.exportBackup()), flush: true);
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')]));
     } catch (e) {
-      _toast('Die Sicherung ließ sich nicht erstellen: $e');
+      _toast(tr('Die Sicherung ließ sich nicht erstellen: $e', 'The backup could not be created: $e'));
     }
   }
 
@@ -134,14 +147,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final replace = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Sicherung einlesen'),
-          content: const Text(
+          title: Text(tr('Sicherung einlesen', 'Import backup')),
+          content: Text(tr(
             'Soll die Sicherung Bibliothek, Decks und Handel ersetzen oder soll ihr Inhalt dazukommen?',
-          ),
+            'Should the backup replace the library, decks and trade, or should its contents be added?',
+          )),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Dazu')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Ersetzen')),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Dazu', 'Add'))),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Ersetzen', 'Replace'))),
           ],
         ),
       );
@@ -149,13 +163,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final n = widget.session.importBackup(text, replace: replace);
       final (decks, trades) = widget.trade.importBackup(text, replace: replace);
       final parts = [
-        '$n ${n == 1 ? 'Eintrag' : 'Einträge'} der Bibliothek',
-        if (decks > 0) '$decks ${decks == 1 ? 'Deck' : 'Decks'}',
-        if (trades > 0) '$trades ${trades == 1 ? 'Eintrag' : 'Einträge'} im Handel',
+        tr('$n ${n == 1 ? 'Eintrag' : 'Einträge'} der Bibliothek', n == 1 ? '1 library entry' : '$n library entries'),
+        if (decks > 0) tr('$decks ${decks == 1 ? 'Deck' : 'Decks'}', decks == 1 ? '1 deck' : '$decks decks'),
+        if (trades > 0)
+          tr('$trades ${trades == 1 ? 'Eintrag' : 'Einträge'} im Handel',
+              trades == 1 ? '1 trade entry' : '$trades trade entries'),
       ];
-      _toast('${parts.join(', ')} eingelesen.');
+      _toast(tr('${parts.join(', ')} eingelesen.', 'Imported ${parts.join(', ')}.'));
     } catch (e) {
-      _toast('Die Datei ließ sich nicht einlesen: ${e is FormatException ? e.message : e}');
+      _toast(tr('Die Datei ließ sich nicht einlesen: ${e is FormatException ? e.message : e}',
+          'The file could not be read: ${e is FormatException ? e.message : e}'));
     }
   }
 
@@ -165,7 +182,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await KeepAwake.during(job);
       widget.lookup.clearCache();
     } catch (e) {
-      if (mounted) setState(() => _error = '$what fehlgeschlagen: $e');
+      if (mounted) setState(() => _error = tr('$what fehlgeschlagen: $e', '$what failed: $e'));
     }
     if (mounted) setState(() {});
   }
@@ -180,22 +197,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Alle Kartendaten laden?'),
-        content: Text(
+        title: Text(tr('Alle Kartendaten laden?', 'Download all card data?')),
+        content: Text(tr(
           'Es fehlt noch:\n'
-          '${[for (final p in packages) '• ${packageLabel(p)}, rund ${p.megabytes} MB'].join('\n')}\n\n'
-          'Zusammen rund $total MB${total > 50 ? ', am besten im WLAN' : ''}. '
-          'Das dauert einige Minuten. Lass die App so lange offen, der Bildschirm bleibt von selbst an.',
-        ),
+              '${[for (final p in packages) '• ${packageLabel(p)}, rund ${p.megabytes} MB'].join('\n')}\n\n'
+              'Zusammen rund $total MB${total > 50 ? ', am besten im WLAN' : ''}. '
+              'Das dauert einige Minuten. Lass die App so lange offen, der Bildschirm bleibt von selbst an.',
+          'Still missing:\n'
+              '${[for (final p in packages) '• ${packageLabel(p)}, about ${p.megabytes} MB'].join('\n')}\n\n'
+              'About $total MB in total${total > 50 ? ', best over Wi-Fi' : ''}. '
+              'This takes a few minutes. Keep the app open until then; the screen stays on by itself.',
+        )),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Laden')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Laden', 'Download'))),
         ],
       ),
     );
     if (ok != true || !mounted) return;
     await _runAll([for (final p in packages) (packageLabel(p), () => cards.loadPackage(p))],
-        done: 'Alle Kartendaten sind geladen.', failed: 'Nicht geladen');
+        done: tr('Alle Kartendaten sind geladen.', 'All card data is loaded.'),
+        failed: tr('Nicht geladen', 'Not loaded'));
   }
 
   /// Holt für alles Geladene das Neueste: Karten beider Spiele, deutsche
@@ -204,10 +226,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final cards = widget.lookup.cards;
     await _runAll([
       for (final g in Game.values)
-        if (cards.loaded(g)) ('${g.label} Karten', () => cards.refreshNow(g)),
-      if (cards.germanLoaded(Game.yugioh)) ('Yu-Gi-Oh Deutsch', cards.refreshGerman),
-      for (final g in Game.values) ('${g.label} Preise', () => _cm.ensure(g, force: true)),
-    ], done: 'Alles ist auf dem neuesten Stand.', failed: 'Nicht aktualisiert');
+        if (cards.loaded(g)) (tr('${g.label} Karten', '${g.label} cards'), () => cards.refreshNow(g)),
+      if (cards.germanLoaded(Game.yugioh)) (tr('Yu-Gi-Oh Deutsch', 'Yu-Gi-Oh German'), cards.refreshGerman),
+      for (final g in Game.values) (tr('${g.label} Preise', '${g.label} prices'), () => _cm.ensure(g, force: true)),
+    ], done: tr('Alles ist auf dem neuesten Stand.', 'Everything is up to date.'),
+        failed: tr('Nicht aktualisiert', 'Not updated'));
   }
 
   Future<void> _runAll(List<(String, Future<void> Function())> steps,
@@ -217,7 +240,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     for (var i = 0; i < steps.length; i++) {
       final (label, job) = steps[i];
       if (!mounted) return;
-      setState(() => _allStep = 'Schritt ${i + 1} von ${steps.length}: $label');
+      setState(() => _allStep = tr('Schritt ${i + 1} von ${steps.length}: $label', 'Step ${i + 1} of ${steps.length}: $label'));
       try {
         await KeepAwake.during(job);
       } catch (e) {
@@ -235,16 +258,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadPrices(Game game) async {
     setState(() => _pricesBusy = true);
-    await _run(() => _cm.ensure(game, force: true), 'Laden der Preise');
+    await _run(() => _cm.ensure(game, force: true), tr('Laden der Preise', 'Loading prices'));
     if (mounted) setState(() => _pricesBusy = false);
   }
 
   String _date(String? iso) {
-    if (iso == null) return 'noch nicht geladen';
+    if (iso == null) return tr('noch nicht geladen', 'not loaded yet');
     final d = DateTime.tryParse(iso)?.toLocal();
     if (d == null) return iso;
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${two(d.day)}.${two(d.month)}.${d.year} ${two(d.hour)}:${two(d.minute)}';
+    return formatDateTime(d);
   }
 
   /// Befehle zu einem Paket Kartendaten, als Blatt von unten.
@@ -252,20 +274,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final cards = widget.lookup.cards;
     final loaded = german ? cards.germanLoaded(g) : cards.loaded(g);
     final actions = <(String, Future<void> Function(), String, bool)>[
-      if (!loaded) (german ? 'Deutsch laden' : 'Englisch laden', () => german ? cards.downloadGerman(g) : cards.download(g), 'Download', false),
-      if (loaded && !german) ('Aktualisieren', () => cards.refreshNow(g), 'Aktualisieren', false),
-      if (loaded && german && g == Game.yugioh) ('Aktualisieren', cards.refreshGerman, 'Aktualisieren', false),
-      if (loaded && !german && g == Game.magic && cards.magicRarityMissing) ('Neu laden', () => cards.download(g), 'Download', false),
+      if (!loaded)
+        (
+          german ? tr('Deutsch laden', 'Download German') : tr('Englisch laden', 'Download English'),
+          () => german ? cards.downloadGerman(g) : cards.download(g),
+          'Download',
+          false
+        ),
+      if (loaded && !german)
+        (tr('Aktualisieren', 'Update'), () => cards.refreshNow(g), tr('Aktualisieren', 'Update'), false),
+      if (loaded && german && g == Game.yugioh)
+        (tr('Aktualisieren', 'Update'), cards.refreshGerman, tr('Aktualisieren', 'Update'), false),
+      if (loaded && !german && g == Game.magic && cards.magicRarityMissing)
+        (tr('Neu laden', 'Reload'), () => cards.download(g), 'Download', false),
       if (loaded && german && g == Game.magic && cards.magicGermanImagesMissing)
-        ('Neu laden', () => cards.downloadGerman(g), 'Download', false),
-      if (loaded) ('Löschen', () => german ? cards.removeGerman(g) : cards.remove(g), 'Löschen', true),
+        (tr('Neu laden', 'Reload'), () => cards.downloadGerman(g), 'Download', false),
+      if (loaded)
+        (
+          tr('Löschen', 'Delete'),
+          () => german ? cards.removeGerman(g) : cards.remove(g),
+          tr('Löschen', 'Delete'),
+          true
+        ),
     ];
     final picked = await showModalBottomSheet<int>(
       context: context,
       useSafeArea: true,
       showDragHandle: true,
       builder: (context) => SheetBody(
-        title: '${g.label} ${german ? 'Deutsch' : 'Englisch'}',
+        title: tr('${g.label} ${german ? 'Deutsch' : 'Englisch'}', '${g.label} ${german ? 'German' : 'English'}'),
         children: [
           Group(
             children: [
@@ -289,13 +326,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final cards = widget.lookup.cards;
     if (german) {
       if (!cards.germanLoaded(g)) {
-        return g == Game.magic ? 'Nicht geladen · rund 408 MB, nur im WLAN' : 'Nicht geladen · rund 25 MB';
+        return g == Game.magic
+            ? tr('Nicht geladen · rund 408 MB, nur im WLAN', 'Not loaded · about 408 MB, Wi-Fi only')
+            : tr('Nicht geladen · rund 25 MB', 'Not loaded · about 25 MB');
       }
       final at = cards.germanLoadedAt(g);
-      return '${cards.germanCount(g)} deutsche Namen${at == null ? '' : ' · ${_date(at)}'}';
+      final n = cards.germanCount(g);
+      final when = at == null ? '' : ' · ${_date(at)}';
+      return tr('$n deutsche Namen$when', n == 1 ? '1 German name$when' : '$n German names$when');
     }
-    if (!cards.loaded(g)) return g == Game.magic ? 'Nicht geladen · rund 81 MB' : 'Nicht geladen · rund 4 MB';
-    return '${cards.count(g)} ${g == Game.magic ? 'Drucke' : 'Karten'} · ${_date(cards.loadedAt(g))}';
+    if (!cards.loaded(g)) {
+      return g == Game.magic
+          ? tr('Nicht geladen · rund 81 MB', 'Not loaded · about 81 MB')
+          : tr('Nicht geladen · rund 4 MB', 'Not loaded · about 4 MB');
+    }
+    final n = cards.count(g);
+    final what = g == Game.magic ? (n == 1 ? 'print' : 'prints') : (n == 1 ? 'card' : 'cards');
+    return tr('$n ${g == Game.magic ? 'Drucke' : 'Karten'} · ${_date(cards.loadedAt(g))}',
+        '$n $what · ${_date(cards.loadedAt(g))}');
   }
 
   /// Meldet den Unterseiten, dass sich etwas am Zustand dieser Seite
@@ -320,14 +368,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   // --- Inhalte der Unterseiten --------------------------------------------
 
+  List<Widget> _language() => [
+        Group(
+          footer: tr('Kartennamen und Kartentexte bleiben in der Sprache der Karte.',
+              'Card names and card texts stay in the language of the card.'),
+          children: [
+            for (final language in AppLanguage.values)
+              GroupCheck(
+                key: ValueKey('sprache-${language.name}'),
+                title: language.label,
+                selected: widget.settings.language == language,
+                onTap: () => widget.settings.language = language,
+              ),
+          ],
+        ),
+      ];
+
   List<Widget> _appearance() => [
         Group(
-          footer: 'Der Scan bleibt immer dunkel.',
+          footer: tr('Der Scan bleibt immer dunkel.', 'The scan screen always stays dark.'),
           children: [
-            for (final (mode, label) in const [
-              (ThemeMode.system, 'Wie das Gerät'),
-              (ThemeMode.light, 'Hell'),
-              (ThemeMode.dark, 'Dunkel'),
+            for (final (mode, label) in [
+              (ThemeMode.system, tr('Wie das Gerät', 'Same as device')),
+              (ThemeMode.light, tr('Hell', 'Light')),
+              (ThemeMode.dark, tr('Dunkel', 'Dark')),
             ])
               GroupCheck(
                 title: label,
@@ -340,11 +404,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _scan() => [
         Group(
-          footer: 'Liest sehr kleine Schrift besser, macht das Handy aber warm. '
-              'Wird es zu warm, schaltet die App selbst zurück.',
+          footer: tr(
+              'Liest sehr kleine Schrift besser, macht das Handy aber warm. '
+                  'Wird es zu warm, schaltet die App selbst zurück.',
+              'Reads very small print better but makes the phone warm. '
+                  'If it gets too warm, the app switches back by itself.'),
           children: [
             GroupSwitch(
-              title: 'Kamera in 4K',
+              title: tr('Kamera in 4K', 'Camera in 4K'),
               value: widget.settings.scanHighRes,
               onChanged: (v) => widget.settings.scanHighRes = v,
             ),
@@ -352,13 +419,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         Group(
           title: 'Yu-Gi-Oh',
-          footer: 'Die Seltenheit steht nicht auf der Karte. An: Nach jedem Yu-Gi-Oh-Scan fragt die App nach ihr, '
-              'zuerst die, in denen es den Druck gibt; sie steht dann am Eintrag in der Bibliothek. Führt Cardmarket den '
-              'Druck in mehreren Versionen, wählst du vorher die Version mit ihrem Preis. Aus: keine Frage, es gilt die '
-              'günstigste Version. Von Hand lässt sich die Seltenheit in der Bibliothek jederzeit setzen.',
+          footer: tr(
+              'Die Seltenheit steht nicht auf der Karte. An: Nach jedem Yu-Gi-Oh-Scan fragt die App nach ihr, '
+                  'zuerst die, in denen es den Druck gibt; sie steht dann am Eintrag in der Bibliothek. Führt Cardmarket den '
+                  'Druck in mehreren Versionen, wählst du vorher die Version mit ihrem Preis. Aus: keine Frage, es gilt die '
+                  'günstigste Version. Von Hand lässt sich die Seltenheit in der Bibliothek jederzeit setzen.',
+              'The rarity is not printed on the card. On: after every Yu-Gi-Oh scan the app asks for it, '
+                  'listing first the rarities this print exists in; it is then shown on the library entry. If Cardmarket '
+                  'lists the print in several versions, you first choose the version with its price. Off: no question, the '
+                  'cheapest version applies. You can set the rarity by hand in the library at any time.'),
           children: [
             GroupSwitch(
-              title: 'Seltenheit abfragen',
+              title: tr('Seltenheit abfragen', 'Ask for rarity'),
               value: widget.settings.ygoAskVersion,
               onChanged: (v) => widget.settings.ygoAskVersion = v,
             ),
@@ -378,13 +450,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ? '$_allStep${cards.status == null ? '' : '\n${cards.status}'}'
             : cards.status ??
                 (missing.isEmpty
-                    ? 'Beide Spiele sind in Englisch und Deutsch geladen.'
-                    : 'Lädt alles, was noch fehlt: '
-                        '${[for (final p in missing) packageLabel(p)].join(', ')}. '
-                        'Zusammen rund $total MB.'),
+                    ? tr('Beide Spiele sind in Englisch und Deutsch geladen.',
+                        'Both games are loaded in English and German.')
+                    : tr(
+                        'Lädt alles, was noch fehlt: '
+                            '${[for (final p in missing) packageLabel(p)].join(', ')}. '
+                            'Zusammen rund $total MB.',
+                        'Downloads everything that is still missing: '
+                            '${[for (final p in missing) packageLabel(p)].join(', ')}. '
+                            'About $total MB in total.')),
         children: [
           GroupRow(
-            title: missing.isEmpty ? 'Alle Kartendaten aktualisieren' : 'Alle Kartendaten laden',
+            title: missing.isEmpty
+                ? tr('Alle Kartendaten aktualisieren', 'Update all card data')
+                : tr('Alle Kartendaten laden', 'Download all card data'),
             action: true,
             value: missing.isEmpty ? null : '$total MB',
             onTap: running ? null : (missing.isEmpty ? _refreshAll : _loadAll),
@@ -403,9 +482,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 final warn = (!german && g == Game.magic && cards.magicRarityMissing) ||
                     (german && g == Game.magic && cards.magicGermanImagesMissing);
                 return GroupRow(
-                  title: german ? 'Deutsch' : 'Englisch',
+                  title: german ? tr('Deutsch', 'German') : tr('Englisch', 'English'),
                   subtitle: warn
-                      ? (german ? 'Ohne deutsche Bilder · bitte neu laden' : 'Ohne Seltenheiten · bitte neu laden')
+                      ? (german
+                          ? tr('Ohne deutsche Bilder · bitte neu laden', 'No German images · please reload')
+                          : tr('Ohne Seltenheiten · bitte neu laden', 'No rarities · please reload'))
                       : _packageStatus(g, german: german),
                   subtitleColor: warn ? attention : null,
                   onTap: cards.busy ? null : () => _packageActions(g, german: german),
@@ -422,17 +503,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Group(
           footer: _error ??
               _cm.status.value ??
-              'Cardmarket legt die Preise täglich neu ab. Die App holt sie von selbst, beim Öffnen und '
-                  'während sie läuft. Als Preis gilt der Trend.',
+              tr(
+                  'Cardmarket legt die Preise täglich neu ab. Die App holt sie von selbst, beim Öffnen und '
+                      'während sie läuft. Als Preis gilt der Trend.',
+                  'Cardmarket publishes new prices every day. The app fetches them by itself, on opening and '
+                      'while it runs. The trend counts as the price.'),
           footerColor: _error != null ? Theme.of(context).colorScheme.error : null,
           children: [
             for (final g in Game.values)
               GroupRow(
                 title: g.label,
-                subtitle: 'Preisstand ${_date(_cm.createdAt(CmFile.prices, g))}',
+                subtitle: tr('Preisstand ${_date(_cm.createdAt(CmFile.prices, g))}',
+                    'Price data: ${_date(_cm.createdAt(CmFile.prices, g))}'),
                 trailing: TextButton(
                   onPressed: _pricesBusy ? null : () => _loadPrices(g),
-                  child: Text(_cm.isLoaded(g) ? 'Aktualisieren' : 'Laden'),
+                  child: Text(_cm.isLoaded(g) ? tr('Aktualisieren', 'Update') : tr('Laden', 'Download')),
                 ),
               ),
           ],
@@ -441,10 +526,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _backup() => [
         Group(
-          footer: 'Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
+          footer: tr('Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
+              'Library, decks and trade in one file, for example for a new phone.'),
           children: [
-            GroupRow(title: 'Sicherung exportieren', action: true, onTap: _exportBackup),
-            GroupRow(title: 'Sicherung einlesen', action: true, onTap: _importBackup),
+            GroupRow(title: tr('Sicherung exportieren', 'Export backup'), action: true, onTap: _exportBackup),
+            GroupRow(title: tr('Sicherung einlesen', 'Import backup'), action: true, onTap: _importBackup),
           ],
         ),
       ];
@@ -454,29 +540,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final theme = Theme.of(context);
     return [
       Group(
-        footer: 'Die letzten Scans mit Lesezeit und Zuordnung. War ein Scan falsch: kopieren und weitergeben.',
+        footer: tr('Die letzten Scans mit Lesezeit und Zuordnung. War ein Scan falsch: kopieren und weitergeben.',
+            'The latest scans with reading time and match. If a scan was wrong: copy and pass it on.'),
         children: [
           GroupRow(
-            title: 'Kopieren',
+            title: tr('Kopieren', 'Copy'),
             action: true,
-            value: '${log.length} ${log.length == 1 ? 'Scan' : 'Scans'}',
+            value: tr('${log.length} ${log.length == 1 ? 'Scan' : 'Scans'}',
+                log.length == 1 ? '1 scan' : '${log.length} scans'),
             onTap: log.isEmpty
                 ? null
                 : () async {
                     await Clipboard.setData(ClipboardData(text: ScanLog.instance.asText()));
                     if (!mounted) return;
                     ScaffoldMessenger.of(context)
-                        .showSnackBar(const SnackBar(content: Text('Scan-Protokoll kopiert.')));
+                        .showSnackBar(SnackBar(content: Text(tr('Scan-Protokoll kopiert.', 'Scan log copied.'))));
                   },
           ),
-          GroupRow(title: 'Leeren', destructive: true, onTap: log.isEmpty ? null : ScanLog.instance.clear),
+          GroupRow(
+              title: tr('Leeren', 'Clear'), destructive: true, onTap: log.isEmpty ? null : ScanLog.instance.clear),
         ],
       ),
       if (log.isEmpty)
-        Text('Noch kein Scan seit dem Start der App.', style: theme.textTheme.bodySmall)
+        Text(tr('Noch kein Scan seit dem Start der App.', 'No scan since the app started.'),
+            style: theme.textTheme.bodySmall)
       else
         Group(
-          title: 'Zuletzt',
+          title: tr('Zuletzt', 'Recent'),
           children: [
             for (final e in log.take(8))
               Padding(
@@ -493,7 +583,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final next = u.available;
     final android = Theme.of(context).platform == TargetPlatform.android;
     final last = u.lastCheck;
-    String two(int n) => n.toString().padLeft(2, '0');
     return [
         Group(
           children: [
@@ -508,50 +597,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Group(
           title: 'Updates',
           footer: next == null
-              ? 'Einmal am Tag fragt $appName bei GitHub nach einer neuen Version. GitHub sieht dabei nur die '
-                  'IP-Adresse des Geräts.'
+              ? tr(
+                  'Einmal am Tag fragt $appName bei GitHub nach einer neuen Version. GitHub sieht dabei nur die '
+                      'IP-Adresse des Geräts.',
+                  'Once a day $appName asks GitHub for a new version. GitHub only sees the IP address of the '
+                      'device.')
               : android && next.apk != null
-                  ? 'Die APK lädt im Browser. Tippe sie danach an und erlaube einmal das Installieren. '
-                      'Bibliothek, Decks und Einstellungen bleiben erhalten.'
-                  : 'Auf dem iPhone baust du die neue Version aus dem Code, wie in der Anleitung auf GitHub. '
-                      'Bibliothek, Decks und Einstellungen bleiben erhalten.',
+                  ? tr(
+                      'Die APK lädt im Browser. Tippe sie danach an und erlaube einmal das Installieren. '
+                          'Bibliothek, Decks und Einstellungen bleiben erhalten.',
+                      'The APK downloads in the browser. Then tap it and allow installing once. '
+                          'Library, decks and settings are kept.')
+                  : tr(
+                      'Auf dem iPhone baust du die neue Version aus dem Code, wie in der Anleitung auf GitHub. '
+                          'Bibliothek, Decks und Einstellungen bleiben erhalten.',
+                      'On the iPhone you build the new version from the code, as described in the guide on GitHub. '
+                          'Library, decks and settings are kept.'),
           children: [
             if (next != null) ...[
               GroupRow(
-                key: const ValueKey('update-laden'),
+                key: const ValueKey('update-laden'), // l10n-ok
                 leading: Icon(Icons.system_update_outlined, color: Theme.of(context).colorScheme.primary),
-                title: '$appName ${next.version} ist da',
-                subtitle: android && next.apk != null ? 'APK laden' : 'Auf GitHub ansehen',
+                title: tr('$appName ${next.version} ist da', '$appName ${next.version} is available'),
+                subtitle: android && next.apk != null
+                    ? tr('APK laden', 'Download APK')
+                    : tr('Auf GitHub ansehen', 'View on GitHub'),
                 trailing: const Icon(Icons.open_in_new, size: 18),
                 onTap: () => _openRelease(next),
               ),
               GroupRow(
-                title: 'Was ist neu',
+                title: tr('Was ist neu', "What's new"),
                 trailing: const Icon(Icons.open_in_new, size: 18),
                 onTap: () => _openLink(next.page),
               ),
             ],
             GroupRow(
               key: const ValueKey('update-pruefen'),
-              title: 'Jetzt nachsehen',
-              subtitle: last == null ? null : 'Zuletzt am ${two(last.day)}.${two(last.month)}.${last.year}',
-              value: u.busy ? 'sucht …' : (next == null && last != null ? 'Aktuell' : null),
+              title: tr('Jetzt nachsehen', 'Check now'),
+              subtitle: last == null ? null : tr('Zuletzt am ${formatDate(last)}', 'Last checked ${formatDate(last)}'),
+              value: u.busy
+                  ? tr('sucht …', 'checking …')
+                  : (next == null && last != null ? tr('Aktuell', 'Up to date') : null),
               action: true,
               onTap: u.busy ? null : _checkUpdate,
             ),
             GroupSwitch(
-              title: 'Automatisch nachsehen',
+              title: tr('Automatisch nachsehen', 'Check automatically'),
               value: u.enabled,
               onChanged: (v) => u.enabled = v,
             ),
           ],
         ),
         Group(
-          footer: '$appName ist Open Source (Apache 2.0). Fehler und Ideen gern als Issue auf GitHub.',
+          footer: tr('$appName ist Open Source (Apache 2.0). Fehler und Ideen gern als Issue auf GitHub.',
+              '$appName is open source (Apache 2.0). Bugs and ideas are welcome as issues on GitHub.'),
           children: [
             GroupRow(
               key: const ValueKey('github'),
-              title: 'Code auf GitHub',
+              title: tr('Code auf GitHub', 'Code on GitHub'),
               subtitle: 'github.com/${UpdateCheck.repository}',
               leading: Icon(Icons.code, color: Theme.of(context).colorScheme.primary),
               trailing: const Icon(Icons.open_in_new, size: 18),
@@ -560,10 +663,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         Group(
-          footer: 'Deckfux bleibt ohne Werbung und ohne Abo. Wer mag, gibt über Ko-fi einen Kaffee aus.',
+          footer: tr('Deckfux bleibt ohne Werbung und ohne Abo. Wer mag, gibt über Ko-fi einen Kaffee aus.',
+              'Deckfux stays free of ads and subscriptions. If you like, you can buy me a coffee on Ko-fi.'),
           children: [
             GroupRow(
-              title: 'Deckfux unterstützen',
+              title: tr('Deckfux unterstützen', 'Support Deckfux'),
               subtitle: 'ko-fi.com/stovecode',
               leading: Icon(Icons.local_cafe_outlined, color: Theme.of(context).colorScheme.primary),
               trailing: const Icon(Icons.open_in_new, size: 18),
@@ -571,15 +675,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
-        const Group(
-          title: 'Quellen',
-          footer: 'Ein privates Projekt, ohne Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
+        Group(
+          title: tr('Quellen', 'Sources'),
+          footer: tr('Ein privates Projekt, ohne Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
+              'A private project, not affiliated with Cardmarket, Wizards of the Coast or Konami.'),
           children: [
-            GroupRow(title: 'Preise und Katalog', value: 'Cardmarket'),
-            GroupRow(title: 'Magic', value: 'Scryfall'),
-            GroupRow(title: 'Yu-Gi-Oh', value: 'YGOPRODeck'),
-            GroupRow(title: 'Yu-Gi-Oh auf Deutsch', value: 'yaml-yugi'),
-            GroupRow(title: 'Schrift', value: 'Zilla Slab, SIL OFL'),
+            GroupRow(title: tr('Preise und Katalog', 'Prices and catalog'), value: 'Cardmarket'),
+            const GroupRow(title: 'Magic', value: 'Scryfall'),
+            const GroupRow(title: 'Yu-Gi-Oh', value: 'YGOPRODeck'),
+            GroupRow(title: tr('Yu-Gi-Oh auf Deutsch', 'Yu-Gi-Oh in German'), value: 'yaml-yugi'),
+            GroupRow(title: tr('Schrift', 'Font'), value: 'Zilla Slab, SIL OFL'),
           ],
         ),
       ];
@@ -594,7 +699,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (_) {}
-    if (!ok) _toast('Der Browser ließ sich nicht öffnen.');
+    if (!ok) _toast(tr('Der Browser ließ sich nicht öffnen.', 'Could not open the browser.'));
   }
 
   /// Android lädt die APK im Browser, sonst geht es zur Seite des Release.
@@ -607,14 +712,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final next = await widget.updates.check(force: true);
     if (!mounted) return;
     _toast(widget.updates.error ??
-        (next != null ? '$appName ${next.version} ist da.' : 'Du hast die neueste Version.'));
+        (next != null
+            ? tr('$appName ${next.version} ist da.', '$appName ${next.version} is available.')
+            : tr('Du hast die neueste Version.', 'You have the latest version.')));
   }
 
-  /// Öffnet eine Unterseite. Sie baut sich mit dieser Seite neu.
-  void _open(String title, List<Widget> Function() content) {
+  /// Öffnet eine Unterseite. Sie baut sich mit dieser Seite neu. Der Titel
+  /// ist eine Funktion, damit er nach einem Sprachwechsel mitzieht.
+  void _open(String Function() title, List<Widget> Function() content) {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AppBar(title: Text(title())),
         body: ListenableBuilder(
           listenable: _changes,
           builder: (context, _) => ListView(
@@ -630,7 +738,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final cards = widget.lookup.cards;
     return Scaffold(
-      appBar: AppBar(title: const Text('Einstellungen')),
+      appBar: AppBar(title: Text(tr('Einstellungen', 'Settings'))),
       body: ListenableBuilder(
         listenable: _changes,
         builder: (context, _) {
@@ -639,9 +747,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ].where((x) => x).length;
           final log = ScanLog.instance.entries;
           final mode = switch (widget.settings.themeMode) {
-            ThemeMode.light => 'Hell',
-            ThemeMode.dark => 'Dunkel',
-            ThemeMode.system => 'Wie das Gerät',
+            ThemeMode.light => tr('Hell', 'Light'),
+            ThemeMode.dark => tr('Dunkel', 'Dark'),
+            ThemeMode.system => tr('Wie das Gerät', 'Same as device'),
           };
           GroupRow category(IconData icon, Color color, String title, String? value, VoidCallback onTap) => GroupRow(
                 leading: _IconTile(icon: icon, color: color),
@@ -658,46 +766,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     GroupRow(
                       key: const ValueKey('update-hinweis'),
                       leading: const _IconTile(icon: Icons.system_update_outlined, color: Color(0xFF0E5A49)),
-                      title: '$appName ${next.version} ist da',
-                      subtitle: 'Neue Version auf GitHub',
-                      onTap: () => _open('Über $appName', _about),
+                      title: tr('$appName ${next.version} ist da', '$appName ${next.version} is available'),
+                      subtitle: tr('Neue Version auf GitHub', 'New version on GitHub'),
+                      onTap: () => _open(() => tr('Über $appName', 'About $appName'), _about),
                     ),
                   ],
                 ),
               Group(
                 children: [
-                  category(Icons.contrast, const Color(0xFF4E5A55), 'Darstellung', mode,
-                      () => _open('Darstellung', _appearance)),
+                  category(Icons.translate, const Color(0xFF3F5F8A), tr('Sprache', 'Language'),
+                      widget.settings.language.label, () => _open(() => tr('Sprache', 'Language'), _language)),
+                  category(Icons.contrast, const Color(0xFF4E5A55), tr('Darstellung', 'Appearance'), mode,
+                      () => _open(() => tr('Darstellung', 'Appearance'), _appearance)),
                   category(Icons.photo_camera_outlined, const Color(0xFF0E5A49), 'Scan',
-                      widget.settings.scanHighRes ? '4K' : null, () => _open('Scan', _scan)),
+                      widget.settings.scanHighRes ? '4K' : null, () => _open(() => 'Scan', _scan)),
                 ],
               ),
               Group(
                 children: [
-                  category(Icons.download_outlined, const Color(0xFF2F6F73), 'Kartendaten',
-                      cards.busy || _allStep != null ? 'lädt …' : '$loaded von 4', () => _open('Kartendaten', _data)),
-                  category(Icons.euro, const Color(0xFF7A5B12), 'Cardmarket-Preise',
-                      _pricesBusy ? 'lädt …' : null, () => _open('Cardmarket-Preise', _prices)),
+                  category(
+                      Icons.download_outlined,
+                      const Color(0xFF2F6F73),
+                      tr('Kartendaten', 'Card data'),
+                      cards.busy || _allStep != null ? tr('lädt …', 'loading …') : tr('$loaded von 4', '$loaded of 4'),
+                      () => _open(() => tr('Kartendaten', 'Card data'), _data)),
+                  category(Icons.euro, const Color(0xFF7A5B12), tr('Cardmarket-Preise', 'Cardmarket prices'),
+                      _pricesBusy ? tr('lädt …', 'loading …') : null,
+                      () => _open(() => tr('Cardmarket-Preise', 'Cardmarket prices'), _prices)),
                 ],
               ),
               Group(
                 children: [
-                  category(Icons.inventory_2_outlined, const Color(0xFF4A5D7A), 'Sicherung', null,
-                      () => _open('Sicherung', _backup)),
-                  category(Icons.receipt_long_outlined, const Color(0xFF6B6F6D), 'Scan-Protokoll',
-                      '${log.length}', () => _open('Scan-Protokoll', _log)),
+                  category(Icons.inventory_2_outlined, const Color(0xFF4A5D7A), tr('Sicherung', 'Backup'), null,
+                      () => _open(() => tr('Sicherung', 'Backup'), _backup)),
+                  category(Icons.receipt_long_outlined, const Color(0xFF6B6F6D), tr('Scan-Protokoll', 'Scan log'),
+                      '${log.length}', () => _open(() => tr('Scan-Protokoll', 'Scan log'), _log)),
                 ],
               ),
               Group(
                 children: [
-                  category(Icons.view_in_ar_outlined, const Color(0xFF5B4A7A), 'Scan-Halter (3D-Druck)', 'V3',
-                      () => _open('Scan-Halter', _tower)),
+                  category(Icons.view_in_ar_outlined, const Color(0xFF5B4A7A),
+                      tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)'), 'V3',
+                      () => _open(() => tr('Scan-Halter', 'Scan holder'), _tower)),
                 ],
               ),
               Group(
                 children: [
-                  category(Icons.info_outline, const Color(0xFFB4532A), 'Über $appName', appVersion,
-                      () => _open('Über $appName', _about)),
+                  category(Icons.info_outline, const Color(0xFFB4532A), tr('Über $appName', 'About $appName'),
+                      appVersion, () => _open(() => tr('Über $appName', 'About $appName'), _about)),
                 ],
               ),
               // Leise Bitte ganz unten, kein Banner (Stoves Wunsch vom 02.12.2026).
@@ -731,8 +847,11 @@ class _KofiBubble extends StatelessWidget {
             const SizedBox(width: Space.m),
             Expanded(
               child: Text(
-                '$appName ist kostenlos, ohne Werbung und ohne Abo. Wenn dir die App hilft, '
-                'freue ich mich über einen Kaffee.',
+                tr(
+                    '$appName ist kostenlos, ohne Werbung und ohne Abo. Wenn dir die App hilft, '
+                        'freue ich mich über einen Kaffee.',
+                    '$appName is free, without ads or subscriptions. If the app helps you, '
+                        'I would appreciate a coffee.'),
                 style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
               ),
             ),

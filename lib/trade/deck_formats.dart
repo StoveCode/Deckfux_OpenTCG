@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../data/api_client.dart';
 import '../data/app_db.dart';
@@ -20,7 +21,6 @@ class DeckFormat {
     this.scryfall,
     this.banlist = false,
     this.limitedBecomesOne = false,
-    this.note,
   });
 
   final String key;
@@ -45,30 +45,47 @@ class DeckFormat {
   /// Traditional: Verbotene Karten zählen als limitiert (eine erlaubt).
   final bool limitedBecomesOne;
 
-  /// Kurze Erklärung in der Auswahl.
-  final String? note;
+  /// Kurze Erklärung in der Auswahl, in der Sprache der Oberfläche.
+  String? get note => switch (key) {
+        'standard' => tr('60 Karten, je höchstens 4, nur die aktuellen Sets', '60 cards, up to 4 of each, current sets only'),
+        'pioneer' => tr('60 Karten, je höchstens 4, Sets ab Return to Ravnica',
+            '60 cards, up to 4 of each, sets from Return to Ravnica on'),
+        'modern' => tr('60 Karten, je höchstens 4, Sets ab Eighth Edition', '60 cards, up to 4 of each, sets from Eighth Edition on'),
+        'legacy' => tr('60 Karten, je höchstens 4, alle Sets mit Bannliste', '60 cards, up to 4 of each, all sets, with a banned list'),
+        'vintage' => tr('60 Karten, je höchstens 4, manche nur einmal', '60 cards, up to 4 of each, some only once'),
+        'pauper' => tr('60 Karten, je höchstens 4, nur Commons', '60 cards, up to 4 of each, commons only'),
+        'commander' => tr('Commander, 100 Karten, jede nur einmal, Brackets 1 bis 5',
+            'Commander, 100 cards, each only once, Brackets 1 to 5'),
+        'brawl' => tr('100 Karten mit Commander, jede nur einmal', '100 cards including the commander, each only once'),
+        'limited' => tr('Mindestens 40 Karten, beliebig viele Exemplare', 'At least 40 cards, any number of copies'),
+        'advanced' => tr('40 bis 60 Karten, je höchstens 3, aktuelle Liste', '40 to 60 cards, up to 3 of each, current list'),
+        'traditional' => tr('Wie Advanced, verbotene Karten einmal erlaubt', 'Like Advanced, forbidden cards allowed once'),
+        'speed' => tr('20 bis 30 Karten, je höchstens 3', '20 to 30 cards, up to 3 of each'),
+        'goat' => tr('Karten und Liste von 2005, je höchstens 3', 'Cards and list from 2005, up to 3 of each'),
+        'edison' => tr('Karten und Liste von 2010, je höchstens 3', 'Cards and list from 2010, up to 3 of each'),
+        _ => null,
+      };
 
   /// EDH (Commander) kennt Brackets.
   bool get hasBrackets => key == 'commander';
 
   static const List<DeckFormat> all = [
-    DeckFormat('standard', 'Standard', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'standard', note: '60 Karten, je höchstens 4, nur die aktuellen Sets'),
-    DeckFormat('pioneer', 'Pioneer', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pioneer', note: '60 Karten, je höchstens 4, Sets ab Return to Ravnica'),
-    DeckFormat('modern', 'Modern', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'modern', note: '60 Karten, je höchstens 4, Sets ab Eighth Edition'),
-    DeckFormat('legacy', 'Legacy', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'legacy', note: '60 Karten, je höchstens 4, alle Sets mit Bannliste'),
-    DeckFormat('vintage', 'Vintage', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'vintage', note: '60 Karten, je höchstens 4, manche nur einmal'),
-    DeckFormat('pauper', 'Pauper', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pauper', note: '60 Karten, je höchstens 4, nur Commons'),
+    DeckFormat('standard', 'Standard', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'standard'),
+    DeckFormat('pioneer', 'Pioneer', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pioneer'),
+    DeckFormat('modern', 'Modern', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'modern'),
+    DeckFormat('legacy', 'Legacy', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'legacy'),
+    DeckFormat('vintage', 'Vintage', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'vintage'),
+    DeckFormat('pauper', 'Pauper', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pauper'),
     // Der Schlüssel bleibt „commander“, so heißt das Format bei Scryfall und
     // in gespeicherten Decks. Gespielt wird es meist als EDH.
-    DeckFormat('commander', 'EDH', Game.magic,
-        singleton: true, exactSize: 100, scryfall: 'commander', note: 'Commander, 100 Karten, jede nur einmal, Brackets 1 bis 5'),
-    DeckFormat('brawl', 'Brawl', Game.magic, singleton: true, exactSize: 100, scryfall: 'brawl', note: '100 Karten mit Commander, jede nur einmal'),
-    DeckFormat('limited', 'Limited (Draft, Sealed)', Game.magic, minSize: 40, note: 'Mindestens 40 Karten, beliebig viele Exemplare'),
-    DeckFormat('advanced', 'Advanced (TCG)', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true, note: '40 bis 60 Karten, je höchstens 3, aktuelle Liste'),
-    DeckFormat('traditional', 'Traditional', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true, limitedBecomesOne: true, note: 'Wie Advanced, verbotene Karten einmal erlaubt'),
-    DeckFormat('speed', 'Speed Duel', Game.yugioh, maxCopies: 3, minSize: 20, note: '20 bis 30 Karten, je höchstens 3'),
-    DeckFormat('goat', 'GOAT', Game.yugioh, maxCopies: 3, minSize: 40, note: 'Karten und Liste von 2005, je höchstens 3'),
-    DeckFormat('edison', 'Edison', Game.yugioh, maxCopies: 3, minSize: 40, note: 'Karten und Liste von 2010, je höchstens 3'),
+    DeckFormat('commander', 'EDH', Game.magic, singleton: true, exactSize: 100, scryfall: 'commander'),
+    DeckFormat('brawl', 'Brawl', Game.magic, singleton: true, exactSize: 100, scryfall: 'brawl'),
+    DeckFormat('limited', 'Limited (Draft, Sealed)', Game.magic, minSize: 40),
+    DeckFormat('advanced', 'Advanced (TCG)', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true),
+    DeckFormat('traditional', 'Traditional', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true, limitedBecomesOne: true),
+    DeckFormat('speed', 'Speed Duel', Game.yugioh, maxCopies: 3, minSize: 20),
+    DeckFormat('goat', 'GOAT', Game.yugioh, maxCopies: 3, minSize: 40),
+    DeckFormat('edison', 'Edison', Game.yugioh, maxCopies: 3, minSize: 40),
   ];
 
   static List<DeckFormat> of(Game game) => [for (final f in all) if (f.game == game) f];
@@ -96,7 +113,7 @@ class DeckRules {
       'Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes',
       'Snow-Covered Plains', 'Snow-Covered Island', 'Snow-Covered Swamp', 'Snow-Covered Mountain',
       'Snow-Covered Forest', 'Snow-Covered Wastes',
-      'Ebene', 'Insel', 'Sumpf', 'Gebirge', 'Wald', 'Ödnis',
+      'Ebene', 'Insel', 'Sumpf', 'Gebirge', 'Wald', 'Ödnis', // l10n-ok
     ])
       normName(n),
   };
@@ -131,9 +148,11 @@ class DeckRules {
     final issues = <DeckIssue>[];
     final total = lines.fold<int>(0, (s, l) => s + l.quantity);
     if (f.exactSize != null && total != f.exactSize) {
-      issues.add(DeckIssue('${f.label} braucht genau ${f.exactSize} Karten, das Deck hat $total.'));
+      issues.add(DeckIssue(tr('${f.label} braucht genau ${f.exactSize} Karten, das Deck hat $total.',
+          '${f.label} needs exactly ${f.exactSize} cards, the deck has $total.')));
     } else if (f.minSize != null && total < f.minSize!) {
-      issues.add(DeckIssue('${f.label} braucht mindestens ${f.minSize} Karten, das Deck hat $total.'));
+      issues.add(DeckIssue(tr('${f.label} braucht mindestens ${f.minSize} Karten, das Deck hat $total.',
+          '${f.label} needs at least ${f.minSize} cards, the deck has $total.')));
     }
     // Je Karte zusammengezählt, gleich in welcher Version.
     final count = <String, (String, int)>{};
@@ -150,11 +169,11 @@ class DeckRules {
       if (f.game == Game.magic && f.scryfall != null) {
         final status = legal?.call(name)?[f.scryfall];
         if (status == 'banned') {
-          issues.add(DeckIssue('$name ist in ${f.label} verboten.', card: name));
+          issues.add(DeckIssue(tr('$name ist in ${f.label} verboten.', '$name is banned in ${f.label}.'), card: name));
           continue;
         }
         if (status == 'not_legal') {
-          issues.add(DeckIssue('$name ist in ${f.label} nicht erlaubt.', card: name));
+          issues.add(DeckIssue(tr('$name ist in ${f.label} nicht erlaubt.', '$name is not legal in ${f.label}.'), card: name));
           continue;
         }
         if (status == 'restricted') max = 1;
@@ -162,14 +181,17 @@ class DeckRules {
       if (f.banlist) {
         final b = ban?.call(name);
         if (b == 'Forbidden' && !f.limitedBecomesOne) {
-          issues.add(DeckIssue('$name ist verboten.', card: name));
+          issues.add(DeckIssue(tr('$name ist verboten.', '$name is forbidden.'), card: name));
           continue;
         }
         if (b == 'Forbidden' || b == 'Limited') max = 1;
         if (b == 'Semi-Limited') max = 2;
       }
       if (max != null && n > max) {
-        issues.add(DeckIssue('$name: $n Stück, erlaubt ${max == 1 ? 'eine' : max}.', card: name));
+        issues.add(DeckIssue(
+          tr('$name: $n Stück, erlaubt ${max == 1 ? 'eine' : max}.', '$name: $n copies, ${max == 1 ? 'one' : max} allowed.'),
+          card: name,
+        ));
       }
     }
     // EDH: Jede Karte muss in die Farbidentität des Commanders passen.
@@ -187,7 +209,10 @@ class DeckRules {
           if (own == null || own == '?') continue;
           final outside = own.split('').where((c) => !allowed.contains(c)).toList();
           if (outside.isNotEmpty) {
-            issues.add(DeckIssue('$name liegt außerhalb der Farben des Commanders.', card: l.name));
+            issues.add(DeckIssue(
+              tr('$name liegt außerhalb der Farben des Commanders.', "$name is outside the commander's colors."),
+              card: l.name,
+            ));
           }
         }
       }

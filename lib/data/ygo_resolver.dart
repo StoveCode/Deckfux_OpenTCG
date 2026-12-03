@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_aggregator.dart';
@@ -116,7 +117,9 @@ class YgoResolver {
     if (passcode != null) {
       card = await _card({'id': int.parse(passcode).toString()});
       viaPasscode = card != null;
-      steps.add(card != null ? 'Kartencode $passcode: ${card['name']}' : 'Kartencode $passcode unbekannt');
+      steps.add(card != null
+          ? tr('Kartencode $passcode: ${card['name']}', 'Passcode $passcode: ${card['name']}')
+          : tr('Kartencode $passcode unbekannt', 'Passcode $passcode unknown'));
     }
     // Der Kartencode hat die Karte bestimmt, der Druckcode kam aber nicht oft
     // genug an, um für sich zu zählen. Passt ein gelesener Druckcode zu einem
@@ -133,8 +136,11 @@ class YgoResolver {
       ];
       if ({for (final v in fitting) v.value.key}.length == 1) {
         code = fitting.first.value;
-        steps.add('Druckcode ${code.printed} in ${fitting.fold<int>(0, (n, v) => n + v.votes)} Bild(ern) gelesen, '
-            'passt zu einem Druck dieser Karte');
+        final votes = fitting.fold<int>(0, (n, v) => n + v.votes);
+        steps.add(tr(
+          'Druckcode ${code.printed} in $votes Bild(ern) gelesen, passt zu einem Druck dieser Karte',
+          'Set code ${code.printed} read in ${votes == 1 ? '1 image' : '$votes images'}, matches a print of this card',
+        ));
       }
     }
     // Auch das fehlt: Der Druckcode kam nur bruchstückhaft an ("MAMS O6"
@@ -144,7 +150,10 @@ class YgoResolver {
       final hit = _printFromLines(card, [for (final v in s.ygoCodeLines) v.value], s.bestName, s.textLang);
       if (hit != null) {
         code = hit.$1;
-        steps.add('Zeile „${hit.$2}“ beginnt mit dem Set-Kürzel ${code.prefix} und passt nur zum Druck ${code.printed}');
+        steps.add(tr(
+          'Zeile „${hit.$2}“ beginnt mit dem Set-Kürzel ${code.prefix} und passt nur zum Druck ${code.printed}',
+          'Line “${hit.$2}” starts with the set code ${code.prefix} and matches only the print ${code.printed}',
+        ));
       }
     }
     var guessedCode = false;
@@ -152,7 +161,7 @@ class YgoResolver {
       final rows = _db.db.select('SELECT DISTINCT id FROM ygo_prints WHERE set_code = ?', [code.english]);
       if (rows.length == 1) {
         card = _localById(rows.first['id'] as int);
-        steps.add('Druckcode ${code.english}: ${card?['name']}');
+        steps.add(tr('Druckcode ${code.english}: ${card?['name']}', 'Set code ${code.english}: ${card?['name']}'));
       } else if (rows.isEmpty) {
         // Druckcode mit einem Lesefehler (AMS-DE028 statt MAMS-DE028): Passt
         // genau ein bekannter Code mit derselben Nummer, wird er vorgeschlagen.
@@ -164,7 +173,10 @@ class YgoResolver {
         if (near.length == 1) {
           card = _localById(near.first);
           guessedCode = card != null;
-          if (card != null) steps.add('Druckcode ${code.printed} gedeutet: ${card['name']}');
+          if (card != null) {
+            steps.add(tr('Druckcode ${code.printed} gedeutet: ${card['name']}',
+                'Set code ${code.printed} interpreted: ${card['name']}'));
+          }
         }
       }
     }
@@ -175,7 +187,7 @@ class YgoResolver {
       );
       if (info is Map<String, dynamic> && info['error'] == null && info['id'] != null) {
         card = await _card({'id': info['id'].toString()});
-        steps.add('Druckcode ${code.english}: ${card?['name']}');
+        steps.add(tr('Druckcode ${code.english}: ${card?['name']}', 'Set code ${code.english}: ${card?['name']}'));
       }
     }
     var similarName = false;
@@ -190,7 +202,11 @@ class YgoResolver {
       }
     }
     if (card == null) {
-      return done(Confidence.nichtGefunden, const [], 'Weder Kartencode noch Druckcode führen zu einer Karte.');
+      return done(
+        Confidence.nichtGefunden,
+        const [],
+        tr('Weder Kartencode noch Druckcode führen zu einer Karte.', 'Neither passcode nor set code leads to a card.'),
+      );
     }
     final result = await _forCard(
       card,
@@ -210,8 +226,10 @@ class YgoResolver {
         Confidence.unsicher,
         result.candidates,
         guessedCode
-            ? 'Der Druckcode war nicht sauber lesbar. Ist das die Karte?'
-            : 'Der Titel wurde nur ähnlich gelesen. Ist das die Karte?',
+            ? tr('Der Druckcode war nicht sauber lesbar. Ist das die Karte?',
+                'The set code was not clearly readable. Is this the card?')
+            : tr('Der Titel wurde nur ähnlich gelesen. Ist das die Karte?',
+                'Only a similar title was read. Is this the card?'),
       );
     }
     return result;
@@ -375,14 +393,15 @@ class YgoResolver {
     if (_local) {
       final local = _localByName(name, fuzzy: false);
       if (local != null) {
-        steps.add('Titel lokal gefunden: ${local.$1['name']}');
+        steps.add(tr('Titel lokal gefunden: ${local.$1['name']}', 'Title found locally: ${local.$1['name']}'));
         return local;
       }
     }
     if (_local) {
       final similar = _localByName(name, fuzzy: true);
       if (similar != null) {
-        steps.add('Titel lokal ähnlich gefunden: ${similar.$1['name']}');
+        steps.add(tr('Titel lokal ähnlich gefunden: ${similar.$1['name']}',
+            'Similar title found locally: ${similar.$1['name']}'));
         return (similar.$1, false);
       }
     }
@@ -401,7 +420,7 @@ class YgoResolver {
         }
       }
       if (best != null && bestSim >= 0.8) {
-        steps.add('Titel online gefunden: ${best['name']}');
+        steps.add(tr('Titel online gefunden: ${best['name']}', 'Title found online: ${best['name']}'));
         if (q.containsKey('language')) {
           // Für die Zuordnung zählt der englische Name.
           return (await _card({'id': best['id'].toString()}) ?? best, bestSim > 0.99);
@@ -431,11 +450,17 @@ class YgoResolver {
         );
     await _cm.ensure(Game.yugioh);
     final hit = await _byName(name, steps);
-    if (hit == null) return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
+    if (hit == null) {
+      return done(Confidence.nichtGefunden, const [], tr('Zu „$name“ gibt es keinen Treffer.', 'No match for “$name”.'));
+    }
     final result = await _forCard(hit.$1, null, name, false, steps, done, setLimit: maxSets, textLang: language);
     if (!hit.$2 && result.candidates.isNotEmpty) {
       // Nur ein ähnlicher Titel: Das kann eine Schwesterkarte sein.
-      return done(Confidence.unsicher, result.candidates, 'Der Titel wurde nur ähnlich gefunden. Ist das die Karte?');
+      return done(
+        Confidence.unsicher,
+        result.candidates,
+        tr('Der Titel wurde nur ähnlich gefunden. Ist das die Karte?', 'Only a similar title was found. Is this the card?'),
+      );
     }
     return result;
   }
@@ -471,7 +496,7 @@ class YgoResolver {
         .select('SELECT DISTINCT id_metacard FROM products WHERE game = 3 AND name_norm = ?', [normYgoName(name)])
         .map((r) => r['id_metacard'] as int)
         .toList();
-    if (metas.isEmpty) steps.add('Name nicht im Cardmarket-Katalog');
+    if (metas.isEmpty) steps.add(tr('Name nicht im Cardmarket-Katalog', 'Name not in the Cardmarket catalog'));
 
     // Einträge des gescannten Drucks. Ohne Druckcode kommen alle Sets in Frage.
     var entries = sets;
@@ -501,10 +526,15 @@ class YgoResolver {
             near.map((e) => e['set_code']).toSet().length == 1 &&
             editDistance('${code.prefix}${code.tail}', '${k.$1}${k.$2}', max: 2) <= 1;
         fuzzyCode = !(extendedCodeMatch && viaPasscode && oneOff);
-        steps.add('Druckcode ${code.printed} als ${near.first['set_code']} gedeutet'
-            '${fuzzyCode ? '' : ', ein Lesefehler, der Kartencode bestätigt'}');
+        steps.add(tr(
+          'Druckcode ${code.printed} als ${near.first['set_code']} gedeutet'
+              '${fuzzyCode ? '' : ', ein Lesefehler, der Kartencode bestätigt'}',
+          'Set code ${code.printed} interpreted as ${near.first['set_code']}'
+              '${fuzzyCode ? '' : ', one reading error, confirmed by the passcode'}',
+        ));
       } else {
-        steps.add('Druckcode ${code.printed} steht nicht bei dieser Karte');
+        steps.add(tr('Druckcode ${code.printed} steht nicht bei dieser Karte',
+            'Set code ${code.printed} is not listed for this card'));
       }
     }
     // Deutsche Karte mit wörtlich gelesenem Druckcode: Die Daten nennen, in
@@ -584,8 +614,10 @@ class YgoResolver {
       final all = _askVersion && priced.length > 1;
       if (priced.length > 1) {
         steps.add(all
-            ? '$setName: ${priced.length} Cardmarket-Versionen zur Wahl'
-            : '$setName: ${priced.length} Cardmarket-Produkte, das günstigste gilt');
+            ? tr('$setName: ${priced.length} Cardmarket-Versionen zur Wahl',
+                '$setName: ${priced.length} Cardmarket versions to choose from')
+            : tr('$setName: ${priced.length} Cardmarket-Produkte, das günstigste gilt',
+                '$setName: ${priced.length} Cardmarket products, the cheapest counts'));
       }
       for (var i = 0; i < (all ? priced.length : 1); i++) {
         cands.add(CardCandidate(
@@ -596,26 +628,39 @@ class YgoResolver {
           language: language,
           setName: setName,
           setCode: setCode,
-          variant: all ? '${CardCandidate.ygoVersionPrefix}${i + 1} von ${priced.length}' : null,
+          // Wird gespeichert und an ygoVersionPrefix erkannt: bleibt deutsch.
+          variant: all ? '${CardCandidate.ygoVersionPrefix}${i + 1} von ${priced.length}' : null, // l10n-ok
           cardmarketId: priced.elementAtOrNull(i)?.$1,
           price: priced.elementAtOrNull(i)?.$2,
           imageUrl: image,
-          note: priced.isEmpty ? 'Kein Cardmarket-Produkt zugeordnet' : (ok ? null : 'Zuordnung des Sets unsicher'),
+          note: priced.isEmpty
+              ? tr('Kein Cardmarket-Produkt zugeordnet', 'No Cardmarket product assigned')
+              : (ok ? null : tr('Zuordnung des Sets unsicher', 'Set assignment uncertain')),
         ));
       }
     }
-    steps.add('${cands.length} Treffer in ${setNames.length} Sets');
+    steps.add(tr(
+      '${cands.length} Treffer in ${setNames.length} Sets',
+      '${cands.length == 1 ? '1 match' : '${cands.length} matches'} in '
+          '${setNames.length == 1 ? '1 set' : '${setNames.length} sets'}',
+    ));
 
     if (cands.isEmpty) {
-      return done(Confidence.nichtGefunden, const [], '„$name“ hat bei YGOPRODeck keine Drucke.');
+      return done(
+        Confidence.nichtGefunden,
+        const [],
+        tr('„$name“ hat bei YGOPRODeck keine Drucke.', '“$name” has no prints on YGOPRODeck.'),
+      );
     }
     if (uncertain || (code != null && !codeMatched)) {
       return done(
         Confidence.unsicher,
         cands,
         code != null && !codeMatched
-            ? 'Karte erkannt, aber der Druckcode ${code.printed} passt nicht dazu. Bitte Set wählen.'
-            : 'Karte erkannt, die Zuordnung zum Cardmarket-Produkt ist unsicher. Bitte prüfen.',
+            ? tr('Karte erkannt, aber der Druckcode ${code.printed} passt nicht dazu. Bitte Set wählen.',
+                'Card recognized, but the set code ${code.printed} does not match it. Please choose the set.')
+            : tr('Karte erkannt, die Zuordnung zum Cardmarket-Produkt ist unsicher. Bitte prüfen.',
+                'Card recognized, but the match to the Cardmarket product is uncertain. Please check.'),
       );
     }
     // Genau ein Druck, und das Set ist wörtlich vom Druckcode gelesen
@@ -624,10 +669,18 @@ class YgoResolver {
     // nicht kennen.
     final single = cands.length == 1 && codeMatched && !fuzzyCode && !ambiguousSet;
     if (single && bothIdentifiers) {
-      return done(Confidence.sicher, cands, 'Kartencode und Druckcode passen zu genau einem Druck.');
+      return done(
+        Confidence.sicher,
+        cands,
+        tr('Kartencode und Druckcode passen zu genau einem Druck.', 'Passcode and set code match exactly one print.'),
+      );
     }
     if (single && _nameConfirms(ocrName, card, code!, steps)) {
-      return done(Confidence.sicher, cands, 'Druckcode und Name passen zu genau einem Druck.');
+      return done(
+        Confidence.sicher,
+        cands,
+        tr('Druckcode und Name passen zu genau einem Druck.', 'Set code and name match exactly one print.'),
+      );
     }
     // Ohne gelesenen Druckcode, aber die Karte gibt es nur in einem Set, und
     // Cardmarket führt sie dort als ein Produkt: Dann steht der Druck fest
@@ -638,27 +691,41 @@ class YgoResolver {
     final onlyPrint = singleSetRule && code == null && cands.length == 1 && setNames.length == 1;
     if (onlyPrint && viaPasscode) {
       final second = _sameName(ocrName, card, similar: true)
-          ? 'Titel'
+          ? tr('Titel', 'title')
           : _fragmentFits(codeLines, cands.first.setCode)
-              ? 'Bruchstück des Druckcodes'
+              ? tr('Bruchstück des Druckcodes', 'set code fragment')
               : null;
       if (second != null) {
-        steps.add('Kartencode und $second passen, nur ein Set');
-        return done(Confidence.sicher, cands, 'Kartencode und $second passen, und es gibt die Karte nur in einem Set.');
+        steps.add(tr('Kartencode und $second passen, nur ein Set', 'Passcode and $second match, only one set'));
+        return done(
+          Confidence.sicher,
+          cands,
+          tr('Kartencode und $second passen, und es gibt die Karte nur in einem Set.',
+              'Passcode and $second match, and the card exists in only one set.'),
+        );
       }
     }
     final result = done(
       Confidence.auswahl,
       cands,
       codeMatched && cands.length > 1 && setNames.length == 1
-          ? 'Karte und Set stehen fest. Cardmarket führt diesen Druck in ${cands.length} Versionen, '
-              'bitte wählen. Die günstigste steht oben, der Pfeil zeigt eine Version auf Cardmarket.'
+          ? tr(
+              'Karte und Set stehen fest. Cardmarket führt diesen Druck in ${cands.length} Versionen, '
+                  'bitte wählen. Die günstigste steht oben, der Pfeil zeigt eine Version auf Cardmarket.',
+              'Card and set are identified. Cardmarket lists this print in ${cands.length} versions, '
+                  'please choose. The cheapest is at the top, the arrow shows a version on Cardmarket.',
+            )
           : codeMatched
-              ? 'Über eine Kennung gefunden. Bitte kurz bestätigen.'
+              ? tr('Über eine Kennung gefunden. Bitte kurz bestätigen.', 'Found via an identifier. Please confirm.')
               : setNames.length == 1
-                  ? 'Karte erkannt, es gibt sie nur in einem Set. Der Druckcode war nicht lesbar, bitte '
-                      '${cands.length > 1 ? 'Version wählen' : 'kurz bestätigen'}.'
-                  : 'Karte erkannt, der Druckcode war nicht lesbar. Bitte Set wählen.',
+                  ? tr(
+                      'Karte erkannt, es gibt sie nur in einem Set. Der Druckcode war nicht lesbar, bitte '
+                          '${cands.length > 1 ? 'Version wählen' : 'kurz bestätigen'}.',
+                      'Card recognized, it exists in only one set. The set code was not readable, please '
+                          '${cands.length > 1 ? 'choose the version' : 'confirm'}.',
+                    )
+                  : tr('Karte erkannt, der Druckcode war nicht lesbar. Bitte Set wählen.',
+                      'Card recognized, the set code was not readable. Please choose the set.'),
     );
     // Der Druckcode trägt den Treffer, das Set steht fest: Ein passendes
     // Motiv im Bild zählt als zweiter Beleg für die Karte. Ohne gelesenen
@@ -727,7 +794,7 @@ class YgoResolver {
       for (final r in _db.db.select('SELECT name FROM ygo_names WHERE id = ?', [id])) r['name'] as String,
     ];
     if (own.any((n) => normYgoName(n) == want)) {
-      steps.add('Titel gleicht dem Namen aus den Daten');
+      steps.add(tr('Titel gleicht dem Namen aus den Daten', 'Title matches the name in the data'));
       return true;
     }
     if (!_local || !own.any((n) => nameSimilarity(read, n) >= 0.85)) return false;
@@ -738,11 +805,13 @@ class YgoResolver {
     );
     for (final r in others) {
       if (nameSimilarity(read, r['n'] as String) >= 0.8) {
-        steps.add('Titel nur ähnlich gelesen, und „${r['n']}“ im selben Set heißt ähnlich');
+        steps.add(tr('Titel nur ähnlich gelesen, und „${r['n']}“ im selben Set heißt ähnlich',
+            'Only a similar title was read, and “${r['n']}” in the same set has a similar name'));
         return false;
       }
     }
-    steps.add('Titel ähnlich gelesen, keine andere Karte des Sets heißt so');
+    steps.add(tr('Titel ähnlich gelesen, keine andere Karte des Sets heißt so',
+        'Similar title read, no other card in the set has a similar name'));
     return true;
   }
 
@@ -877,7 +946,7 @@ class YgoResolver {
       }
     }
     if (known == 0 || count.isEmpty) {
-      steps.add('Set „$setName“: keine Karte im Cardmarket-Katalog');
+      steps.add(tr('Set „$setName“: keine Karte im Cardmarket-Katalog', 'Set “$setName”: no card in the Cardmarket catalog'));
       return (null, false);
     }
     final best = count.values.reduce((a, b) => a > b ? a : b) / known;
@@ -905,8 +974,13 @@ class YgoResolver {
     });
     final e = cands.first;
     final ok = known >= 3 && count[e]! / known >= 0.8;
-    steps.add('Set „$setName“ -> Erweiterung $e ($known von ${names.length} Karten bekannt, '
-        '${(count[e]! * 100 / known).round()} % Deckung${ok ? '' : ', unsicher'})');
+    final coverage = (count[e]! * 100 / known).round();
+    steps.add(tr(
+      'Set „$setName“ -> Erweiterung $e ($known von ${names.length} Karten bekannt, '
+          '$coverage % Deckung${ok ? '' : ', unsicher'})',
+      'Set “$setName” -> expansion $e ($known of ${names.length == 1 ? '1 card' : '${names.length} cards'} known, '
+          '$coverage% coverage${ok ? '' : ', uncertain'})',
+    ));
     _db.db.execute('INSERT OR REPLACE INTO ygo_set_map (set_name, id_expansion, ok, catalogue) VALUES (?,?,?,?)',
         [setName, e, ok ? 1 : 0, catalogue]);
     return (e, ok);

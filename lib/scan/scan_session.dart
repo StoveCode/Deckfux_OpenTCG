@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../data/app_db.dart';
 import '../data/cardmarket_data.dart';
@@ -477,7 +478,7 @@ class ScanSession extends ChangeNotifier {
   int importBackup(String text, {required bool replace}) {
     final data = jsonDecode(text);
     if (data is! Map<String, dynamic> || data['format'] != 'tcg-collector-bibliothek' || data['entries'] is! List) {
-      throw const FormatException('Das ist keine Sicherungsdatei dieser App.');
+      throw FormatException(tr('Das ist keine Sicherungsdatei dieser App.', 'This is not a backup file from this app.'));
     }
     final parsed = <SessionEntry>[];
     for (final raw in (data['entries'] as List).cast<Map<String, dynamic>>()) {

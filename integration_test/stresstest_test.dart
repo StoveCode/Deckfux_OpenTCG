@@ -120,6 +120,7 @@ void main() {
     final file = File('${dir.path}/stresstest.sqlite');
     if (file.existsSync()) file.deleteSync();
     final db = AppDb.at(file.path);
+    db.setMeta('app_language', 'de');
     _fill(db);
 
     // Fehler sammeln statt beim ersten abzubrechen.

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
+import '../core/language.dart';
 import '../scan/frame_reading.dart';
 import 'deck_formats.dart';
 import 'edh_brackets.dart';
@@ -57,7 +58,7 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
     if (text.isEmpty) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('In der Zwischenablage steht kein Text.')));
+        ..showSnackBar(SnackBar(content: Text(tr('In der Zwischenablage steht kein Text.', 'There is no text on the clipboard.'))));
       return;
     }
     setState(() => _list.text = _list.text.trim().isEmpty ? text : '${_list.text.trimRight()}\n$text');
@@ -82,11 +83,11 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.close),
-          tooltip: 'Abbrechen',
+          tooltip: tr('Abbrechen', 'Cancel'),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Neues Deck'),
-        actions: [TextButton(onPressed: _done, child: const Text('Anlegen'))],
+        title: Text(tr('Neues Deck', 'New deck')),
+        actions: [TextButton(onPressed: _done, child: Text(tr('Anlegen', 'Create')))],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.xl),
@@ -104,15 +105,16 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
           const SizedBox(height: Space.l),
           Group(
             footer: _format.isEmpty
-                ? 'Mit Format prüft die App Größe, Anzahl je Karte und erlaubte Karten. Sie warnt nur.'
+                ? tr('Mit Format prüft die App Größe, Anzahl je Karte und erlaubte Karten. Sie warnt nur.',
+                    'With a format, the app checks deck size, copies per card and allowed cards. It only warns.')
                 : DeckFormat.byKey(_format)?.note,
             children: [
-              GroupField(label: 'Name', controller: _name, hint: widget.suggestedName),
+              GroupField(label: 'Name', controller: _name, hint: widget.suggestedName), // l10n-ok
               GroupMenu<String>(
                 label: 'Format',
                 value: _format,
                 items: [
-                  ('', 'Ohne Format'),
+                  ('', tr('Ohne Format', 'No format')),
                   for (final f in DeckFormat.of(_game)) (f.key, f.label),
                 ],
                 onChanged: (v) => setState(() {
@@ -125,7 +127,7 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
                   label: 'Bracket',
                   value: _bracket,
                   items: [
-                    (0, 'Noch offen'),
+                    (0, tr('Noch offen', 'Not set yet')),
                     for (final b in CommanderBracket.all) (b.number, b.label),
                   ],
                   onChanged: (v) => setState(() => _bracket = v),
@@ -133,9 +135,13 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
             ],
           ),
           Group(
-            title: 'Deckliste, wenn du schon eine hast',
-            footer: 'Eine Karte pro Zeile, etwa „4 Llanowar Elves“. Exporte von Arena, Moxfield, Archidekt und MTGO '
-                'gehen auch${_edh ? ', der Commander wird darin erkannt. Sonst fragt das Deck danach' : ''}.',
+            title: tr('Deckliste, wenn du schon eine hast', 'Deck list, if you already have one'),
+            footer: tr(
+              'Eine Karte pro Zeile, etwa „4 Llanowar Elves“. Exporte von Arena, Moxfield, Archidekt und MTGO '
+                  'gehen auch${_edh ? ', der Commander wird darin erkannt. Sonst fragt das Deck danach' : ''}.',
+              'One card per line, such as “4 Llanowar Elves”. Exports from Arena, Moxfield, Archidekt and MTGO '
+                  'work too${_edh ? ', and the commander is detected in them. Otherwise the deck asks for it' : ''}.',
+            ),
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
@@ -151,14 +157,14 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
               ),
               GroupRow(
                 leading: Icon(Icons.content_paste, size: 22, color: theme.colorScheme.primary),
-                title: 'Aus der Zwischenablage einfügen',
-                value: lines == 0 ? null : '$lines ${lines == 1 ? 'Zeile' : 'Zeilen'}',
+                title: tr('Aus der Zwischenablage einfügen', 'Paste from clipboard'),
+                value: lines == 0 ? null : tr('$lines ${lines == 1 ? 'Zeile' : 'Zeilen'}', lines == 1 ? '1 line' : '$lines lines'),
                 action: true,
                 onTap: _paste,
               ),
             ],
           ),
-          FilledButton(onPressed: _done, child: const Text('Deck anlegen')),
+          FilledButton(onPressed: _done, child: Text(tr('Deck anlegen', 'Create deck'))),
         ],
       ),
     );

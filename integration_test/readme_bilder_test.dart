@@ -4,7 +4,7 @@
 // (iOS-Simulator `xcrun simctl io <gerät> screenshot`, Android
 // `adb exec-out screencap -p`). Braucht Netz.
 //
-//   flutter test integration_test/readme_bilder_test.dart -d <gerät>
+//   flutter test integration_test/readme_bilder_test.dart -d <gerät> [--dart-define=SPRACHE=en]
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -13,6 +13,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/grouped.dart';
+import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/card_search.dart';
@@ -32,6 +33,9 @@ void main() {
     if (file.existsSync()) file.deleteSync();
     final db = AppDb.at(file.path);
     db.setMeta('data_hint_dismissed', '1');
+    const sprache = String.fromEnvironment('SPRACHE', defaultValue: 'de');
+    db.setMeta('app_language', sprache);
+    appLanguage = AppLanguage.parse(sprache)!;
     db.setMeta('library_sort', 'wert');
     final lookup = CardLookup(db);
     await lookup.cardmarket.ensure(Game.magic);
@@ -117,7 +121,7 @@ void main() {
     trade.setCommanders(edh, ['Krenko, Mob Boss'], images: {'Krenko, Mob Boss': krenko.card.imageUrl});
     trade.createDeck(
       Game.magic,
-      'Mono-Rot Burn',
+      tr('Mono-Rot Burn', 'Mono-Red Burn'),
       const [
         (4, 'Lightning Bolt'),
         (4, 'Goblin Guide'),
@@ -203,7 +207,8 @@ void main() {
     }
 
     Future<void> back() async {
-      await tester.pageBack();
+      // tester.pageBack() sucht den Tooltip „Back“, den es auf Deutsch nicht gibt.
+      await tester.tap(find.byType(BackButton).hitTestable().last);
       await settle(900);
     }
 
@@ -232,7 +237,8 @@ void main() {
                 result: ScanResult(
                   game: Game.yugioh,
                   confidence: Confidence.auswahl,
-                  summary: 'Die Karte steht fest, der Druckcode war nicht lesbar. Bitte die Version wählen.',
+                  summary: tr('Die Karte steht fest, der Druckcode war nicht lesbar. Bitte die Version wählen.',
+                      'The card is certain, the set code was not readable. Please choose the version.'),
                   candidates: choice.take(3).toList(),
                 ),
                 readout: 'ASH BLOSSOM & JOYOUS SPRING · Code 14558127',
@@ -247,7 +253,7 @@ void main() {
       Navigator.of(tester.element(find.byType(ResultSheet))).pop();
       await settle(900);
     }
-    await tap(find.byTooltip('Von Hand suchen'));
+    await tap(find.byTooltip(tr('Von Hand suchen', 'Search manually')));
     await tap(find.text('Yu-Gi-Oh').last);
     await tester.enterText(find.byType(TextField).first, 'dark magi');
     await station('suche', seconds: 8);
@@ -258,9 +264,9 @@ void main() {
     await tap(find.textContaining('Sheoldred'));
     await station('karte', seconds: 10);
     await closeSheet();
-    await tap(find.byTooltip('Als Album zeigen'));
+    await tap(find.byTooltip(tr('Als Album zeigen', 'Show as album')));
     await station('album', seconds: 10);
-    await tap(find.byTooltip('Als Liste zeigen'));
+    await tap(find.byTooltip(tr('Als Liste zeigen', 'Show as list')));
 
     await tap(find.byIcon(Icons.layers_outlined));
     await station('decks', seconds: 14);
@@ -276,22 +282,22 @@ void main() {
     await tap(find.byIcon(Icons.sell_outlined));
     await station('handel');
 
-    await tap(find.byTooltip('Einstellungen'));
+    await tap(find.byTooltip(tr('Einstellungen', 'Settings')));
     await station('einstellungen', seconds: 4);
-    await tap(find.text('Scan-Halter (3D-Druck)'));
+    await tap(find.text(tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)')));
     await station('scanhalter', seconds: 4);
     await back();
-    await tap(find.text('Über Deckfux'));
+    await tap(find.text(tr('Über Deckfux', 'About Deckfux')));
     await station('ueber', seconds: 4);
     await back();
-    await tap(find.text('Darstellung'));
-    await tap(find.text('Dunkel'));
+    await tap(find.text(tr('Darstellung', 'Appearance')));
+    await tap(find.text(tr('Dunkel', 'Dark')));
     await back();
     await back();
 
     await tap(find.byIcon(Icons.collections_bookmark_outlined));
     await station('bibliothek-dunkel', seconds: 6);
-    await tap(find.byTooltip('Als Album zeigen'));
+    await tap(find.byTooltip(tr('Als Album zeigen', 'Show as album')));
     await station('album-dunkel', seconds: 6);
     await tap(find.byIcon(Icons.layers_outlined));
     await tester.drag(find.byType(ListView).first, const Offset(0, 2000));

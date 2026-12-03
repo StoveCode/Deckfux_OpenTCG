@@ -1,3 +1,4 @@
+import '../core/language.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_aggregator.dart';
 import 'api_client.dart';
@@ -80,11 +81,11 @@ class CardLookup {
         // Versionen belegt. Bei Yu-Gi-Oh nie: Dort fehlt ohne Druckcode das Set.
         final name = s.bestName;
         if (name == null) {
-          return const ScanResult(
+          return ScanResult(
             game: Game.magic,
             confidence: Confidence.nichtGefunden,
-            candidates: [],
-            summary: 'Es war nichts lesbar.',
+            candidates: const [],
+            summary: tr('Es war nichts lesbar.', 'Nothing could be read.'),
           );
         }
         final m = await magic.searchByName(name, exactOnly: true);

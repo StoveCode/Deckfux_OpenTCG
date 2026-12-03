@@ -5,6 +5,7 @@ import '../core/app_theme.dart';
 import '../core/cached_image.dart';
 import '../core/foil.dart';
 import '../core/grouped.dart';
+import '../core/language.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../data/card_lookup.dart';
@@ -81,26 +82,33 @@ class _SalesScreenState extends State<SalesScreen> {
     }
     if (!TradeStore.hasVersion(s)) {
       widget.store.setStatus(s, status);
-      _toast('Angekommen. Die Version stand nicht fest: Scanne die Karte, dann landet die richtige in der Bibliothek.');
+      _toast(tr('Angekommen. Die Version stand nicht fest: Scanne die Karte, dann landet die richtige in der Bibliothek.',
+          'Arrived. The version was not set: scan the card so the right one goes into the library.'));
       return;
     }
     final add = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('In die Bibliothek übernehmen?'),
-        content: Text(
+        title: Text(tr('In die Bibliothek übernehmen?', 'Add to library?')),
+        content: Text(tr(
           '${s.quantity} × ${s.card.name} mit ${formatEuro(s.price)} als Einkaufspreis. '
-          'Wenn du die Lieferung lieber scannst, wähle Nein, sonst sind die Karten doppelt.',
-        ),
+              'Wenn du die Lieferung lieber scannst, wähle Nein, sonst sind die Karten doppelt.',
+          '${s.quantity} × ${s.card.name} at ${formatEuro(s.price)} as purchase price. '
+              'If you would rather scan the delivery, choose No, otherwise the cards will be there twice.',
+        )),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Nein, ich scanne')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Übernehmen')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, false), child: Text(tr('Nein, ich scanne', 'No, I will scan'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Übernehmen', 'Add'))),
         ],
       ),
     );
     if (add == null) return;
     widget.store.setStatus(s, status, toLibrary: add);
-    if (add) _toast('${s.quantity} × ${s.card.name} liegt jetzt in der Bibliothek.');
+    if (add) {
+      _toast(tr('${s.quantity} × ${s.card.name} liegt jetzt in der Bibliothek.',
+          '${s.quantity} × ${s.card.name} is now in the library.'));
+    }
   }
 
   void _toast(String text) {
@@ -110,7 +118,7 @@ class _SalesScreenState extends State<SalesScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  static String _cards(int n) => '$n ${n == 1 ? 'Karte' : 'Karten'}';
+  static String _cards(int n) => tr('$n ${n == 1 ? 'Karte' : 'Karten'}', n == 1 ? '1 card' : '$n cards');
 
   /// Karte suchen und in die angezeigte Liste vormerken.
   Future<void> _searchCard({String? initial}) async {
@@ -144,7 +152,7 @@ class _SalesScreenState extends State<SalesScreen> {
   /// Kopiert die angezeigten Einkäufe für die Wants bei Cardmarket: je
   /// Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen.
   Future<void> _copyWants(List<Sale> list) async {
-    if (list.isEmpty) return _toast('In dieser Liste ist nichts zum Kopieren.');
+    if (list.isEmpty) return _toast(tr('In dieser Liste ist nichts zum Kopieren.', 'There is nothing to copy in this list.'));
     final game = await pickGame(context, _perGame(list));
     if (game == null || !mounted) return;
     final mine = [for (final s in list) if (s.card.game == game) s];
@@ -163,9 +171,12 @@ class _SalesScreenState extends State<SalesScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text('$rows ${rows == 1 ? 'Zeile' : 'Zeilen'} kopiert. Auf Cardmarket unter Wants einfügen.'),
+        content: Text(tr(
+          '$rows ${rows == 1 ? 'Zeile' : 'Zeilen'} kopiert. Auf Cardmarket unter Wants einfügen.',
+          '${rows == 1 ? '1 line' : '$rows lines'} copied. Paste them into Wants on Cardmarket.',
+        )),
         action: SnackBarAction(
-          label: 'Wants öffnen',
+          label: tr('Wants öffnen', 'Open Wants'),
           onPressed: () => showOnCardmarket(context, widget.cardmarket, CardmarketUrls.wants(game)),
         ),
       ));
@@ -179,7 +190,8 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   Future<void> _edit(Sale s) async {
-    final price = TextEditingController(text: s.price?.toStringAsFixed(2).replaceAll('.', ',') ?? '');
+    final unit = s.price;
+    final price = TextEditingController(text: unit == null ? '' : formatNumber(unit));
     final buyer = TextEditingController(text: s.buyer ?? '');
     final note = TextEditingController(text: s.note ?? '');
     await showModalBottomSheet<void>(
@@ -189,7 +201,7 @@ class _SalesScreenState extends State<SalesScreen> {
       showDragHandle: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => SheetBody(
-          title: s.isPurchase ? 'Einkauf' : 'Verkauf',
+          title: s.isPurchase ? tr('Einkauf', 'Purchase') : tr('Verkauf', 'Sale'),
           children: [
             CandidateTile(card: _shown(s)),
             const SizedBox(height: Space.m),
@@ -205,18 +217,20 @@ class _SalesScreenState extends State<SalesScreen> {
                   },
                 ),
                 GroupField(
-                  label: 'Preis pro Stück',
+                  label: tr('Preis pro Stück', 'Price per copy'),
                   controller: price,
                   number: true,
-                  suffix: '€',
-                  hint: '0,00',
+                  // Euro steht im Englischen vor dem Betrag, im Deutschen dahinter.
+                  prefix: appLanguage == AppLanguage.en ? '€' : null,
+                  suffix: appLanguage == AppLanguage.en ? null : '€',
+                  hint: formatNumber(0),
                   onChanged: (v) {
-                    s.price = double.tryParse(v.trim().replaceAll(',', '.'));
+                    s.price = parseNumber(v);
                     widget.store.updateSale(s);
                   },
                 ),
                 GroupStepper(
-                  label: 'Stückzahl',
+                  label: tr('Stückzahl', 'Quantity'),
                   value: s.quantity,
                   onChanged: (v) {
                     s.quantity = v;
@@ -225,18 +239,18 @@ class _SalesScreenState extends State<SalesScreen> {
                   },
                 ),
                 GroupField(
-                  label: s.isPurchase ? 'Verkäufer' : 'Käufer',
+                  label: s.isPurchase ? tr('Verkäufer', 'Seller') : tr('Käufer', 'Buyer'),
                   controller: buyer,
-                  hint: 'Name',
+                  hint: 'Name', // l10n-ok
                   onChanged: (v) {
                     s.buyer = v.trim().isEmpty ? null : v.trim();
                     widget.store.updateSale(s);
                   },
                 ),
                 GroupField(
-                  label: 'Notiz',
+                  label: tr('Notiz', 'Note'),
                   controller: note,
-                  hint: 'Bestellnummer',
+                  hint: tr('Bestellnummer', 'Order number'),
                   onChanged: (v) {
                     s.note = v.trim().isEmpty ? null : v.trim();
                     widget.store.updateSale(s);
@@ -248,7 +262,9 @@ class _SalesScreenState extends State<SalesScreen> {
               children: [
                 if (s.card.cardmarketId != null || s.isPurchase)
                   GroupRow(
-                    title: s.isPurchase ? 'Auf Cardmarket kaufen' : 'Auf Cardmarket einstellen',
+                    title: s.isPurchase
+                        ? tr('Auf Cardmarket kaufen', 'Buy on Cardmarket')
+                        : tr('Auf Cardmarket einstellen', 'List on Cardmarket'),
                     action: true,
                     onTap: () {
                       Navigator.pop(context);
@@ -259,7 +275,7 @@ class _SalesScreenState extends State<SalesScreen> {
                     },
                   ),
                 GroupRow(
-                  title: 'Löschen',
+                  title: tr('Löschen', 'Delete'),
                   destructive: true,
                   onTap: () {
                     Navigator.pop(context);
@@ -301,12 +317,17 @@ class _SalesScreenState extends State<SalesScreen> {
       final add = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('In die Bibliothek übernehmen?'),
-          content: Text('$n ${n == 1 ? 'Karte' : 'Karten'} mit festgelegter Version. '
-              'Wenn du die Lieferung lieber scannst, wähle Nein, sonst sind die Karten doppelt.'),
+          title: Text(tr('In die Bibliothek übernehmen?', 'Add to library?')),
+          content: Text(tr(
+            '$n ${n == 1 ? 'Karte' : 'Karten'} mit festgelegter Version. '
+                'Wenn du die Lieferung lieber scannst, wähle Nein, sonst sind die Karten doppelt.',
+            '${n == 1 ? '1 card' : '$n cards'} with a chosen version. '
+                'If you would rather scan the delivery, choose No, otherwise the cards will be there twice.',
+          )),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Nein, ich scanne')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Übernehmen')),
+            TextButton(
+                onPressed: () => Navigator.pop(context, false), child: Text(tr('Nein, ich scanne', 'No, I will scan'))),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Übernehmen', 'Add'))),
           ],
         ),
       );
@@ -318,18 +339,25 @@ class _SalesScreenState extends State<SalesScreen> {
     }
     if (!mounted) return;
     setState(_selected.clear);
-    _toast('${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'}: ${saleStatusLabel(status)}.');
+    _toast(tr(
+      '${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'}: ${saleStatusLabel(status)}.',
+      '${picked.length == 1 ? '1 entry' : '${picked.length} entries'}: ${saleStatusLabel(status)}.',
+    ));
   }
 
   Future<void> _deleteAll(List<Sale> picked) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'} löschen?'),
-        content: const Text('Sie verschwinden aus der Liste. Die Bibliothek bleibt, wie sie ist.'),
+        title: Text(tr(
+          '${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'} löschen?',
+          picked.length == 1 ? 'Delete 1 entry?' : 'Delete ${picked.length} entries?',
+        )),
+        content: Text(tr('Sie verschwinden aus der Liste. Die Bibliothek bleibt, wie sie ist.',
+            'They are removed from the list. The library stays as it is.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Löschen')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Löschen', 'Delete'))),
         ],
       ),
     );
@@ -347,7 +375,10 @@ class _SalesScreenState extends State<SalesScreen> {
       lines[s.card.name] = (lines[s.card.name] ?? 0) + s.quantity;
     }
     await Clipboard.setData(ClipboardData(text: [for (final l in lines.entries) '${l.value} ${l.key}'].join('\n')));
-    _toast('${lines.length} ${lines.length == 1 ? 'Eintrag' : 'Einträge'} kopiert.');
+    _toast(tr(
+      '${lines.length} ${lines.length == 1 ? 'Eintrag' : 'Einträge'} kopiert.',
+      '${lines.length == 1 ? '1 entry' : '${lines.length} entries'} copied.',
+    ));
   }
 
   static bool _matches(Sale s, String q) {
@@ -385,19 +416,19 @@ class _SalesScreenState extends State<SalesScreen> {
             appBar: _selecting
                 ? AppBar(
                     leading: IconButton(
-                      tooltip: 'Auswahl beenden',
+                      tooltip: tr('Auswahl beenden', 'End selection'),
                       icon: const Icon(Icons.close),
                       onPressed: () => setState(_selected.clear),
                     ),
-                    title: Text('${picked.length} ausgewählt'),
+                    title: Text(tr('${picked.length} ausgewählt', '${picked.length} selected')),
                     actions: [
                       IconButton(
-                        tooltip: 'Alle auswählen',
+                        tooltip: tr('Alle auswählen', 'Select all'),
                         icon: const Icon(Icons.select_all),
                         onPressed: () => setState(() => _selected.addAll([for (final x in list) x.id])),
                       ),
                       PopupMenuButton<String>(
-                        tooltip: 'Status setzen',
+                        tooltip: tr('Status setzen', 'Set status'),
                         icon: const Icon(Icons.local_shipping_outlined),
                         onSelected: (v) => _setStatusAll(picked, v),
                         itemBuilder: (context) => [
@@ -407,19 +438,19 @@ class _SalesScreenState extends State<SalesScreen> {
                       PopupMenuButton<String>(
                         onSelected: (v) => v == 'copy' ? _copyList(picked) : _deleteAll(picked),
                         itemBuilder: (context) => [
-                          menuEntry('copy', Icons.content_copy_outlined, 'Auswahl kopieren'),
+                          menuEntry('copy', Icons.content_copy_outlined, tr('Auswahl kopieren', 'Copy selection')),
                           const PopupMenuDivider(),
-                          menuEntry('delete', Icons.delete_outline, 'Auswahl löschen', destructive: true),
+                          menuEntry('delete', Icons.delete_outline, tr('Auswahl löschen', 'Delete selection'), destructive: true),
                         ],
                       ),
                     ],
                   )
                 : AppBar(
-                    title: const Text('Handel'),
+                    title: Text(tr('Handel', 'Trade')),
                     actions: [
                       if (widget.onOpenSettings != null)
                         IconButton(
-                          tooltip: 'Einstellungen',
+                          tooltip: tr('Einstellungen', 'Settings'),
                           icon: const Icon(Icons.settings_outlined),
                           onPressed: widget.onOpenSettings,
                         ),
@@ -427,7 +458,8 @@ class _SalesScreenState extends State<SalesScreen> {
                       PopupMenuButton<String>(
                         onSelected: (_) => _copyList(list),
                         itemBuilder: (context) => [
-                          menuEntry('copy', Icons.content_copy_outlined, 'Liste kopieren', enabled: list.isNotEmpty),
+                          menuEntry('copy', Icons.content_copy_outlined, tr('Liste kopieren', 'Copy list'),
+                              enabled: list.isNotEmpty),
                         ],
                       ),
                     ],
@@ -446,7 +478,7 @@ class _SalesScreenState extends State<SalesScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              _buying ? 'Summe der Einkäufe' : 'Summe der Verkäufe',
+                              _buying ? tr('Summe der Einkäufe', 'Purchases total') : tr('Summe der Verkäufe', 'Sales total'),
                               style: theme.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant),
                             ),
                             FittedBox(
@@ -462,10 +494,11 @@ class _SalesScreenState extends State<SalesScreen> {
                         children: [
                           Text(_cards(cards), style: theme.textTheme.bodyMedium),
                           if (!_buying && n('zu_verschicken') > 0)
-                            Text('${n('zu_verschicken')} zu verschicken',
+                            Text(tr('${n('zu_verschicken')} zu verschicken', '${n('zu_verschicken')} to ship'),
                                 style: theme.textTheme.bodySmall?.copyWith(color: s.tertiary))
                           else if (_buying && n('unterwegs') > 0)
-                            Text('${n('unterwegs')} unterwegs', style: theme.textTheme.bodySmall?.copyWith(color: s.tertiary)),
+                            Text(tr('${n('unterwegs')} unterwegs', '${n('unterwegs')} in transit'),
+                                style: theme.textTheme.bodySmall?.copyWith(color: s.tertiary)),
                           const SizedBox(height: 6),
                         ],
                       ),
@@ -476,9 +509,9 @@ class _SalesScreenState extends State<SalesScreen> {
                   padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                   child: SegmentedButton<bool>(
                     showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: false, label: SegmentLabel('Verkauf')),
-                      ButtonSegment(value: true, label: SegmentLabel('Einkauf')),
+                    segments: [
+                      ButtonSegment(value: false, label: SegmentLabel(tr('Verkauf', 'Sales'))),
+                      ButtonSegment(value: true, label: SegmentLabel(tr('Einkauf', 'Purchases'))),
                     ],
                     selected: {_buying},
                     onSelectionChanged: (v) => setState(() {
@@ -494,11 +527,16 @@ class _SalesScreenState extends State<SalesScreen> {
                   child: TextField(
                     controller: _query,
                     decoration: InputDecoration(
-                      hintText: _buying ? 'Suchen oder Karte zum Kauf vormerken' : 'Suchen oder Karte zum Verkauf vormerken',
+                      hintText: _buying
+                          ? tr('Suchen oder Karte zum Kauf vormerken', 'Search, or plan a card to buy')
+                          : tr('Suchen oder Karte zum Verkauf vormerken', 'Search, or plan a card to sell'),
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: q.isEmpty
                           ? null
-                          : IconButton(tooltip: 'Eingabe löschen', icon: const Icon(Icons.close), onPressed: _query.clear),
+                          : IconButton(
+                              tooltip: tr('Eingabe löschen', 'Clear input'),
+                              icon: const Icon(Icons.close),
+                              onPressed: _query.clear),
                       isDense: true,
                     ),
                     textInputAction: TextInputAction.search,
@@ -511,7 +549,7 @@ class _SalesScreenState extends State<SalesScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: Space.l),
                   child: Row(
                     children: [
-                      for (final (v, l) in [(null, 'Alle'), ..._statuses])
+                      for (final (v, l) in [(null, tr('Alle', 'All')), ..._statuses])
                         Padding(
                           padding: const EdgeInsets.only(right: Space.s),
                           child: ChoiceChip(
@@ -537,9 +575,12 @@ class _SalesScreenState extends State<SalesScreen> {
                             clipBehavior: Clip.antiAlias,
                             child: ListTile(
                               leading: Icon(_buying ? Icons.add_shopping_cart : Icons.sell_outlined, color: s.onSecondaryContainer),
-                              title: Text('„$q“ ${_buying ? 'zum Kauf' : 'zum Verkauf'} vormerken',
+                              title: Text(
+                                  tr('„$q“ ${_buying ? 'zum Kauf' : 'zum Verkauf'} vormerken',
+                                      _buying ? 'Plan to buy “$q”' : 'Plan to sell “$q”'),
                                   style: TextStyle(color: s.onSecondaryContainer)),
-                              subtitle: Text('Versionen mit Bild und Preis', style: TextStyle(color: s.onSecondaryContainer)),
+                              subtitle: Text(tr('Versionen mit Bild und Preis', 'Versions with image and price'),
+                                  style: TextStyle(color: s.onSecondaryContainer)),
                               trailing: Icon(Icons.chevron_right, color: s.onSecondaryContainer),
                               onTap: () => _searchCard(initial: q),
                             ),
@@ -550,13 +591,25 @@ class _SalesScreenState extends State<SalesScreen> {
                           height: 320,
                           child: EmptyState(
                             all.isNotEmpty
-                                ? (q.isNotEmpty ? 'Nichts in der Liste passt zu „$q“.' : 'Kein Eintrag mit diesem Status.')
+                                ? (q.isNotEmpty
+                                    ? tr('Nichts in der Liste passt zu „$q“.', 'Nothing in the list matches “$q”.')
+                                    : tr('Kein Eintrag mit diesem Status.', 'No entries with this status.'))
                                 : _buying
-                                    ? 'Noch nichts vorgemerkt. Tippe oben den Namen einer Karte ein, oder öffne ein '
-                                        'Deck und wähle im Menü „Fehlende zum Kauf vormerken“.'
-                                    : 'Noch nichts vorgemerkt. Tippe oben den Namen einer Karte ein, oder tippe in der '
-                                        'Bibliothek auf eine Karte und wähle „Zum Verkauf vormerken“.',
-                            action: _filter != null && all.isNotEmpty && byStatus.isEmpty ? 'Alle zeigen' : null,
+                                    ? tr(
+                                        'Noch nichts vorgemerkt. Tippe oben den Namen einer Karte ein, oder öffne ein '
+                                            'Deck und wähle im Menü „Fehlende zum Kauf vormerken“.',
+                                        'Nothing planned yet. Type a card name above, or open a deck and choose '
+                                            '“Plan missing cards to buy” in the menu.',
+                                      )
+                                    : tr(
+                                        'Noch nichts vorgemerkt. Tippe oben den Namen einer Karte ein, oder tippe in der '
+                                            'Bibliothek auf eine Karte und wähle „Zum Verkauf vormerken“.',
+                                        'Nothing planned yet. Type a card name above, or tap a card in the library '
+                                            'and choose “Plan to sell”.',
+                                      ),
+                            action: _filter != null && all.isNotEmpty && byStatus.isEmpty
+                                ? tr('Alle zeigen', 'Show all')
+                                : null,
                             onAction: () => setState(() => _filter = null),
                           ),
                         ),
@@ -579,7 +632,7 @@ class _SalesScreenState extends State<SalesScreen> {
                         Padding(
                           padding: const EdgeInsets.only(top: Space.xs),
                           child: Text(
-                            'Lange drücken wählt mehrere Einträge aus.',
+                            tr('Lange drücken wählt mehrere Einträge aus.', 'Long press to select several entries.'),
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
                           ),
@@ -601,14 +654,14 @@ class _SalesScreenState extends State<SalesScreen> {
                           Expanded(
                             child: FilledButton(
                               onPressed: list.isEmpty ? null : () => _copyWants(list),
-                              child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Für Wants kopieren')),
+                              child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Für Wants kopieren', 'Copy for Wants'))),
                             ),
                           ),
                           const SizedBox(width: Space.s),
                           Expanded(
                             child: OutlinedButton(
                               onPressed: () => _openWants(list),
-                              child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Wants öffnen')),
+                              child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Wants öffnen', 'Open Wants'))),
                             ),
                           ),
                         ],
@@ -657,7 +710,7 @@ class _TradeTile extends StatelessWidget {
     // ein deutsches Exemplar.
     final shown = card.named(card.language ?? (card.printedName != null ? 'DE' : 'EN'));
     final version = [
-      if (card.setName.isNotEmpty) card.setName else 'beliebige Version',
+      if (card.setName.isNotEmpty) card.setName else tr('beliebige Version', 'any version'),
       ?card.setCode,
     ].join(' · ');
     return Material(
@@ -711,7 +764,7 @@ class _TradeTile extends StatelessWidget {
                     )
                   else
                     PopupMenuButton<String>(
-                      tooltip: 'Status ändern',
+                      tooltip: tr('Status ändern', 'Change status'),
                       icon: const Icon(Icons.local_shipping_outlined),
                       onSelected: onStatus,
                       itemBuilder: (context) => [

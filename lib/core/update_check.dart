@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/app_db.dart';
 import 'app_theme.dart';
+import 'language.dart';
 
 /// Eine veröffentlichte Version auf GitHub.
 class AppRelease {
@@ -140,14 +141,15 @@ class UpdateCheck extends ChangeNotifier {
       if (r.statusCode == 404) {
         // Noch kein Release (oder das Repository ist nicht öffentlich): erst
         // morgen wieder fragen.
-        _error = 'Auf GitHub ist noch keine Version veröffentlicht.';
+        _error = tr('Auf GitHub ist noch keine Version veröffentlicht.', 'No version has been published on GitHub yet.');
         _db.setMeta('update_checked', _now().toIso8601String());
       } else if (r.statusCode != 200) {
-        _error = 'GitHub antwortet gerade nicht (${r.statusCode}).';
+        _error = tr('GitHub antwortet gerade nicht (${r.statusCode}).',
+            'GitHub is not responding right now (${r.statusCode}).');
       } else {
         final release = AppRelease.fromGitHub(jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>);
         if (release == null) {
-          _error = 'Die Antwort von GitHub ließ sich nicht lesen.';
+          _error = tr('Die Antwort von GitHub ließ sich nicht lesen.', 'The response from GitHub could not be read.');
         } else {
           _latest = release;
           _db.setMeta('update_latest', jsonEncode(release.toJson()));
@@ -155,7 +157,7 @@ class UpdateCheck extends ChangeNotifier {
         }
       }
     } catch (_) {
-      _error = 'GitHub ist gerade nicht erreichbar.';
+      _error = tr('GitHub ist gerade nicht erreichbar.', 'GitHub cannot be reached right now.');
     } finally {
       _busy = false;
       notifyListeners();

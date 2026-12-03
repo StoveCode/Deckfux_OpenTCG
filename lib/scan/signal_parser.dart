@@ -31,9 +31,9 @@ class SignalParser {
 
   /// Häufige Wörter deutscher und englischer Kartentexte.
   static final RegExp _germanWords = RegExp(
-    r'\b(du|kannst|und|oder|der|die|das|eine[nrms]?|diese[rsmn]?|karte|spielzug|gegner|friedhof|wähle|'
-    r'während|wenn|nicht|von|auf|dein(e[nrms]?)?|wird|einmal|pro|beschwören|beschworen|spezialbeschwörung|'
-    r'kontrolliert|zerstöre|zerstört|ziehe)\b',
+    r'\b(du|kannst|und|oder|der|die|das|eine[nrms]?|diese[rsmn]?|karte|spielzug|gegner|friedhof|wähle|' // l10n-ok
+    r'während|wenn|nicht|von|auf|dein(e[nrms]?)?|wird|einmal|pro|beschwören|beschworen|spezialbeschwörung|' // l10n-ok
+    r'kontrolliert|zerstöre|zerstört|ziehe)\b', // l10n-ok
     caseSensitive: false,
   );
   static final RegExp _englishWords = RegExp(
@@ -76,8 +76,8 @@ class SignalParser {
   static final RegExp _numberRarity = RegExp(r'^[^A-Za-z0-9]*([0-9]{1,3}) ?[CURMLTSP][^A-Za-z0-9]*$');
 
   static final RegExp _typeLine = RegExp(
-    r'^\W*(Kreatur|Creature|Standardland|Basic Land|Land|Hexerei|Sorcery|Spontanzauber|Instant|'
-    r'Verzauberung|Enchantment|Artefakt|Artifact|Planeswalker|Legend\w+ (Kreatur|Creature))\b',
+    r'^\W*(Kreatur|Creature|Standardland|Basic Land|Land|Hexerei|Sorcery|Spontanzauber|Instant|' // l10n-ok
+    r'Verzauberung|Enchantment|Artefakt|Artifact|Planeswalker|Legend\w+ (Kreatur|Creature))\b', // l10n-ok
   );
   static final RegExp _word = RegExp('[A-Za-zÀ-ɏ]{2,}');
   static final RegExp _letter = RegExp('[A-Za-zÀ-ɏ]');

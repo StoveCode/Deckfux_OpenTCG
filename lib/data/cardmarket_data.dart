@@ -1,11 +1,11 @@
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 import 'api_client.dart';
@@ -91,11 +91,11 @@ class CardmarketData {
   Future<void> _update(CmFile file, Game game) async {
     final key = _key(file, game);
     final label = switch (file) {
-      CmFile.prices => 'Preise',
-      CmFile.singles => 'Katalog',
-      CmFile.sealed => 'Booster und Boxen',
+      CmFile.prices => tr('Preise', 'prices'),
+      CmFile.singles => tr('Katalog', 'catalog'),
+      CmFile.sealed => tr('Booster und Boxen', 'boosters and boxes'),
     };
-    status.value = 'Lade $label ${game.label} …';
+    status.value = tr('Lade $label ${game.label} …', 'Loading ${game.label} $label …');
     final req = http.Request('GET', url(file, game))..headers.addAll(ApiClient.headers);
     final etag = _db.meta('${key}_etag');
     if (etag != null && createdAt(file, game) != null) req.headers['If-None-Match'] = etag;
@@ -122,14 +122,16 @@ class CardmarketData {
           final pct = total > 0 ? (got * 100 ~/ total) : 0;
           if (pct ~/ 5 != shown) {
             shown = pct ~/ 5;
-            status.value = 'Lade $label ${game.label} … $pct %';
+            status.value = tr('Lade $label ${game.label} … $pct %', 'Loading ${game.label} $label … $pct%');
           }
         }
       } finally {
         await sink.close();
       }
-      if (total > 0 && got != total) throw ApiException(0, 'Cardmarket $label unvollständig');
-      status.value = 'Lese $label ${game.label} ein …';
+      if (total > 0 && got != total) {
+        throw ApiException(0, tr('Cardmarket $label unvollständig', 'Cardmarket $label incomplete'));
+      }
+      status.value = tr('Lese $label ${game.label} ein …', 'Reading ${game.label} $label …');
       created = await _importInBackground(_db.path, tmp.path, file, game.cardmarketId);
     } finally {
       if (await tmp.exists()) await tmp.delete();
@@ -145,7 +147,7 @@ class CardmarketData {
   /// Eigene Funktion, damit der Hintergrund-Isolate nur diese vier Werte
   /// mitbekommt und keine Objekte der Oberfläche.
   static Future<String?> _importInBackground(String dbPath, String filePath, CmFile file, int game) =>
-      Isolate.run(() => importCardmarketFile(dbPath, filePath, file, game));
+      runInIsolate(() => importCardmarketFile(dbPath, filePath, file, game));
 
   PriceInfo? price(Game game, int idProduct) {
     final rows = _db.db.select(
@@ -224,7 +226,7 @@ Future<String?> importCardmarketFile(String dbPath, String filePath, CmFile file
       await for (final chunk in File(filePath).openRead()) {
         stream.add(chunk);
       }
-      if (stream.count == 0) throw const FormatException('Datei ohne Einträge');
+      if (stream.count == 0) throw FormatException(tr('Datei ohne Einträge', 'File contains no entries'));
       db.execute('COMMIT');
     } catch (_) {
       if (!db.autocommit) db.execute('ROLLBACK');

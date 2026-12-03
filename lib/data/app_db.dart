@@ -1,6 +1,22 @@
+import 'dart:async';
+import 'dart:isolate';
+
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import '../core/language.dart';
+
+/// Führt eine Arbeit (meist ein Einlesen in die Datenbank) in einem eigenen
+/// Isolate aus, in der Sprache der Oberfläche: Ein neuer Isolate beginnt
+/// sonst bei Deutsch, und seine Fehlermeldungen erscheinen in der Oberfläche.
+Future<T> runInIsolate<T>(FutureOr<T> Function() job) {
+  final language = appLanguage;
+  return Isolate.run(() {
+    appLanguage = language;
+    return job();
+  });
+}
 
 /// Lokale Datenbank auf dem Gerät. Jeder Isolate öffnet seine eigene
 /// Verbindung über den Pfad; Verbindungen werden nie weitergereicht.

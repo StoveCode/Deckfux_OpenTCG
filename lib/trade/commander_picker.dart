@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
 import '../core/cached_image.dart';
 import '../core/grouped.dart';
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../data/api_client.dart';
 import '../data/card_search.dart';
@@ -174,7 +175,7 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop<CommanderChoice>(context, (_picked, _images)),
-            child: const Text('Fertig'),
+            child: Text(tr('Fertig', 'Done')),
           ),
         ],
       ),
@@ -186,16 +187,16 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
             child: TextField(
               controller: _text,
               textInputAction: TextInputAction.search,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Commander suchen',
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: tr('Commander suchen', 'Search for a commander'),
               ),
               onChanged: _onQuery,
             ),
           ),
           if (picked.isNotEmpty)
             Group(
-              title: picked.length == 1 ? 'Gewählt' : 'Gewählt, als Partner',
+              title: picked.length == 1 ? tr('Gewählt', 'Selected') : tr('Gewählt, als Partner', 'Selected, as partners'),
               children: [
                 for (final (name, line) in picked)
                   _row(name, null, line == null ? _images[name] : widget.imageOf(line)),
@@ -203,14 +204,16 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
             ),
           if (query.length >= 2)
             Group(
-              title: 'Suche',
+              title: tr('Suche', 'Search'),
               footer: _searching
-                  ? 'Sucht bei Scryfall …'
+                  ? tr('Sucht bei Scryfall …', 'Searching Scryfall …')
                   : _offline
-                      ? 'Ohne Netz: nur Karten auf dem Gerät, von denen schon bekannt ist, dass sie Commander sein können.'
+                      ? tr('Ohne Netz: nur Karten auf dem Gerät, von denen schon bekannt ist, dass sie Commander sein können.',
+                          'Offline: only cards on this device that are already known to be possible commanders.')
                       : (_online ?? _hits).isEmpty
-                          ? 'Keine Karte gefunden, die Commander sein kann.'
-                          : 'Nur Karten, die Commander sein können (laut Scryfall).',
+                          ? tr('Keine Karte gefunden, die Commander sein kann.', 'No card found that can be a commander.')
+                          : tr('Nur Karten, die Commander sein können (laut Scryfall).',
+                              'Only cards that can be a commander (according to Scryfall).'),
               children: [
                 for (final h in (_online ?? _hits).take(40))
                   _row(h.name, h.german == null || h.german == h.name ? null : h.german, h.imageUrl),
@@ -221,21 +224,24 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
               padding: const EdgeInsets.symmetric(horizontal: Space.l),
               child: Text(
                 _loadingTypes
-                    ? 'Die Kartentypen kommen gerade von Scryfall.'
+                    ? tr('Die Kartentypen kommen gerade von Scryfall.', 'Loading card types from Scryfall.')
                     : picked.isEmpty
-                        ? 'Im Deck steht keine Karte, die Commander sein kann. Suche oben nach deinem Commander, er kommt dann ins Deck.'
-                        : 'Für Partner oder Hintergrund oben eine zweite Karte suchen.',
+                        ? tr('Im Deck steht keine Karte, die Commander sein kann. Suche oben nach deinem Commander, er kommt dann ins Deck.',
+                            'No card in the deck can be a commander. Search for your commander above and it will be added to the deck.')
+                        : tr('Für Partner oder Hintergrund oben eine zweite Karte suchen.',
+                            'For a partner or background, search for a second card above.'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             )
           else
             Group(
-              title: 'Im Deck, kann Commander sein',
+              title: tr('Im Deck, kann Commander sein', 'In deck, can be a commander'),
               footer: _loadingTypes && legends.isEmpty
-                  ? 'Die Kartentypen kommen gerade von Scryfall.'
+                  ? tr('Die Kartentypen kommen gerade von Scryfall.', 'Loading card types from Scryfall.')
                   : legends.isEmpty
-                      ? 'Im Deck steht keine Karte, die Commander sein kann. Suche oben nach deinem Commander, er kommt dann ins Deck.'
-                      : 'Für Partner oder Hintergrund zwei antippen.',
+                      ? tr('Im Deck steht keine Karte, die Commander sein kann. Suche oben nach deinem Commander, er kommt dann ins Deck.',
+                          'No card in the deck can be a commander. Search for your commander above and it will be added to the deck.')
+                      : tr('Für Partner oder Hintergrund zwei antippen.', 'For a partner or background, tap two cards.'),
               children: [
                 for (final l in legends)
                   if (!_isPicked(l.name)) _row(l.name, null, widget.imageOf(l)),

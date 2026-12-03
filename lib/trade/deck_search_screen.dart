@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/cached_image.dart';
+import '../core/language.dart';
 import '../data/card_search.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
@@ -35,14 +36,14 @@ class DeckStepper extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          tooltip: 'Eine weniger',
+          tooltip: tr('Eine weniger', 'One fewer'),
           visualDensity: VisualDensity.compact,
           icon: Icon(quantity > 1 ? Icons.remove_circle_outline : Icons.delete_outline),
           onPressed: () => onChanged(quantity - 1),
         ),
         if (showCount) Text('$quantity', style: Theme.of(context).textTheme.titleMedium),
         IconButton(
-          tooltip: 'Eine mehr',
+          tooltip: tr('Eine mehr', 'One more'),
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.add_circle_outline),
           onPressed: () => onChanged(quantity + 1),
@@ -158,9 +159,10 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
       _searching = null;
       if (failed) {
         _failed = true;
-        _message = 'Die Suche ist fehlgeschlagen. Besteht eine Internetverbindung?';
+        _message = tr('Die Suche ist fehlgeschlagen. Besteht eine Internetverbindung?',
+            'The search failed. Are you connected to the internet?');
       } else if (found == null) {
-        _message = 'Zu „$text“ gibt es keinen Treffer.';
+        _message = tr('Zu „$text“ gibt es keinen Treffer.', 'No results for “$text”.');
       }
     });
     if (found != null) await _open(found.$1, versions: found.$2);
@@ -208,11 +210,11 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
           focusNode: _focus,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(hintText: 'Name, deutsch oder englisch', border: InputBorder.none),
+          decoration: InputDecoration(hintText: tr('Name, deutsch oder englisch', 'Name, German or English'), border: InputBorder.none),
           onChanged: _onChanged,
           onSubmitted: (_) => _submit(),
         ),
-        actions: [IconButton(tooltip: 'Eingabe löschen', icon: const Icon(Icons.close), onPressed: _clear)],
+        actions: [IconButton(tooltip: tr('Eingabe löschen', 'Clear input'), icon: const Icon(Icons.close), onPressed: _clear)],
       ),
       body: ListenableBuilder(listenable: widget.session, builder: (context, _) => _body(context)),
     );
@@ -221,7 +223,7 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
   Widget _body(BuildContext context) {
     final theme = Theme.of(context);
     if (_busy) {
-      return const _Notice(text: 'Suche Karte …', busy: true);
+      return _Notice(text: tr('Suche Karte …', 'Searching for card …'), busy: true);
     }
     if (_message != null) {
       return _Notice(text: _message!, onRetry: _failed ? _submit : null);
@@ -229,12 +231,18 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
     if (_suggestions.isEmpty) {
       return _Notice(
         text: !_local
-            ? 'Vorschläge beim Tippen brauchen die Kartendaten für ${_game.label}. Du lädst sie in den Einstellungen '
-                'unter Kartendaten. Ohne sie findet die App eine Karte, wenn du den vollständigen Namen eingibst und die '
-                'Suchtaste drückst.'
+            ? tr(
+                'Vorschläge beim Tippen brauchen die Kartendaten für ${_game.label}. Du lädst sie in den Einstellungen '
+                    'unter Kartendaten. Ohne sie findet die App eine Karte, wenn du den vollständigen Namen eingibst und die '
+                    'Suchtaste drückst.',
+                'Suggestions while typing need the card data for ${_game.label}. You can download it in Settings under '
+                    'Card data. Without it, the app finds a card when you enter the full name and press the search key.',
+              )
             : _query.length < 2
-                ? 'Tippe mindestens zwei Buchstaben. Gesucht wird in deutschen und englischen Namen.'
-                : 'Kein Vorschlag zu „$_query“. Mit der Suchtaste sucht die App auch im Netz.',
+                ? tr('Tippe mindestens zwei Buchstaben. Gesucht wird in deutschen und englischen Namen.',
+                    'Type at least two letters. The search covers German and English names.')
+                : tr('Kein Vorschlag zu „$_query“. Mit der Suchtaste sucht die App auch im Netz.',
+                    'No suggestions for “$_query”. The search key also searches online.'),
       );
     }
     final owned = _ownedByName();
@@ -269,7 +277,7 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
                 if (have > 0)
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
-                    child: Text('besitzt $have', style: theme.textTheme.bodySmall),
+                    child: Text(tr('besitzt $have', '$have owned'), style: theme.textTheme.bodySmall),
                   ),
                 const Icon(Icons.chevron_right),
               ],
@@ -303,7 +311,7 @@ class _Notice extends StatelessWidget {
           Text(text, textAlign: TextAlign.center),
           if (onRetry != null) ...[
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: onRetry, child: const Text('Erneut versuchen')),
+            OutlinedButton(onPressed: onRetry, child: Text(tr('Erneut versuchen', 'Try again'))),
           ],
         ],
       ),
@@ -408,14 +416,23 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
   /// Hinweis, wenn die Liste nicht alle Versionen der Karte zeigt.
   String get _partialHint {
     if (_game == Game.yugioh) {
-      return 'Diese Karte gibt es in mehr Sets, als die Liste zeigt. Die übrigen findest du bei Cardmarket.';
+      return tr('Diese Karte gibt es in mehr Sets, als die Liste zeigt. Die übrigen findest du bei Cardmarket.',
+          'This card appears in more sets than the list shows. You can find the rest on Cardmarket.');
     }
     const shown = CardSearch.maxVersions;
     return widget.search.hasLocal(_game)
-        ? 'Diese Karte hat sehr viele Versionen. Die Liste zeigt die $shown neuesten, ältere findest du bei '
-            'Cardmarket.'
-        : 'Diese Karte hat sehr viele Versionen, die Liste zeigt nur einen Teil. Mit den Kartendaten für '
-            '${_game.label} auf dem Gerät zeigt sie die $shown neuesten. Du lädst sie in den Einstellungen unter Kartendaten.';
+        ? tr(
+            'Diese Karte hat sehr viele Versionen. Die Liste zeigt die $shown neuesten, ältere findest du bei '
+                'Cardmarket.',
+            'This card has a great many versions. The list shows the $shown newest, you can find older ones on '
+                'Cardmarket.',
+          )
+        : tr(
+            'Diese Karte hat sehr viele Versionen, die Liste zeigt nur einen Teil. Mit den Kartendaten für '
+                '${_game.label} auf dem Gerät zeigt sie die $shown neuesten. Du lädst sie in den Einstellungen unter Kartendaten.',
+            'This card has a great many versions, the list shows only some of them. With the card data for '
+                '${_game.label} on the device, it shows the $shown newest. You can download it in Settings under Card data.',
+          );
   }
 
   void _add(CardCandidate? version) {
@@ -426,8 +443,8 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
         duration: const Duration(seconds: 2),
         content: Text(
           version == null
-              ? '$_name hinzugefügt, beliebige Version.'
-              : '$_name hinzugefügt, ${version.setName}.',
+              ? tr('$_name hinzugefügt, beliebige Version.', '$_name added, any version.')
+              : tr('$_name hinzugefügt, ${version.setName}.', '$_name added, ${version.setName}.'),
         ),
       ));
   }
@@ -455,13 +472,13 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
         if (!_choosing)
           line == null
               ? IconButton.filledTonal(
-                  tooltip: 'Zum Deck hinzufügen',
+                  tooltip: tr('Zum Deck hinzufügen', 'Add to deck'),
                   icon: const Icon(Icons.add),
                   onPressed: () => _add(version),
                 )
               : DeckStepper(quantity: line.quantity, onChanged: (n) => widget.store.setLineQuantity(line, n)),
         IconButton(
-          tooltip: 'Auf Cardmarket ansehen',
+          tooltip: tr('Auf Cardmarket ansehen', 'View on Cardmarket'),
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.open_in_new),
           onPressed: () => _openCardmarket(version),
@@ -508,7 +525,7 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
               children: [
                 Text(_name, maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text(
-                  inDeck == 0 ? 'Noch nicht im Deck' : 'Im Deck: $inDeck',
+                  inDeck == 0 ? tr('Noch nicht im Deck', 'Not in deck yet') : tr('Im Deck: $inDeck', 'In deck: $inDeck'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall,
@@ -525,16 +542,21 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (_choosing)
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(8, 0, 8, 8),
-                        child: Text('Tippe auf die Version, die im Deck stehen soll.'),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        child: Text(tr('Tippe auf die Version, die im Deck stehen soll.',
+                            'Tap the version that should be in the deck.')),
                       ),
                     if (_renames)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                         child: Text(
-                          'Unter „${widget.line!.name}“ wurde die Karte „$_name“ gefunden. Mit deiner Wahl '
-                          'bekommt die Zeile diesen Namen.',
+                          tr(
+                            'Unter „${widget.line!.name}“ wurde die Karte „$_name“ gefunden. Mit deiner Wahl '
+                                'bekommt die Zeile diesen Namen.',
+                            'Searching for “${widget.line!.name}” found the card “$_name”. Your choice gives the line '
+                                'this name.',
+                          ),
                           style: theme.textTheme.bodySmall,
                         ),
                       ),
@@ -556,14 +578,18 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
               if (versions == null) {
                 return _failed
                     ? _Notice(
-                        text: 'Die Versionen ließen sich nicht laden. Besteht eine Internetverbindung?',
+                        text: tr('Die Versionen ließen sich nicht laden. Besteht eine Internetverbindung?',
+                            "Couldn't load the versions. Are you connected to the internet?"),
                         onRetry: _load,
                         fill: false,
                       )
-                    : const _Notice(text: 'Lade Versionen …', busy: true, fill: false);
+                    : _Notice(text: tr('Lade Versionen …', 'Loading versions …'), busy: true, fill: false);
               }
               if (versions.isEmpty) {
-                return const _Notice(text: 'Zu dieser Karte wurde keine Version gefunden.', fill: false);
+                return _Notice(
+                  text: tr('Zu dieser Karte wurde keine Version gefunden.', 'No version of this card was found.'),
+                  fill: false,
+                );
               }
               final v = versions[i - 1];
               final have = owned
@@ -575,7 +601,7 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                   card: v,
                   selected: current != null && TradeStore.versionKey(current.card) == TradeStore.versionKey(v),
                   onTap: _choosing ? () => _choose(v) : null,
-                  subtitle: have > 0 ? 'besitzt $have' : null,
+                  subtitle: have > 0 ? tr('besitzt $have', '$have owned') : null,
                   trailing: _actions(v, lineOf(v)),
                 ),
               );
@@ -611,12 +637,13 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Beliebige Version', style: theme.textTheme.titleSmall),
-                    Text('Jede Version der Karte ist recht.', style: theme.textTheme.bodySmall),
-                    Text('besitzt $owned insgesamt', style: theme.textTheme.bodySmall),
+                    Text(tr('Beliebige Version', 'Any version'), style: theme.textTheme.titleSmall),
+                    Text(tr('Jede Version der Karte ist recht.', 'Any version of the card will do.'),
+                        style: theme.textTheme.bodySmall),
+                    Text(tr('besitzt $owned insgesamt', '$owned owned in total'), style: theme.textTheme.bodySmall),
                     const SizedBox(height: 4),
                     Text(
-                      cheapest == null ? 'kein Preis' : 'ab ${formatEuro(cheapest)}',
+                      cheapest == null ? tr('kein Preis', 'no price') : tr('ab ${formatEuro(cheapest)}', 'from ${formatEuro(cheapest)}'),
                       style: cheapest == null ? theme.textTheme.bodySmall : theme.textTheme.titleSmall,
                     ),
                   ],

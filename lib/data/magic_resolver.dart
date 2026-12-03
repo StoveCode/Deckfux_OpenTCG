@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_aggregator.dart';
@@ -83,9 +84,12 @@ class MagicResolver {
         .toList();
   }
 
-  static const String _twinText =
-      'Diese Karte gibt es mit gleicher Nummer auch in anderen Fassungen (Prerelease, Promo-Pack, The List, '
-      'Mystery Booster). Bitte wählen.';
+  static String get _twinText => tr(
+        'Diese Karte gibt es mit gleicher Nummer auch in anderen Fassungen (Prerelease, Promo-Pack, The List, '
+            'Mystery Booster). Bitte wählen.',
+        'This card also exists with the same number in other versions (Prerelease, Promo Pack, The List, '
+            'Mystery Booster). Please choose.',
+      );
 
   /// Sprachen, die die Bibliothek kennt, nach dem Kürzel auf der Karte.
   static const Map<String, String> _languages = {
@@ -93,9 +97,12 @@ class MagicResolver {
     'KO': 'KR', 'KR': 'KR',
   };
 
-  static const String _twinsUnknownText =
-      'Ob es diese Karte mit gleicher Nummer auch als Prerelease- oder Promo-Pack-Fassung gibt, ließ sich ohne '
-      'Netz nicht prüfen. Bitte bestätigen.';
+  static String get _twinsUnknownText => tr(
+        'Ob es diese Karte mit gleicher Nummer auch als Prerelease- oder Promo-Pack-Fassung gibt, ließ sich ohne '
+            'Netz nicht prüfen. Bitte bestätigen.',
+        'Whether this card also exists with the same number as a Prerelease or Promo Pack version could not be '
+            'checked offline. Please confirm.',
+      );
 
   /// Können die Daten auf dem Gerät wissen, ob es zu diesem Druck Fassungen
   /// mit gleicher Nummer gibt? Prerelease-Karten gibt es eine Woche vor dem
@@ -333,7 +340,7 @@ class MagicResolver {
     if (_local) {
       final local = _localCard(name, number);
       if (local != null && local['_ohneNamen'] != true) {
-        steps.add('Name lokal gefunden: ${local['name']}');
+        steps.add(tr('Name lokal gefunden: ${local['name']}', 'Name found locally: ${local['name']}'));
         return (local, true);
       }
       if (local != null) {
@@ -343,13 +350,14 @@ class MagicResolver {
           final same = hits.where((h) => h['oracle_id'] == local['oracle_id']).toList();
           if (same.isNotEmpty) {
             _remember(name, same.first);
-            steps.add('Name lokal gefunden, gedruckten Namen ergänzt: ${same.first['name']}');
+            steps.add(tr('Name lokal gefunden, gedruckten Namen ergänzt: ${same.first['name']}',
+                'Name found locally, printed name added: ${same.first['name']}'));
             return (same.first, true);
           }
         } catch (_) {
           // Ohne Netz bleibt es beim englischen Namen.
         }
-        steps.add('Name lokal gefunden: ${local['name']}');
+        steps.add(tr('Name lokal gefunden: ${local['name']}', 'Name found locally: ${local['name']}'));
         return (local, true);
       }
       // Ein einzelnes Zeichen vor oder hinter dem Titel ist meist ein
@@ -364,7 +372,8 @@ class MagicResolver {
           if (normName(rest).length < 6) continue;
           final card = _localCard(rest, number);
           if (card != null && card['_ohneNamen'] != true) {
-            steps.add('Name lokal gefunden, ohne mitgelesenes Zeichen: ${card['name']}');
+            steps.add(tr('Name lokal gefunden, ohne mitgelesenes Zeichen: ${card['name']}',
+                'Name found locally, ignoring a stray character: ${card['name']}'));
             return (card, true);
           }
         }
@@ -375,8 +384,9 @@ class MagicResolver {
       if (near != null) {
         final (card, sure) = near;
         steps.add(sure
-            ? 'Name lokal gefunden, Lesefehler ausgeglichen: ${card['name']}'
-            : 'Name lokal ähnlich gefunden: ${card['name']}');
+            ? tr('Name lokal gefunden, Lesefehler ausgeglichen: ${card['name']}',
+                'Name found locally, reading error corrected: ${card['name']}')
+            : tr('Name lokal ähnlich gefunden: ${card['name']}', 'Similar name found locally: ${card['name']}'));
         return (card, sure);
       }
     }
@@ -393,7 +403,8 @@ class MagicResolver {
               .where((h) => h['collector_number'] == number)
               .toList();
           if ({for (final h in byNumber) h['oracle_id']}.length == 1) {
-            steps.add('Name mehrdeutig, über die Nummer entschieden: ${byNumber.first['name']}');
+            steps.add(tr('Name mehrdeutig, über die Nummer entschieden: ${byNumber.first['name']}',
+                'Name ambiguous, decided by the number: ${byNumber.first['name']}'));
             return (byNumber.first, true);
           }
         }
@@ -407,13 +418,14 @@ class MagicResolver {
               (h['name'] as String).split(' // ').any((f) => normName(f) == norm),
         );
         if (number == null && facesOnly && {for (final h in full) h['oracle_id']}.length == 1) {
-          steps.add('Name auch Seite einer anderen Karte, gewählt: ${full.first['name']}');
+          steps.add(tr('Name auch Seite einer anderen Karte, gewählt: ${full.first['name']}',
+              'Name is also a face of another card, chose: ${full.first['name']}'));
           return (full.first, true);
         }
-        steps.add('Name mehrdeutig (${oracles.length} Karten)');
+        steps.add(tr('Name mehrdeutig (${oracles.length} Karten)', 'Name ambiguous (${oracles.length} cards)'));
         return (hits.first, false);
       }
-      steps.add('Name exakt gefunden: ${hits.first['name']}');
+      steps.add(tr('Name exakt gefunden: ${hits.first['name']}', 'Exact name found: ${hits.first['name']}'));
       // Deutsche Namen merken: Beim nächsten Mal geht es ohne Netz.
       _remember(name, hits.first);
       return (hits.first, true);
@@ -441,7 +453,8 @@ class MagicResolver {
         }
       }
       if (best != null && bestSim >= 0.72) {
-        steps.add('Name ähnlich gefunden (${(bestSim * 100).round()} %): ${best['name']}');
+        steps.add(tr('Name ähnlich gefunden (${(bestSim * 100).round()} %): ${best['name']}',
+            'Similar name found (${(bestSim * 100).round()}%): ${best['name']}'));
         return (best, false);
       }
     }
@@ -450,7 +463,7 @@ class MagicResolver {
       Uri.parse('$_base/cards/named').replace(queryParameters: {'fuzzy': name}),
     ) as Map<String, dynamic>?;
     if (fuzzy != null && fuzzy['object'] == 'card') {
-      steps.add('Name unscharf gefunden: ${fuzzy['name']}');
+      steps.add(tr('Name unscharf gefunden: ${fuzzy['name']}', 'Name found by fuzzy search: ${fuzzy['name']}'));
       return (fuzzy, false);
     }
     return null;
@@ -503,7 +516,8 @@ class MagicResolver {
         Uri.parse('$_base/cards/${s.setCode!.toLowerCase()}/${Uri.encodeComponent(collector.number)}'),
       ) as Map<String, dynamic>?;
       if (card != null) {
-        steps.add('Über Set ${s.setCode} und Nummer ${collector.number} gefunden');
+        steps.add(tr('Über Set ${s.setCode} und Nummer ${collector.number} gefunden',
+            'Found via set ${s.setCode} and number ${collector.number}'));
         final english = ocrName != null && _names(card).any((n) => nameSimilarity(ocrName, n) >= 0.8);
         final names = LocalNames(_db);
         // Das Sprachkürzel auf der Karte entscheidet. Ein deutscher Name
@@ -529,7 +543,7 @@ class MagicResolver {
               // Auch das Bild des deutschen Drucks merken.
               (MagicGermanBatch()..add(de)).writeTo(_db.db);
               germanNames = [printedDe];
-              steps.add('Deutscher Name von Scryfall: $printedDe');
+              steps.add(tr('Deutscher Name von Scryfall: $printedDe', 'German name from Scryfall: $printedDe'));
             }
           } catch (_) {
             // Ohne Netz bleibt es bei der Rückfrage.
@@ -551,7 +565,9 @@ class MagicResolver {
             ? germanRead ?? germanNames.firstOrNull ?? names.german(Game.magic, card['name'] as String)
             : null;
         final cand = _candidate(card, printed: printed, language: language);
-        if (germanRead != null) steps.add('Deutscher Name aus den Daten passt: $germanRead');
+        if (germanRead != null) {
+          steps.add(tr('Deutscher Name aus den Daten passt: $germanRead', 'German name from the data matches: $germanRead'));
+        }
 
         // Fassungen mit derselben Nummer kann die Kamera nicht unterscheiden:
         // Prerelease und Promo-Pack in jeder Sprache, The List und die
@@ -560,7 +576,9 @@ class MagicResolver {
         final same = await _sameNumberVersions(card, local: fromLocal);
         final twins = same?.where((t) => language == 'EN' || _isPromoTwin(t, card!)).toList();
         final versions = [cand, for (final t in twins ?? const []) _candidate(t, printed: printed, language: language)];
-        if (twins == null) steps.add('Fassungen mit gleicher Nummer: nicht prüfbar');
+        if (twins == null) {
+          steps.add(tr('Fassungen mit gleicher Nummer: nicht prüfbar', 'Versions with the same number: cannot be checked'));
+        }
         // Ein gelesenes Sprachkürzel, das die Bibliothek nicht kennt (RU, ZHS …).
         final strangeLanguage = read.isNotEmpty && _languages[read] == null;
 
@@ -570,7 +588,9 @@ class MagicResolver {
           return done(
             Confidence.sicher,
             [cand],
-            english ? 'Set, Nummer und Name passen zusammen.' : 'Set, Nummer und der deutsche Name passen zusammen.',
+            english
+                ? tr('Set, Nummer und Name passen zusammen.', 'Set, number and name match.')
+                : tr('Set, Nummer und der deutsche Name passen zusammen.', 'Set, number and German name match.'),
           );
         }
         // Ohne deutschen Namen in den Daten lässt sich der Titel hier nicht
@@ -589,8 +609,10 @@ class MagicResolver {
                 : twins.isNotEmpty
                     ? _twinText
                     : strangeLanguage
-                        ? 'Über Set und Nummer gefunden. Die Sprache $read kennt die Bibliothek nicht, bitte prüfen.'
-                        : 'Über Set und Nummer gefunden. Bitte den Namen kurz prüfen.',
+                        ? tr('Über Set und Nummer gefunden. Die Sprache $read kennt die Bibliothek nicht, bitte prüfen.',
+                            'Found via set and number. The library does not know the language $read, please check.')
+                        : tr('Über Set und Nummer gefunden. Bitte den Namen kurz prüfen.',
+                            'Found via set and number. Please check the name.'),
           );
           // Deutsche Karte ohne deutsche Namen in den Daten: Set und Nummer
           // legen die Version fest, nur der Titel ist offen. Dann zählt ein
@@ -599,9 +621,15 @@ class MagicResolver {
           // Rückfrage.
           return lang == 'DE' && twins != null && twins.isEmpty ? result.awaitingSecondProof() : result;
         }
-        return done(Confidence.unsicher, versions, 'Über Set und Nummer gefunden, der Titel passt nicht dazu.');
+        return done(
+          Confidence.unsicher,
+          versions,
+          tr('Über Set und Nummer gefunden, der Titel passt nicht dazu.',
+              'Found via set and number, but the title does not match.'),
+        );
       }
-      steps.add('Set ${s.setCode} mit Nummer ${collector.number} gibt es bei Scryfall nicht');
+      steps.add(tr('Set ${s.setCode} mit Nummer ${collector.number} gibt es bei Scryfall nicht',
+          'Scryfall has no set ${s.setCode} with number ${collector.number}'));
     }
 
     // Alte Karten: erst die Karte über den Namen, dann der Druck.
@@ -628,14 +656,23 @@ class MagicResolver {
           if (byYear.isNotEmpty) hits = byYear;
         }
         if (hits.isNotEmpty) {
-          steps.add('Ohne Titel über Nummer ${collector.printed} gefunden: ${hits.length} Karten');
+          steps.add(tr(
+            'Ohne Titel über Nummer ${collector.printed} gefunden: ${hits.length} Karten',
+            'Found without title via number ${collector.printed}: '
+                '${hits.length == 1 ? '1 card' : '${hits.length} cards'}',
+          ));
           return done(
             Confidence.unsicher,
             [for (final h in hits.take(12)) _candidate(h)],
             ocrName == null
-                ? 'Der Titel war nicht lesbar. Diese Karten tragen die Nummer ${collector.printed}. Bitte prüfen.'
-                : 'Zum gelesenen Titel „$ocrName“ kennt die App keine Karte. Diese Karten tragen die Nummer '
-                    '${collector.printed}. Passt keine, bitte von Hand suchen.',
+                ? tr('Der Titel war nicht lesbar. Diese Karten tragen die Nummer ${collector.printed}. Bitte prüfen.',
+                    'The title was not readable. These cards carry the number ${collector.printed}. Please check.')
+                : tr(
+                    'Zum gelesenen Titel „$ocrName“ kennt die App keine Karte. Diese Karten tragen die Nummer '
+                        '${collector.printed}. Passt keine, bitte von Hand suchen.',
+                    'The app knows no card with the title “$ocrName” that was read. These cards carry the number '
+                        '${collector.printed}. If none fits, please search manually.',
+                  ),
           );
         }
       }
@@ -644,7 +681,9 @@ class MagicResolver {
       return done(
         Confidence.nichtGefunden,
         const [],
-        ocrName == null ? 'Der Titel war nicht lesbar.' : 'Zu „$ocrName“ gibt es keinen Treffer.',
+        ocrName == null
+            ? tr('Der Titel war nicht lesbar.', 'The title was not readable.')
+            : tr('Zu „$ocrName“ gibt es keinen Treffer.', 'No match for “$ocrName”.'),
       );
     }
     final (card, exact) = found;
@@ -694,7 +733,7 @@ class MagicResolver {
     var narrowedByYear = false;
     final local = _local ? _localPrints(oracle) : const <Map<String, dynamic>>[];
     if (local.isNotEmpty) {
-      steps.add('Drucke aus den lokalen Daten');
+      steps.add(tr('Drucke aus den lokalen Daten', 'Prints from local data'));
       pool = local;
       if (collector != null) {
         prints = local
@@ -704,7 +743,10 @@ class MagicResolver {
       }
       if (prints.isEmpty) {
         prints = local;
-        if (collector != null) steps.add('Kein englischer Druck mit Nummer ${collector.number}');
+        if (collector != null) {
+          steps.add(tr('Kein englischer Druck mit Nummer ${collector.number}',
+              'No English print with number ${collector.number}'));
+        }
       }
     } else if (collector != null) {
       final n = collector.number;
@@ -741,9 +783,13 @@ class MagicResolver {
         prints = await _searchAll(base);
         pool = prints;
       }
-      if (collector != null) steps.add('Kein englischer Druck mit Nummer ${collector.number}');
+      if (collector != null) {
+        steps.add(tr('Kein englischer Druck mit Nummer ${collector.number}',
+            'No English print with number ${collector.number}'));
+      }
     }
-    steps.add('${prints.length} englische Drucke');
+    steps.add(tr('${prints.length} englische Drucke',
+        prints.length == 1 ? '1 English print' : '${prints.length} English prints'));
 
     var totalMatched = false;
     if (collector?.total != null && prints.isNotEmpty) {
@@ -764,7 +810,8 @@ class MagicResolver {
           totalMatched = true;
         }
       }
-      steps.add('${prints.length} nach Gesamtzahl ${collector!.total}');
+      steps.add(tr('${prints.length} nach Gesamtzahl ${collector!.total}',
+          '${prints.length} matching total ${collector.total}'));
     }
     // Ohne Nummer, aber mit gelesenem Set-Kürzel: Dann zählen nur die Drucke
     // dieses Sets und seine Promo-Fassungen.
@@ -776,7 +823,8 @@ class MagicResolver {
         pool = prints;
         prints = inSet;
         narrowedBySet = true;
-        steps.add('${prints.length} im Set ${readSet.toUpperCase()}');
+        steps.add(tr('${prints.length} im Set ${readSet.toUpperCase()}',
+            '${prints.length} in set ${readSet.toUpperCase()}'));
       }
     }
     if (year != null && prints.length > 1 && !narrowedBySet) {
@@ -785,14 +833,18 @@ class MagicResolver {
         if (byYear.length < prints.length) narrowedByYear = true;
         prints = byYear;
       }
-      steps.add('${prints.length} nach Jahr $year');
+      steps.add(tr('${prints.length} nach Jahr $year', '${prints.length} matching year $year'));
     }
 
     final cands = [
       for (final p in prints.take(limit)) _candidate(p, printed: printed, language: language),
     ];
     if (cands.isEmpty) {
-      return done(Confidence.nichtGefunden, const [], 'Zu „$english“ gibt es keinen gedruckten englischen Druck.');
+      return done(
+        Confidence.nichtGefunden,
+        const [],
+        tr('Zu „$english“ gibt es keinen gedruckten englischen Druck.', 'There is no English paper print of “$english”.'),
+      );
     }
     final identified = numberMatched && (collector!.total == null || totalMatched);
     // Fassungen mit derselben gedruckten Zeile wie die übrig gebliebenen
@@ -831,10 +883,16 @@ class MagicResolver {
         return done(
           Confidence.auswahl,
           cands,
-          'Name und Nummer passen zu genau einem Druck. Die Sprache der Karte steht nicht fest, bitte prüfen.',
+          tr('Name und Nummer passen zu genau einem Druck. Die Sprache der Karte steht nicht fest, bitte prüfen.',
+              'Name and number match exactly one print. The language of the card is unclear, please check.'),
         );
       }
-      return done(Confidence.sicher, cands, 'Name, Nummer und Gesamtzahl passen zu genau einem Druck.');
+      return done(
+        Confidence.sicher,
+        cands,
+        tr('Name, Nummer und Gesamtzahl passen zu genau einem Druck.',
+            'Name, number and total match exactly one print.'),
+      );
     }
     if (cands.length == 1 && exactName && collector == null && prints.length == 1) {
       if (!await addTwinsChecked()) return done(Confidence.auswahl, cands, _twinsUnknownText);
@@ -842,7 +900,11 @@ class MagicResolver {
       if (narrowedBySet && languageCertain) {
         // Titel und Set-Kürzel sind beide gelesen, und die Karte gibt es in
         // diesem Set genau einmal: zwei Belege für genau eine Version.
-        return done(Confidence.sicher, cands, 'Name und Set passen zu genau einem Druck.');
+        return done(
+          Confidence.sicher,
+          cands,
+          tr('Name und Set passen zu genau einem Druck.', 'Name and set match exactly one print.'),
+        );
       }
       if (narrowedByYear) {
         // Die Karte hat mehrere Drucke, nur das gelesene Jahr spricht für
@@ -850,23 +912,34 @@ class MagicResolver {
         return done(
           Confidence.auswahl,
           cands,
-          'Zum gelesenen Jahr $year passt nur dieser Druck. Die Nummer war nicht lesbar, bitte prüfen.',
+          tr('Zum gelesenen Jahr $year passt nur dieser Druck. Die Nummer war nicht lesbar, bitte prüfen.',
+              'Only this print matches the year $year that was read. The number was not readable, please check.'),
         );
       }
-      final result = done(Confidence.auswahl, cands, 'Die Karte hat nur diesen einen Druck. Die Nummer war nicht lesbar.');
+      final result = done(
+        Confidence.auswahl,
+        cands,
+        tr('Die Karte hat nur diesen einen Druck. Die Nummer war nicht lesbar.',
+            'The card has only this one print. The number was not readable.'),
+      );
       // Der einzige Druck der Karte, und ein gelesenes Jahr widerspricht ihm
       // nicht: Dann zählt ein passendes Motiv im Bild als zweiter Beleg.
       final yearFits = year == null || (prints.first['released_at'] as String? ?? '').startsWith('$year');
       return yearFits && languageCertain ? result.awaitingSecondProof() : result;
     }
     if (!exactName) {
-      return done(Confidence.unsicher, cands, 'Der Titel wurde nur ähnlich gefunden. Bitte prüfen.');
+      return done(
+        Confidence.unsicher,
+        cands,
+        tr('Der Titel wurde nur ähnlich gefunden. Bitte prüfen.', 'Only a similar title was found. Please check.'),
+      );
     }
     if (collector != null && !identified) {
       return done(
         Confidence.unsicher,
         cands,
-        'Die gelesene Nummer ${collector.printed} passt zu keinem Druck dieser Karte. Bitte die Version wählen.',
+        tr('Die gelesene Nummer ${collector.printed} passt zu keinem Druck dieser Karte. Bitte die Version wählen.',
+            'The number ${collector.printed} that was read matches no print of this card. Please choose the version.'),
       );
     }
     // Mehrere Versionen tragen die Nummer, oder das Jahr hat spätere
@@ -877,8 +950,10 @@ class MagicResolver {
       Confidence.auswahl,
       cands,
       collector == null
-          ? 'Die Karte steht fest. Ohne Sammlernummer kommen mehrere Versionen in Frage, bitte wählen.'
-          : 'Mehrere Versionen tragen die Nummer ${collector.printed}. Bitte wählen.',
+          ? tr('Die Karte steht fest. Ohne Sammlernummer kommen mehrere Versionen in Frage, bitte wählen.',
+              'The card is identified. Without a collector number several versions are possible, please choose.')
+          : tr('Mehrere Versionen tragen die Nummer ${collector.printed}. Bitte wählen.',
+              'Several versions carry the number ${collector.printed}. Please choose.'),
     );
   }
 
@@ -899,7 +974,7 @@ class MagicResolver {
     await _cm.ensure(Game.magic);
     final found = await _cardByName(name, null, steps);
     if (found == null || (exactOnly && !found.$2)) {
-      return done(Confidence.nichtGefunden, const [], 'Zu „$name“ gibt es keinen Treffer.');
+      return done(Confidence.nichtGefunden, const [], tr('Zu „$name“ gibt es keinen Treffer.', 'No match for “$name”.'));
     }
     return _prints(found.$1, found.$2, null, null, name, steps, done, limit: maxVersions ?? maxCandidates);
   }

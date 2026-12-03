@@ -1,0 +1,64 @@
+import 'package:flutter/widgets.dart';
+
+/// Sprache der Oberfläche. Kartennamen und Kartentexte richten sich nicht
+/// danach, sondern weiter nach der Sprache der Karte.
+enum AppLanguage {
+  de('Deutsch'),
+  en('English');
+
+  const AppLanguage(this.label);
+
+  /// Name der Sprache in ihr selbst. So steht sie überall zur Wahl.
+  final String label;
+
+  Locale get locale => Locale(name);
+
+  static AppLanguage? parse(String? code) => switch (code) {
+        'de' => AppLanguage.de,
+        'en' => AppLanguage.en,
+        _ => null,
+      };
+}
+
+/// Die Sprache, in der die App gerade spricht. [AppSettings] setzt sie beim
+/// Start und beim Wechsel; alles andere liest sie über [tr].
+AppLanguage appLanguage = AppLanguage.de;
+
+/// Text in der Sprache der Oberfläche, erst Deutsch, dann Englisch:
+/// `tr('Abbrechen', 'Cancel')`. Gilt für alles, was die App zeigt, auch
+/// Meldungen aus Diensten ohne BuildContext.
+String tr(String de, String en) => appLanguage == AppLanguage.en ? en : de;
+
+/// Zahl mit festen Nachkommastellen: Komma im Deutschen, Punkt im Englischen.
+String formatNumber(num v, {int digits = 2}) {
+  final s = v.toStringAsFixed(digits);
+  return appLanguage == AppLanguage.en ? s : s.replaceAll('.', ',');
+}
+
+/// Liest eine eingetippte Zahl, mit Komma oder Punkt.
+double? parseNumber(String text) => double.tryParse(text.trim().replaceAll(',', '.'));
+
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+String _two(int v) => v.toString().padLeft(2, '0');
+
+/// Datum: „03.12.2026“ oder „3 Dec 2026“.
+String formatDate(DateTime d) => appLanguage == AppLanguage.en
+    ? '${d.day} ${_months[d.month - 1]} ${d.year}'
+    : '${_two(d.day)}.${_two(d.month)}.${d.year}';
+
+/// Datum mit Uhrzeit (24 Stunden): „03.12.2026 14:05“ oder „3 Dec 2026 14:05“.
+String formatDateTime(DateTime d) => '${formatDate(d)} ${_two(d.hour)}:${_two(d.minute)}';
+
+/// Baut alle Widgets neu, damit jeder Text die neue Sprache zeigt, auch
+/// konstante Widgets und Seiten unter der obersten. Ihr Zustand bleibt.
+void rebuildAllWidgets() {
+  final root = WidgetsBinding.instance.rootElement;
+  if (root == null) return;
+  void visit(Element e) {
+    e.markNeedsBuild();
+    e.visitChildren(visit);
+  }
+
+  root.visitChildren(visit);
+}

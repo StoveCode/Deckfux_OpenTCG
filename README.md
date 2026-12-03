@@ -27,13 +27,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/ios/bibliothek.jpg" width="200" alt="Library with collection value">
-  <img src="docs/screenshots/ios/karte.jpg" width="200" alt="Card view with card text and versions">
-  <img src="docs/screenshots/ios/decks.jpg" width="200" alt="Decks with value and ownership">
-  <img src="docs/screenshots/ios/edh.jpg" width="200" alt="EDH deck with commander and bracket">
+  <img src="docs/screenshots/en/ios/bibliothek.jpg" width="200" alt="Library with collection value">
+  <img src="docs/screenshots/en/ios/karte.jpg" width="200" alt="Card view with card text and versions">
+  <img src="docs/screenshots/en/ios/decks.jpg" width="200" alt="Decks with value and ownership">
+  <img src="docs/screenshots/en/ios/edh.jpg" width="200" alt="EDH deck with commander and bracket">
 </p>
 
-> The app's interface is German. Magic and Yu-Gi-Oh cards in German and English.
+> The app speaks English or German: you choose on first start and can switch any time in Settings.
+> Magic and Yu-Gi-Oh cards in German and English; card names and texts stay in the card's language.
 
 ## Features
 
@@ -46,8 +47,8 @@ app asks which version it is. Auto zoom, focus, brightness and readability
 tuning help with the tiny print code. Manual search forgives typos.
 
 <p align="center">
-  <img src="docs/screenshots/ios/scan-auswahl.jpg" width="200" alt="Choosing the version after a scan">
-  <img src="docs/screenshots/ios/suche.jpg" width="200" alt="Manual search with suggestions">
+  <img src="docs/screenshots/en/ios/scan-auswahl.jpg" width="200" alt="Choosing the version after a scan">
+  <img src="docs/screenshots/en/ios/suche.jpg" width="200" alt="Manual search with suggestions">
 </p>
 
 ### Library
@@ -59,9 +60,9 @@ editing. Search in German and English, list or album, copy as text, paste a
 list, share the collection as a read-only HTML file.
 
 <p align="center">
-  <img src="docs/screenshots/ios/album.jpg" width="200" alt="Library as album">
-  <img src="docs/screenshots/ios/bibliothek-dunkel.jpg" width="200" alt="Library in dark mode">
-  <img src="docs/screenshots/ios/album-dunkel.jpg" width="200" alt="Album in dark mode">
+  <img src="docs/screenshots/en/ios/album.jpg" width="200" alt="Library as album">
+  <img src="docs/screenshots/en/ios/bibliothek-dunkel.jpg" width="200" alt="Library in dark mode">
+  <img src="docs/screenshots/en/ios/album-dunkel.jpg" width="200" alt="Album in dark mode">
 </p>
 
 ### Decks
@@ -74,9 +75,9 @@ For each card the app shows how many you own, marks proxies and copies the
 missing cards as a wants list for Cardmarket.
 
 <p align="center">
-  <img src="docs/screenshots/ios/deck.jpg" width="200" alt="Yu-Gi-Oh deck">
-  <img src="docs/screenshots/ios/edh-dunkel.jpg" width="200" alt="EDH deck in dark mode">
-  <img src="docs/screenshots/ios/decks-dunkel.jpg" width="200" alt="Deck overview in dark mode">
+  <img src="docs/screenshots/en/ios/deck.jpg" width="200" alt="Yu-Gi-Oh deck">
+  <img src="docs/screenshots/en/ios/edh-dunkel.jpg" width="200" alt="EDH deck in dark mode">
+  <img src="docs/screenshots/en/ios/decks-dunkel.jpg" width="200" alt="Deck overview in dark mode">
 </p>
 
 ### Trade, Cardmarket and more
@@ -91,18 +92,18 @@ missing cards as a wants list for Cardmarket.
 - **Scan tower:** a 3D-printable stand for scanning, see [below](#scan-tower).
 
 <p align="center">
-  <img src="docs/screenshots/ios/handel.jpg" width="200" alt="Sales with status">
-  <img src="docs/screenshots/ios/ueber.jpg" width="200" alt="About page with updates">
-  <img src="docs/screenshots/ios/scanhalter.jpg" width="200" alt="Scan tower in the settings">
+  <img src="docs/screenshots/en/ios/handel.jpg" width="200" alt="Sales with status">
+  <img src="docs/screenshots/en/ios/ueber.jpg" width="200" alt="About page with updates">
+  <img src="docs/screenshots/en/ios/scanhalter.jpg" width="200" alt="Scan tower in the settings">
 </p>
 
 ### On Android
 
 <p align="center">
-  <img src="docs/screenshots/android/bibliothek.jpg" width="200" alt="Library on Android">
-  <img src="docs/screenshots/android/karte.jpg" width="200" alt="Card view on Android">
-  <img src="docs/screenshots/android/deck.jpg" width="200" alt="Yu-Gi-Oh deck on Android">
-  <img src="docs/screenshots/android/album-dunkel.jpg" width="200" alt="Album in dark mode on Android">
+  <img src="docs/screenshots/en/android/bibliothek.jpg" width="200" alt="Library on Android">
+  <img src="docs/screenshots/en/android/karte.jpg" width="200" alt="Card view on Android">
+  <img src="docs/screenshots/en/android/deck.jpg" width="200" alt="Yu-Gi-Oh deck on Android">
+  <img src="docs/screenshots/en/android/album-dunkel.jpg" width="200" alt="Album in dark mode on Android">
 </p>
 
 <sub>Screenshots with sample cards, prices from Cardmarket as of 3 December 2026.</sub>
@@ -154,6 +155,10 @@ The Android release build is signed with the debug key unless you create
 
 For iOS, open `ios/Runner.xcworkspace` in Xcode and choose your own team for
 signing. How a release is made: [RELEASING.md](RELEASING.md) (German).
+
+Every text the app shows goes through `tr('Deutsch', 'English')` from
+`lib/core/language.dart`, German first. `python3 tool/l10n_check.py` lists
+strings in `lib/` that look German and are not wrapped yet.
 
 ## Data sources and terms
 

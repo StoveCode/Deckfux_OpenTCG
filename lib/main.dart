@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'cardmarket/cardmarket_tab.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
+import 'core/language.dart';
 import 'core/update_check.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
@@ -16,6 +18,7 @@ import 'trade/sales_screen.dart';
 import 'trade/trade_store.dart';
 import 'scan/scan_session.dart';
 import 'library/library_screen.dart';
+import 'settings/language_screen.dart';
 import 'settings/settings_screen.dart';
 import 'scan/text_recognition_service.dart';
 
@@ -51,7 +54,14 @@ class _TcgCollectorAppState extends State<TcgCollectorApp> {
         darkTheme: AppTheme.dark,
         themeMode: _settings.themeMode,
         navigatorObservers: [_snacks],
-        home: HomeShell(db: widget.db, settings: _settings),
+        // Die Sprache der Oberfläche wählt man in der App, nicht am Gerät.
+        // Die Texte von Flutter selbst (Zurück, Einfügen …) ziehen mit.
+        locale: _settings.language.locale,
+        supportedLocales: [for (final l in AppLanguage.values) l.locale],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: _settings.languageChosen
+            ? HomeShell(db: widget.db, settings: _settings)
+            : LanguageScreen(onChosen: (l) => _settings.language = l),
       ),
     );
   }
@@ -135,9 +145,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final next = await _updates.check();
     if (next == null || !mounted || !_updates.firstNotice(next)) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('$appName ${next.version} ist da.'),
+      content: Text(tr('$appName ${next.version} ist da.', '$appName ${next.version} is available.')),
       duration: const Duration(seconds: 8),
-      action: SnackBarAction(label: 'Ansehen', onPressed: _openSettings),
+      action: SnackBarAction(label: tr('Ansehen', 'View'), onPressed: _openSettings),
     ));
   }
 
@@ -228,28 +238,28 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             NavigationBar(
               selectedIndex: _tab,
               onDestinationSelected: (i) => setState(() => _tab = i),
-              destinations: const [
-                NavigationDestination(
+              destinations: [
+                const NavigationDestination(
                   icon: Icon(Icons.center_focus_weak),
                   selectedIcon: Icon(Icons.center_focus_strong),
                   label: 'Scan',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.collections_bookmark_outlined),
-                  selectedIcon: Icon(Icons.collections_bookmark),
-                  label: 'Bibliothek',
+                  icon: const Icon(Icons.collections_bookmark_outlined),
+                  selectedIcon: const Icon(Icons.collections_bookmark),
+                  label: tr('Bibliothek', 'Library'),
                 ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.layers_outlined),
                   selectedIcon: Icon(Icons.layers),
                   label: 'Decks',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.sell_outlined),
-                  selectedIcon: Icon(Icons.sell),
-                  label: 'Handel',
+                  icon: const Icon(Icons.sell_outlined),
+                  selectedIcon: const Icon(Icons.sell),
+                  label: tr('Handel', 'Trade'),
                 ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.storefront_outlined),
                   selectedIcon: Icon(Icons.storefront),
                   label: 'Cardmarket',

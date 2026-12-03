@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
 import '../core/cached_image.dart';
 import '../core/foil.dart';
+import '../core/language.dart';
 import '../data/models.dart';
 import 'frame_reading.dart';
 
@@ -94,11 +95,13 @@ class CandidateTile extends StatelessWidget {
                         Text(
                           card.cardmarketId == null
                               // Nur mit dem Namen vorgemerkt (Einkauf aus einem Deck): keine Version, kein Fehler.
-                              ? (card.setName.isEmpty ? 'beliebige Version' : 'kein Cardmarket-Produkt')
+                              ? (card.setName.isEmpty
+                                  ? tr('beliebige Version', 'any version')
+                                  : tr('kein Cardmarket-Produkt', 'no Cardmarket product'))
                               : foil && price?.foilValue != null
-                                  ? 'Foil-Trend ${formatEuro(price!.foilValue)}'
+                                  ? tr('Foil-Trend ${formatEuro(price!.foilValue)}', 'Foil trend ${formatEuro(price.foilValue)}')
                                   : price?.value == null
-                                      ? 'kein Preis'
+                                      ? tr('kein Preis', 'no price')
                                       : 'Trend ${formatEuro(price!.value)}',
                           style: card.cardmarketId != null && (price?.value != null || (foil && price?.foilValue != null))
                               ? theme.textTheme.titleSmall
@@ -109,7 +112,7 @@ class CandidateTile extends StatelessWidget {
                         if (card.cardmarketId != null && (price?.low != null || (magicFoil && price?.foilValue != null)))
                           Text(
                             [
-                              if (price?.low != null) 'ab ${formatEuro(price!.low)}',
+                              if (price?.low != null) tr('ab ${formatEuro(price!.low)}', 'from ${formatEuro(price.low)}'),
                               if (magicFoil && price?.foilValue != null) 'Foil ${formatEuro(price!.foilValue)}',
                             ].join(' · '),
                             style: theme.textTheme.bodySmall,
@@ -123,7 +126,7 @@ class CandidateTile extends StatelessWidget {
                 trailing!
               else if (onOpenCardmarket != null && card.cardmarketId != null)
                 IconButton(
-                  tooltip: 'Auf Cardmarket ansehen',
+                  tooltip: tr('Auf Cardmarket ansehen', 'View on Cardmarket'),
                   icon: const Icon(Icons.open_in_new),
                   onPressed: onOpenCardmarket,
                 ),
@@ -179,10 +182,10 @@ class _ResultSheetState extends State<ResultSheet> {
     final theme = Theme.of(context);
     final r = widget.result;
     final (label, color) = switch (r.confidence) {
-      Confidence.sicher => ('Sicher erkannt', theme.colorScheme.primary),
-      Confidence.auswahl => ('Bitte Version wählen', theme.colorScheme.primary),
-      Confidence.unsicher => ('Unsicher, bitte prüfen', theme.colorScheme.tertiary),
-      Confidence.nichtGefunden => ('Nicht gefunden', theme.colorScheme.error),
+      Confidence.sicher => (tr('Sicher erkannt', 'Recognized with confidence'), theme.colorScheme.primary),
+      Confidence.auswahl => (tr('Bitte Version wählen', 'Choose a version'), theme.colorScheme.primary),
+      Confidence.unsicher => (tr('Unsicher, bitte prüfen', 'Uncertain, please check'), theme.colorScheme.tertiary),
+      Confidence.nichtGefunden => (tr('Nicht gefunden', 'Not found'), theme.colorScheme.error),
     };
     return SafeArea(
       child: Padding(
@@ -200,11 +203,11 @@ class _ResultSheetState extends State<ResultSheet> {
                   TextButton.icon(
                     onPressed: widget.onManualSearch,
                     icon: const Icon(Icons.search, size: 18),
-                    label: const Text('Von Hand'),
+                    label: Text(tr('Von Hand', 'Manual')),
                   ),
                 IconButton(
                   icon: const Icon(Icons.close),
-                  tooltip: 'Schließen',
+                  tooltip: tr('Schließen', 'Close'),
                   onPressed: () => Navigator.maybePop(context),
                 ),
               ],
@@ -212,7 +215,7 @@ class _ResultSheetState extends State<ResultSheet> {
             const SizedBox(height: Space.xs),
             Text(r.summary),
             const SizedBox(height: Space.xs),
-            Text('Gelesen: ${widget.readout}', style: theme.textTheme.bodySmall),
+            Text(tr('Gelesen: ${widget.readout}', 'Read: ${widget.readout}'), style: theme.textTheme.bodySmall),
             const SizedBox(height: Space.s),
             // Trennlinie über der Liste: Scrollt sie, verschwinden die Treffer
             // sichtbar darunter, statt mitten in der Zeile abgeschnitten zu wirken.
@@ -236,13 +239,13 @@ class _ResultSheetState extends State<ResultSheet> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Verwerfen')),
+                  child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Verwerfen', 'Discard'))),
                 ),
                 const SizedBox(width: Space.s),
                 Expanded(
                   child: FilledButton(
                     onPressed: _selected == null ? null : () => Navigator.of(context).pop(r.candidates[_selected!]),
-                    child: const Text('Übernehmen'),
+                    child: Text(tr('Übernehmen', 'Add')),
                   ),
                 ),
               ],
