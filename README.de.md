@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">English</a> · <b>Deutsch</b></p>
+
 <p align="center">
   <img src="docs/icon.png" width="128" height="128" alt="Symbol von Deckfux">
 </p>

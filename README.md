@@ -1,3 +1,5 @@
+<p align="right"><b>English</b> · <a href="README.de.md">Deutsch</a></p>
+
 <p align="center">
   <img src="docs/icon.png" width="128" height="128" alt="Deckfux app icon">
 </p>
