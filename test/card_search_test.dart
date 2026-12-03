@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,6 +12,7 @@ import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/card_search.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/manual_search_screen.dart';
 
 /// Liefert feste Versionen statt im Netz zu suchen.
 class _FakeLookup extends CardLookup {
@@ -117,6 +119,58 @@ void main() {
     // Erst ab zwei Zeichen.
     expect(names(Game.magic, 'w'), isEmpty);
     expect(names(Game.magic, '  '), isEmpty);
+  });
+
+  test('Fehlertolerant: Tippfehler, vertauschte Buchstaben, Teile; wörtliche Treffer zuerst', () {
+    magicPrint('66000000-0000-0000-0000-000000000010', 'Archfiend of Despair');
+    magicPrint('77000000-0000-0000-0000-000000000011', 'Archfiend of Ifnir');
+    magicPrint('88000000-0000-0000-0000-000000000012', 'Bone Archfiend');
+    // Enthält: auch mitten im Namen.
+    expect(names(Game.magic, 'archfiend'), containsAll(['Archfiend of Despair', 'Archfiend of Ifnir', 'Bone Archfiend']));
+    // Vertauscht und vertippt.
+    expect(names(Game.magic, 'archfeind'), containsAll(['Archfiend of Despair', 'Bone Archfiend']));
+    expect(names(Game.magic, 'archfiend despar'), ['Archfiend of Despair']);
+    expect(names(Game.magic, 'wal omens'), ['Wall of Omens'], reason: 'kurze Wörter als Teil, lange mit Tippfehler');
+    expect(names(Game.magic, 'Lanowar'), ['Llanowar Elves']);
+    // Deutsch mit Tippfehler.
+    expect(names(Game.magic, 'mauer der ommen'), ['Wall of Omens']);
+    expect(names(Game.yugioh, 'dunkler magir'), contains('Dark Magician'));
+    // Wörtliche Treffer stehen vor den fehlertoleranten.
+    expect(names(Game.magic, 'wall of').first, 'Wall of Omens');
+    expect(names(Game.magic, 'xyzzy'), isEmpty);
+  });
+
+  testWidgets('Suche von Hand: Vorschläge beim Tippen, auch mit Tippfehler; Antippen wählt die Karte', (tester) async {
+    magicPrint('66000000-0000-0000-0000-000000000010', 'Archfiend of Despair');
+    magicPrint('88000000-0000-0000-0000-000000000012', 'Bone Archfiend');
+    db.setMeta('cards_magic_at', '2026-01-01T00:00:00');
+    (Game, String)? picked;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => picked = await Navigator.of(context).push<(Game, String)>(
+            MaterialPageRoute(builder: (_) => ManualSearchScreen(search: search, game: Game.magic)),
+          ),
+          child: const Text('los'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('los'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'archfeind');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Archfiend of Despair'), findsOneWidget);
+    expect(find.text('Bone Archfiend'), findsOneWidget);
+    expect(find.text('Nach „archfeind“ suchen'), findsOneWidget);
+    await tester.tap(find.text('Bone Archfiend'));
+    await tester.pumpAndSettle();
+    expect(picked, (Game.magic, 'Bone Archfiend'));
+  });
+
+  test('Abstand: jedes Wort muss passen', () {
+    expect(CardSearch.fuzzyScore(['archfeind'], ['bone', 'archfiend']), 2);
+    expect(CardSearch.fuzzyScore(['arch'], ['bone', 'archfiend']), 0);
+    expect(CardSearch.fuzzyScore(['arc', 'zzz'], ['bone', 'archfiend']), isNull);
   });
 
   test('Magic: deutscher Name führt zur englischen Karte', () {

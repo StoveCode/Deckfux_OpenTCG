@@ -12,6 +12,7 @@ import '../core/foil.dart';
 import '../core/keep_awake.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
+import '../data/card_search.dart';
 import '../data/magic_resolver.dart';
 import '../core/cached_image.dart';
 import '../data/models.dart';
@@ -25,6 +26,7 @@ import 'camera_controls.dart';
 import 'fine_print.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
+import 'manual_search_screen.dart';
 import 'result_sheet.dart';
 import 'scan_aggregator.dart';
 import 'scan_log.dart';
@@ -741,38 +743,18 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _manualSearch({Game? initial}) async {
     _pauseDepth++;
     try {
-    var game = initial ?? _forced ?? _snapshot?.game ?? Game.magic;
-    final text = TextEditingController(text: _snapshot?.bestName ?? '');
-    final query = await showDialog<String>(
-      context: _dark,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('Karte suchen'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SegmentedButton<Game>(
-                showSelectedIcon: false,
-                segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
-                selected: {game},
-                onSelectionChanged: (s) => setLocal(() => game = s.first),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: text,
-                autofocus: true,
-                decoration: const InputDecoration(hintText: 'Kartenname, deutsch oder englisch'),
-                onSubmitted: (v) => Navigator.of(context).pop(v),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Abbrechen')),
-            FilledButton(onPressed: () => Navigator.of(context).pop(text.text), child: const Text('Suchen')),
-          ],
+    final game0 = initial ?? _forced ?? _snapshot?.game ?? Game.magic;
+    final picked = await Navigator.of(context).push<(Game, String)>(
+      MaterialPageRoute(
+        builder: (_) => ManualSearchScreen(
+          search: CardSearch(widget.lookup.db, widget.lookup),
+          game: game0,
+          initial: _snapshot?.bestName ?? '',
         ),
       ),
     );
+    final game = picked?.$1 ?? game0;
+    final query = picked?.$2;
     if (query != null && query.trim().isNotEmpty && mounted) {
       setState(() => _status = 'Suche Karte …');
       ScanResult result;

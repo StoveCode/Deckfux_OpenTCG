@@ -142,8 +142,10 @@ void main() {
     }
 
     await tap(find.byTooltip('Von Hand suchen'));
-    await station('dialog-suche');
-    await closeDialog();
+    await tester.enterText(find.byType(TextField).first, 'wal omens');
+    await station('suche-von-hand');
+    await tester.pageBack();
+    await tester.pump(const Duration(milliseconds: 600));
     await tap(find.byTooltip('Einstellungen'));
     await station('einstellungen');
     await tap(find.text('Kartendaten'));

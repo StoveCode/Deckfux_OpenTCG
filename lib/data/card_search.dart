@@ -20,6 +20,22 @@ class CardSuggestion {
   final String? imageUrl;
 }
 
+/// Ein Name der Kartendaten für die fehlertolerante Suche.
+class _FuzzyName {
+  _FuzzyName(this.norm, this.key, this.german) : words = norm.split(' ');
+
+  /// Vergleichsform des Namens (englisch oder deutsch).
+  final String norm;
+  final List<String> words;
+
+  /// Die Karte: bei Magic die Vergleichsform des englischen Namens, bei
+  /// Yu-Gi-Oh ihre Nummer.
+  final Object key;
+
+  /// Deutscher Name, wenn dieser Eintrag einer ist.
+  final String? german;
+}
+
 /// Kartensuche für den Deckbau: Vorschläge beim Tippen aus den Kartendaten
 /// auf dem Gerät und die Versionen einer Karte mit Bild, Set und Seltenheit.
 class CardSearch {
@@ -81,7 +97,17 @@ class CardSearch {
     // Mehr holen als gezeigt wird: Die bekannten Karten sollen auch dann
     // dabei sein, wenn viele Karten mit kürzerem Namen passen.
     final args = ['%${_escape(q)}%', '${_escape(q)}%', limit * 6];
-    final found = game == Game.magic ? _suggestMagic(q, args, limit) : _suggestYgo(q, args, limit);
+    var found = game == Game.magic ? _suggestMagic(q, args, limit) : _suggestYgo(q, args, limit);
+    // Wenige Treffer: fehlertolerant weitersuchen, für Tippfehler und
+    // vertauschte Buchstaben („archfeind“ findet „Archfiend“). Diese Treffer
+    // stehen hinter denen, die die Eingabe wörtlich enthalten.
+    if (found.length < limit && q.replaceAll(' ', '').length >= 4) {
+      final have = {for (final s in found) s.name};
+      found = [
+        ...found,
+        for (final s in _fuzzy(game, q, limit - found.length)) if (have.add(s.name)) s,
+      ];
+    }
     // Wer über den englischen Namen gefunden wurde, bekommt seinen deutschen
     // Namen dazu. Das geschieht für alle Treffer in einem Zug.
     final german = germanNames(game, [
@@ -146,6 +172,137 @@ class CardSearch {
       }
     }
     return out;
+  }
+
+  /// Namen je Spiel für die fehlertolerante Suche, einmal aus der Datenbank
+  /// gelesen und gemerkt, bis neue Kartendaten kommen.
+  static final Map<Game, (String, List<_FuzzyName>)> _fuzzyCache = {};
+
+  /// Liest die Namen für die fehlertolerante Suche vorab ein (einmal je
+  /// Spiel und Datenstand, dauert mit allen Kartendaten etwa eine halbe
+  /// Sekunde), damit das erste Tippen nicht hakt.
+  void prepare(Game game) {
+    if (hasLocal(game)) _fuzzyNames(game);
+  }
+
+  List<_FuzzyName> _fuzzyNames(Game game) {
+    final magic = game == Game.magic;
+    final stamp = '${identityHashCode(_db)}|'
+        '${_db.meta(magic ? 'cards_magic_at' : 'cards_yugioh_at')}|${_db.meta(magic ? 'names_de_magic_at' : 'names_de_yugioh_at')}';
+    final cached = _fuzzyCache[game];
+    if (cached != null && cached.$1 == stamp) return cached.$2;
+    final out = <_FuzzyName>[
+      if (magic) ...[
+        for (final r in _db.db.select("SELECT DISTINCT name_norm FROM mtg_prints WHERE lang = 'en' AND paper = 1"))
+          _FuzzyName(r['name_norm'] as String, r['name_norm'] as String, null),
+        for (final r in _db.db.select('SELECT name_norm, name, printed FROM mtg_names'))
+          _FuzzyName(r['name_norm'] as String, normName(r['name'] as String), r['printed'] as String?),
+      ] else ...[
+        for (final r in _db.db.select('SELECT id, name_norm FROM ygo_cards'))
+          _FuzzyName(r['name_norm'] as String, r['id'] as int, null),
+        for (final r in _db.db.select('SELECT id, name_norm, name FROM ygo_names'))
+          _FuzzyName(r['name_norm'] as String, r['id'] as int, r['name'] as String?),
+      ],
+    ];
+    _fuzzyCache[game] = (stamp, out);
+    return out;
+  }
+
+  /// Wie weit ein Wort der Eingabe von einem Wort des Namens abweichen darf:
+  /// kurze Wörter gar nicht, mittlere um einen, lange um zwei Buchstaben.
+  static int _allowed(String word) => word.length <= 3 ? 0 : (word.length <= 5 ? 1 : 2);
+
+  /// Abstand der Eingabe zu einem Namen: Die Wörter der Eingabe müssen in
+  /// ihrer Reihenfolge zu Wörtern des Namens passen. Ein Wort passt, wenn es
+  /// darin steckt (ganz kurze nur am Anfang) oder ihm, beziehungsweise seinem
+  /// Anfang, solange noch getippt wird, bis auf wenige Buchstaben gleicht.
+  /// Null heißt: passt nicht.
+  static int? fuzzyScore(List<String> query, List<String> name) {
+    var total = 0;
+    var from = 0;
+    for (final q in query) {
+      int? best;
+      var at = -1;
+      final allowed = _allowed(q);
+      for (var i = from; i < name.length; i++) {
+        final w = name[i];
+        if (q.length <= 2 ? w.startsWith(q) : w.contains(q)) {
+          best = 0;
+          at = i;
+          break;
+        }
+        // Ein viel kürzeres Wort ist nicht gemeint („wallet“ ist nicht „wall“).
+        if (allowed == 0 || w.length < q.length - 1) continue;
+        final whole = editDistance(q, w, max: allowed);
+        final start = w.length > q.length ? editDistance(q, w.substring(0, q.length), max: allowed) : whole;
+        final d = whole < start ? whole : start;
+        if (d <= allowed && (best == null || d < best)) {
+          best = d;
+          at = i;
+        }
+      }
+      if (best == null) return null;
+      total += best;
+      from = at + 1;
+    }
+    return total;
+  }
+
+  List<CardSuggestion> _fuzzy(Game game, String q, int limit) {
+    if (limit <= 0) return const [];
+    final words = q.split(' ').where((w) => w.isNotEmpty).toList();
+    final hits = <(int, _FuzzyName)>[];
+    for (final n in _fuzzyNames(game)) {
+      final score = fuzzyScore(words, n.words);
+      if (score != null) hits.add((score, n));
+    }
+    hits.sort((a, b) {
+      final c = a.$1.compareTo(b.$1);
+      return c != 0 ? c : a.$2.norm.length.compareTo(b.$2.norm.length);
+    });
+    final out = <CardSuggestion>[];
+    final seen = <Object>{};
+    for (final (_, n) in hits) {
+      if (out.length >= limit) break;
+      if (!seen.add(n.key)) continue;
+      final s = game == Game.magic ? _magicSuggestion(n.key as String, n.german) : _ygoSuggestion(n.key as int, n.german);
+      if (s != null) out.add(s);
+    }
+    return out;
+  }
+
+  /// Vorschlag zur Magic-Karte mit der englischen Vergleichsform [english],
+  /// mit dem Bild ihres neuesten englischen Drucks. Null für Karten ohne
+  /// gedruckten Druck und für Sonderdrucke mit zwei gleichen Seiten.
+  CardSuggestion? _magicSuggestion(String english, String? german) {
+    final print = _db.db.select(
+      "SELECT id, name FROM mtg_prints WHERE name_norm = ? AND lang = 'en' AND paper = 1 "
+      'ORDER BY released_at DESC LIMIT 1',
+      [english],
+    );
+    if (print.isEmpty) return null;
+    final id = print.first['id'] as String? ?? '';
+    final name = print.first['name'] as String;
+    final faces = name.split(' // ');
+    if (faces.length == 2 && faces[0] == faces[1]) return null;
+    return CardSuggestion(
+      name: name,
+      german: german,
+      imageUrl: id.length < 2 ? null : 'https://cards.scryfall.io/small/front/${id[0]}/${id[1]}/$id.jpg',
+    );
+  }
+
+  CardSuggestion? _ygoSuggestion(int id, String? german) {
+    final card = _db.db.select('SELECT name, json FROM ygo_cards WHERE id = ?', [id]);
+    if (card.isEmpty) return null;
+    String? image;
+    try {
+      final images = (jsonDecode(card.first['json'] as String) as Map<String, dynamic>)['card_images'] as List?;
+      image = (images?.firstOrNull as Map?)?['image_url_small'] as String?;
+    } catch (_) {
+      // Ohne lesbare Kartendaten bleibt der Vorschlag ohne Bild.
+    }
+    return CardSuggestion(name: card.first['name'] as String, german: german, imageUrl: image);
   }
 
   List<CardSuggestion> _suggestMagic(String q, List<Object> args, int limit) {
