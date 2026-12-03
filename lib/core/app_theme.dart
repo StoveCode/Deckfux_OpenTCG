@@ -10,7 +10,7 @@ const appTagline = 'Scanner und Sammlung für MTG & YGO';
 
 /// Version, wie sie in den Einstellungen steht. Ein Test hält sie mit der
 /// pubspec.yaml gleich.
-const appVersion = '1.0.9';
+const appVersion = '1.0.10';
 
 /// Schrift für Überschriften, Kartennamen und Beträge: eine Serifenbetonte,
 /// wie auf Karteikarten. Fließtext bleibt in der Schrift des Systems.

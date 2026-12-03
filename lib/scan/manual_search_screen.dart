@@ -113,7 +113,7 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
-                hintText: 'Name, deutsch oder englisch, auch nur ein Teil',
+                hintText: 'Name, deutsch oder englisch',
                 suffixIcon: query.isEmpty
                     ? null
                     : IconButton(

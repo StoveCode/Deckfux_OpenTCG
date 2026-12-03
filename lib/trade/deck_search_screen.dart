@@ -208,7 +208,7 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
           focusNode: _focus,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(hintText: 'Kartenname, deutsch oder englisch', border: InputBorder.none),
+          decoration: const InputDecoration(hintText: 'Name, deutsch oder englisch', border: InputBorder.none),
           onChanged: _onChanged,
           onSubmitted: (_) => _submit(),
         ),
