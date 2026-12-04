@@ -120,6 +120,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// zugleich mit dem ersten.
   bool _cardInFrame = false;
 
+  /// Bilder in Folge, in denen der erste Durchgang nur den oberen Kartenteil
+  /// las und keine Sammlernummer ankam.
+  int _upperMisses = 0;
+
   /// Aufbereitung des Ausschnitts für den Druckcode bei Yu-Gi-Oh, gemerkt
   /// unter [_boostKey]. Siehe [BoostChooser].
   late final BoostChooser _boost = BoostChooser(
@@ -461,6 +465,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _streamStop = null;
     _streamParked = false;
     _cardInFrame = false;
+    _upperMisses = 0;
     if (mounted) setState(() {});
     final done = () async {
       try {
@@ -667,7 +672,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     Future<List<RawLine>?>? second;
     var upperOnly = false;
     if (ahead) {
-      upperOnly = (_forced ?? _snapshot?.game) == Game.magic && !plan.strip;
+      // Kommt so drei Bilder in Folge keine Sammlernummer an, liest der erste
+      // Durchgang wieder das ganze Bild, bis die Karte den Rahmen verlässt:
+      // Manche Nummer liest nur er (im Lichttest 5 von 162 Bildern).
+      upperOnly = (_forced ?? _snapshot?.game) == Game.magic && !plan.strip && _upperMisses < 3;
       first = widget.ocr.read(camera, within: upperOnly ? FinePrint.above(frameInImage) : null);
       // Erst den ersten Durchgang auf den Weg bringen: Der Aufruf geht hinaus,
       // sobald Dart die Kontrolle abgibt, nicht während der Rechnung hier.
@@ -740,6 +748,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     // Liegt eine Karte im Rahmen? Dann lohnt beim nächsten Bild der zweite
     // Durchgang von Anfang an.
     _cardInFrame = FinePrint.wanted(reading, inFrame.length + fineCount);
+    if (!_cardInFrame) {
+      _upperMisses = 0;
+    } else if (upperOnly) {
+      _upperMisses = reading.collector == null ? _upperMisses + 1 : 0;
+    }
     var ocrMs = ocrWatch.elapsedMilliseconds;
 
     if (_scanDiagnostics && DateTime.now().difference(_lastDiag) > const Duration(seconds: 2)) {

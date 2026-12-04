@@ -332,7 +332,17 @@ Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
   dort jedes Bild über den Haupt-Thread der App reicht. Gemessen wird mit
   `integration_test/tempo_test.dart` (die Testfotos als Kamerabilder, im
   Profil-Bau über `flutter drive`); `tool/emulator_kamera.py` stellt die
-  Kamera eines Emulators vor ein Poster mit einer Karte.
+  Kamera eines Emulators vor ein Poster mit einer Karte,
+  `tool/emulator_karten.py` nacheinander vor mehrere Karten.
+- `integration_test/licht_test.dart` liest die Testkarten in neun
+  nachgestellten Lichtlagen (wenig Licht mit Rauschen, überbelichtet,
+  Schleier, Schlagschatten, Spiegelung, warmes Licht) auf dem alten und dem
+  neuen Leseweg. Stand 04.12.2026, 16 Karten in zwei Lagen, je Lichtlage 32
+  Einzelbilder: Name 231 von 288 (alt) und 232 (neu), Kennung 129 und 124.
+  Wenig Licht trifft vor allem die kleine Schrift (Kennung 8 von 32, bei
+  sehr wenig Licht 0); dort hilft die Lampe im Scan. Kommt bei Magic drei
+  Bilder in Folge keine Nummer an, liest der erste Durchgang wieder das
+  ganze Bild.
 
 Bei Yu-Gi-Oh wird der Ausschnitt für den Druckcode vor dem Lesen
 aufbereitet (`lib/scan/print_code_boost.dart`). Versuch an den sieben
