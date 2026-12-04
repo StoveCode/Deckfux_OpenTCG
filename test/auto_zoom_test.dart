@@ -118,6 +118,39 @@ void main() {
     expect(AutoZoom.next(zoom, CardFill(size, anchored: true), min: 2.2, max: 3.5), isNull);
   });
 
+  group('Zoom für die Kamera des Geräts (iPhone)', () {
+    test('iPhone 14 Pro: dieselben Werte wie bisher fest eingestellt', () {
+      // 24 mm Kleinbild sind 73,7 Grad über die lange Seite, scharf ab 20 cm.
+      final p = ZoomPlan.fromFacts({'bildwinkel': 73.7, 'nahMillimeter': 200});
+      expect(p.base, ZoomPlan.iphone.base);
+      expect(p.min, ZoomPlan.iphone.min);
+      expect(p.max, ZoomPlan.iphone.max);
+      expect(p.fillDistance, closeTo(93, 1));
+      expect(p.nearLimit, 200);
+    });
+
+    test('Engerer Bildwinkel und kürzere Naheinstellgrenze: weniger Zoom für denselben Abstand', () {
+      // 26 mm Kleinbild sind 69,4 Grad, scharf ab 15 cm.
+      final p = ZoomPlan.fromFacts({'bildwinkel': 69.4, 'nahMillimeter': 150});
+      expect(p.fillDistance, closeTo(101, 1));
+      expect(p.min, closeTo(1.9, 0.01));
+      expect(p.base, closeTo(2.3, 0.01));
+      expect(p.max, closeTo(3.3, 0.01));
+    });
+
+    test('Ohne brauchbaren Bildwinkel gelten die festen Werte', () {
+      for (final facts in [
+        <Object?, Object?>{'bildwinkel': null},
+        {'bildwinkel': 0.0, 'nahMillimeter': 200},
+        {'bildwinkel': 170.0},
+      ]) {
+        final p = ZoomPlan.fromFacts(facts);
+        expect((p.base, p.min, p.max), (2.5, 2.2, 3.5), reason: '$facts');
+        expect(p.fillDistance, isNull);
+      }
+    });
+  });
+
   group('Zoom für die Kamera des Geräts (Android)', () {
     test('Übliche Hauptkamera: Die Karte füllt den Rahmen aus 20 bis 33 cm', () {
       // Hauptkamera eines Pixel 9 (Werte aus dem Datenblatt des Sensors):

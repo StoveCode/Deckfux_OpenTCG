@@ -343,6 +343,24 @@ Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
   sehr wenig Licht 0); dort hilft die Lampe im Scan. Kommt bei Magic drei
   Bilder in Folge keine Nummer an, liest der erste Durchgang wieder das
   ganze Bild.
+- Seit 1.0.15 geht auch das iPhone diesen Weg (`AppDelegate.swift`, Klasse
+  `ScanReader`, derselbe Kanal): Das Bild entsteht direkt aus den Bytes der
+  Kamera, zwei Erkenner lesen gleichzeitig, bei Magic liest der erste nur
+  den oberen Kartenteil. Das ML-Kit-Plugin rechnete dort jedes Bild vor dem
+  Lesen über die Grafikkarte um (ein neuer `CIContext` je Aufruf, auf dem
+  Haupt-Thread), zweimal je Kamerabild. Im iPhone-Simulator (Debug-Bau,
+  1080 x 1920, 16 Testkarten) brauchte ein Kamerabild damit 237 ms, auf dem
+  direkten Weg 38 ms (Magic) und 42 ms (Yu-Gi-Oh); gelesen wird Bild für
+  Bild dasselbe (128 Bilder in acht Lagen und 288 im Lichttest, je ganzes
+  Bild über das Plugin und direkt). Der Lichttest dort: Name 219 von 288
+  (alt) und 224 (neu, Magic nur oben), Kennung 133 und 129. Auf einem
+  echten iPhone ist der Abstand nicht gemessen,
+  dort rechnet eine echte Grafikkarte. Der Simulator kennt keinen
+  Profil-Bau: `flutter test integration_test/tempo_test.dart -d <Simulator>`,
+  mit `--dart-define=PLUGIN=true` über das Plugin. Der automatische Zoom
+  rechnet seinen Bereich am iPhone jetzt ebenfalls aus den Angaben der
+  Kamera (Bildwinkel und Naheinstellgrenze); für ein iPhone 14 Pro kommen
+  die bisherigen Werte heraus (2,5-fach, Grenzen 2,2 und 3,5).
 
 Bei Yu-Gi-Oh wird der Ausschnitt für den Druckcode vor dem Lesen
 aufbereitet (`lib/scan/print_code_boost.dart`). Versuch an den sieben

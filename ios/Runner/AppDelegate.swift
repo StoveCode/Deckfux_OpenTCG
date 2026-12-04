@@ -1,12 +1,114 @@
 import AVFoundation
 import Flutter
+import MLKitTextRecognition
+import MLKitVision
 import UIKit
+
+// Texterkennung für den Scan: zwei Erkenner mit je eigener Warteschlange. So
+// laufen die beiden Lesedurchgänge eines Kamerabilds (ganzes Bild und
+// vergrößerter Ausschnitt mit der kleinen Schrift) gleichzeitig statt
+// nacheinander. Das ML-Kit-Plugin rechnet jedes Bild vor dem Lesen erst über
+// die Grafikkarte in ein neues Bild um (mit einem neuen CIContext je Aufruf),
+// und das auf dem Haupt-Thread; hier entsteht das Bild ohne Umweg aus den
+// Bytes, und zurück gehen nur die Zeilen.
+final class ScanReader {
+  // Ein Erkenner mit seiner Warteschlange. Der Erkenner wird nur auf ihr
+  // angelegt, benutzt und verworfen.
+  private final class Slot {
+    let queue: DispatchQueue
+    var reader: TextRecognizer?
+
+    init(_ number: Int) {
+      queue = DispatchQueue(label: "tcg_collector.lesen.\(number)", qos: .userInitiated)
+    }
+  }
+
+  private let slots = [Slot(0), Slot(1)]
+  private let gray = CGColorSpaceCreateDeviceGray()
+  private let rgb = CGColorSpaceCreateDeviceRGB()
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "lesen":
+      // Liest ein Bild (BGRA oder Graustufen, aufrecht) und gibt nur die
+      // Zeilen zurück: Text und Rechteck, je Zeile fünf Werte.
+      guard let args = call.arguments as? [String: Any],
+        let bytes = (args["bytes"] as? FlutterStandardTypedData)?.data,
+        let width = args["breite"] as? Int,
+        let height = args["hoehe"] as? Int
+      else {
+        result(FlutterError(code: "lesen", message: "Angaben fehlen", details: nil))
+        return
+      }
+      let grayscale = (args["format"] as? String) == "grau"
+      let stride = (args["zeilenbreite"] as? Int) ?? width * (grayscale ? 1 : 4)
+      let slot = slots[min(max((args["kanal"] as? Int) ?? 0, 0), slots.count - 1)]
+      slot.queue.async {
+        guard let image = self.image(bytes, width: width, height: height, stride: stride, grayscale: grayscale)
+        else {
+          result(FlutterError(code: "lesen", message: "Bild passt nicht", details: nil))
+          return
+        }
+        let reader = slot.reader ?? TextRecognizer.textRecognizer(options: TextRecognizerOptions())
+        slot.reader = reader
+        do {
+          let text = try reader.results(in: image)
+          var lines: [Any] = []
+          for block in text.blocks {
+            for line in block.lines {
+              let box = line.frame
+              lines.append(line.text)
+              lines.append(Double(box.minX))
+              lines.append(Double(box.minY))
+              lines.append(Double(box.maxX))
+              lines.append(Double(box.maxY))
+            }
+          }
+          result(lines)
+        } catch {
+          result(FlutterError(code: "lesen", message: error.localizedDescription, details: nil))
+        }
+      }
+    case "schliessen":
+      for slot in slots {
+        slot.queue.async { slot.reader = nil }
+      }
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func image(_ bytes: Data, width: Int, height: Int, stride: Int, grayscale: Bool) -> VisionImage? {
+    let pixel = grayscale ? 1 : 4
+    guard width > 0, height > 0, stride >= width * pixel,
+      bytes.count >= stride * (height - 1) + width * pixel,
+      let provider = CGDataProvider(data: bytes as CFData)
+    else { return nil }
+    // BGRA ohne Deckkraft: vier Bytes je Bildpunkt, das vierte zählt nicht.
+    let info =
+      grayscale
+      ? CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue)
+      : CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue).union(.byteOrder32Little)
+    guard
+      let picture = CGImage(
+        width: width, height: height, bitsPerComponent: 8, bitsPerPixel: pixel * 8, bytesPerRow: stride,
+        space: grayscale ? gray : rgb, bitmapInfo: info, provider: provider, decode: nil,
+        shouldInterpolate: false, intent: .defaultIntent)
+    else { return nil }
+    let image = VisionImage(image: UIImage(cgImage: picture))
+    image.orientation = .up
+    return image
+  }
+}
 
 // iOS 27 startet nur noch Apps, die den Szenen-Aufbau (UIScene) nutzen.
 // Die Plugins werden deshalb angemeldet, sobald Flutter die Engine für die
 // Szene bereitstellt, nicht mehr beim Start der App.
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private let scanReader = ScanReader()
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -16,6 +118,19 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    // Texterkennung für den Scan, siehe ScanReader. Die Bilder werden abseits
+    // des Haupt-Threads ausgepackt, wenn Flutter das anbietet.
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    let reading: FlutterMethodChannel
+    if let queue = messenger.makeBackgroundTaskQueue?() {
+      reading = FlutterMethodChannel(
+        name: "tcg_collector/lesen", binaryMessenger: messenger,
+        codec: FlutterStandardMethodCodec.sharedInstance(), taskQueue: queue)
+    } else {
+      reading = FlutterMethodChannel(name: "tcg_collector/lesen", binaryMessenger: messenger)
+    }
+    reading.setMethodCallHandler { [scanReader] call, result in scanReader.handle(call, result: result) }
 
     // Lange Downloads der Kartendaten: Solange einer läuft, bleibt der
     // Bildschirm an. Sonst sperrt sich das iPhone, und iOS hält die App an.
@@ -30,6 +145,19 @@ import UIKit
       case "thermal":
         // 0 normal, 1 erhöht, 2 das System bremst, 3 kritisch.
         result(ProcessInfo.processInfo.thermalState.rawValue)
+      case "kamera":
+        // Kennwerte der Hauptkamera, aus denen die App den Zoom für den Scan
+        // berechnet: Bildwinkel des laufenden Videoformats über die lange
+        // Bildseite (Grad) und die Naheinstellgrenze in Millimetern.
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+          result(nil)
+          return
+        }
+        var facts: [String: Any] = ["bildwinkel": Double(device.activeFormat.videoFieldOfView)]
+        if device.minimumFocusDistance > 0 {
+          facts["nahMillimeter"] = Double(device.minimumFocusDistance)
+        }
+        result(facts)
       case "nahfokus":
         // Autofokus der Hauptkamera auf den Nahbereich beschränken: Für
         // Karten in Armlänge findet er die Schärfe schneller und pendelt

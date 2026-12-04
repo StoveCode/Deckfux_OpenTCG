@@ -11,6 +11,10 @@
 //
 // Im Debug-Bau (flutter test) laufen die Schleifen in Dart um ein Vielfaches
 // langsamer; die Zeiten der Texterkennung selbst sind davon unabhängig.
+// Der iPhone-Simulator kennt nur den Debug-Bau:
+//   flutter test integration_test/tempo_test.dart -d <Simulator>
+// PLUGIN=true liest über das ML-Kit-Plugin statt über den direkten Weg der
+// App: So lassen sich alter und neuer Weg in zwei Läufen vergleichen.
 // GROESSEN=720x1280,1080x1920,2160x3840 wählt die Bildgrößen (aufrecht).
 // Verglichen werden zwei Wege: "ganz" liest im ersten Durchgang das ganze
 // Bild (wie bis 1.0.13), "oben" nur den oberen Teil des Rahmens, weil den
@@ -44,6 +48,10 @@ const obenBisArg = String.fromEnvironment('OBEN_BIS', defaultValue: '0.70');
 final obenBis = double.parse(obenBisArg);
 const lagenArg = bool.fromEnvironment('LAGEN');
 
+/// Mit PLUGIN=true liest der Test über das ML-Kit-Plugin statt über den
+/// direkten Weg der App: der Stand bis 1.0.13 (Android) und 1.0.14 (iOS).
+const plugin = bool.fromEnvironment('PLUGIN');
+
 int median(List<int> v) => (v..sort())[v.length ~/ 2];
 int avg(List<int> v) => v.isEmpty ? 0 : (v.reduce((a, b) => a + b) / v.length / 1000).round();
 
@@ -68,8 +76,8 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('Tempo je Kamerabild', (tester) async {
-    final ocr = TextRecognitionService();
-    final ocrB = TextRecognitionService();
+    final ocr = TextRecognitionService(direct: !plugin);
+    final ocrB = TextRecognitionService(direct: !plugin);
     const camera = CameraDescription(name: 'test', lensDirection: CameraLensDirection.back, sensorOrientation: 90);
     final photos = <String, ui.Image>{};
     for (final c in cases) {
@@ -165,7 +173,7 @@ void main() {
       for (final mode in tally.keys) {
         final t = tally[mode]!;
         // ignore: avoid_print
-        print('TEMPO-SUMME $size ${Platform.operatingSystem} $mode karte=${frameInImage.width.round()}x'
+        print('TEMPO-SUMME $size ${Platform.operatingSystem} ${ocr.concurrent ? 'direkt' : 'plugin'} $mode karte=${frameInImage.width.round()}x'
             '${frameInImage.height.round()} ocr1=${avg(t.t1)}ms aufbereiten=${avg(t.prep)}ms ocr2=${avg(t.t2)}ms '
             'nacheinander=${avg(t.t1) + avg(t.prep) + avg(t.t2)}ms gleichzeitig=${avg(t.wall)}ms '
             'name=${t.name}/${t.n} kennung=${t.id}/${t.n}');

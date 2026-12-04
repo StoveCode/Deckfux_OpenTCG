@@ -29,6 +29,9 @@ const cases = <(String, List<double>, String, String)>[
   ('p16', [290, 640, 1150, 1790], 'Incredible Ecclesia, the Virtuous', 'MAMS-EN034 55273560'),
 ];
 
+/// Füllbytes am Ende jeder Bildzeile (nur iOS), siehe [cameraImage].
+const padding = int.fromEnvironment('AUFFUELLEN');
+
 /// Die Vorschau des Scans auf einem üblichen Handy, in logischen Punkten.
 const view = ui.Size(411, 760);
 
@@ -101,9 +104,20 @@ CameraImage cameraImage(Uint8List rgba, int w, int h) {
       height: w,
     ));
   }
+  // Mit AUFFUELLEN=<Bytes> trägt jede Zeile am Ende so viele Bytes ohne
+  // Bildinhalt, wie sie die Kamera des iPhones je nach Bildbreite anhängt.
+  var bgra = toBgra(rgba);
+  if (padding > 0) {
+    final stride = w * 4 + padding;
+    final padded = Uint8List(stride * h);
+    for (var y = 0; y < h; y++) {
+      padded.setRange(y * stride, y * stride + w * 4, bgra, y * w * 4);
+    }
+    bgra = padded;
+  }
   return CameraImage.fromPlatformInterface(CameraImageData(
     format: const CameraImageFormat(ImageFormatGroup.bgra8888, raw: 1111970369),
-    planes: [CameraImagePlane(bytes: toBgra(rgba), bytesPerRow: w * 4, bytesPerPixel: 4, width: w, height: h)],
+    planes: [CameraImagePlane(bytes: bgra, bytesPerRow: w * 4 + padding, bytesPerPixel: 4, width: w, height: h)],
     width: w,
     height: h,
   ));

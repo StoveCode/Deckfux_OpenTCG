@@ -14,6 +14,10 @@ import 'frame_mapper.dart';
 /// ohne Netz und ohne Kosten. Diese Klasse ist die einzige Stelle, die
 /// ML Kit kennt: Für die spätere Web-Variante wird nur sie ersetzt.
 class TextRecognitionService {
+  /// Mit [direct] false liest der Scan nur über das ML-Kit-Plugin, wie bis
+  /// 1.0.13 (Android) und 1.0.14 (iOS): für den Vergleich in den Tests.
+  TextRecognitionService({bool direct = true}) : _useDirect = direct && (Platform.isAndroid || Platform.isIOS);
+
   final TextRecognizer _recognizer = TextRecognizer(script: TextRecognitionScript.latin);
 
   static const Map<DeviceOrientation, int> _degrees = {
@@ -23,13 +27,14 @@ class TextRecognitionService {
     DeviceOrientation.landscapeRight: 270,
   };
 
-  /// Unter Android ruft der Scan ML Kit direkt auf (MainActivity, Kanal
+  /// Der Scan ruft ML Kit direkt auf (MainActivity und AppDelegate, Kanal
   /// tcg_collector/lesen) statt über das Plugin: mit zwei Erkennern, die
   /// gleichzeitig arbeiten, und nur den Zeilen als Antwort. Das Plugin
   /// schickt unter Android jedes einzelne Zeichen mit, und alle seine
-  /// Aufrufe teilen sich einen Thread.
+  /// Aufrufe teilen sich einen Thread. Unter iOS rechnet es jedes Bild vor
+  /// dem Lesen über die Grafikkarte um, auf dem Haupt-Thread der App.
   static const MethodChannel _direct = MethodChannel('tcg_collector/lesen');
-  bool _useDirect = Platform.isAndroid;
+  bool _useDirect;
 
   /// Können beide Lesedurchgänge eines Bildes gleichzeitig laufen?
   bool get concurrent => _useDirect;
@@ -91,9 +96,9 @@ class TextRecognitionService {
   }
 
   /// Erster Lesedurchgang: das ganze Kamerabild. Mit [within] (Rechteck im
-  /// aufrechten Bild) liest er unter Android nur diesen Teil: den Rahmen mit
-  /// etwas Rand statt des ganzen Bildes. Was daneben liegt, wertet der Scan
-  /// ohnehin nicht aus.
+  /// aufrechten Bild) liest er nur diesen Teil: den Rahmen mit etwas Rand
+  /// statt des ganzen Bildes. Was daneben liegt, wertet der Scan ohnehin
+  /// nicht aus. Über das Plugin (ohne den direkten Weg) zählt [within] nicht.
   Future<OcrFrame> read(CameraFrame frame, {ui.Rect? within}) async {
     final image = frame._image, plane = frame._plane;
     final big = image.width * image.height > 4000000;
@@ -110,8 +115,8 @@ class TextRecognitionService {
         half?.bytes ?? cut?.bytes ?? plane.bytes,
         half?.width ?? cut?.width ?? image.width,
         half?.height ?? cut?.height ?? image.height,
-        frame._rotation.rawValue,
         0,
+        rotation: frame._rotation.rawValue,
       );
       if (lines != null) {
         return OcrFrame(
@@ -126,6 +131,29 @@ class TextRecognitionService {
       }
     }
     final half = Platform.isIOS && big ? halveBgra(plane.bytes, image.width, image.height, plane.bytesPerRow) : null;
+    if (Platform.isIOS && _useDirect) {
+      final cut = half == null && within != null
+          ? cropBgra(plane.bytes, image.width, image.height, plane.bytesPerRow, within)
+          : null;
+      final lines = await _readDirect(
+        half?.bytes ?? cut?.bytes ?? plane.bytes,
+        half?.width ?? cut?.width ?? image.width,
+        half?.height ?? cut?.height ?? image.height,
+        0,
+        stride: half != null || cut != null ? null : plane.bytesPerRow,
+      );
+      if (lines != null) {
+        return OcrFrame(
+          half != null
+              ? _scaled(lines, image.width / half.width)
+              : cut != null
+                  ? [for (final l in lines) RawLine(l.text, l.box.shift(cut.origin))]
+                  : lines,
+          frame.imageSize,
+          luma: frame.luma,
+        );
+      }
+    }
     final input = half != null
         ? InputImage.fromBytes(
             bytes: half.bytes,
@@ -169,17 +197,30 @@ class TextRecognitionService {
           ),
       ];
 
-  /// Liest ein NV21-Bild über den eigenen Kanal. [slot] wählt den Erkenner:
-  /// 0 für das ganze Bild, 1 für den Ausschnitt. Null, wenn der Kanal fehlt
-  /// oder scheitert; dann gilt für den Rest der Sitzung wieder das Plugin.
-  Future<List<RawLine>?> _readDirect(Uint8List nv21, int width, int height, int rotation, int slot) async {
+  /// Liest ein Bild über den eigenen Kanal: unter Android NV21 mit
+  /// [rotation], unter iOS aufrecht als BGRA (mit [stride] Bytes je Zeile,
+  /// wenn die Zeilen aufgefüllt sind) oder mit [gray] als Graustufen. [slot]
+  /// wählt den Erkenner: 0 für das ganze Bild, 1 für den Ausschnitt. Null,
+  /// wenn der Kanal fehlt oder scheitert; dann gilt für den Rest der Sitzung
+  /// wieder das Plugin.
+  Future<List<RawLine>?> _readDirect(
+    Uint8List bytes,
+    int width,
+    int height,
+    int slot, {
+    int rotation = 0,
+    int? stride,
+    bool gray = false,
+  }) async {
     try {
       final flat = await _direct.invokeListMethod<Object?>('lesen', {
-        'bytes': nv21,
+        'bytes': bytes,
         'breite': width,
         'hoehe': height,
-        'drehung': rotation,
         'kanal': slot,
+        if (Platform.isAndroid) 'drehung': rotation,
+        if (Platform.isIOS) 'format': gray ? 'grau' : 'bgra',
+        if (Platform.isIOS && stride != null) 'zeilenbreite': stride,
       });
       if (flat == null) return const [];
       return [
@@ -187,10 +228,10 @@ class TextRecognitionService {
           RawLine(
             flat[i] as String,
             ui.Rect.fromLTRB(
-              (flat[i + 1] as int).toDouble(),
-              (flat[i + 2] as int).toDouble(),
-              (flat[i + 3] as int).toDouble(),
-              (flat[i + 4] as int).toDouble(),
+              (flat[i + 1] as num).toDouble(),
+              (flat[i + 2] as num).toDouble(),
+              (flat[i + 3] as num).toDouble(),
+              (flat[i + 4] as num).toDouble(),
             ),
           ),
       ];
@@ -271,6 +312,30 @@ class TextRecognitionService {
     return (bytes: out, width: w, height: h);
   }
 
+  /// Schneidet aus einem aufrechten BGRA-Bild das Rechteck [within], auf das
+  /// Bild begrenzt; [origin] ist seine linke obere Ecke. Null, wenn der
+  /// Ausschnitt leer wäre oder fast das ganze Bild umfasst.
+  static ({Uint8List bytes, int width, int height, ui.Offset origin})? cropBgra(
+    Uint8List bytes,
+    int width,
+    int height,
+    int rowStride,
+    ui.Rect within,
+  ) {
+    if (rowStride < width * 4 || bytes.length < rowStride * (height - 1) + width * 4) return null;
+    int clip(double v, int max) => v < 0 ? 0 : (v > max ? max : v.round());
+    final l = clip(within.left, width), t = clip(within.top, height);
+    final w = clip(within.right, width) - l, h = clip(within.bottom, height) - t;
+    if (w < 32 || h < 32) return null;
+    if (w * h > width * height * 0.9) return null;
+    final out = Uint8List(w * h * 4);
+    for (var y = 0; y < h; y++) {
+      final from = (t + y) * rowStride + l * 4;
+      out.setRange(y * w * 4, (y + 1) * w * 4, bytes, from);
+    }
+    return (bytes: out, width: w, height: h, origin: ui.Offset(l.toDouble(), t.toDouble()));
+  }
+
   /// Halbiert ein BGRA-Bild in Breite und Höhe: jeder zweite Bildpunkt jeder
   /// zweiten Zeile. Das geht in wenigen Millisekunden.
   static ({Uint8List bytes, int width, int height}) halveBgra(Uint8List bytes, int width, int height, int rowStride) {
@@ -340,7 +405,11 @@ class TextRecognitionService {
   Future<List<RawLine>> readGray(GrayImage gray, Rect region) async {
     if (gray.width < 32 || gray.height < 32) return const [];
     List<RawLine>? lines;
-    if (_useDirect) lines = await _readDirect(_grayNv21(gray), gray.width, gray.height, 0, 1);
+    if (_useDirect) {
+      lines = Platform.isIOS
+          ? await _readDirect(gray.bytes, gray.width, gray.height, 1, gray: true)
+          : await _readDirect(_grayNv21(gray), gray.width, gray.height, 1);
+    }
     lines ??= _lines(await _recognizer.processImage(_grayInput(gray)));
     return [
       for (final l in lines) RawLine(l.text, FinePrint.toImage(l.box, region, gray)),

@@ -369,7 +369,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       }
       var maxZoom = 1.0;
       var zoom = 1.0;
-      if (Platform.isAndroid) _zoomPlan = ZoomPlan.fromFacts(await DeviceState.camera(back.name));
+      // Erst jetzt: Unter iOS gilt der Bildwinkel für das Format, mit dem die
+      // Kamera läuft.
+      final facts = await DeviceState.camera(back.name);
+      _zoomPlan = Platform.isIOS && facts == null ? ZoomPlan.iphone : ZoomPlan.fromFacts(facts);
       try {
         maxZoom = await controller.getMaxZoomLevel();
         final saved = double.tryParse(widget.lookup.db.meta(_zoomKey) ?? '');
@@ -906,7 +909,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           '${tr('Kamerabild $imageSize, Zoom ${_zoomLabel(_zoom)}', 'Camera image $imageSize, zoom ${_zoomLabel(_zoom)}')}'
               '${_autoFocus ? '' : tr(', Autofokus aus', ', autofocus off')}'
               '${_exposure.abs() >= 0.05 ? tr(', Helligkeit $brightness', ', brightness $brightness') : ''}',
-          if (Platform.isAndroid) _zoomNote(),
+          _zoomNote(),
           ...result.steps,
           // Was im unteren Kartenteil wörtlich gelesen wurde: Daran sieht
           // man, warum eine Nummer oder ein Druckcode nicht erkannt wurde.
@@ -933,7 +936,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Fürs Protokoll: womit der automatische Zoom unter Android rechnet. Die
+  /// Fürs Protokoll: womit der automatische Zoom rechnet. Die
   /// Werte nennt das Gerät; an ihnen sieht man, ob Ausgang und Grenzen zur
   /// Kamera passen.
   String _zoomNote() {

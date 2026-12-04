@@ -74,13 +74,37 @@ class ZoomPlan {
         if (d >= 55 && d <= 170) fill = d;
       }
     }
-    final at1 = fill ?? _usualFillDistance;
     final near = nearDiopters != null && nearDiopters > 1.5 && nearDiopters < 40 ? 1000 / nearDiopters : null;
+    return ZoomPlan._forDistances(fill, near, reserve: 1.15);
+  }
+
+  /// iPhone: aus dem Bildwinkel der Kamera über die lange Bildseite in Grad
+  /// ([fieldOfView]) und der Naheinstellgrenze in Millimetern, wie das Gerät
+  /// sie nennt. Für das iPhone 14 Pro (24 mm Kleinbild, scharf ab 20 cm)
+  /// kommen genau die Werte von [iphone] heraus; ein iPhone mit anderer
+  /// Hauptkamera bekommt die zu ihr passenden. Ohne brauchbaren Bildwinkel
+  /// gilt [iphone].
+  factory ZoomPlan.fromField({double? fieldOfView, double? nearMillimeters}) {
+    if (fieldOfView == null || fieldOfView <= 20 || fieldOfView >= 140) return iphone;
+    // Das Kamerabild ist 16:9, die Breite des aufrechten Bildes ist die
+    // kurze Seite.
+    final across = 2 * math.tan(fieldOfView * math.pi / 360) * 9 / 16;
+    final fill = _cardWidth / _frameShare / across;
+    if (fill < 55 || fill > 170) return iphone;
+    final near = nearMillimeters != null && nearMillimeters > 25 && nearMillimeters < 660 ? nearMillimeters : null;
+    return ZoomPlan._forDistances(fill, near, reserve: 1.03);
+  }
+
+  /// Ausgang und Grenzen für eine Kamera, bei der die Karte den Rahmen bei
+  /// 1,0-fach aus [fill] Millimetern füllt und die ab [near] Millimetern
+  /// scharfstellt. [reserve] ist der Aufschlag auf die Naheinstellgrenze.
+  factory ZoomPlan._forDistances(double? fill, double? near, {required double reserve}) {
+    final at1 = fill ?? _usualFillDistance;
     // Abstände wie am iPhone (2,2-, 2,5- und 3,5-fach bei rund 93 mm).
     var minDistance = 195.0, baseDistance = 235.0, maxDistance = 330.0;
     // Stellt die Kamera erst weiter weg scharf, rückt alles nach hinten.
-    if (near != null && near * 1.15 > minDistance) {
-      minDistance = near * 1.15;
+    if (near != null && near * reserve > minDistance) {
+      minDistance = near * reserve;
       baseDistance = math.max(baseDistance, minDistance * 1.15);
       maxDistance = math.max(maxDistance, baseDistance * 1.35);
     }
@@ -104,6 +128,10 @@ class ZoomPlan {
   factory ZoomPlan.fromFacts(Map<Object?, Object?>? facts) {
     if (facts == null) return ZoomPlan.fromCamera();
     double? value(Map<Object?, Object?> m, String key) => (m[key] as num?)?.toDouble();
+    // iPhone: Das Gerät nennt Bildwinkel und Naheinstellgrenze direkt.
+    if (facts.containsKey('bildwinkel')) {
+      return ZoomPlan.fromField(fieldOfView: value(facts, 'bildwinkel'), nearMillimeters: value(facts, 'nahMillimeter'));
+    }
     var lens = facts;
     final focal = value(facts, 'brennweite');
     final parts = facts['teile'];

@@ -37,6 +37,10 @@ import 'support/kamerabild.dart';
 const base = String.fromEnvironment('FOTO_URL', defaultValue: 'http://127.0.0.1:8765');
 const verbose = bool.fromEnvironment('VERBOSE');
 
+/// Mit PLUGIN=true liest der Test über das ML-Kit-Plugin statt über den
+/// direkten Weg der App: der Stand bis 1.0.13 (Android) und 1.0.14 (iOS).
+const plugin = bool.fromEnvironment('PLUGIN');
+
 /// Füllung des Rahmens und Versatz (Anteile der Rahmengröße).
 const lagen = <(double, double, double)>[(1.0, 0, 0), (0.92, 0.02, -0.02)];
 
@@ -157,7 +161,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('Lesen in neun Lichtlagen', (tester) async {
-    final ocr = TextRecognitionService();
+    final ocr = TextRecognitionService(direct: !plugin);
     const camera = CameraDescription(name: 'test', lensDirection: CameraLensDirection.back, sensorOrientation: 90);
     const w = 1080, h = 1920;
     final image = ui.Size(w.toDouble(), h.toDouble());

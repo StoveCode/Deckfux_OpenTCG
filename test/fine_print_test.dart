@@ -141,4 +141,26 @@ void main() {
     final shifted = Uint8List.sublistView(Uint8List.fromList([0, ...bytes]), 1);
     expect(TextRecognitionService.halveBgra(shifted, 4, 2, stride).bytes, [10, 10, 10, 10, 30, 30, 30, 30]);
   });
+
+  test('iOS-Bild beschneiden: der Ausschnitt ohne Füllbytes, mit seiner Ecke im ganzen Bild', () {
+    // 64 x 48 Bildpunkte BGRA mit acht Füllbytes je Zeile; jeder Bildpunkt
+    // trägt seine Spalte und Zeile.
+    const w = 64, h = 48, stride = w * 4 + 8;
+    final bytes = Uint8List(stride * h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        bytes[y * stride + x * 4] = x;
+        bytes[y * stride + x * 4 + 1] = y;
+      }
+    }
+    final cut = TextRecognitionService.cropBgra(bytes, w, h, stride, const Rect.fromLTRB(-5, 8.4, 40, 44))!;
+    expect((cut.width, cut.height, cut.origin), (40, 36, const Offset(0, 8)));
+    expect(cut.bytes.length, 40 * 36 * 4);
+    expect((cut.bytes[0], cut.bytes[1]), (0, 8));
+    expect((cut.bytes[(35 * 40 + 39) * 4], cut.bytes[(35 * 40 + 39) * 4 + 1]), (39, 43));
+    // Zu klein, fast das ganze Bild oder ein zu kurzer Puffer: kein Ausschnitt.
+    expect(TextRecognitionService.cropBgra(bytes, w, h, stride, const Rect.fromLTRB(0, 0, 20, 20)), isNull);
+    expect(TextRecognitionService.cropBgra(bytes, w, h, stride, const Rect.fromLTRB(0, 0, 64, 46)), isNull);
+    expect(TextRecognitionService.cropBgra(Uint8List(100), w, h, stride, const Rect.fromLTRB(0, 0, 40, 40)), isNull);
+  });
 }

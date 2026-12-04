@@ -17,8 +17,9 @@ class DeviceState {
     }
   }
 
-  /// Kennwerte der Kamera mit dieser Kennung (Android): Brennweite, Größe des
-  /// Sensors und Naheinstellgrenze, siehe `ZoomPlan.fromFacts`. Null, wenn
+  /// Kennwerte der Kamera, siehe `ZoomPlan.fromFacts`. Android: Brennweite,
+  /// Größe des Sensors und Naheinstellgrenze der Kamera mit dieser Kennung.
+  /// iPhone: Bildwinkel und Naheinstellgrenze der Hauptkamera. Null, wenn
   /// das Gerät sie nicht nennt.
   static Future<Map<Object?, Object?>?> camera(String id) async {
     try {
