@@ -58,6 +58,20 @@ void main() {
 
   int rows(String table) => db.db.select('SELECT COUNT(*) AS n FROM $table').first['n'] as int;
 
+  test('Günstigster Preis: gemerkt, bis neue Preise eingelesen sind', () {
+    final deck = store.createDeck(Game.yugioh, 'Test', [(1, dingirsuName)]);
+    expect(store.lines(deck).single.unitPrice, 0.06);
+    // Die Abfrage läuft je Karte nur einmal: Ein geänderter Preis ohne neu
+    // eingelesene Preisdatei zeigt sich nicht.
+    db.db.execute('UPDATE prices SET trend = 0.02 WHERE id_product = 2');
+    expect(store.lines(deck).single.unitPrice, 0.06);
+    expect(store.cheapest(Game.yugioh, dingirsuName), 0.06);
+    // Das Einlesen einer Preisdatei setzt ihren Stempel, danach gilt der neue Preis.
+    db.setMeta('cm_prices_${Game.yugioh.cardmarketId}_created', '2026-12-05T03:00:00');
+    expect(store.lines(deck).single.unitPrice, 0.02);
+    expect(store.cheapest(Game.yugioh, dingirsuName), 0.02);
+  });
+
   test('Deck: Besitz, fehlende Karten und Kosten', () {
     library.add(bone());
     final deck = store.createDeck(

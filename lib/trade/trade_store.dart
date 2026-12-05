@@ -350,6 +350,40 @@ class TradeStore extends ChangeNotifier {
   /// Günstigster Trendpreis einer Karte über alle Versionen. Für Magic
   /// braucht das die geladenen Kartendaten, sonst ist kein Preis bekannt.
   double? cheapest(Game game, String name) {
+    _checkCheapest();
+    return _cheapestKnown(game, name);
+  }
+
+  /// Günstigste Preise je Karte, gemerkt, solange Preise und Kartendaten
+  /// dieselben sind. Die Abfrage sucht je Karte alle Drucke samt Preis, und
+  /// die Decks stellen sie für jede Zeile ohne festgelegte Version, bei jedem
+  /// Aufbau der Übersicht: Auf einem iPhone 14 Pro kostete das bei 8 Decks
+  /// mit 201 Zeilen rund 65 ms je Wechsel zu den Decks.
+  final Map<String, double?> _cheapest = {};
+  String? _cheapestStamp;
+
+  /// Leert die gemerkten Preise, wenn seit dem letzten Blick neue Preise oder
+  /// Kartendaten eingelesen wurden.
+  void _checkCheapest() {
+    final stamp = [
+      for (final g in Game.values) ...[
+        _cm.createdAt(CmFile.prices, g),
+        _cm.createdAt(CmFile.singles, g),
+      ],
+      _db.meta('cards_magic_at'),
+    ].join('|');
+    if (stamp == _cheapestStamp) return;
+    _cheapestStamp = stamp;
+    _cheapest.clear();
+  }
+
+  double? _cheapestKnown(Game game, String name) {
+    final key = '${game.name}|$name';
+    if (_cheapest.containsKey(key)) return _cheapest[key];
+    return _cheapest[key] = _cheapestNow(game, name);
+  }
+
+  double? _cheapestNow(Game game, String name) {
     if (game == Game.yugioh) {
       final r = _db.db.select(
         'SELECT MIN(g.trend) AS t FROM products p JOIN prices g ON g.id_product = p.id_product '
@@ -395,6 +429,7 @@ class TradeStore extends ChangeNotifier {
     }
     List<SessionEntry> owned(String key) => library[key] ?? const <SessionEntry>[];
 
+    _checkCheapest();
     final rows = _db.db.select(
       "SELECT * FROM deck_entries WHERE deck_id = ? ORDER BY commander DESC, name COLLATE NOCASE, version_key <> '', id",
       [deck.id],
@@ -456,7 +491,7 @@ class TradeStore extends ChangeNotifier {
           quantity: quantity,
           imageUrl: r['image_url'] as String?,
           owned: free,
-          unitPrice: cheapest(deck.game, name),
+          unitPrice: _cheapestKnown(deck.game, name),
           proxy: (r['proxy'] as int? ?? 0) == 1,
           commander: (r['commander'] as int? ?? 0) == 1,
         ));

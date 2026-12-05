@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../core/language.dart';
+import '../core/tab_switch_log.dart';
 import '../core/text_norm.dart';
 import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
@@ -153,7 +154,7 @@ class _DecksScreenState extends State<DecksScreen> {
     final f = DeckFormat.byKey(d.format);
     if (f == null) return const [];
     final lines = _linesOf(d);
-    return DeckRules.check(
+    return TabSwitchLog.measure('Regeln', () => DeckRules.check(
       f,
       lines,
       legal: _magicColors.legalities,
@@ -161,7 +162,7 @@ class _DecksScreenState extends State<DecksScreen> {
       bracket: CommanderBracket.of(d.bracket),
       edh: f.hasBrackets ? _edh.report(d, lines) : null,
       colors: _magicColors.of,
-    );
+    ));
   }
 
   /// Holt Formate (Scryfall) und die Yu-Gi-Oh-Liste, wenn Decks sie brauchen.
@@ -202,7 +203,8 @@ class _DecksScreenState extends State<DecksScreen> {
   /// nicht für Farben, Regeln, Suche, Kopf und Kachel je einzeln.
   final Map<int, List<DeckLine>> _lines = {};
 
-  List<DeckLine> _linesOf(Deck d) => _lines.putIfAbsent(d.id, () => store.lines(d));
+  List<DeckLine> _linesOf(Deck d) =>
+      _lines.putIfAbsent(d.id, () => TabSwitchLog.measure('Decks lesen', () => store.lines(d)));
 
   Future<void> _open(BuildContext context, Deck deck, {bool askCommander = false}) => Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -236,7 +238,8 @@ class _DecksScreenState extends State<DecksScreen> {
     });
   }
 
-  Set<String> _deckColors(Deck d) => _magicColors.ofDeck([for (final l in _linesOf(d)) _englishName(l)]);
+  Set<String> _deckColors(Deck d) =>
+      TabSwitchLog.measure('Farben', () => _magicColors.ofDeck([for (final l in _linesOf(d)) _englishName(l)]));
 
   Future<void> _create(BuildContext context) async {
     final spec = await Navigator.of(context).push<NewDeck>(

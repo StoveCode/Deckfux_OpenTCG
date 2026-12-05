@@ -53,7 +53,7 @@ void main() {
     final bar = find.byType(NavigationBar);
     expect(bar, findsOneWidget);
     final tabs = find.descendant(of: bar, matching: find.byType(NavigationDestination));
-    final names = ['Scan', 'Bibliothek', 'Decks', 'Verkauf', 'Cardmarket'];
+    final names = ['Scan', 'Bibliothek', 'Decks', 'Handel', 'Cardmarket'];
 
     Future<void> go(int to, {String? label}) async {
       timings.clear();
@@ -92,11 +92,20 @@ void main() {
     }
     if (const bool.fromEnvironment('NUR_AUFBAU')) return;
 
-    for (var round = 0; round < 3; round++) {
-      for (final (from, to) in [(0, 1), (1, 0), (2, 1), (1, 2), (0, 2), (3, 1), (0, 3)]) {
+    for (var round = 0; round < const int.fromEnvironment('RUNDEN', defaultValue: 3); round++) {
+      for (final (from, to) in [(0, 1), (1, 0), (2, 1), (1, 2), (0, 2), (3, 1), (1, 3), (0, 3), (2, 3), (3, 2)]) {
         await go(from);
         await go(to, label: '${names[from]} -> ${names[to]} (Runde ${round + 1})');
       }
+    }
+
+    // Die Messfassung (TABMESSUNG=true) schreibt je Wechsel eine Zeile in
+    // eine Datei, siehe TabSwitchLog. Hier steht, was dort ankam.
+    if (const bool.fromEnvironment('TABMESSUNG')) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 3)));
+      final log = File('${(await getApplicationSupportDirectory()).path}/tabwechsel.log');
+      // ignore: avoid_print
+      print('MESSDATEI ${log.existsSync() ? log.readAsLinesSync().join('\nMESSDATEI ') : 'fehlt'}');
     }
   }, timeout: const Timeout(Duration(minutes: 20)));
 }

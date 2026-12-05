@@ -10,6 +10,7 @@ import 'core/app_settings.dart';
 import 'core/app_theme.dart';
 import 'core/keep_awake.dart';
 import 'core/language.dart';
+import 'core/tab_switch_log.dart';
 import 'core/update_check.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
@@ -121,6 +122,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// davon, ob sie vorn sind).
   final List<Widget?> _screens = List<Widget?>.filled(5, null);
   final List<Object?> _screenDepends = List<Object?>.filled(5, null);
+
+  static const _tabNames = ['Scan', 'Bibliothek', 'Decks', 'Handel', 'Cardmarket']; // l10n-ok
 
   /// Bildschirm eines Reiters. Der sichtbare entsteht bei jedem Aufbau neu.
   /// Ein verdeckter behält sein Widget, solange sich für ihn nichts ändert:
@@ -296,9 +299,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Divider(height: 1),
-            NavigationBar(
+            // Der Listener dient nur der Messfassung, siehe TabSwitchLog.
+            Listener(
+              onPointerDown: TabSwitchLog.down,
+              onPointerUp: TabSwitchLog.up,
+              child: NavigationBar(
               selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
+              onDestinationSelected: (i) {
+                TabSwitchLog.selected(_tabNames[_tab], _tabNames[i]);
+                setState(() => _tab = i);
+              },
               destinations: [
                 const NavigationDestination(
                   icon: Icon(Icons.center_focus_weak),
@@ -326,6 +336,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   label: 'Cardmarket',
                 ),
               ],
+            ),
             ),
           ],
         ),
