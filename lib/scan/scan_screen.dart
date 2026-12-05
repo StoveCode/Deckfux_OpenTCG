@@ -1510,7 +1510,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       );
     }
     if (controller == null || !controller.value.isInitialized) {
-      return const Center(child: CircularProgressIndicator());
+      // Verdeckt (anderer Reiter) dreht sich nichts: Verdeckte Reiter behalten
+      // ihre Animationen, der Kreis ließe die App sonst unsichtbar Bild um
+      // Bild rechnen.
+      return widget.active ? const Center(child: CircularProgressIndicator()) : const SizedBox.shrink();
     }
     final preview = controller.value.previewSize!;
     // Die Kamera meldet die Größe im Querformat, die App läuft im Hochformat.

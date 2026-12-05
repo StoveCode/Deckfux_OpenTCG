@@ -112,7 +112,7 @@ class _DecksScreenState extends State<DecksScreen> {
     if (q.isEmpty) return true;
     final n = normName(q);
     if (normName(d.name).contains(n)) return true;
-    for (final l in store.lines(d)) {
+    for (final l in _linesOf(d)) {
       if ([l.name, l.card?.name, l.card?.germanName, l.card?.printedName]
           .any((t) => t != null && normName(t).contains(n))) {
         return true;
@@ -152,7 +152,7 @@ class _DecksScreenState extends State<DecksScreen> {
   List<DeckIssue> _issues(Deck d) {
     final f = DeckFormat.byKey(d.format);
     if (f == null) return const [];
-    final lines = store.lines(d);
+    final lines = _linesOf(d);
     return DeckRules.check(
       f,
       lines,
@@ -169,7 +169,7 @@ class _DecksScreenState extends State<DecksScreen> {
     final magic = [
       for (final d in decks)
         if (d.game == Game.magic && DeckFormat.byKey(d.format)?.scryfall != null)
-          for (final l in store.lines(d)) _englishName(l),
+          for (final l in _linesOf(d)) _englishName(l),
     ];
     if (magic.isNotEmpty && !_loadingColors) {
       final unknown = magic.where((n) => _magicColors.legalities(n) == null).toSet();
@@ -183,7 +183,7 @@ class _DecksScreenState extends State<DecksScreen> {
     }
     for (final d in decks) {
       if (DeckFormat.byKey(d.format)?.hasBrackets != true || !_edhAsked.add(d.id)) continue;
-      _edh.refresh(d, store.lines(d)).then((changed) {
+      _edh.refresh(d, _linesOf(d)).then((changed) {
         if (changed && mounted) setState(() {});
       });
     }
@@ -196,6 +196,13 @@ class _DecksScreenState extends State<DecksScreen> {
   }
 
   TradeStore get store => widget.store;
+
+  /// Zeilen der Decks für den laufenden Aufbau. Jedes Deck wird je Aufbau
+  /// einmal aus der Datenbank gelesen und mit der Bibliothek abgeglichen,
+  /// nicht für Farben, Regeln, Suche, Kopf und Kachel je einzeln.
+  final Map<int, List<DeckLine>> _lines = {};
+
+  List<DeckLine> _linesOf(Deck d) => _lines.putIfAbsent(d.id, () => store.lines(d));
 
   Future<void> _open(BuildContext context, Deck deck, {bool askCommander = false}) => Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -219,7 +226,7 @@ class _DecksScreenState extends State<DecksScreen> {
     final names = [
       for (final d in decks)
         if (d.game == Game.magic)
-          for (final l in store.lines(d)) _englishName(l),
+          for (final l in _linesOf(d)) _englishName(l),
     ].where((n) => _magicColors.of(n) == null).toSet();
     if (names.isEmpty) return;
     _loadingColors = true;
@@ -229,7 +236,7 @@ class _DecksScreenState extends State<DecksScreen> {
     });
   }
 
-  Set<String> _deckColors(Deck d) => _magicColors.ofDeck([for (final l in store.lines(d)) _englishName(l)]);
+  Set<String> _deckColors(Deck d) => _magicColors.ofDeck([for (final l in _linesOf(d)) _englishName(l)]);
 
   Future<void> _create(BuildContext context) async {
     final spec = await Navigator.of(context).push<NewDeck>(
@@ -266,6 +273,7 @@ class _DecksScreenState extends State<DecksScreen> {
       listenable: store,
       builder: (context, _) {
         final decks = store.decks;
+        _lines.clear();
         _loadColors(decks);
         _loadRules(decks);
         final formats = [for (final f in DeckFormat.all) if (decks.any((d) => d.format == f.key)) f];
@@ -330,7 +338,7 @@ class _DecksScreenState extends State<DecksScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Oben groß der Wert, wie in der Bibliothek.
-                    _DecksHeader(lines: [for (final d in shown) store.lines(d)], decks: shown.length),
+                    _DecksHeader(lines: [for (final d in shown) _linesOf(d)], decks: shown.length),
                     // Spiele nebeneinander, wie in der Bibliothek.
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -429,7 +437,7 @@ class _DecksScreenState extends State<DecksScreen> {
                                           padding: const EdgeInsets.only(bottom: Space.m),
                                           child: _DeckTile(
                                             deck: d,
-                                            lines: store.lines(d),
+                                            lines: _linesOf(d),
                                             imageOf: (l) => _imageOf(d, l),
                                             colors: d.game == Game.magic ? _deckColors(d) : null,
                                             issues: _issues(d).length,

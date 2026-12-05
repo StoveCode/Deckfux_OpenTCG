@@ -112,6 +112,32 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final UpdateCheck _updates = UpdateCheck(widget.db);
   int _tab = 0;
 
+  /// Die Bildschirme der fünf Reiter vom letzten Aufbau, dazu je Reiter, wovon
+  /// sein Bildschirm außer den festen Angaben abhängt (Scan und Cardmarket
+  /// davon, ob sie vorn sind).
+  final List<Widget?> _screens = List<Widget?>.filled(5, null);
+  final List<Object?> _screenDepends = List<Object?>.filled(5, null);
+
+  /// Bildschirm eines Reiters. Der sichtbare entsteht bei jedem Aufbau neu.
+  /// Ein verdeckter behält sein Widget, solange sich für ihn nichts ändert:
+  /// Flutter überspringt dann seinen Aufbau. Vorher baute jeder Tabwechsel
+  /// alle fünf Bildschirme neu, auch die Decks mit ihren Abfragen, und der
+  /// Wechsel hing sichtbar. Ändern sich die Daten, zeichnen die Bildschirme
+  /// von selbst neu; sie hören auf ihre Quellen.
+  Widget _screen(int index, Widget Function() build, {Object? depends}) {
+    final kept = _screens[index];
+    if (kept != null && index != _tab && _screenDepends[index] == depends) return kept;
+    _screenDepends[index] = depends;
+    return _screens[index] = build();
+  }
+
+  @override
+  void didUpdateWidget(HomeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Der Aufbau kommt von außen (Sprache, Aussehen): alle bauen neu.
+    _screens.fillRange(0, _screens.length, null);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -193,39 +219,52 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       body: IndexedStack(
         index: _tab,
         children: [
-          ScanScreen(
-            active: _tab == 0,
-            lookup: _lookup,
-            session: _session,
-            cardmarket: _cardmarket,
-            ocr: _ocr,
-            onShowList: () => setState(() => _tab = 1),
-            onOpenSettings: _openSettings,
-            settings: widget.settings,
+          _screen(
+            0,
+            depends: _tab == 0,
+            () => ScanScreen(
+              active: _tab == 0,
+              lookup: _lookup,
+              session: _session,
+              cardmarket: _cardmarket,
+              ocr: _ocr,
+              onShowList: () => setState(() => _tab = 1),
+              onOpenSettings: _openSettings,
+              settings: widget.settings,
+            ),
           ),
-          LibraryScreen(
-            session: _session,
-            cardmarket: _cardmarket,
-            lookup: _lookup,
-            trade: _trade,
-            settings: widget.settings,
-            onOpenSettings: _openSettings,
+          _screen(
+            1,
+            () => LibraryScreen(
+              session: _session,
+              cardmarket: _cardmarket,
+              lookup: _lookup,
+              trade: _trade,
+              settings: widget.settings,
+              onOpenSettings: _openSettings,
+            ),
           ),
-          DecksScreen(
-            store: _trade,
-            lookup: _lookup,
-            session: _session,
-            cardmarket: _cardmarket,
-            onOpenSettings: _openSettings,
+          _screen(
+            2,
+            () => DecksScreen(
+              store: _trade,
+              lookup: _lookup,
+              session: _session,
+              cardmarket: _cardmarket,
+              onOpenSettings: _openSettings,
+            ),
           ),
-          SalesScreen(
-            store: _trade,
-            cardmarket: _cardmarket,
-            onOpenSettings: _openSettings,
-            lookup: _lookup,
-            session: _session,
+          _screen(
+            3,
+            () => SalesScreen(
+              store: _trade,
+              cardmarket: _cardmarket,
+              onOpenSettings: _openSettings,
+              lookup: _lookup,
+              session: _session,
+            ),
           ),
-          CardmarketTab(navigator: _cardmarket, active: _tab == 4),
+          _screen(4, depends: _tab == 4, () => CardmarketTab(navigator: _cardmarket, active: _tab == 4)),
         ],
       ),
       // Der Scan ist immer dunkel, wie eine Kamera. Die Leiste zieht dort mit.
