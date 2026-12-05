@@ -1,8 +1,10 @@
 # Ein Release machen
 
-Neue Versionen erscheinen als Release auf GitHub. Die App sieht einmal am Tag
-unter `https://api.github.com/repos/StoveCode/Deckfux_OpenTCG/releases/latest`
-nach und bietet auf Android die angehängte APK an. Das klappt erst, wenn das
+Neue Versionen erscheinen als Release auf GitHub. Die App sieht auf Android
+einmal am Tag unter
+`https://api.github.com/repos/StoveCode/Deckfux_OpenTCG/releases/latest`
+nach und bietet die angehängte APK an. Auf dem iPhone fragt sie nicht und
+zeigt keine Updates an. Das klappt erst, wenn das
 Repository öffentlich ist.
 
 ## Einmalig: der Schlüssel

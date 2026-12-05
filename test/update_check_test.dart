@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -91,6 +92,62 @@ void main() {
     await u.check(force: true);
     expect(u.error, contains('nicht erreichbar'));
     expect(u.busy, isFalse);
+  });
+
+  test('iPhone: keine Anfrage an GitHub, auch nicht von Hand, gemerkte Version zählt nicht', () async {
+    var calls = 0;
+    final client = MockClient((req) async {
+      calls++;
+      return http.Response.bytes(utf8.encode(jsonEncode(release('v9.0.0'))), 200);
+    });
+    // Eine frühere Fassung der App hat auf dem iPhone noch gefragt und sich die Version gemerkt.
+    db.setMeta('update_latest', jsonEncode(const AppRelease(version: '9.0.0', page: 'https://x').toJson()));
+    final u = UpdateCheck(db, client: client, current: '1.0.10', supported: false);
+    expect(u.available, isNull);
+    expect(await u.check(), isNull);
+    expect(await u.check(force: true), isNull);
+    expect(calls, 0);
+    expect(u.busy, isFalse);
+    // Dieselben Daten auf Android: Die Version wird angeboten.
+    expect(UpdateCheck(db, client: client, current: '1.0.10', supported: true).available?.version, '9.0.0');
+  });
+
+  testWidgets('Einstellungen auf dem iPhone: Version ja, Updates nein', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var calls = 0;
+    final client = MockClient((req) async {
+      calls++;
+      return http.Response.bytes(utf8.encode(jsonEncode(release('v9.0.0'))), 200);
+    });
+    db.setMeta('update_latest', jsonEncode(const AppRelease(version: '9.0.0', page: 'https://x').toJson()));
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final u = UpdateCheck(db, client: client);
+    debugDefaultTargetPlatformOverride = null;
+    expect(u.supported, isFalse);
+    final lookup = CardLookup(db, api: ApiClient());
+    final lib = ScanSession(db, lookup.cardmarket);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light.copyWith(platform: TargetPlatform.iOS),
+      home: SettingsScreen(
+        lookup: lookup,
+        session: lib,
+        trade: TradeStore(db, lookup.cardmarket, lib),
+        settings: AppSettings(db),
+        updates: u,
+      ),
+    ));
+    expect(find.byKey(const ValueKey('update-hinweis')), findsNothing);
+    await tester.tap(find.text('Über $appName'));
+    await tester.pumpAndSettle();
+    expect(find.text(appVersion), findsOneWidget, reason: 'Die Version bleibt sichtbar');
+    expect(find.text('Code auf GitHub'), findsOneWidget);
+    expect(find.text('Updates'), findsNothing);
+    expect(find.byKey(const ValueKey('update-pruefen')), findsNothing);
+    expect(find.byKey(const ValueKey('update-laden')), findsNothing);
+    expect(find.text('Automatisch nachsehen'), findsNothing);
+    expect(calls, 0);
   });
 
   testWidgets('Einstellungen: Hinweis oben, auf der Über-Seite laden und nachsehen', (tester) async {

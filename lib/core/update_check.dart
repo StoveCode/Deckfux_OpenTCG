@@ -72,10 +72,15 @@ int compareVersions(String a, String b) {
 /// Fragt höchstens einmal am Tag bei GitHub nach der neuesten Version.
 /// Deckfux hat keinen eigenen Server: Neue Versionen erscheinen als Release
 /// im Repository, mit der APK für Android als Anhang.
+///
+/// Auf dem iPhone kommt die App aus dem App Store und lässt sich von GitHub
+/// nicht installieren. Dort ist die Prüfung ganz aus ([supported]): keine
+/// Anfrage an GitHub, kein Hinweis, kein Eintrag in den Einstellungen.
 class UpdateCheck extends ChangeNotifier {
-  UpdateCheck(this._db, {http.Client? client, DateTime Function()? now, this.current = appVersion})
+  UpdateCheck(this._db, {http.Client? client, DateTime Function()? now, this.current = appVersion, bool? supported})
       : _client = client ?? http.Client(),
-        _now = now ?? DateTime.now {
+        _now = now ?? DateTime.now,
+        supported = supported ?? defaultTargetPlatform != TargetPlatform.iOS {
     final raw = _db.meta('update_latest');
     if (raw != null) {
       try {
@@ -95,6 +100,9 @@ class UpdateCheck extends ChangeNotifier {
   /// Die laufende Version.
   final String current;
 
+  /// Falsch auf dem iPhone: Updates kommen dort aus dem App Store.
+  final bool supported;
+
   AppRelease? _latest;
   bool _busy = false;
   String? _error;
@@ -102,7 +110,7 @@ class UpdateCheck extends ChangeNotifier {
   /// Eine neuere Version als die laufende, sonst null.
   AppRelease? get available {
     final l = _latest;
-    return l != null && compareVersions(l.version, current) > 0 ? l : null;
+    return supported && l != null && compareVersions(l.version, current) > 0 ? l : null;
   }
 
   bool get busy => _busy;
@@ -125,6 +133,7 @@ class UpdateCheck extends ChangeNotifier {
   /// Fragt GitHub, wenn es dran ist (automatisch und letzte Prüfung älter
   /// als ein Tag) oder [force] gesetzt ist. Gibt eine neuere Version zurück.
   Future<AppRelease?> check({bool force = false}) async {
+    if (!supported) return null;
     if (_busy) return available;
     if (!force) {
       final last = lastCheck;

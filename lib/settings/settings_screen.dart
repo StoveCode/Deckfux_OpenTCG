@@ -594,6 +594,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        // Auf dem iPhone kommt die App aus dem App Store: kein Abschnitt.
+        if (u.supported)
         Group(
           title: 'Updates',
           footer: next == null
@@ -609,10 +611,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'The APK downloads in the browser. Then tap it and allow installing once. '
                           'Library, decks and settings are kept.')
                   : tr(
-                      'Auf dem iPhone baust du die neue Version aus dem Code, wie in der Anleitung auf GitHub. '
-                          'Bibliothek, Decks und Einstellungen bleiben erhalten.',
-                      'On the iPhone you build the new version from the code, as described in the guide on GitHub. '
-                          'Library, decks and settings are kept.'),
+                      'Die neue Version steht auf GitHub. Bibliothek, Decks und Einstellungen bleiben erhalten.',
+                      'The new version is on GitHub. Library, decks and settings are kept.'),
           children: [
             if (next != null) ...[
               GroupRow(
