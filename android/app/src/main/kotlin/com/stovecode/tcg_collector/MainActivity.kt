@@ -116,6 +116,10 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    // Hält die App den Bildschirm gerade an? Für die Prüfung am Gerät.
+                    "wach" -> result.success(
+                        (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+                    )
                     // Wie warm das Gerät ist, auf die Stufen des iPhones
                     // gebracht: 0 normal, 1 erhöht, 2 das System bremst, 3 kritisch.
                     "thermal" -> {

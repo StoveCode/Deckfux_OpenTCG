@@ -46,7 +46,8 @@ Hold a card in the frame. Deckfux reads name, set number and print code
 on the device (Google ML Kit), compares the artwork and looks the card up. A
 card that is recognised for sure goes straight into the library; otherwise the
 app asks which version it is. Auto zoom, focus, brightness and readability
-tuning help with the tiny print code. Manual search forgives typos.
+tuning help with the tiny print code. Manual search forgives typos. While the
+scanner is open, the screen does not lock by itself.
 
 <p align="center">
   <img src="docs/screenshots/en/ios/scan-auswahl.jpg" width="200" alt="Choosing the version after a scan">

@@ -1,4 +1,5 @@
 // Einstellungen, Album und Sortierung der Bibliothek.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -176,6 +177,49 @@ void main() {
     // Auch nach einem Fehler geht der Bildschirm wieder in den Normalzustand.
     await expectLater(KeepAwake.during(() async => throw StateError('kein Netz')), throwsStateError);
     expect(calls, [true, false, true, false]);
+    expect(KeepAwake.active, isFalse);
+  });
+
+  testWidgets('Im Scan bleibt der Bildschirm an, bis man ihn verlässt oder die App in den Hintergrund geht', (tester) async {
+    final calls = <bool>[];
+    const channel = MethodChannel('tcg_collector/wach');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.arguments as bool);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    Widget scan({required bool on}) => KeepAwakeWhile(on: on, child: const SizedBox());
+
+    await tester.pumpWidget(scan(on: true));
+    expect(calls, [true]);
+    // Neuaufbau ohne Wechsel schaltet nichts.
+    await tester.pumpWidget(scan(on: true));
+    expect(calls, [true]);
+    // Anderer Reiter oder Einstellungen: normale Sperre. Zurück: wieder an.
+    await tester.pumpWidget(scan(on: false));
+    await tester.pumpWidget(scan(on: true));
+    expect(calls, [true, false, true]);
+    // App im Hintergrund lässt los, die Rückkehr setzt den Schalter neu.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(calls, [true, false, true, false]);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(calls, [true, false, true, false, true]);
+    // Läuft daneben ein Download, bleibt der Bildschirm bis zu dessen Ende an.
+    final download = Completer<void>();
+    final job = KeepAwake.during(() => download.future);
+    await tester.pumpWidget(scan(on: false));
+    expect(calls.last, isTrue);
+    expect(KeepAwake.active, isTrue);
+    download.complete();
+    await job;
+    expect(calls, [true, false, true, false, true, false]);
+    // Verschwindet der Scan aus dem Baum, lässt er ebenfalls los.
+    await tester.pumpWidget(scan(on: true));
+    await tester.pumpWidget(const SizedBox());
+    expect(calls, [true, false, true, false, true, false, true, false]);
     expect(KeepAwake.active, isFalse);
   });
 

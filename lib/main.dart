@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'cardmarket/cardmarket_tab.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
+import 'core/keep_awake.dart';
 import 'core/language.dart';
 import 'core/update_check.dart';
 import 'data/app_db.dart';
@@ -112,6 +113,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final UpdateCheck _updates = UpdateCheck(widget.db);
   int _tab = 0;
 
+  /// Wie viele Einstellungs-Seiten gerade über den Reitern liegen.
+  int _settingsOpen = 0;
+
   /// Die Bildschirme der fünf Reiter vom letzten Aufbau, dazu je Reiter, wovon
   /// sein Bildschirm außer den festen Angaben abhängt (Scan und Cardmarket
   /// davon, ob sie vorn sind).
@@ -192,17 +196,28 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   void _openSettings() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsScreen(
-          lookup: _lookup,
-          session: _session,
-          trade: _trade,
-          settings: widget.settings,
-          updates: _updates,
-        ),
-      ),
-    );
+    _coverScan(1);
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => SettingsScreen(
+              lookup: _lookup,
+              session: _session,
+              trade: _trade,
+              settings: widget.settings,
+              updates: _updates,
+            ),
+          ),
+        )
+        .whenComplete(() => _coverScan(-1));
+  }
+
+  /// Die Einstellungen verdecken den Scan: Dort gilt wieder die normale
+  /// Bildschirmsperre. Nur der Scan hängt davon ab, über den anderen Reitern
+  /// baut deshalb nichts neu.
+  void _coverScan(int by) {
+    _settingsOpen += by;
+    if (_tab == 0 && mounted) setState(() {});
   }
 
   @override
@@ -222,15 +237,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _screen(
             0,
             depends: _tab == 0,
-            () => ScanScreen(
-              active: _tab == 0,
-              lookup: _lookup,
-              session: _session,
-              cardmarket: _cardmarket,
-              ocr: _ocr,
-              onShowList: () => setState(() => _tab = 1),
-              onOpenSettings: _openSettings,
-              settings: widget.settings,
+            // Beim Scannen wechseln die Karten, den Bildschirm berührt dabei
+            // niemand: Solange der Scan vorn ist, sperrt sich das Handy nicht
+            // von selbst. Das gilt auch für seine Auswahl und die Suche von
+            // Hand, nicht für andere Reiter und die Einstellungen.
+            () => KeepAwakeWhile(
+              on: _tab == 0 && _settingsOpen == 0,
+              child: ScanScreen(
+                active: _tab == 0,
+                lookup: _lookup,
+                session: _session,
+                cardmarket: _cardmarket,
+                ocr: _ocr,
+                onShowList: () => setState(() => _tab = 1),
+                onOpenSettings: _openSettings,
+                settings: widget.settings,
+              ),
             ),
           ),
           _screen(

@@ -142,6 +142,9 @@ final class ScanReader {
       case "set":
         UIApplication.shared.isIdleTimerDisabled = (call.arguments as? Bool) ?? false
         result(nil)
+      case "wach":
+        // Hält die App den Bildschirm gerade an? Für die Prüfung am Gerät.
+        result(UIApplication.shared.isIdleTimerDisabled)
       case "thermal":
         // 0 normal, 1 erhöht, 2 das System bremst, 3 kritisch.
         result(ProcessInfo.processInfo.thermalState.rawValue)

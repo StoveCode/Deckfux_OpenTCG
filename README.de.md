@@ -46,7 +46,8 @@ Karte in den Rahmen halten. Deckfux liest Name, Set-Nummer und Druckcode auf
 dem Gerät (Google ML Kit), vergleicht das Motiv und schlägt die Karte nach.
 Ist sie sicher erkannt, liegt sie sofort in der Bibliothek, sonst fragt die
 App nach der Version. Auto-Zoom, Fokus, Helligkeit und Lesbarkeit helfen beim
-winzigen Druckcode. Die Suche von Hand verzeiht Tippfehler.
+winzigen Druckcode. Die Suche von Hand verzeiht Tippfehler. Solange der Scan
+offen ist, sperrt sich der Bildschirm nicht von selbst.
 
 <p align="center">
   <img src="docs/screenshots/ios/scan-auswahl.jpg" width="200" alt="Version wählen nach dem Scan">
@@ -153,7 +154,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   (Regler, Auto-Zoom als eigener Schalter), Schärfe (auf dem iPhone auch von
   Hand), Helligkeit und Lesbarkeit (Schärfen, Kontrast, nur der Streifen um
   den Druckcode). Zwei Finger zoomen, Antippen stellt an der Stelle scharf
-  (Quadrat als Rückmeldung).
+  (Quadrat als Rückmeldung). Solange der Scan vorn ist, bleibt der Bildschirm
+  an; in anderen Reitern und in den Einstellungen gilt die Sperre des Geräts.
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
