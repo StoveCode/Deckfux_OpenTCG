@@ -28,6 +28,8 @@ class AppSettings extends ChangeNotifier {
     // Sprache steht fest), behält beide und wird nicht gefragt.
     _games = _parseGames(_db.meta('app_games')) ?? (_language != null ? Game.values : null);
     activeGames = _games ?? Game.values;
+    _hideOtherGames = _db.meta('hide_other_games') != '0';
+    hideOtherGames = _hideOtherGames;
   }
 
   static List<Game>? _parseGames(String? stored) {
@@ -56,6 +58,21 @@ class AppSettings extends ChangeNotifier {
   late bool _ygoAskVersion;
   AppLanguage? _language;
   List<Game>? _games;
+  late bool _hideOtherGames;
+
+  /// Karten, Decks und Handel eines abgewählten Spiels sind ausgeblendet
+  /// (Vorgabe). Aus: Sie bleiben sichtbar. Gelöscht wird in keinem Fall
+  /// etwas. Alle Seiten lesen den Wert über [gameShown].
+  bool get hidesOtherGames => _hideOtherGames;
+
+  set hidesOtherGames(bool value) {
+    if (value == _hideOtherGames) return;
+    _hideOtherGames = value;
+    hideOtherGames = value;
+    _db.setMeta('hide_other_games', value ? '1' : '0');
+    notifyListeners();
+    rebuildAllWidgets();
+  }
 
   /// Beim ersten Start wählt man nach der Sprache die Spiele.
   bool get gamesChosen => _games != null;

@@ -37,7 +37,8 @@
 
 > Die App spricht Deutsch oder Englisch: Wahl beim ersten Start, jederzeit änderbar in den Einstellungen.
 > Karten auf Deutsch und Englisch; Kartennamen und Kartentexte bleiben in der Sprache der Karte.
-> Beim ersten Start wählst du auch deine Spiele: Magic, Yu-Gi-Oh oder beide. Die App zeigt dann nur, was dazugehört.
+> Beim ersten Start wählst du auch deine Spiele: Magic, Yu-Gi-Oh oder beide. Die App zeigt dann nur, was dazugehört;
+> Karten und Decks eines abgewählten Spiels sind ausgeblendet, nicht gelöscht.
 
 ## Was die App kann
 
@@ -210,8 +211,10 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
 - **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
   Produktseite, zur Suche und zu den Wants.
 - **Einstellungen** (Zahnrad oben rechts): Sprache, Spiele (Magic, Yu-Gi-Oh
-  oder beide; Umschalter, Filter, Kartendaten und Preise richten sich danach,
-  vorhandene Karten und Decks bleiben), Darstellung hell, dunkel oder wie
+  oder beide; Umschalter, Filter, Kartendaten und Preise richten sich danach.
+  Karten, Decks und Handel eines abgewählten Spiels sind ausgeblendet und
+  zählen nicht mit, ein Schalter zeigt sie wieder; gelöscht wird nichts),
+  Darstellung hell, dunkel oder wie
   das Gerät, Kartendaten und Preise laden und aktuell halten, entweder alles
   in einem Zug („Alle Kartendaten laden“, danach „Alle Kartendaten
   aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens

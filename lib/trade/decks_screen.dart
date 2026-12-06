@@ -267,7 +267,7 @@ class _DecksScreenState extends State<DecksScreen> {
     final spec = await Navigator.of(context).push<NewDeck>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => NewDeckScreen(suggestedName: 'Deck ${widget.store.decks.length + 1}'),
+        builder: (_) => NewDeckScreen(suggestedName: 'Deck ${widget.store.deckCount + 1}'),
       ),
     );
     if (spec == null || !context.mounted) return;
@@ -443,10 +443,11 @@ class _DecksScreenState extends State<DecksScreen> {
                               padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.xl),
                               children: [
                                 // Je Spiel ein Abschnitt; unter „Alle“ mit Überschrift,
-                                // damit Magic und Yu-Gi-Oh getrennt bleiben.
+                                // damit Magic und Yu-Gi-Oh getrennt bleiben. Bei nur
+                                // einem Spiel gibt es nichts zu trennen.
                                 for (final g in Game.values)
                                   if (shown.any((d) => d.game == g)) ...[
-                                    if (_game == null)
+                                    if (_game == null && games.length > 1)
                                       Padding(
                                         // Bündig mit den Kacheln darunter.
                                         padding: const EdgeInsets.fromLTRB(Space.xs, Space.xs, Space.xs, Space.s),

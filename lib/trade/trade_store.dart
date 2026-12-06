@@ -180,11 +180,28 @@ class TradeStore extends ChangeNotifier {
 
   static Game _game(Object? stored) => stored == 'yugioh' ? Game.yugioh : Game.magic;
 
+  /// Die Decks, die angezeigt werden: ohne die eines ausgeblendeten Spiels
+  /// ([gameShown]).
   List<Deck> get decks => [
+        for (final d in _allDecks)
+          if (gameShown(d.game)) d,
+      ];
+
+  List<Deck> get _allDecks => [
         for (final r in _db.db.select('SELECT * FROM decks ORDER BY id DESC'))
           Deck(r['id'] as int, _game(r['game']), r['name'] as String,
               format: r['format'] as String?, bracket: r['bracket'] as int?),
       ];
+
+  /// Zahl aller Decks, auch der ausgeblendeten: für den Namen des nächsten.
+  int get deckCount => _db.db.select('SELECT COUNT(*) AS n FROM decks').first['n'] as int;
+
+  /// Ob es von diesem Spiel Decks oder Einträge im Handel gibt, auch
+  /// ausgeblendete.
+  bool hasGame(Game game) =>
+      _allDecks.any((d) => d.game == game) ||
+      _trades('verkauf').any((s) => s.card.game == game) ||
+      _trades('einkauf').any((s) => s.card.game == game);
 
   Deck createDeck(Game game, String name, List<(int, String)> cards, {String? format, int? bracket}) {
     _db.db.execute('INSERT INTO decks (game, name, created_at, format, bracket) VALUES (?,?,?,?,?)',
@@ -759,7 +776,7 @@ class TradeStore extends ChangeNotifier {
   /// Decks und Handel für die Sicherungsdatei der Bibliothek.
   Map<String, dynamic> exportBackup() => {
         'decks': [
-          for (final d in decks.reversed)
+          for (final d in _allDecks.reversed)
             {
               'game': d.game.name,
               'name': d.name,
@@ -880,10 +897,17 @@ class TradeStore extends ChangeNotifier {
 
   // --- Verkauf ------------------------------------------------------------
 
-  List<Sale> get sales => _trades('verkauf');
+  /// Verkäufe, ohne die eines ausgeblendeten Spiels ([gameShown]).
+  List<Sale> get sales => _shown(_trades('verkauf'));
 
   /// Einkäufe: was vorgemerkt, bestellt, unterwegs oder angekommen ist.
-  List<Sale> get purchases => _trades('einkauf');
+  /// Ohne die eines ausgeblendeten Spiels.
+  List<Sale> get purchases => _shown(_trades('einkauf'));
+
+  static List<Sale> _shown(List<Sale> all) => [
+        for (final s in all)
+          if (gameShown(s.card.game)) s,
+      ];
 
   List<Sale> _trades(String kind) => [
         for (final r in _db.db.select('SELECT * FROM sales WHERE kind = ? ORDER BY updated_at DESC', [kind]))
@@ -907,7 +931,7 @@ class TradeStore extends ChangeNotifier {
   void planPurchase(CardCandidate card, {int quantity = 1, double? price}) {
     if (quantity <= 0) return;
     final now = DateTime.now().toIso8601String();
-    for (final p in purchases) {
+    for (final p in _trades('einkauf')) {
       if (p.status != 'vorgemerkt' || !_samePurchase(p.card, card)) continue;
       if (quantity > p.quantity) {
         _db.db.execute('UPDATE sales SET quantity = ?, updated_at = ? WHERE id = ?', [quantity, now, p.id]);
@@ -946,7 +970,7 @@ class TradeStore extends ChangeNotifier {
   /// die neue Stückzahl zurück.
   int addFromSearch(CardCandidate card, {required bool purchase}) {
     final now = DateTime.now().toIso8601String();
-    for (final s in purchase ? purchases : sales) {
+    for (final s in _trades(purchase ? 'einkauf' : 'verkauf')) {
       if (s.status != 'vorgemerkt' || !_samePurchase(s.card, card)) continue;
       _db.db.execute('UPDATE sales SET quantity = quantity + 1, updated_at = ? WHERE id = ?', [now, s.id]);
       notifyListeners();
@@ -965,7 +989,7 @@ class TradeStore extends ChangeNotifier {
 
   /// Wie viele Exemplare dieser Karte stehen schon als vorgemerkt in der Liste?
   int planned(CardCandidate card, {required bool purchase}) => [
-        for (final s in purchase ? purchases : sales)
+        for (final s in _trades(purchase ? 'einkauf' : 'verkauf'))
           if (s.status == 'vorgemerkt' && _samePurchase(s.card, card)) s.quantity,
       ].fold(0, (a, b) => a + b);
 

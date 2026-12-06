@@ -23,13 +23,26 @@ List<Game> activeGames = Game.values;
 /// Das Spiel, wenn nur eines gewählt ist. Dann braucht es keinen Umschalter.
 Game? get onlyGame => activeGames.length == 1 ? activeGames.first : null;
 
-/// Die Spiele für einen Filter über [present]: die gewählten und dazu jedes,
-/// von dem schon etwas da ist. Ein Filter lohnt erst ab zwei Spielen.
+/// Ein abgewähltes Spiel ist ausgeblendet: Seine Karten, Decks und
+/// Handelseinträge werden nicht angezeigt und zählen nirgends mit. Gelöscht
+/// wird dabei nichts. Schalter in den Einstellungen unter „Spiele“ (Vorgabe:
+/// an); `AppSettings` setzt den Wert.
+bool hideOtherGames = true;
+
+/// Ob von diesem Spiel etwas angezeigt wird: bei gewählten immer, bei einem
+/// abgewählten nur, wenn es nicht ausgeblendet ist. Die Bibliothek und der
+/// Handel geben nach außen nur Sichtbares heraus (`ScanSession.entries`,
+/// `TradeStore.decks`, `sales`, `purchases`); die Sicherung enthält alles.
+bool gameShown(Game g) => activeGames.contains(g) || !hideOtherGames;
+
+/// Die Spiele für einen Filter über [present]: die gewählten und dazu jedes
+/// sichtbare, von dem schon etwas da ist. Ein Filter lohnt erst ab zwei
+/// Spielen.
 List<Game> gamesToFilter(Iterable<Game> present) {
   final there = present.toSet();
   return [
     for (final g in Game.values)
-      if (activeGames.contains(g) || there.contains(g)) g,
+      if (activeGames.contains(g) || (there.contains(g) && gameShown(g))) g,
   ];
 }
 

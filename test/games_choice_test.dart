@@ -49,6 +49,7 @@ void main() {
 
   tearDown(() {
     activeGames = Game.values;
+    hideOtherGames = true;
     appLanguage = AppLanguage.de;
   });
 
@@ -96,11 +97,67 @@ void main() {
     expect(settings.games, Game.values);
   });
 
-  test('Ein Filter nach Spiel nennt die gewählten und die, von denen etwas da ist', () {
+  test('Ein Filter nach Spiel nennt die gewählten und die sichtbaren, von denen etwas da ist', () {
     activeGames = [Game.yugioh];
+    hideOtherGames = false;
     expect(gamesToFilter(const []), [Game.yugioh]);
     expect(gamesToFilter([Game.yugioh]), [Game.yugioh]);
     expect(gamesToFilter([Game.magic]), Game.values);
+    // Ausgeblendet: Das abgewählte Spiel steht nirgends zur Wahl.
+    hideOtherGames = true;
+    expect(gamesToFilter([Game.magic]), [Game.yugioh]);
+    expect(gameShown(Game.magic), isFalse);
+    expect(gameShown(Game.yugioh), isTrue);
+    // Mit beiden Spielen ist nichts ausgeblendet.
+    activeGames = Game.values;
+    expect(gameShown(Game.magic), isTrue);
+  });
+
+  test('Ausblenden: Bibliothek, Decks und Handel zeigen das abgewählte Spiel nicht, die Sicherung enthält es', () {
+    lib.add(card(Game.yugioh, 'Dunkler Magier', 1), quantity: 2);
+    lib.add(card(Game.magic, 'Wall of Omens', 2), quantity: 3);
+    trade.createDeck(Game.magic, 'Burn', const [(4, 'Lightning Bolt')]);
+    trade.createDeck(Game.yugioh, 'Drachen', const []);
+    trade.addFromSearch(card(Game.magic, 'Wall of Omens', 2), purchase: false);
+    trade.addFromSearch(card(Game.yugioh, 'Dunkler Magier', 1), purchase: true);
+
+    final settings = AppSettings(db)..games = [Game.yugioh];
+    expect(settings.hidesOtherGames, isTrue, reason: 'Vorgabe: ausgeblendet');
+    expect(lib.entries.map((e) => e.card.name), ['Dunkler Magier']);
+    expect(lib.count, 2);
+    expect(lib.total, 2.0);
+    expect(lib.hasGame(Game.magic), isTrue);
+    expect(trade.decks.map((d) => d.name), ['Drachen']);
+    expect(trade.deckCount, 2);
+    expect(trade.sales, isEmpty);
+    expect(trade.purchases, hasLength(1));
+    expect(trade.hasGame(Game.magic), isTrue);
+    // Die Sicherung enthält alles.
+    final backup = lib.exportBackup(extra: trade.exportBackup());
+    expect(backup, contains('Wall of Omens'));
+    expect(backup, contains('Burn'));
+    // Dieselbe Karte noch einmal vormerken zählt beim ausgeblendeten Eintrag weiter.
+    expect(trade.addFromSearch(card(Game.magic, 'Wall of Omens', 2), purchase: false), 2);
+
+    // Bibliothek leeren löscht nur, was man sieht.
+    lib.clear();
+    expect(lib.entries, isEmpty);
+    expect(lib.hasGame(Game.magic), isTrue);
+
+    // Schalter aus: alles ist wieder da, auch nach einem Neustart.
+    settings.hidesOtherGames = false;
+    expect(lib.entries.map((e) => e.card.name), ['Wall of Omens']);
+    expect(trade.decks, hasLength(2));
+    expect(trade.sales.single.quantity, 2);
+    expect(ScanSession(db, lookup.cardmarket).entries.single.quantity, 3);
+    expect(AppSettings(db).hidesOtherGames, isFalse);
+
+    // Wieder beide Spiele: Der Schalter spielt keine Rolle mehr.
+    settings
+      ..hidesOtherGames = true
+      ..games = Game.values;
+    expect(lib.entries, hasLength(1));
+    expect(trade.decks, hasLength(2));
   });
 
   test('Kartendaten: Es fehlt nur, was zu den gewählten Spielen gehört', () {
@@ -195,13 +252,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Einstellungen: Daten eines abgewählten Spiels bleiben löschbar', (tester) async {
+  testWidgets('Einstellungen: Schalter zum Ausblenden nur, wenn vom anderen Spiel etwas da ist', (tester) async {
+    await phone(tester);
+    final settings = AppSettings(db)..games = [Game.yugioh];
+    await tester.pumpWidget(settingsPage(settings));
+    await tester.pump();
+    await tester.tap(find.text('Spiele'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('spiele-ausblenden')), findsNothing);
+
+    // Eine Magic-Karte in der Bibliothek: Der Schalter steht da und ist an.
+    lib.add(card(Game.magic, 'Wall of Omens', 2));
+    settings.hidesOtherGames = false;
+    settings.hidesOtherGames = true;
+    await tester.pumpAndSettle();
+    expect(find.text('Magic ausblenden'), findsOneWidget);
+    expect(find.textContaining('sind ausgeblendet und zählen nirgends mit'), findsOneWidget);
+    expect(find.textContaining('Kartendaten bleiben auf dem Gerät'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('spiele-ausblenden')));
+    await tester.pumpAndSettle();
+    expect(settings.hidesOtherGames, isFalse);
+    expect(find.text('Karten, Decks und Handel von Magic bleiben sichtbar.'), findsOneWidget);
+
+    // Mit beiden Spielen gibt es nichts auszublenden.
+    await tester.tap(find.byKey(const ValueKey('spiele-beide')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('spiele-ausblenden')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: Daten eines abgewählten Spiels sind ausgeblendet, sonst bleiben sie löschbar', (tester) async {
     await phone(tester);
     db.setMeta('cards_magic_at', DateTime(2026, 12, 1).toIso8601String());
     final settings = AppSettings(db)..games = [Game.yugioh];
     await tester.pumpWidget(settingsPage(settings));
     await tester.pump();
+    // Ausgeblendet: Unter Spiele steht, dass die Daten auf dem Gerät bleiben.
+    await tester.tap(find.text('Spiele'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Auch die geladenen Kartendaten bleiben auf dem Gerät.'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Kartendaten'));
+    await tester.pumpAndSettle();
+    expect(find.text('Magic'), findsNothing);
+    expect(find.text('Yu-Gi-Oh'), findsOneWidget);
+    // Schalter aus: Magic steht mit dem geladenen Paket zum Löschen da.
+    settings.hidesOtherGames = false;
     await tester.pumpAndSettle();
     // Magic steht noch da, aber nur mit dem geladenen Paket und einem Hinweis.
     expect(find.text('Magic'), findsOneWidget);
@@ -247,6 +344,7 @@ void main() {
   testWidgets('Bibliothek und Decks: Filter nach Spiel nur, wenn es etwas zu wählen gibt', (tester) async {
     await phone(tester);
     activeGames = [Game.yugioh];
+    hideOtherGames = false;
     lib.add(card(Game.yugioh, 'Dunkler Magier', 1));
     final cardmarket = CardmarketNavigator();
     Widget library() => MaterialApp(
@@ -265,7 +363,18 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, 'Magic'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh'), findsOneWidget);
 
-    // Decks: ein Yu-Gi-Oh-Deck, kein Filter.
+    // Ausgeblendet: Die Magic-Karte und der Filter sind weg, der Wert zählt sie nicht.
+    hideOtherGames = true;
+    await tester.pumpWidget(library());
+    await tester.pump();
+    expect(find.text('Wall of Omens'), findsNothing);
+    expect(find.text('Dunkler Magier'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text(formatEuro(1)), findsWidgets);
+    expect(find.text('1 Karte'), findsOneWidget);
+
+    // Decks: ein Yu-Gi-Oh-Deck, kein Filter; das Magic-Deck ist ausgeblendet.
+    trade.createDeck(Game.magic, 'Burn', const []);
     trade.createDeck(Game.yugioh, 'Drachen', const []);
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light,
@@ -273,7 +382,9 @@ void main() {
     ));
     await tester.pump();
     expect(find.text('Drachen'), findsOneWidget);
+    expect(find.text('Burn'), findsNothing);
     expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('Yu-Gi-Oh'), findsNothing, reason: 'ein Spiel braucht keine Überschrift');
     expect(tester.takeException(), isNull);
   });
 

@@ -37,7 +37,8 @@
 
 > The app speaks English or German: you choose on first start and can switch any time in Settings.
 > Magic and Yu-Gi-Oh cards in German and English; card names and texts stay in the card's language.
-> You also choose your games on first start: Magic, Yu-Gi-Oh or both. The app then shows only what belongs to them.
+> You also choose your games on first start: Magic, Yu-Gi-Oh or both. The app then shows only what belongs to them;
+> cards and decks of a deselected game are hidden, not deleted.
 
 ## Features
 

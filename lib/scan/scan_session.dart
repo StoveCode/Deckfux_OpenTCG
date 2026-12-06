@@ -128,15 +128,21 @@ class ScanSession extends ChangeNotifier {
   final CardmarketData? _cm;
   final List<SessionEntry> _entries = [];
 
-  List<SessionEntry> get entries => List.unmodifiable(_entries);
+  /// Die Einträge, die angezeigt werden: ohne die eines ausgeblendeten
+  /// Spiels ([gameShown]). Die Sicherung und alles Innere arbeiten auf der
+  /// ganzen Liste.
+  List<SessionEntry> get entries => List.unmodifiable(_entries.where((e) => gameShown(e.card.game)));
+
+  /// Ob von diesem Spiel Karten in der Bibliothek liegen, auch ausgeblendete.
+  bool hasGame(Game game) => _entries.any((e) => e.card.game == game);
 
   /// Zahl der Karten einschließlich Mehrfachexemplaren.
-  int get count => _entries.fold(0, (sum, e) => sum + e.quantity);
+  int get count => entries.fold(0, (sum, e) => sum + e.quantity);
 
   /// Summe der Trendpreise. Karten ohne Preis zählen nicht mit.
-  double get total => valueOf(_entries);
-  int get withoutPrice => _entries.where((e) => e.unitValue == null).fold(0, (s, e) => s + e.quantity);
-  int get openVersions => _entries.where((e) => e.versionOpen).length;
+  double get total => valueOf(entries);
+  int get withoutPrice => entries.where((e) => e.unitValue == null).fold(0, (s, e) => s + e.quantity);
+  int get openVersions => entries.where((e) => e.versionOpen).length;
 
   static double valueOf(Iterable<SessionEntry> entries) =>
       entries.fold(0, (sum, e) => sum + (e.unitValue ?? 0) * e.quantity);
@@ -653,9 +659,17 @@ class ScanSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Leert die Bibliothek. Karten eines ausgeblendeten Spiels bleiben: Was
+  /// man nicht sieht, löscht man nicht mit.
   void clear() {
-    _db?.db.execute('DELETE FROM library');
-    _entries.clear();
+    if (_entries.every((e) => gameShown(e.card.game))) {
+      _db?.db.execute('DELETE FROM library');
+      _entries.clear();
+    } else {
+      for (final e in entries) {
+        _delete(e);
+      }
+    }
     notifyListeners();
   }
 

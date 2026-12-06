@@ -386,24 +386,61 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ];
 
-  List<Widget> _games() => [
+  /// Das abgewählte Spiel, wenn von ihm noch etwas da ist: Karten, Decks,
+  /// Handel oder geladene Kartendaten. Nur dann gibt es etwas auszublenden.
+  Game? get _leftoverGame {
+    if (onlyGame == null) return null;
+    final other = Game.values.firstWhere((g) => g != onlyGame);
+    final cards = widget.lookup.cards;
+    final there = widget.session.hasGame(other) ||
+        widget.trade.hasGame(other) ||
+        cards.loaded(other) ||
+        cards.germanLoaded(other);
+    return there ? other : null;
+  }
+
+  List<Widget> _games() {
+    final other = _leftoverGame;
+    final cards = widget.lookup.cards;
+    final hidden = widget.settings.hidesOtherGames;
+    return [
+      Group(
+        footer: tr('Die App zeigt nur, was dazugehört: Auswahl, Filter, Kartendaten und Preise.',
+            'The app shows only what belongs to it: choices, filters, card data and prices.'),
+        children: [
+          for (final (label, games) in gameChoices)
+            GroupCheck(
+              key: gameChoiceKey(games),
+              title: label,
+              selected: widget.settings.games.length == games.length && games.every(widget.settings.games.contains),
+              onTap: () => widget.settings.games = games,
+            ),
+        ],
+      ),
+      // Nur wenn vom abgewählten Spiel noch etwas da ist.
+      if (other != null)
         Group(
-          footer: tr(
-              'Die App zeigt nur, was dazugehört: Auswahl, Filter, Kartendaten und Preise. '
-                  'Karten und Decks, die schon da sind, bleiben.',
-              'The app shows only what belongs to it: choices, filters, card data and prices. '
-                  'Cards and decks you already have stay.'),
+          footer: hidden
+              ? tr(
+                  'Karten, Decks und Handel von ${other.label} sind ausgeblendet und zählen nirgends mit. '
+                      'Gelöscht wird nichts: Schalter aus oder ${other.label} wieder wählen, und alles ist wieder da.'
+                      '${cards.loaded(other) || cards.germanLoaded(other) ? ' Auch die geladenen Kartendaten bleiben auf dem Gerät.' : ''}',
+                  '${other.label} cards, decks and trade entries are hidden and are not counted anywhere. '
+                      'Nothing is deleted: turn the switch off or choose ${other.label} again and everything is back.'
+                      '${cards.loaded(other) || cards.germanLoaded(other) ? ' The downloaded card data also stays on the device.' : ''}')
+              : tr('Karten, Decks und Handel von ${other.label} bleiben sichtbar.',
+                  '${other.label} cards, decks and trade entries stay visible.'),
           children: [
-            for (final (label, games) in gameChoices)
-              GroupCheck(
-                key: gameChoiceKey(games),
-                title: label,
-                selected: widget.settings.games.length == games.length && games.every(widget.settings.games.contains),
-                onTap: () => widget.settings.games = games,
-              ),
+            GroupSwitch(
+              key: const ValueKey('spiele-ausblenden'),
+              title: tr('${other.label} ausblenden', 'Hide ${other.label}'),
+              value: hidden,
+              onChanged: (v) => widget.settings.hidesOtherGames = v,
+            ),
           ],
         ),
-      ];
+    ];
+  }
 
   List<Widget> _appearance() => [
         Group(
