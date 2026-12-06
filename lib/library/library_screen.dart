@@ -19,6 +19,7 @@ import '../core/language.dart';
 import '../data/card_lookup.dart';
 import '../data/card_search.dart';
 import '../data/card_texts.dart';
+import '../data/magic_colors.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
@@ -26,8 +27,12 @@ import '../scan/scan_session.dart';
 import '../share/collection_share.dart';
 import '../share/shared_screens.dart';
 import '../share/shared_store.dart';
+import '../trade/decks_screen.dart' show ManaSymbol;
 import '../trade/trade_store.dart';
 import 'card_text_view.dart';
+import 'filter_sheet.dart';
+import 'folder_sheet.dart';
+import 'library_filter.dart';
 import 'rarity_picker.dart';
 
 /// Minus, Stückzahl, Plus.
@@ -158,7 +163,6 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   Game? _game;
-  String? _set;
   String _query = '';
   String? _busy;
 
@@ -166,22 +170,165 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   final TextEditingController _search = TextEditingController();
 
-  /// Gilt gerade ein Filter (Spiel, Set oder Suche)?
-  bool get _anyFilter => _game != null || _set != null || _query.isNotEmpty;
+  /// Der Ordner und die Wahl des Filterblatts (Wert, Set, Seltenheit, Farbe,
+  /// Zustand, Sprache, Foil). Die Seite zeichnet neu, wenn er sich ändert.
+  final LibraryFilter _filter = LibraryFilter();
+
+  late final MagicColors _colors = MagicColors(widget.lookup.db, widget.lookup.api);
+
+  /// Farben je Kartenname, damit der Farbfilter nicht für jede Zeile die
+  /// Datenbank fragt. Unbekannte Farben bleiben draußen und werden wieder
+  /// gefragt.
+  final Map<String, String> _colorCache = {};
+
+  String? _colorsOf(String name) {
+    final known = _colorCache[name];
+    if (known != null) return known;
+    final fresh = _colors.of(name);
+    if (fresh != null) _colorCache[name] = fresh;
+    return fresh;
+  }
+
+  bool _colorsBusy = false;
+
+  /// Kommt eine Magic-Karte dazu, während der Farbfilter gilt, fehlen ihre
+  /// Farben noch: Sie werden nachgeladen, sonst bliebe die Karte unsichtbar.
+  Future<void> _ensureColors() async {
+    if (_colorsBusy || _filter.colors.isEmpty) return;
+    final names = {
+      for (final e in _lib.entries)
+        if (e.card.game == Game.magic && _colorsOf(e.card.name) == null) e.card.name,
+    };
+    if (names.isEmpty) return;
+    _colorsBusy = true;
+    try {
+      if (await _colors.load(names) && mounted) _filter.changed();
+    } finally {
+      _colorsBusy = false;
+    }
+  }
+
+  /// Gilt gerade ein Filter (Spiel, Suche, Ordner oder Filterblatt)?
+  bool get _anyFilter => _game != null || _query.isNotEmpty || _filter.any;
 
   void _resetFilters() {
     _search.clear();
     setState(() {
       _game = null;
-      _set = null;
       _query = '';
     });
+    _filter.clear();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _lib.addListener(_ensureColors);
   }
 
   @override
   void dispose() {
+    _lib.removeListener(_ensureColors);
+    _filter.dispose();
     _search.dispose();
     super.dispose();
+  }
+
+  Future<void> _openFilter() => showLibraryFilter(
+        context,
+        filter: _filter,
+        library: _lib,
+        game: _game,
+        colors: _colors,
+        shown: () => _filtered,
+      );
+
+  /// Ordner wählen, dessen Karten die Bibliothek zeigt.
+  Future<void> _chooseFolder() async {
+    final pick = await pickFolder(context, library: _lib, filter: true, current: _filter.folder);
+    if (pick == null) return;
+    _filter.folder = pick.folder;
+    _filter.changed();
+  }
+
+  /// Legt alles, was gerade angezeigt wird, in einen Ordner: So sortiert man
+  /// viele Karten auf einmal ein, etwa alle ohne Ordner.
+  Future<void> _moveShown() async {
+    final list = _filtered;
+    if (list.isEmpty) return _toast(tr('Es gibt nichts zu verschieben.', 'There is nothing to move.'));
+    final qty = list.fold<int>(0, (n, e) => n + e.quantity);
+    final pick = await pickFolder(
+      context,
+      library: _lib,
+      hint: tr(
+        'Verschoben wird, was gerade angezeigt wird: $qty ${qty == 1 ? 'Karte' : 'Karten'}.',
+        'Moves what is shown right now: ${qty == 1 ? '1 card' : '$qty cards'}.',
+      ),
+    );
+    if (pick == null || !mounted) return;
+    final moved = _lib.moveToFolder(list, pick.target);
+    final name = _lib.folder(pick.target)?.name;
+    _toast(moved == 0
+        ? tr('Die Karten liegen schon dort.', 'The cards are already there.')
+        : name == null
+            ? tr(
+                '$moved ${moved == 1 ? 'Karte liegt' : 'Karten liegen'} jetzt in keinem Ordner.',
+                '${moved == 1 ? '1 card is' : '$moved cards are'} now in no folder.',
+              )
+            : tr(
+                '$moved ${moved == 1 ? 'Karte liegt' : 'Karten liegen'} jetzt in „$name“.',
+                '${moved == 1 ? '1 card is' : '$moved cards are'} now in “$name”.',
+              ));
+  }
+
+  /// Die Gruppen des Filterblatts, in denen etwas gewählt ist: Schlüssel,
+  /// Beschriftung und was die Gruppe wieder leert.
+  List<(String, Widget, VoidCallback)> _activeFilters() {
+    final f = _filter;
+    Widget text(String label) => ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 200),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        );
+    VoidCallback clearing(void Function() clear) => () {
+          clear();
+          f.changed();
+        };
+    return [
+      if (f.valueLabel case final label?)
+        ('wert', text(label), clearing(() => f
+          ..minValue = null
+          ..maxValue = null)),
+      if (f.set case final set?) ('set', text(set), clearing(() => f.set = null)),
+      if (f.conditions.isNotEmpty)
+        (
+          'zustand',
+          text([for (final c in cardConditions) if (f.conditions.contains(c)) c].join(', ')),
+          clearing(f.conditions.clear),
+        ),
+      if (f.languages.isNotEmpty) ('sprache', text((f.languages.toList()..sort()).join(', ')), clearing(f.languages.clear)),
+      if (f.rarities.isNotEmpty)
+        (
+          'seltenheit',
+          text([
+            for (final r in f.rarities) r == LibraryFilter.noRarity ? tr('Seltenheit ohne Angabe', 'Rarity not specified') : r,
+          ].join(', ')),
+          clearing(f.rarities.clear),
+        ),
+      if (f.colors.isNotEmpty)
+        (
+          'farbe',
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final c in MagicColors.order)
+                if (f.colors.contains(c)) Padding(padding: const EdgeInsets.only(right: 3), child: ManaSymbol(c, size: 18)),
+              if (f.colors.contains(LibraryFilter.colorless)) Text(tr('Farblos', 'Colorless')),
+            ],
+          ),
+          clearing(f.colors.clear),
+        ),
+      if (f.foil case final foil?) ('foil', text(foil ? 'Foil' : tr('Ohne Foil', 'No foil')), clearing(() => f.foil = null)),
+    ];
   }
 
   late final SharedStore _shared = SharedStore(widget.lookup.db);
@@ -248,7 +395,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final list = [
       for (final e in _lib.entries)
         if ((_game == null || e.card.game == _game) &&
-            (_set == null || e.card.setName == _set) &&
+            (!_filter.any || _filter.matches(e, colorsOf: _colorsOf)) &&
             (_query.isEmpty ||
                 // Deutsch oder englisch, Umlaute und Großschreibung egal.
                 [e.card.name, e.card.printedName, e.card.germanName]
@@ -537,6 +684,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       save();
                     },
                   ),
+                GroupRow(
+                  key: ValueKey('ordner-zeile-${e.id ?? identityHashCode(e)}'),
+                  title: tr('Ordner', 'Folder'),
+                  value: _lib.folderName(e) ?? tr('Ohne Ordner', 'No folder'),
+                  onTap: () async {
+                    final pick = await pickFolder(
+                      context,
+                      library: _lib,
+                      current: e.folderId ?? LibraryFilter.noFolder,
+                      copies: e.quantity,
+                    );
+                    if (pick == null) return;
+                    final target = _lib.moveCopies(e, pick.target, pick.count ?? e.quantity);
+                    // Ging der Eintrag in einem anderen auf, bleibt jener offen.
+                    if (!_lib.entries.contains(e)) {
+                      expanded
+                        ..remove(e)
+                        ..add(target);
+                    }
+                    setLocal(() {});
+                  },
+                ),
                 GroupMenu<String>(
                   label: tr('Zustand', 'Condition'),
                   value: e.condition,
@@ -636,6 +805,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       e.language,
                       if (e.foil) 'Foil',
                       if (e.versionOpen) tr('ungeprüft', 'unverified'),
+                      ?_lib.folderName(e),
                     ].join(' · '),
                     value: '${e.quantity}× · ${formatEuro(e.unitValue)}',
                     trailing: AnimatedRotation(
@@ -846,15 +1016,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([_lib, ?widget.settings]),
+      listenable: Listenable.merge([_lib, _filter, ?widget.settings]),
       builder: (context, _) {
         final album = widget.settings?.album ?? false;
-        final sets = <String>{
-          for (final e in _lib.entries)
-            if (_game == null || e.card.game == _game) e.card.setName,
-        }.toList()
-          ..sort();
-        if (_set != null && !sets.contains(_set)) _set = null;
+        // Der gewählte Ordner kann inzwischen gelöscht sein.
+        if (_filter.folder case final id? when id != LibraryFilter.noFolder && _lib.folder(id) == null) {
+          _filter.folder = null;
+        }
+        final active = _activeFilters();
+        // Das gewählte Set kann es im gewählten Spiel nicht mehr geben.
+        if (_filter.set case final set? when !_lib.entries.any((e) => (_game == null || e.card.game == _game) && e.card.setName == set)) {
+          _filter.set = null;
+        }
         final list = _filtered;
         final groups = _groupByCard(list);
         final qty = list.fold<int>(0, (s, e) => s + e.quantity);
@@ -884,6 +1057,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
                   'copy' => _chooseCopy(),
+                  'folder' => _moveShown(),
                   'text' => _importText(),
                   'shared' => _openShared(),
                   'reload' => _lib.reload(),
@@ -891,6 +1065,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 },
                 itemBuilder: (context) => [
                   menuEntry('copy', Icons.content_copy_outlined, tr('Liste kopieren', 'Copy list')),
+                  menuEntry('folder', Icons.drive_file_move_outlined, tr('In Ordner legen', 'Move to folder')),
                   menuEntry('text', Icons.playlist_add, tr('Kartenliste einfügen', 'Paste card list')),
                   const PopupMenuDivider(),
                   menuEntry('shared', Icons.people_outline, tr('Geteilte Sammlungen', 'Shared collections')),
@@ -915,9 +1090,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _game == null && _set == null && _query.isEmpty
-                                ? tr('Wert der Sammlung', 'Collection value')
-                                : tr('Wert der Auswahl', 'Selection value'),
+                            _anyFilter
+                                ? tr('Wert der Auswahl', 'Selection value')
+                                : tr('Wert der Sammlung', 'Collection value'),
                             style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                           ),
                           FittedBox(
@@ -953,6 +1128,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   decoration: InputDecoration(
                     hintText: tr('Name suchen, deutsch oder englisch', 'Search name, German or English'),
                     prefixIcon: const Icon(Icons.search),
+                    // Alle weiteren Filter liegen hinter einem Knopf, damit die
+                    // Seite ruhig bleibt; die Zahl zeigt, wie viele gelten.
+                    suffixIcon: IconButton(
+                      key: const ValueKey('filter-knopf'),
+                      tooltip: active.isEmpty
+                          ? 'Filter'
+                          : tr('Filter, ${active.length} aktiv', 'Filters, ${active.length} active'),
+                      onPressed: _openFilter,
+                      icon: Badge(
+                        isLabelVisible: active.isNotEmpty,
+                        label: Text('${active.length}'),
+                        child: const Icon(Icons.tune),
+                      ),
+                    ),
                     isDense: true,
                   ),
                   onChanged: (v) => setState(() => _query = normName(v)),
@@ -987,16 +1176,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           onSelected: (_) => setState(() => _game = g),
                         ),
                       ),
-                    if (sets.length > 1)
-                      MenuChip<String>(
-                        label: tr('Alle Sets', 'All sets'),
-                        allLabel: tr('Alle Sets', 'All sets'),
-                        value: _set,
-                        items: [for (final s in sets) (s, s)],
-                        onChanged: (v) => setState(() => _set = v),
-                      ),
-                    // Sobald ein Filter gilt: alles mit einem Tipp zurück.
-                    if (_anyFilter)
+                    // Der Ordner: wo die Karten liegen. Alles Weitere, auch das
+                    // Set, liegt im Filterblatt, damit die Zeile auf ein Handy passt.
+                    SheetChip(
+                      key: const ValueKey('ordner-chip'),
+                      label: switch (_filter.folder) {
+                        null => _lib.folders.isEmpty ? tr('Ordner', 'Folders') : tr('Alle Ordner', 'All folders'),
+                        LibraryFilter.noFolder => tr('Ohne Ordner', 'No folder'),
+                        final id => _lib.folder(id)?.name ?? tr('Ordner', 'Folders'),
+                      },
+                      selected: _filter.folder != null,
+                      onTap: _chooseFolder,
+                    ),
+                    // Sobald ein Filter gilt: alles mit einem Tipp zurück. Gilt
+                    // etwas aus dem Filterblatt, steht der Knopf in der Zeile
+                    // darunter, bei dem, was er zurücksetzt.
+                    if (_anyFilter && active.isEmpty)
                       Padding(
                         padding: const EdgeInsets.only(left: Space.s),
                         child: ActionChip(
@@ -1008,6 +1203,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ],
                 ),
               ),
+              // Was aus dem Filterblatt gilt, steht hier und lässt sich einzeln
+              // wegnehmen. Ohne Filter gibt es die Zeile nicht.
+              if (active.isNotEmpty)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.l),
+                  child: Row(
+                    children: [
+                      for (final (key, label, clear) in active)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: InputChip(
+                            key: ValueKey('aktiv-$key'),
+                            label: label,
+                            selected: true,
+                            onPressed: _openFilter,
+                            onDeleted: clear,
+                            deleteButtonTooltipMessage: tr('Filter entfernen', 'Remove filter'),
+                          ),
+                        ),
+                      ActionChip(
+                        avatar: const Icon(Icons.filter_alt_off_outlined, size: 18),
+                        label: Text(tr('Zurücksetzen', 'Reset')),
+                        onPressed: _resetFilters,
+                      ),
+                    ],
+                  ),
+                ),
               if (_busy != null)
                 Padding(
                   padding: const EdgeInsets.all(8),
@@ -1051,6 +1274,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               if (e.foil) 'Foil',
                               if (e.versionOpen) tr('Version ungeprüft', 'Version unverified'),
                               if (e.buyPrice != null) tr('gekauft für ${formatEuro(e.buyPrice)}', 'bought for ${formatEuro(e.buyPrice)}'),
+                              ?_lib.folderName(e),
                             ].join(' · '),
                             foil: e.foil,
                             // Die Stückzahl ändert sich im Blatt beim Antippen;

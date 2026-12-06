@@ -41,6 +41,15 @@ String? ygoRarityName(String raw) {
   return RegExp(r'(Rare|Print)$').hasMatch(fixed) ? fixed : null;
 }
 
+/// Ein Ordner der Bibliothek: der Ort, an dem Karten liegen, etwa eine Kiste
+/// oder eine Mappe. Jeder Eintrag liegt in höchstens einem Ordner.
+class LibraryFolder {
+  LibraryFolder(this.id, this.name);
+
+  final int id;
+  String name;
+}
+
 /// Ein Eintrag der Bibliothek: eine Kartenversion mit Stückzahl und Angaben
 /// zum eigenen Exemplar.
 class SessionEntry {
@@ -55,6 +64,7 @@ class SessionEntry {
     this.foil = false,
     this.buyPrice,
     this.rarity,
+    this.folderId,
     DateTime? addedAt,
   }) : addedAt = addedAt ?? DateTime.now();
 
@@ -77,6 +87,9 @@ class SessionEntry {
   /// Seltenheit, von Hand gewählt (Yu-Gi-Oh). Der Scan fragt sie nicht ab;
   /// sie ändert den Preis nicht, der bleibt der des Drucks.
   String? rarity;
+
+  /// Der Ordner, in dem das Exemplar liegt; null heißt in keinem.
+  int? folderId;
   final DateTime addedAt;
 
   /// Die Karte, benannt in der Sprache dieses Exemplars: Ein deutsches
@@ -86,7 +99,9 @@ class SessionEntry {
   /// Aktueller Wert eines Exemplars: Trend, bei Foil der Foil-Trend.
   double? get unitValue => foil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
 
-  Map<String, dynamic> toJson() => {
+  /// [folder] ist der Name des Ordners: Die Sicherung nennt ihn beim Namen,
+  /// die Nummer gilt nur auf diesem Gerät.
+  Map<String, dynamic> toJson({String? folder}) => {
         'card': card.toJson(),
         'alternatives': [for (final a in alternatives) a.toJson()],
         'quantity': quantity,
@@ -95,6 +110,7 @@ class SessionEntry {
         'foil': foil,
         if (buyPrice != null) 'buyPrice': buyPrice,
         if (rarity != null) 'rarity': rarity,
+        'folder': ?folder,
         'versionOpen': versionOpen,
         'addedAt': addedAt.toIso8601String(),
       };
@@ -155,6 +171,13 @@ class ScanSession extends ChangeNotifier {
     final db = _db;
     if (db == null) return;
     _entries.clear();
+    _folders
+      ..clear()
+      ..addAll([
+        for (final r in db.db.select('SELECT id, name FROM folders')) LibraryFolder(r['id'] as int, r['name'] as String),
+      ])
+      ..sort(_byName);
+    final known = {for (final f in _folders) f.id};
     for (final r in db.db.select('SELECT * FROM library ORDER BY id DESC')) {
       try {
         _entries.add(SessionEntry(
@@ -174,6 +197,8 @@ class ScanSession extends ChangeNotifier {
           foil: r['foil'] == 1,
           buyPrice: (r['buy_price'] as num?)?.toDouble(),
           rarity: r['rarity'] as String?,
+          // Ein Verweis auf einen Ordner, den es nicht mehr gibt, zählt nicht.
+          folderId: known.contains(r['folder_id']) ? r['folder_id'] as int : null,
           addedAt: DateTime.tryParse(r['added_at'] as String? ?? ''),
         ));
       } catch (_) {
@@ -237,18 +262,19 @@ class ScanSession extends ChangeNotifier {
       e.buyPrice,
       e.versionOpen ? 1 : 0,
       e.rarity,
+      e.folderId,
     ];
     if (e.id == null) {
       db.db.execute(
         'INSERT INTO library (card_json, alternatives_json, quantity, condition, language, foil, buy_price, '
-        'version_open, rarity, added_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        'version_open, rarity, folder_id, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
         [...values, e.addedAt.toIso8601String()],
       );
       e.id = db.db.lastInsertRowId;
     } else {
       db.db.execute(
         'UPDATE library SET card_json = ?, alternatives_json = ?, quantity = ?, condition = ?, language = ?, '
-        'foil = ?, buy_price = ?, version_open = ?, rarity = ? WHERE id = ?',
+        'foil = ?, buy_price = ?, version_open = ?, rarity = ?, folder_id = ? WHERE id = ?',
         [...values, e.id],
       );
     }
@@ -267,8 +293,14 @@ class ScanSession extends ChangeNotifier {
     return a.name == b.name && a.setName == b.setName && a.collectorNumber == b.collectorNumber;
   }
 
+  /// Gleiche Angaben und gleicher Ort: Dieselbe Karte in zwei Ordnern bleibt
+  /// zwei Einträge.
   static bool _sameCopy(SessionEntry a, SessionEntry b) =>
-      a.condition == b.condition && a.language == b.language && a.foil == b.foil && a.rarity == b.rarity;
+      a.condition == b.condition &&
+      a.language == b.language &&
+      a.foil == b.foil &&
+      a.rarity == b.rarity &&
+      a.folderId == b.folderId;
 
   static String _key(List<CardCandidate> cands) {
     final first = cands.first;
@@ -305,7 +337,14 @@ class ScanSession extends ChangeNotifier {
       card = card.withPrintedName(card.germanName);
     }
     for (final e in _entries) {
-      if (sameCard(e.card, card) && e.condition == 'NM' && e.language == lang && !e.foil && e.rarity == null) {
+      // Eine neue Karte liegt noch in keinem Ordner: Sie kommt nicht zu
+      // Exemplaren, die schon einsortiert sind.
+      if (sameCard(e.card, card) &&
+          e.condition == 'NM' &&
+          e.language == lang &&
+          !e.foil &&
+          e.rarity == null &&
+          e.folderId == null) {
         // Ein älterer Eintrag ohne deutschen Namen übernimmt ihn von der
         // eben gescannten Karte.
         if (e.card.printedName == null && card.printedName != null) e.card = e.card.withPrintedName(card.printedName);
@@ -356,6 +395,7 @@ class ScanSession extends ChangeNotifier {
       foil: entry.foil,
       buyPrice: entry.buyPrice,
       rarity: rarity,
+      folderId: entry.folderId,
     );
     // Gibt es den Eintrag in dieser Seltenheit schon, kommt das Exemplar dazu.
     final twin = _entries.where((e) => sameCard(e.card, copy.card) && _sameCopy(e, copy)).firstOrNull;
@@ -397,6 +437,166 @@ class ScanSession extends ChangeNotifier {
     } catch (_) {
       // Ohne lesbare Daten bleibt der Code, wie er ist.
     }
+  }
+
+  // --- Ordner ---------------------------------------------------------------
+
+  final List<LibraryFolder> _folders = [];
+
+  /// Die Ordner, nach Namen geordnet.
+  List<LibraryFolder> get folders => List.unmodifiable(_folders);
+
+  LibraryFolder? folder(int? id) => id == null ? null : _folders.where((f) => f.id == id).firstOrNull;
+
+  /// Name des Ordners, in dem [e] liegt; null, wenn in keinem.
+  String? folderName(SessionEntry e) => folder(e.folderId)?.name;
+
+  /// Zahlen im Namen zählen als Zahl: „Kiste 2“ steht vor „Kiste 10“.
+  static String _folderKey(String name) =>
+      name.trim().toLowerCase().replaceAllMapped(RegExp(r'\d+'), (m) => m[0]!.padLeft(8, '0'));
+
+  static int _byName(LibraryFolder a, LibraryFolder b) => _folderKey(a.name).compareTo(_folderKey(b.name));
+
+  LibraryFolder? _folderNamed(String name) {
+    final key = name.trim().toLowerCase();
+    return _folders.where((f) => f.name.toLowerCase() == key).firstOrNull;
+  }
+
+  LibraryFolder? _addFolder(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty) return null;
+    final known = _folderNamed(clean);
+    if (known != null) return known;
+    final db = _db;
+    final int id;
+    if (db != null) {
+      db.db.execute('INSERT INTO folders (name, created_at) VALUES (?, ?)', [clean, DateTime.now().toIso8601String()]);
+      id = db.db.lastInsertRowId;
+    } else {
+      id = _folders.fold<int>(0, (m, f) => f.id > m ? f.id : m) + 1;
+    }
+    final created = LibraryFolder(id, clean);
+    _folders
+      ..add(created)
+      ..sort(_byName);
+    return created;
+  }
+
+  /// Legt einen Ordner an. Gibt es den Namen schon (Großschreibung egal),
+  /// kommt der vorhandene zurück; ein leerer Name ergibt null.
+  LibraryFolder? addFolder(String name) {
+    final f = _addFolder(name);
+    if (f != null) notifyListeners();
+    return f;
+  }
+
+  /// Benennt einen Ordner um. false, wenn der Name leer ist oder schon ein
+  /// anderer Ordner so heißt.
+  bool renameFolder(LibraryFolder folder, String name) {
+    final clean = name.trim();
+    final other = _folderNamed(clean);
+    if (clean.isEmpty || (other != null && other.id != folder.id)) return false;
+    folder.name = clean;
+    _db?.db.execute('UPDATE folders SET name = ? WHERE id = ?', [clean, folder.id]);
+    _folders.sort(_byName);
+    notifyListeners();
+    return true;
+  }
+
+  /// Löscht einen Ordner. Seine Karten bleiben in der Bibliothek, danach in
+  /// keinem Ordner.
+  void deleteFolder(LibraryFolder folder) {
+    _inTransaction(() {
+      for (final e in _entries.where((e) => e.folderId == folder.id).toList()) {
+        _place(e, null);
+      }
+      _db?.db.execute('DELETE FROM folders WHERE id = ?', [folder.id]);
+    });
+    _folders.removeWhere((f) => f.id == folder.id);
+    notifyListeners();
+  }
+
+  /// Mehrere Änderungen in einem Zug: Geht etwas schief, bleibt die
+  /// Datenbank beim alten Stand und die Liste wird daraus neu gelesen.
+  void _inTransaction(void Function() job) {
+    final db = _db?.db;
+    db?.execute('BEGIN');
+    try {
+      job();
+      db?.execute('COMMIT');
+    } catch (_) {
+      db?.execute('ROLLBACK');
+      _load();
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// Legt den ganzen Eintrag in den Ordner [folderId]. Liegt dort schon
+  /// dieselbe Version mit gleichen Angaben, gehen die Exemplare in jenem
+  /// Eintrag auf. Gibt den Eintrag zurück, in dem sie danach liegen.
+  SessionEntry _place(SessionEntry e, int? folderId) {
+    if (e.folderId == folderId) return e;
+    e.folderId = folderId;
+    final twin = _entries.where((x) => !identical(x, e) && sameCard(x.card, e.card) && _sameCopy(x, e)).firstOrNull;
+    if (twin == null) {
+      _save(e);
+      return e;
+    }
+    twin.quantity += e.quantity;
+    _save(twin);
+    _delete(e);
+    return twin;
+  }
+
+  /// Legt [entries] in den Ordner [folderId], mit null in keinen. Gibt die
+  /// Zahl der Karten zurück, die dabei den Ort gewechselt haben.
+  int moveToFolder(Iterable<SessionEntry> entries, int? folderId) {
+    var moved = 0;
+    _inTransaction(() {
+      for (final e in entries.toList()) {
+        if (e.folderId == folderId || !_entries.contains(e)) continue;
+        moved += e.quantity;
+        _place(e, folderId);
+      }
+    });
+    if (moved > 0) notifyListeners();
+    return moved;
+  }
+
+  /// Legt [count] Exemplare von [entry] in den Ordner [folderId], die
+  /// übrigen bleiben, wo sie sind. Gibt den Eintrag zurück, in dem die
+  /// bewegten Exemplare danach liegen.
+  SessionEntry moveCopies(SessionEntry entry, int? folderId, int count) {
+    if (entry.folderId == folderId || count <= 0) return entry;
+    late SessionEntry target;
+    _inTransaction(() {
+      if (count >= entry.quantity) {
+        target = _place(entry, folderId);
+        return;
+      }
+      entry.quantity -= count;
+      _save(entry);
+      final part = SessionEntry(
+        entry.card,
+        quantity: count,
+        alternatives: entry.alternatives,
+        versionOpen: entry.versionOpen,
+        condition: entry.condition,
+        language: entry.language,
+        foil: entry.foil,
+        buyPrice: entry.buyPrice,
+        rarity: entry.rarity,
+        folderId: entry.folderId,
+        addedAt: entry.addedAt,
+      );
+      _entries.insert(_entries.indexOf(entry) + 1, part);
+      target = _place(part, folderId);
+      // Ohne Zwilling am Ziel ist der Teil ein neuer Eintrag; _place hat ihn
+      // gespeichert.
+    });
+    notifyListeners();
+    return target;
   }
 
   void setQuantity(SessionEntry entry, int quantity) {
@@ -466,10 +666,11 @@ class ScanSession extends ChangeNotifier {
   String exportBackup({Map<String, dynamic> extra = const {}}) => const JsonEncoder.withIndent(' ').convert({
         'format': 'tcg-collector-bibliothek',
         // Ab Version 2 stammen die Namen in der Sicherung aus den Daten, ab
-        // Version 3 gehören Decks und Handel dazu.
-        'version': 3,
+        // Version 3 gehören Decks und Handel dazu, ab Version 4 die Ordner.
+        'version': 4,
         'exportedAt': DateTime.now().toIso8601String(),
-        'entries': [for (final e in _entries.reversed) e.toJson()],
+        'folders': [for (final f in _folders) f.name],
+        'entries': [for (final e in _entries.reversed) e.toJson(folder: folderName(e))],
         ...extra,
       });
 
@@ -481,7 +682,11 @@ class ScanSession extends ChangeNotifier {
       throw FormatException(tr('Das ist keine Sicherungsdatei dieser App.', 'This is not a backup file from this app.'));
     }
     final parsed = <SessionEntry>[];
+    // Ordner stehen in der Sicherung mit Namen; die Nummern entstehen erst
+    // beim Einlesen.
+    final folderOf = <SessionEntry, String>{};
     for (final raw in (data['entries'] as List).cast<Map<String, dynamic>>()) {
+      final folder = raw['folder'];
       parsed.add(SessionEntry(
         _priced(CardCandidate.fromJson(raw['card'] as Map<String, dynamic>)),
         quantity: (raw['quantity'] as int? ?? 1).clamp(1, 9999),
@@ -497,6 +702,7 @@ class ScanSession extends ChangeNotifier {
         rarity: raw['rarity'] as String?,
         addedAt: DateTime.tryParse(raw['addedAt'] as String? ?? ''),
       ));
+      if (folder is String && folder.trim().isNotEmpty) folderOf[parsed.last] = folder;
     }
     // Sicherungen alter Fassungen können gelesenen Text als Namen enthalten.
     // Für sie gilt dieselbe strenge Regel wie beim ersten Start: Der Name
@@ -517,9 +723,17 @@ class ScanSession extends ChangeNotifier {
     try {
       if (replace) {
         db?.execute('DELETE FROM library');
+        db?.execute('DELETE FROM folders');
         _entries.clear();
+        _folders.clear();
+      }
+      // Auch leere Ordner kommen zurück.
+      for (final name in (data['folders'] as List? ?? const []).whereType<String>()) {
+        _addFolder(name);
       }
       for (final e in parsed) {
+        final folder = folderOf[e];
+        if (folder != null) e.folderId = _addFolder(folder)?.id;
         _entries.insert(0, e);
         _save(e);
       }

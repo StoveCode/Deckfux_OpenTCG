@@ -295,11 +295,21 @@ class GroupMenu<T> extends StatelessWidget {
 
 /// Stückzahl in einer Zeile: Beschriftung links, Minus, Zahl, Plus rechts.
 class GroupStepper extends StatelessWidget {
-  const GroupStepper({super.key, required this.label, required this.value, required this.onChanged, this.min = 1});
+  const GroupStepper({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.min = 1,
+    this.max,
+  });
 
   final String label;
   final int value;
   final int min;
+
+  /// Obergrenze; ohne Angabe gibt es keine.
+  final int? max;
   final ValueChanged<int> onChanged;
 
   @override
@@ -325,7 +335,7 @@ class GroupStepper extends StatelessWidget {
             tooltip: tr('Eine mehr', 'One more'),
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.add_circle_outline),
-            onPressed: () => onChanged(value + 1),
+            onPressed: max != null && value >= max! ? null : () => onChanged(value + 1),
           ),
         ],
       ),
@@ -445,8 +455,6 @@ class MenuChip<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final s = theme.colorScheme;
     final selected = value != null;
     final shown = selected ? items.where((i) => i.$1 == value).map((i) => i.$2).firstOrNull ?? label : label;
     return PopupMenuButton<Object>(
@@ -457,29 +465,68 @@ class MenuChip<T> extends StatelessWidget {
         for (final (v, l) in items)
           CheckedPopupMenuItem<Object>(value: v as Object, checked: v == value, child: Text(l)),
       ],
-      child: Container(
-        height: 32,
-        padding: const EdgeInsets.only(left: 12, right: 6),
-        decoration: BoxDecoration(
-          color: selected ? s.secondaryContainer : null,
-          border: Border.all(color: selected ? s.secondaryContainer : s.outlineVariant),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(
-                shown,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelLarge?.copyWith(color: selected ? s.onSecondaryContainer : s.onSurface),
-              ),
+      child: _ChipFace(label: shown, selected: selected),
+    );
+  }
+}
+
+/// Filter im selben Aussehen wie [MenuChip], der statt einer Liste ein Blatt
+/// öffnet, etwa die Ordner.
+class SheetChip extends StatelessWidget {
+  const SheetChip({super.key, required this.label, required this.selected, required this.onTap, this.tooltip});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip ?? label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: _ChipFace(label: label, selected: selected),
+      ),
+    );
+  }
+}
+
+/// Das Gesicht eines Filters mit Pfeil: Rahmen wie die übrigen Chips,
+/// hervorgehoben, sobald etwas gewählt ist.
+class _ChipFace extends StatelessWidget {
+  const _ChipFace({required this.label, required this.selected});
+
+  final String label;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.only(left: 12, right: 6),
+      decoration: BoxDecoration(
+        color: selected ? s.secondaryContainer : null,
+        border: Border.all(color: selected ? s.secondaryContainer : s.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 180),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge?.copyWith(color: selected ? s.onSecondaryContainer : s.onSurface),
             ),
-            Icon(Icons.arrow_drop_down, size: 20, color: s.onSurfaceVariant),
-          ],
-        ),
+          ),
+          Icon(Icons.arrow_drop_down, size: 20, color: s.onSurfaceVariant),
+        ],
       ),
     );
   }

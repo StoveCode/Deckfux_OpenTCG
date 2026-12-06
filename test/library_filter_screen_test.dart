@@ -1,0 +1,321 @@
+// Bibliothek: Filterblatt, Ordner als Lagerort, Verschieben.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
+import 'package:tcg_collector/core/app_theme.dart';
+import 'package:tcg_collector/core/language.dart';
+import 'package:tcg_collector/core/text_norm.dart';
+import 'package:tcg_collector/data/api_client.dart';
+import 'package:tcg_collector/data/app_db.dart';
+import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/library/library_screen.dart';
+import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/scan_session.dart';
+import 'package:tcg_collector/trade/trade_store.dart';
+
+CardCandidate card(String name, int id, double trend, {String? variant}) => CardCandidate(
+      game: Game.magic,
+      name: name,
+      setName: 'Testset',
+      setCode: 'TST',
+      collectorNumber: '$id',
+      variant: variant,
+      cardmarketId: id,
+      price: PriceInfo(trend: trend),
+    );
+
+void main() {
+  late AppDb db;
+  late CardLookup lookup;
+  late ScanSession lib;
+  late TradeStore trade;
+  late int requests;
+
+  /// Was Scryfall im Test antwortet; ohne Angabe kennt es keine Karte.
+  late String scryfall;
+
+  setUp(() {
+    db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
+    requests = 0;
+    scryfall = '{"data":[],"not_found":[]}';
+    lookup = CardLookup(
+      db,
+      api: ApiClient(client: MockClient((request) async {
+        requests++;
+        return http.Response(scryfall, 200);
+      })),
+    );
+    lib = ScanSession(db, lookup.cardmarket);
+    trade = TradeStore(db, lookup.cardmarket, lib);
+  });
+  tearDown(() => appLanguage = AppLanguage.de);
+
+  void color(String name, String colors) =>
+      db.db.execute('INSERT OR REPLACE INTO mtg_colors (name_norm, colors) VALUES (?, ?)', [normName(name), colors]);
+
+  Future<void> open(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+  }
+
+  Future<void> closeSheet(WidgetTester tester) async {
+    await tester.tap(find.byTooltip(tr('Schließen', 'Close')).last);
+    await tester.pumpAndSettle();
+  }
+
+  /// Tippt den Ordner-Chip. Mit der breiten Schrift der Tests liegt er
+  /// rechts außerhalb des Bilds, darum erst ins Bild holen.
+  Future<void> tapFolderChip(WidgetTester tester) async {
+    await tester.ensureVisible(find.byKey(const ValueKey('ordner-chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ordner-chip')));
+    await tester.pumpAndSettle();
+  }
+
+  String summary(WidgetTester tester) => tester.widget<Text>(find.byKey(const ValueKey('filter-ergebnis'))).data!;
+
+  testWidgets('Filterblatt: Wert, Zustand, Seltenheit und Farbe wirken sofort, aktive Filter stehen als Chips da', (tester) async {
+    lib.add(card('Zebra', 1, 1.5, variant: 'Common'), quantity: 2);
+    lib.add(card('Adler', 2, 9, variant: 'Rare'));
+    final muecke = lib.add(card('Mücke', 3, 0.25, variant: 'Common'));
+    muecke.condition = 'EX';
+    lib.update(muecke);
+    color('Zebra', 'U');
+    color('Adler', 'R');
+    color('Mücke', '');
+    await open(tester);
+    expect(find.text('Wert der Sammlung'), findsOneWidget);
+    expect(find.byKey(const ValueKey('aktiv-wert')), findsNothing);
+    expect(find.text('Zurücksetzen'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('filter-knopf')));
+    await tester.pumpAndSettle();
+    expect(summary(tester), '4 Karten · ${formatEuro(2 * 1.5 + 9 + 0.25)}');
+    expect(requests, 0, reason: 'alle Farben sind bekannt');
+    // Nur was es gibt: zwei Zustände, eine Sprache, zwei Seltenheiten.
+    for (final shown in ['NM', 'EX', 'EN', 'Common', 'Rare', 'Farblos', 'Nur Foil']) {
+      expect(find.widgetWithText(RawChip, shown), findsOneWidget, reason: shown);
+    }
+    for (final hidden in ['PO', 'DE', 'Mythic']) {
+      expect(find.widgetWithText(RawChip, hidden), findsNothing, reason: hidden);
+    }
+
+    await tester.tap(find.text('ab 5 €'));
+    await tester.pumpAndSettle();
+    expect(summary(tester), '1 Karte · ${formatEuro(9)}');
+    await closeSheet(tester);
+    expect(find.text('Wert der Auswahl'), findsOneWidget);
+    expect(find.text('Adler'), findsOneWidget);
+    expect(find.text('Zebra'), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('aktiv-wert')), matching: find.text('ab 5 €')), findsOneWidget);
+    expect(find.byTooltip('Filter, 1 aktiv'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Der Chip nimmt den Filter einzeln wieder weg.
+    await tester.tap(find.byTooltip('Filter entfernen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wert der Sammlung'), findsOneWidget);
+    expect(find.text('Zebra'), findsOneWidget);
+    expect(find.byKey(const ValueKey('aktiv-wert')), findsNothing);
+
+    // Zustand und Farbe zusammen engen ein; eigener Bereich von Hand.
+    await tester.tap(find.byKey(const ValueKey('filter-knopf')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(RawChip, 'EX'));
+    await tester.pumpAndSettle();
+    expect(summary(tester), '1 Karte · ${formatEuro(0.25)}');
+    await tester.tap(find.byTooltip('Rot'));
+    await tester.pumpAndSettle();
+    expect(summary(tester), 'Kein Eintrag passt.');
+    await tester.tap(find.widgetWithText(RawChip, 'Farblos'));
+    await tester.pumpAndSettle();
+    expect(summary(tester), '1 Karte · ${formatEuro(0.25)}');
+    await tester.ensureVisible(find.byKey(const ValueKey('filter-zuruecksetzen')));
+    await tester.tap(find.byKey(const ValueKey('filter-zuruecksetzen')));
+    await tester.pumpAndSettle();
+    expect(summary(tester), '4 Karten · ${formatEuro(2 * 1.5 + 9 + 0.25)}');
+
+    await tester.ensureVisible(find.text('Eigener Bereich'));
+    await tester.tap(find.text('Eigener Bereich'));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(of: find.byType(BottomSheet), matching: find.byType(TextField));
+    await tester.enterText(fields.at(0), '1');
+    await tester.enterText(fields.at(1), '2,5');
+    await tester.pumpAndSettle();
+    expect(summary(tester), '2 Karten · ${formatEuro(3)}');
+    await tester.tap(find.widgetWithText(RawChip, 'Rare'));
+    await tester.pumpAndSettle();
+    expect(summary(tester), 'Kein Eintrag passt.');
+    await closeSheet(tester);
+    expect(find.text('Kein Eintrag passt zum Filter.'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('aktiv-wert')), matching: find.text('1 € bis 2,50 €')), findsOneWidget);
+    expect(find.byKey(const ValueKey('aktiv-seltenheit')), findsOneWidget);
+    expect(find.byTooltip('Filter, 2 aktiv'), findsOneWidget);
+    await tester.ensureVisible(find.text('Zurücksetzen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Zurücksetzen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wert der Sammlung'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Farben: Was fehlt, fragt das Blatt beim Öffnen einmal nach', (tester) async {
+    lib.add(card('Adler', 2, 9));
+    lib.add(card('Zebra', 1, 1.5));
+    color('Zebra', 'U');
+    await open(tester);
+    // Scryfall antwortet nicht mit der Karte: Der Hinweis sagt, was offen ist.
+    await tester.tap(find.byKey(const ValueKey('filter-knopf')));
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    expect(find.textContaining('Die Farben von 1 Karte fehlen noch.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Rot'));
+    await tester.pumpAndSettle();
+    expect(summary(tester), 'Kein Eintrag passt.');
+    await closeSheet(tester);
+    // Beim nächsten Öffnen kommt die Farbe, und die Karte passt.
+    scryfall = '{"data":[{"name":"Adler","color_identity":["R"]}],"not_found":[]}';
+    await tester.tap(find.byKey(const ValueKey('filter-knopf')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(find.textContaining('fehlen noch'), findsNothing);
+    expect(summary(tester), '1 Karte · ${formatEuro(9)}');
+    await closeSheet(tester);
+    expect(find.text('Adler'), findsOneWidget);
+    expect(find.text('Zebra'), findsNothing);
+    expect(find.byKey(const ValueKey('aktiv-farbe')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ordner: anlegen, Auswahl hineinlegen, danach filtern, einzelne Exemplare verschieben', (tester) async {
+    lib.add(card('Zebra', 1, 1.5), quantity: 2);
+    lib.add(card('Adler', 2, 9));
+    color('Zebra', 'U');
+    color('Adler', 'R');
+    await open(tester);
+    final chip = find.byKey(const ValueKey('ordner-chip'));
+    expect(find.descendant(of: chip, matching: find.text('Ordner')), findsOneWidget);
+
+    // Ordner anlegen; derselbe Name geht kein zweites Mal.
+    await tapFolderChip(tester);
+    expect(find.text('Alle Karten'), findsOneWidget);
+    expect(find.textContaining('Ein Ordner ist der Ort'), findsOneWidget);
+    await tester.tap(find.text('Neuer Ordner'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Kiste 1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kiste 1'), findsOneWidget);
+    expect(find.text('Leer'), findsOneWidget);
+    await tester.tap(find.text('Neuer Ordner'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'kiste 1');
+    await tester.pumpAndSettle();
+    expect(find.text('Diesen Ordner gibt es schon.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Speichern')).onPressed, isNull);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    await closeSheet(tester);
+    expect(find.descendant(of: chip, matching: find.text('Alle Ordner')), findsOneWidget);
+    expect(lib.folders.single.name, 'Kiste 1');
+
+    // Was gerade zu sehen ist, in den Ordner legen.
+    await tester.enterText(find.byType(TextField).first, 'zeb');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.adaptive.more).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('In Ordner legen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Verschoben wird, was gerade angezeigt wird: 2 Karten.'), findsOneWidget);
+    expect(find.text('Alle Karten'), findsNothing, reason: 'beim Verschieben wählt man ein Ziel');
+    await tester.tap(find.text('Kiste 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 Karten liegen jetzt in „Kiste 1“.'), findsOneWidget);
+    expect(lib.folderName(lib.entries.firstWhere((e) => e.card.name == 'Zebra')), 'Kiste 1');
+    expect(find.textContaining('NM · EN · Kiste 1'), findsOneWidget, reason: 'die Zeile nennt den Ort');
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.pump();
+
+    // Nach dem Ordner filtern.
+    await tapFolderChip(tester);
+    expect(find.text('2 Karten · ${formatEuro(3)}'), findsOneWidget);
+    expect(find.text('1 Karte · ${formatEuro(9)}'), findsOneWidget, reason: 'ohne Ordner');
+    await tester.tap(find.text('Kiste 1'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: chip, matching: find.text('Kiste 1')), findsOneWidget);
+    expect(find.text('Wert der Auswahl'), findsOneWidget);
+    expect(find.text('Adler'), findsNothing);
+    expect(find.text('Zebra'), findsOneWidget);
+
+    // Eins von zwei Exemplaren wieder herausnehmen, an der Karte selbst.
+    await tester.tap(find.text('Zebra'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Ordner').last);
+    await tester.tap(find.text('Ordner').last);
+    await tester.pumpAndSettle();
+    expect(find.text('In Ordner legen'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eine weniger').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ohne Ordner').last);
+    await tester.pumpAndSettle();
+    final zebras = lib.entries.where((e) => e.card.name == 'Zebra').toList();
+    expect(zebras.length, 2);
+    expect({for (final e in zebras) lib.folderName(e): e.quantity}, {'Kiste 1': 1, null: 1});
+    expect(tester.takeException(), isNull);
+
+    // Ordner löschen: Die Karten bleiben, der Filter fällt weg.
+    await closeSheet(tester);
+    await tapFolderChip(tester);
+    await tester.tap(find.byTooltip('Ordner bearbeiten'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Löschen'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Die Karte darin bleibt in der Bibliothek'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Löschen'));
+    await tester.pumpAndSettle();
+    await closeSheet(tester);
+    expect(lib.folders, isEmpty);
+    expect(lib.count, 3);
+    expect(lib.entries.where((e) => e.card.name == 'Zebra').single.quantity, 2);
+    expect(find.descendant(of: chip, matching: find.text('Ordner')), findsOneWidget);
+    expect(find.text('Wert der Sammlung'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Englisch: Filterblatt und Ordner', (tester) async {
+    appLanguage = AppLanguage.en;
+    lib.add(card('Zebra', 1, 1.5), quantity: 2);
+    color('Zebra', 'U');
+    lib.moveToFolder(lib.entries, lib.addFolder('Box 1')!.id);
+    await open(tester);
+    expect(find.textContaining('NM · EN · Box 1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('filter-knopf')));
+    await tester.pumpAndSettle();
+    for (final text in ['Value per card', '€5 and up', 'Custom range', 'Condition', 'Language', 'Color', 'Colorless', 'Foil only', 'Reset filters']) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    expect(summary(tester), '2 cards · €3.00');
+    await tester.tap(find.text('€1 and up'));
+    await tester.pumpAndSettle();
+    await closeSheet(tester);
+    expect(find.byTooltip('Filters, 1 active'), findsOneWidget);
+    await tapFolderChip(tester);
+    for (final text in ['Folders', 'All cards', 'No folder', 'New folder', 'Box 1']) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    expect(tester.takeException(), isNull);
+  });
+}
