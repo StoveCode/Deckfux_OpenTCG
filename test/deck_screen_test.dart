@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
+import 'package:tcg_collector/core/cached_image.dart';
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
@@ -14,7 +15,9 @@ import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/trade/deck_search_screen.dart';
+import 'package:tcg_collector/trade/deck_stats.dart';
 import 'package:tcg_collector/trade/decks_screen.dart';
+import 'package:tcg_collector/trade/sample_hand.dart';
 import 'package:tcg_collector/trade/new_deck_screen.dart';
 import 'package:tcg_collector/trade/sales_screen.dart';
 import 'package:tcg_collector/trade/trade_store.dart';
@@ -157,6 +160,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Tippt eine Zeile der Deckliste an. Auf dem kleinen Handy liegt sie
+  /// unter Umständen noch unter dem Rand und wird erst herangeholt.
+  Future<void> tapLine(WidgetTester tester, String name) async {
+    await tester.scrollUntilVisible(find.text(name), 80, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(name));
+    await tester.pumpAndSettle();
+  }
+
   /// Ein Deck mit einer festgelegten Version und einer Karte in beliebiger
   /// Version. Die Bibliothek hält von Dingirsu eine passende und zwei andere.
   Deck seededDeck() {
@@ -228,7 +240,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('4×'), findsOneWidget);
     expect(find.text('1 von 4 da · 3 fehlen'), findsOneWidget);
-    await tester.tap(find.text(_dingirsuName));
+    await tapLine(tester, _dingirsuName);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Eine weniger'));
     await tester.pump();
@@ -237,7 +249,7 @@ void main() {
     expect(find.text('2×'), findsOneWidget);
     expect(find.text('1 von 2 in dieser Version da · 2 in anderen Versionen · 1 fehlt'), findsOneWidget);
     // Entfernen nimmt die Zeile aus dem Deck.
-    await tester.tap(find.text(_dingirsuName));
+    await tapLine(tester, _dingirsuName);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Aus dem Deck entfernen'));
     await tester.pumpAndSettle();
@@ -304,7 +316,7 @@ void main() {
     final deck = seededDeck();
     await open(tester, deckScreen(deck));
 
-    await tester.tap(find.text(_dingirsuName));
+    await tapLine(tester, _dingirsuName);
     await tester.pumpAndSettle();
     expect(find.text('Version wählen'), findsOneWidget);
     expect(find.text('Name kopieren'), findsOneWidget);
@@ -1158,5 +1170,223 @@ void main() {
     expect(store.purchases.firstWhere((p) => p.card.cardmarketId == 2).quantity, 2);
     expect(store.sales, hasLength(1), reason: 'der Einkauf landet nicht im Verkauf');
     expect(tester.takeException(), isNull);
+  });
+  group('Bereiche, Statistik und Probehand', () {
+    /// Ein Magic-Deck, dessen Daten schon auf dem Gerät liegen.
+    Deck burn({String? format}) {
+      for (final (n, c, cmc, cost, type) in [
+        ('lightning bolt', 'R', 1.0, '{R}', 'Instant'),
+        ('goblin guide', 'R', 1.0, '{R}', 'Creature — Goblin Scout'),
+        ('mountain', '', 0.0, '', 'Basic Land — Mountain'),
+        ('pyroblast', 'R', 1.0, '{R}', 'Instant'),
+      ]) {
+        db.db.execute('INSERT INTO mtg_colors VALUES (?, ?)', [n, c]);
+        db.db.execute('INSERT INTO mtg_stats VALUES (?,?,?)', [n, cmc, cost]);
+        db.db.execute('INSERT INTO mtg_types (name_norm, type_line, lead) VALUES (?,?,0)', [n, type]);
+      }
+      return store.createDeck(
+        Game.magic,
+        'Burn',
+        const [(4, 'Lightning Bolt'), (4, 'Goblin Guide'), (12, 'Mountain')],
+        format: format,
+      );
+    }
+
+    testWidgets('Magic: Hauptdeck und Sideboard stehen getrennt, das Plus sucht fürs Sideboard', (tester) async {
+      final deck = burn();
+      await open(tester, deckScreen(deck), size: const Size(400, 1200));
+      expect(find.text('Hauptdeck · 20'), findsOneWidget);
+      expect(find.text('Sideboard · 0'), findsOneWidget);
+
+      // Im Blatt der Zeile wandert die Karte ins Sideboard.
+      await tapLine(tester, 'Goblin Guide');
+      await tester.tap(find.byKey(const ValueKey('bereich')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<DeckZone>, 'Sideboard'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('Im Deck'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Hauptdeck · 16'), findsOneWidget);
+      expect(find.text('Sideboard · 4'), findsOneWidget);
+      expect(store.lines(deck).firstWhere((l) => l.name == 'Goblin Guide').zone, DeckZone.side);
+
+      // Das Plus am Sideboard öffnet die Suche für diesen Bereich.
+      await tester.tap(find.byKey(const ValueKey('bereich-plus-side')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<DeckSearchScreen>(find.byType(DeckSearchScreen)).zone, DeckZone.side);
+      expect(find.text('Karte fürs Sideboard'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Suche fürs Sideboard legt die Karte ins Sideboard, die Stückzahl gilt dem Bereich', (tester) async {
+      final deck = burn();
+      lookup.candidates = const [
+        CardCandidate(game: Game.magic, name: 'Lightning Bolt', setName: 'Magic 2011', collectorNumber: '149', cardmarketId: 900),
+      ];
+      await open(
+        tester,
+        DeckVersionPicker(
+          store: store,
+          search: CardSearch(db, lookup),
+          session: library,
+          cardmarket: cardmarket,
+          deck: deck,
+          name: 'Lightning Bolt',
+          zone: DeckZone.side,
+        ),
+        size: const Size(400, 1200),
+      );
+      // Im Hauptdeck stehen vier, im Sideboard noch keiner: Die Zeile bietet Hinzufügen an.
+      expect(find.text('Im Deck: 4'), findsOneWidget);
+      await tester.tap(find.byTooltip('Zum Deck hinzufügen').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('(Sideboard)'), findsOneWidget);
+      final lines = store.lines(deck);
+      expect([for (final l in lines) if (l.name == 'Lightning Bolt') (l.zone, l.quantity)], [
+        (DeckZone.main, 4),
+        (DeckZone.side, 1),
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('EDH ohne Sideboard bleibt eine Liste ohne Überschriften', (tester) async {
+      final deck = burn(format: 'commander');
+      store.setCommanders(deck, const ['Goblin Guide']);
+      await open(tester, deckScreen(deck), size: const Size(400, 1200));
+      expect(find.textContaining('Hauptdeck ·'), findsNothing);
+      expect(find.textContaining('Sideboard ·'), findsNothing);
+      // Der Commander lässt sich nicht ins Sideboard legen. Sein Name steht
+      // auch oben in der Zeile „Commander“, gemeint ist die Karte in der Liste.
+      await tester.tap(find.text('Goblin Guide').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Im Deck'), findsOneWidget);
+      expect(find.byKey(const ValueKey('bereich')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Yu-Gi-Oh: Extra Deck ergibt sich aus der Karte, Side Deck steht bereit', (tester) async {
+      db.db.execute("INSERT INTO ygo_kinds VALUES (?, 'xyz'), ('bone archfiend', 'effect')", [normYgoName(_dingirsuName)]);
+      final deck = store.createDeck(Game.yugioh, 'Orcust', [(3, 'Bone Archfiend'), (1, _dingirsuName)]);
+      await open(tester, deckScreen(deck), size: const Size(400, 1200));
+      expect(find.text('Main Deck · 3'), findsOneWidget);
+      expect(find.text('Extra Deck · 1'), findsOneWidget);
+      expect(find.text('Side Deck · 0'), findsOneWidget);
+      // Für Dingirsu stehen Extra Deck und Side Deck zur Wahl, nicht das Main Deck.
+      await tapLine(tester, _dingirsuName);
+      await tester.tap(find.byKey(const ValueKey('bereich')));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(CheckedPopupMenuItem<DeckZone>, 'Main Deck'), findsNothing);
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<DeckZone>, 'Side Deck'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('Im Deck'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Extra Deck ·'), findsNothing);
+      expect(find.text('Side Deck · 1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Kopieren: Die ganze Liste nennt das Sideboard unter eigener Überschrift', (tester) async {
+      final deck = burn();
+      store.addCard(deck, 'Pyroblast', quantity: 3, zone: DeckZone.side);
+      final copied = clipboard(tester);
+      await open(tester, deckScreen(deck), size: const Size(400, 1200));
+      await tester.tap(find.byKey(const ValueKey('kopieren')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kopieren-liste')));
+      await tester.pumpAndSettle();
+      expect(copied.single, '4 Goblin Guide\n4 Lightning Bolt\n12 Mountain\n\nSideboard\n3 Pyroblast');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Statistik: Manakurve, Farben und Kartentypen eines Magic-Decks', (tester) async {
+      final deck = burn();
+      store.addCard(deck, 'Pyroblast', quantity: 3, zone: DeckZone.side);
+      await open(tester, deckScreen(deck), size: const Size(400, 1200));
+      await tester.tap(find.byKey(const ValueKey('statistik')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DeckStatsScreen), findsOneWidget);
+      expect(find.text('Manakurve'), findsOneWidget);
+      expect(find.text('Manawert im Schnitt 1,0 · 8 Karten ohne Länder'), findsOneWidget);
+      expect(find.text('Farben'), findsOneWidget);
+      expect(find.text('Rot'), findsOneWidget);
+      for (final t in ['Kreaturen', 'Spontanzauber', 'Länder']) {
+        expect(find.text(t), findsOneWidget, reason: t);
+      }
+      // Acht Karten mit Manawert 1 und acht rote Symbole; je vier Kreaturen
+      // und Spontanzauber (die dritte 4 beschriftet die Kurve); zwölf Länder.
+      expect(find.text('8'), findsNWidgets(2));
+      expect(find.text('4'), findsNWidgets(3));
+      expect(find.text('12'), findsOneWidget);
+      expect(find.textContaining('ohne Daten'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Statistik: Monster, Zauber und Fallen eines Yu-Gi-Oh-Decks', (tester) async {
+      db.db.execute(
+        "INSERT INTO ygo_kinds VALUES (?, 'xyz'), ('bone archfiend', 'effect'), ('pot of greed', 'spell'), ('mirror force', 'trap')",
+        [normYgoName(_dingirsuName)],
+      );
+      final deck = store.createDeck(Game.yugioh, 'Orcust', [
+        (3, 'Bone Archfiend'),
+        (2, 'Pot of Greed'),
+        (1, 'Mirror Force'),
+        (1, _dingirsuName),
+      ]);
+      await open(tester, deckScreen(deck), size: const Size(400, 1200));
+      await tester.tap(find.byKey(const ValueKey('statistik')));
+      await tester.pumpAndSettle();
+      expect(find.text('Main Deck · 6 Karten'), findsOneWidget);
+      expect(find.text('Extra Deck · 1 Karte'), findsOneWidget);
+      for (final t in ['Monster', 'Zauber', 'Fallen', 'Xyz']) {
+        expect(find.text(t), findsOneWidget, reason: t);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Probehand: sieben Karten, Karte ziehen, Mulligan legt eine Karte unter das Deck', (tester) async {
+      final deck = burn();
+      store.addCard(deck, 'Pyroblast', quantity: 3, zone: DeckZone.side);
+      await open(tester, deckScreen(deck), size: const Size(400, 1200));
+      await tester.tap(find.byKey(const ValueKey('probehand')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SampleHandScreen), findsOneWidget);
+      expect(find.text('7 Karten auf der Hand · 13 im Deck'), findsOneWidget);
+      expect(find.byType(CardImage), findsNWidgets(7));
+      // Das Sideboard wird nicht gemischt.
+      expect(find.text('Pyroblast'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('hand-ziehen')));
+      await tester.pump();
+      expect(find.text('8 Karten auf der Hand · 12 im Deck'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('hand-mulligan')));
+      await tester.pump();
+      expect(find.text('Mulligan 1: Tippe eine Karte an, die unter das Deck kommt.'), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(find.byKey(const ValueKey('hand-ziehen'))).onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('hand-0')));
+      await tester.pump();
+      expect(find.text('6 Karten auf der Hand · 14 im Deck'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('hand-neu')));
+      await tester.pump();
+      expect(find.text('7 Karten auf der Hand · 13 im Deck'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Probehand: Yu-Gi-Oh zieht fünf Karten und kennt keinen Mulligan', (tester) async {
+      final deck = store.createDeck(Game.yugioh, 'Orcust', const [(3, 'Bone Archfiend'), (3, 'Pot of Greed')]);
+      await open(tester, deckScreen(deck), size: const Size(400, 1200));
+      await tester.tap(find.byKey(const ValueKey('probehand')));
+      await tester.pumpAndSettle();
+      expect(find.text('5 Karten auf der Hand · 1 im Deck'), findsOneWidget);
+      expect(find.byKey(const ValueKey('hand-mulligan')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Probehand: Zu wenig Karten, die Seite sagt, was fehlt', (tester) async {
+      final small = store.createDeck(Game.yugioh, 'Klein', const [(3, 'Bone Archfiend')]);
+      await open(tester, deckScreen(small), size: const Size(400, 1200));
+      await tester.tap(find.byKey(const ValueKey('probehand')));
+      await tester.pumpAndSettle();
+      expect(find.text('Für eine Starthand braucht das Main Deck mindestens 5 Karten.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

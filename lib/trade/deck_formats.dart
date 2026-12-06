@@ -17,7 +17,10 @@ class DeckFormat {
     this.maxCopies,
     this.singleton = false,
     this.minSize,
+    this.maxSize,
     this.exactSize,
+    this.maxSide,
+    this.maxExtra,
     this.scryfall,
     this.banlist = false,
     this.limitedBecomesOne = false,
@@ -33,8 +36,16 @@ class DeckFormat {
   /// Jede Karte nur einmal (Commander, Brawl).
   final bool singleton;
 
+  /// Größe des Hauptdecks. Sideboard und Extra Deck zählen nicht mit.
   final int? minSize;
+  final int? maxSize;
   final int? exactSize;
+
+  /// Höchstens so viele Karten im Sideboard (Side Deck), null heißt beliebig.
+  final int? maxSide;
+
+  /// Yu-Gi-Oh: höchstens so viele Karten im Extra Deck, null heißt beliebig.
+  final int? maxExtra;
 
   /// Schlüssel des Formats in den „legalities“ von Scryfall.
   final String? scryfall;
@@ -70,22 +81,26 @@ class DeckFormat {
   bool get hasBrackets => key == 'commander';
 
   static const List<DeckFormat> all = [
-    DeckFormat('standard', 'Standard', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'standard'),
-    DeckFormat('pioneer', 'Pioneer', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pioneer'),
-    DeckFormat('modern', 'Modern', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'modern'),
-    DeckFormat('legacy', 'Legacy', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'legacy'),
-    DeckFormat('vintage', 'Vintage', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'vintage'),
-    DeckFormat('pauper', 'Pauper', Game.magic, maxCopies: 4, minSize: 60, scryfall: 'pauper'),
+    DeckFormat('standard', 'Standard', Game.magic, maxCopies: 4, minSize: 60, maxSide: 15, scryfall: 'standard'),
+    DeckFormat('pioneer', 'Pioneer', Game.magic, maxCopies: 4, minSize: 60, maxSide: 15, scryfall: 'pioneer'),
+    DeckFormat('modern', 'Modern', Game.magic, maxCopies: 4, minSize: 60, maxSide: 15, scryfall: 'modern'),
+    DeckFormat('legacy', 'Legacy', Game.magic, maxCopies: 4, minSize: 60, maxSide: 15, scryfall: 'legacy'),
+    DeckFormat('vintage', 'Vintage', Game.magic, maxCopies: 4, minSize: 60, maxSide: 15, scryfall: 'vintage'),
+    DeckFormat('pauper', 'Pauper', Game.magic, maxCopies: 4, minSize: 60, maxSide: 15, scryfall: 'pauper'),
     // Der Schlüssel bleibt „commander“, so heißt das Format bei Scryfall und
     // in gespeicherten Decks. Gespielt wird es meist als EDH.
     DeckFormat('commander', 'EDH', Game.magic, singleton: true, exactSize: 100, scryfall: 'commander'),
     DeckFormat('brawl', 'Brawl', Game.magic, singleton: true, exactSize: 100, scryfall: 'brawl'),
     DeckFormat('limited', 'Limited (Draft, Sealed)', Game.magic, minSize: 40),
-    DeckFormat('advanced', 'Advanced (TCG)', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true),
-    DeckFormat('traditional', 'Traditional', Game.yugioh, maxCopies: 3, minSize: 40, banlist: true, limitedBecomesOne: true),
-    DeckFormat('speed', 'Speed Duel', Game.yugioh, maxCopies: 3, minSize: 20),
-    DeckFormat('goat', 'GOAT', Game.yugioh, maxCopies: 3, minSize: 40),
-    DeckFormat('edison', 'Edison', Game.yugioh, maxCopies: 3, minSize: 40),
+    DeckFormat('advanced', 'Advanced (TCG)', Game.yugioh,
+        maxCopies: 3, minSize: 40, maxSize: 60, maxExtra: 15, maxSide: 15, banlist: true),
+    DeckFormat('traditional', 'Traditional', Game.yugioh,
+        maxCopies: 3, minSize: 40, maxSize: 60, maxExtra: 15, maxSide: 15, banlist: true, limitedBecomesOne: true),
+    // Speed Duel nach dem Turnierzusatz von Konami: Extra und Side Deck je bis 6.
+    DeckFormat('speed', 'Speed Duel', Game.yugioh, maxCopies: 3, minSize: 20, maxSize: 30, maxExtra: 6, maxSide: 6),
+    // 2005 gab es keine Obergrenze für Main und Fusion Deck, nur das Side Deck fasste 15.
+    DeckFormat('goat', 'GOAT', Game.yugioh, maxCopies: 3, minSize: 40, maxSide: 15),
+    DeckFormat('edison', 'Edison', Game.yugioh, maxCopies: 3, minSize: 40, maxSize: 60, maxExtra: 15, maxSide: 15),
   ];
 
   static List<DeckFormat> of(Game game) => [for (final f in all) if (f.game == game) f];
@@ -146,13 +161,37 @@ class DeckRules {
     String? Function(String name)? colors,
   }) {
     final issues = <DeckIssue>[];
-    final total = lines.fold<int>(0, (s, l) => s + l.quantity);
+    // Die Größe gilt für das Hauptdeck, Sideboard und Extra Deck haben ihre
+    // eigenen Grenzen.
+    final total = TradeStore.count(lines, DeckZone.main);
+    final extra = TradeStore.count(lines, DeckZone.extra);
+    final side = TradeStore.count(lines, DeckZone.side);
+    // Mit Sideboard oder Extra Deck nennt die Meldung den Bereich beim Namen.
+    final deck = extra + side == 0
+        ? tr('Deck', 'deck')
+        : f.game == Game.yugioh
+            ? 'Main Deck'
+            : tr('Hauptdeck', 'main deck');
     if (f.exactSize != null && total != f.exactSize) {
-      issues.add(DeckIssue(tr('${f.label} braucht genau ${f.exactSize} Karten, das Deck hat $total.',
-          '${f.label} needs exactly ${f.exactSize} cards, the deck has $total.')));
+      issues.add(DeckIssue(tr('${f.label} braucht genau ${f.exactSize} Karten, das $deck hat $total.',
+          '${f.label} needs exactly ${f.exactSize} cards, the $deck has $total.')));
     } else if (f.minSize != null && total < f.minSize!) {
-      issues.add(DeckIssue(tr('${f.label} braucht mindestens ${f.minSize} Karten, das Deck hat $total.',
-          '${f.label} needs at least ${f.minSize} cards, the deck has $total.')));
+      issues.add(DeckIssue(tr('${f.label} braucht mindestens ${f.minSize} Karten, das $deck hat $total.',
+          '${f.label} needs at least ${f.minSize} cards, the $deck has $total.')));
+    } else if (f.maxSize != null && total > f.maxSize! && !lines.any((l) => l.zoneOpen)) {
+      // Solange die Art einer Karte unbekannt ist, könnte sie ins Extra Deck
+      // gehören: Dann bleibt die Obergrenze ungeprüft.
+      issues.add(DeckIssue(tr('${f.label} erlaubt höchstens ${f.maxSize} Karten, das $deck hat $total.',
+          '${f.label} allows at most ${f.maxSize} cards, the $deck has $total.')));
+    }
+    if (f.maxExtra != null && extra > f.maxExtra!) {
+      issues.add(DeckIssue(tr('Das Extra Deck fasst höchstens ${f.maxExtra} Karten, es hat $extra.',
+          'The Extra Deck holds at most ${f.maxExtra} cards, it has $extra.')));
+    }
+    if (f.maxSide != null && side > f.maxSide!) {
+      final name = DeckZone.side.label(f.game);
+      issues.add(DeckIssue(tr('Das $name fasst höchstens ${f.maxSide} Karten, es hat $side.',
+          'The $name holds at most ${f.maxSide} cards, it has $side.')));
     }
     // Je Karte zusammengezählt, gleich in welcher Version.
     final count = <String, (String, int)>{};
@@ -203,7 +242,8 @@ class DeckRules {
       if (identity.every((c) => c != null && c != '?')) {
         final allowed = identity.join();
         for (final l in lines) {
-          if (l.commander) continue;
+          // Das Sideboard spielt bei EDH nicht mit.
+          if (l.commander || l.zone == DeckZone.side) continue;
           final name = l.card?.name ?? l.name;
           final own = colors(name);
           if (own == null || own == '?') continue;

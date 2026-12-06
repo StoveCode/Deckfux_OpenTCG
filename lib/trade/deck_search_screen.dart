@@ -64,6 +64,7 @@ class DeckSearchScreen extends StatefulWidget {
     required this.session,
     required this.cardmarket,
     required this.deck,
+    this.zone = DeckZone.main,
   });
 
   final TradeStore store;
@@ -71,6 +72,10 @@ class DeckSearchScreen extends StatefulWidget {
   final ScanSession session;
   final CardmarketNavigator cardmarket;
   final Deck deck;
+
+  /// Der Bereich, in den die gewählten Karten kommen. Bei Yu-Gi-Oh sortiert
+  /// das Deck Karten fürs Extra Deck selbst ein.
+  final DeckZone zone;
 
   @override
   State<DeckSearchScreen> createState() => _DeckSearchScreenState();
@@ -179,6 +184,7 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
         name: name,
         imageUrl: imageUrl,
         versions: versions,
+        zone: widget.zone,
       ),
     ));
     // Nur wenn die Suche wieder vorn liegt. Nach "Auf Cardmarket ansehen"
@@ -210,7 +216,13 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
           focusNode: _focus,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          decoration: InputDecoration(hintText: tr('Name, deutsch oder englisch', 'Name, German or English'), border: InputBorder.none),
+          decoration: InputDecoration(
+            // Im Sideboard sagt das Feld, wohin die Karte kommt.
+            hintText: widget.zone == DeckZone.side
+                ? tr('Karte fürs ${widget.zone.label(_game)}', 'Card for the ${widget.zone.label(_game)}')
+                : tr('Name, deutsch oder englisch', 'Name, German or English'),
+            border: InputBorder.none,
+          ),
           onChanged: _onChanged,
           onSubmitted: (_) => _submit(),
         ),
@@ -338,7 +350,11 @@ class DeckVersionPicker extends StatefulWidget {
     this.imageUrl,
     this.versions,
     this.line,
+    this.zone = DeckZone.main,
   });
+
+  /// Der Bereich, in den hinzugefügte Versionen kommen.
+  final DeckZone zone;
 
   final TradeStore store;
   final CardSearch search;
@@ -377,6 +393,7 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
   Game get _game => widget.deck.game;
   bool get _choosing => widget.line != null;
   String? get _preview => widget.imageUrl ?? _versions?.firstOrNull?.imageUrl;
+  bool get _side => widget.zone == DeckZone.side;
 
   /// Die Zeile heißt anders als die gefundene Karte.
   bool get _renames =>
@@ -436,15 +453,23 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
   }
 
   void _add(CardCandidate? version) {
-    widget.store.addCard(widget.deck, _name, version: version, imageUrl: version == null ? _preview : null);
+    widget.store.addCard(
+      widget.deck,
+      _name,
+      version: version,
+      imageUrl: version == null ? _preview : null,
+      zone: widget.zone,
+    );
+    // Im Sideboard nennt die Meldung den Bereich.
+    final where = _side ? ' (${widget.zone.label(_game)})' : '';
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         duration: const Duration(seconds: 2),
         content: Text(
           version == null
-              ? tr('$_name hinzugefügt, beliebige Version.', '$_name added, any version.')
-              : tr('$_name hinzugefügt, ${version.setName}.', '$_name added, ${version.setName}.'),
+              ? tr('$_name hinzugefügt, beliebige Version$where.', '$_name added, any version$where.')
+              : tr('$_name hinzugefügt, ${version.setName}$where.', '$_name added, ${version.setName}$where.'),
         ),
       ));
   }
@@ -501,8 +526,12 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
             if (TradeStore.nameKey(_game, l.name) == key || l.id == widget.line?.id) l,
         ];
         final inDeck = lines.fold<int>(0, (s, l) => s + l.quantity);
-        DeckLine? lineOf(CardCandidate? version) =>
-            lines.where((l) => TradeStore.versionKey(l.card) == TradeStore.versionKey(version)).firstOrNull;
+        // Die Stückzahl an einer Version gilt dem Bereich, für den gesucht
+        // wird: Sideboard oder der Rest des Decks.
+        DeckLine? lineOf(CardCandidate? version) => lines
+            .where((l) =>
+                TradeStore.versionKey(l.card) == TradeStore.versionKey(version) && (l.zone == DeckZone.side) == _side)
+            .firstOrNull;
         // Die Zeile, deren Version gewählt wird, im aktuellen Stand.
         final current = _choosing ? lines.where((l) => l.id == widget.line!.id).firstOrNull : null;
         final owned = [

@@ -412,14 +412,21 @@ class EdhCheck {
   /// Englischer Name einer Zeile, den Scryfall und Commander Spellbook kennen.
   static String englishName(DeckLine l) => l.card?.name ?? l.name;
 
-  static String signature(List<DeckLine> lines) {
+  /// Die Karten, mit denen gespielt wird: alles außer dem Sideboard. Das
+  /// Sideboard zählt für Brackets und Combos nicht.
+  static List<DeckLine> _playing(List<DeckLine> lines) =>
+      lines.any((l) => l.zone == DeckZone.side) ? [for (final l in lines) if (l.zone != DeckZone.side) l] : lines;
+
+  static String signature(List<DeckLine> all) {
+    final lines = _playing(all);
     final names = [for (final l in lines) '${l.commander ? 'C ' : ''}${l.quantity} ${englishName(l)}']..sort();
     return names.join('\n').hashCode.toRadixString(36);
   }
 
   /// Der Stand für das Deck, ohne Netz: Game Changer immer, der Rest, wenn
   /// Commander Spellbook diese Kartenliste schon geprüft hat.
-  EdhReport report(Deck deck, List<DeckLine> lines) {
+  EdhReport report(Deck deck, List<DeckLine> all) {
+    final lines = _playing(all);
     final gc = <String>[
       for (final l in lines)
         if (gameChangers.contains(englishName(l))) englishName(l),
@@ -443,7 +450,8 @@ class EdhCheck {
 
   /// Fragt Commander Spellbook, wenn sich die Karten seit der letzten
   /// Prüfung geändert haben. Rückgabe: ob es etwas Neues gibt.
-  Future<bool> refresh(Deck deck, List<DeckLine> lines) async {
+  Future<bool> refresh(Deck deck, List<DeckLine> all) async {
+    final lines = _playing(all);
     final gcChanged = await gameChangers.ensure();
     if (lines.isEmpty) return gcChanged;
     final hash = signature(lines);

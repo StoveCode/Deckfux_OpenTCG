@@ -77,6 +77,13 @@ Commander Brackets: Game Changer, Massen-Landzerstörung, Extrazüge und
 Zwei-Karten-Combos. Zu jeder Karte steht, wie viele du hast, Proxys lassen
 sich markieren, Fehlendes geht als Wants-Liste zu Cardmarket.
 
+Ein Deck hat seine Bereiche: Hauptdeck und Sideboard bei Magic, Main, Extra
+und Side Deck bei Yu-Gi-Oh. Fusions-, Synchro-, Xyz- und Link-Monster legt
+Deckfux selbst ins Extra Deck. Eingefügte Listen bringen ihre Bereiche mit
+(Arena, Moxfield, MTGO, YDK), kopierte Listen nennen sie. Die Statistik zeigt
+Manakurve, Farben und Kartentypen, bei Yu-Gi-Oh Monster, Zauber und Fallen.
+Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
+
 <p align="center">
   <img src="docs/screenshots/ios/deck.jpg" width="200" alt="Yu-Gi-Oh-Deck">
   <img src="docs/screenshots/ios/edh-dunkel.jpg" width="200" alt="EDH-Deck dunkel">

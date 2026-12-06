@@ -104,10 +104,25 @@ class MagicColors {
     return load(missing);
   }
 
+  /// Manawert und Manakosten einer Karte laut Scryfall, etwa (3, „{1}{R}{R}“),
+  /// bei doppelseitigen Karten die Kosten der Vorderseite; null, wenn noch
+  /// unbekannt.
+  (double, String)? stats(String name) {
+    final rows = _db.db.select('SELECT cmc, mana_cost FROM mtg_stats WHERE name_norm = ?', [normName(name)]);
+    return rows.isEmpty ? null : ((rows.first['cmc'] as num).toDouble(), rows.first['mana_cost'] as String);
+  }
+
+  /// Holt Manawert und Typ der Karten, denen eins davon fehlt (Karten aus
+  /// Fassungen vor 1.1.0 haben keinen Manawert). Rückgabe: ob neue
+  /// dazugekommen sind.
+  Future<bool> loadStats(Iterable<String> names) =>
+      _fetch({for (final n in names) if ((stats(n) == null || typeLine(n) == null) && of(n) != '?') n}.toList());
+
   /// Fragt Scryfall nach den Farben der Karten, die noch fehlen. Ohne Netz
   /// bleiben sie unbekannt. Rückgabe: ob neue Farben dazugekommen sind.
-  Future<bool> load(Iterable<String> names) async {
-    final missing = {for (final n in names) if (of(n) == null) n}.toList();
+  Future<bool> load(Iterable<String> names) => _fetch({for (final n in names) if (of(n) == null) n}.toList());
+
+  Future<bool> _fetch(List<String> missing) async {
     var added = false;
     for (var i = 0; i < missing.length; i += 75) {
       final part = missing.sublist(i, i + 75 > missing.length ? missing.length : i + 75);
@@ -126,6 +141,10 @@ class MagicColors {
           final type = c['type_line'] as String? ??
               ((c['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['type_line'] as String?);
           final lead = canLead(c) ? 1 : 0;
+          final cmc = (c['cmc'] as num?)?.toDouble();
+          final cost = c['mana_cost'] as String? ??
+              ((c['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['mana_cost'] as String?) ??
+              '';
           // Unter dem Namen der Karte und, bei doppelseitigen, unter jeder Seite.
           for (final n in {name, ...name.split(' // ')}) {
             _db.db.execute('INSERT OR REPLACE INTO mtg_colors (name_norm, colors) VALUES (?,?)', [normName(n), colors]);
@@ -139,6 +158,13 @@ class MagicColors {
               _db.db.execute(
                 'INSERT OR REPLACE INTO mtg_types (name_norm, type_line, lead) VALUES (?,?,?)',
                 [normName(n), type, lead],
+              );
+            }
+            // Manawert und Kosten für die Statistik des Decks.
+            if (cmc != null) {
+              _db.db.execute(
+                'INSERT OR REPLACE INTO mtg_stats (name_norm, cmc, mana_cost) VALUES (?,?,?)',
+                [normName(n), cmc, cost],
               );
             }
           }

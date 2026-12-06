@@ -62,6 +62,9 @@ class AppDb {
       'ALTER TABLE mtg_types ADD COLUMN lead INTEGER',
       // Seltenheit eines Yu-Gi-Oh-Exemplars, von Hand gewählt, seit 1.0.0.
       'ALTER TABLE library ADD COLUMN rarity TEXT',
+      // Bereich einer Deckzeile (main, side, extra), seit 1.1.0. Zeilen aus
+      // älteren Fassungen stehen im Hauptdeck.
+      "ALTER TABLE deck_entries ADD COLUMN zone TEXT NOT NULL DEFAULT 'main'",
     ]) {
       try {
         db.execute(column);
@@ -69,6 +72,12 @@ class AppDb {
         // Die Spalte gibt es schon.
       }
     }
+    // Dieselbe Karte darf seit 1.1.0 im Hauptdeck und im Sideboard stehen:
+    // Der Bereich gehört zum Schlüssel einer Zeile. Der alte Schlüssel ohne
+    // Bereich fällt weg, die Zeilen selbst bleiben unberührt.
+    db.execute('DROP INDEX IF EXISTS deck_entries_key');
+    db.execute('CREATE UNIQUE INDEX IF NOT EXISTS deck_entries_zone_key '
+        'ON deck_entries (deck_id, name, version_key, zone)');
     // Decks aus Fassungen vor 0.7.0 kannten nur Namen. Ihre Zeilen ziehen
     // einmal in die neue Tabelle um, als Karten ohne festgelegte Version.
     if (db.select('SELECT 1 FROM deck_cards LIMIT 1').isNotEmpty) {
@@ -105,6 +114,8 @@ CREATE TABLE IF NOT EXISTS ygo_set_names (set_name TEXT PRIMARY KEY, names_json 
 CREATE TABLE IF NOT EXISTS mtg_colors (name_norm TEXT PRIMARY KEY, colors TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mtg_legal (name_norm TEXT PRIMARY KEY, legal_json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mtg_types (name_norm TEXT PRIMARY KEY, type_line TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mtg_stats (name_norm TEXT PRIMARY KEY, cmc REAL NOT NULL, mana_cost TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ygo_kinds (name_norm TEXT PRIMARY KEY, kind TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS card_texts (k TEXT PRIMARY KEY, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cm_versions (id_product INTEGER PRIMARY KEY, version INTEGER, rarity TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ygo_set_map (
@@ -116,7 +127,6 @@ CREATE TABLE IF NOT EXISTS deck_cards (
 CREATE TABLE IF NOT EXISTS deck_entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT, deck_id INTEGER NOT NULL, name TEXT NOT NULL, quantity INTEGER NOT NULL,
   version_key TEXT NOT NULL DEFAULT '', card_json TEXT, image_url TEXT);
-CREATE UNIQUE INDEX IF NOT EXISTS deck_entries_key ON deck_entries (deck_id, name, version_key);
 CREATE TABLE IF NOT EXISTS shared_collections (
   id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, created_at TEXT NOT NULL,
   imported_at TEXT NOT NULL, json TEXT NOT NULL);

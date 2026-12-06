@@ -815,6 +815,8 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
   final card = db.prepare('INSERT OR REPLACE INTO ygo_cards VALUES (?,?,?,?)');
   final ids = db.prepare('INSERT OR REPLACE INTO ygo_ids VALUES (?,?)');
   final prints = db.prepare('INSERT INTO ygo_prints VALUES (?,?,?)');
+  // Art der Karte (Monster, Zauber, Fusion …) für die Bereiche der Decks.
+  final kinds = db.prepare('INSERT OR REPLACE INTO ygo_kinds VALUES (?,?)');
   var n = 0;
   try {
     db.execute('BEGIN IMMEDIATE');
@@ -837,6 +839,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
         ],
       };
       card.execute([id, name, normYgoName(name), jsonEncode(slim)]);
+      if (c['frameType'] case final String kind when kind.isNotEmpty) kinds.execute([normYgoName(name), kind]);
       ids.execute([id, id]);
       for (final img in ((c['card_images'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
         if (img['id'] is int) ids.execute([img['id'], id]);
@@ -858,6 +861,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
     card.close();
     ids.close();
     prints.close();
+    kinds.close();
     db.close();
   }
   return n;

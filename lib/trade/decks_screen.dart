@@ -15,14 +15,18 @@ import '../data/card_lookup.dart';
 import '../data/magic_colors.dart';
 import '../data/card_search.dart';
 import '../data/models.dart';
+import '../data/ygo_kinds.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 import 'commander_picker.dart';
 import 'copy_dialogs.dart';
 import 'deck_formats.dart';
+import 'deck_list.dart';
 import 'deck_search_screen.dart';
+import 'deck_stats.dart';
 import 'edh_brackets.dart';
 import 'new_deck_screen.dart';
+import 'sample_hand.dart';
 import 'trade_store.dart';
 
 /// Version einer Deckzeile in einer Zeile: Set, Code mit Nummer, Seltenheit.
@@ -130,8 +134,10 @@ class _DecksScreenState extends State<DecksScreen> {
   late final MagicColors _magicColors = MagicColors(widget.lookup.db, widget.lookup.api);
   late final YgoBanlist _ban = YgoBanlist(widget.lookup.db, widget.lookup.api);
   late final EdhCheck _edh = EdhCheck(widget.lookup.db, widget.lookup.api);
+  late final YgoKinds _kinds = YgoKinds(widget.lookup.db, widget.lookup.api);
   bool _loadingColors = false;
   bool _banAsked = false;
+  bool _kindsAsked = false;
 
   /// EDH-Decks, die in dieser Sitzung schon geprüft wurden.
   final Set<int> _edhAsked = {};
@@ -194,6 +200,22 @@ class _DecksScreenState extends State<DecksScreen> {
         if (changed && mounted) setState(() {});
       });
     }
+    // Yu-Gi-Oh: Welche Karten ins Extra Deck gehören, sagt ihre Art. Für
+    // Karten, deren Art noch fehlt, fragt die App einmal nach.
+    if (!_kindsAsked) {
+      final open = {
+        for (final d in decks)
+          if (d.game == Game.yugioh)
+            for (final l in _linesOf(d))
+              if (l.zoneOpen) l.name,
+      };
+      if (open.isNotEmpty) {
+        _kindsAsked = true;
+        _kinds.load(open).then((added) {
+          if (added) store.refresh();
+        });
+      }
+    }
   }
 
   TradeStore get store => widget.store;
@@ -250,13 +272,8 @@ class _DecksScreenState extends State<DecksScreen> {
     );
     if (spec == null || !context.mounted) return;
     final format = spec.format;
-    final deck = widget.store.createDeck(
-      spec.game,
-      spec.name,
-      ScanSession.parseText(spec.list),
-      format: format,
-      bracket: spec.bracket,
-    );
+    final deck = widget.store.createDeck(spec.game, spec.name, const [], format: format, bracket: spec.bracket);
+    widget.store.addList(deck, DeckList.parse(spec.list, spec.game));
     // EDH: Steht der Commander in der Liste (Arena, Moxfield, MTGO …), gilt
     // er gleich; sonst fragt das Deck nach ihm.
     var askCommander = false;
@@ -824,7 +841,21 @@ class _DeckScreenState extends State<DeckScreen> {
   late final MagicColors _colors = MagicColors(widget.lookup.db, widget.lookup.api);
   late final YgoBanlist _ban = YgoBanlist(widget.lookup.db, widget.lookup.api);
   late final EdhCheck _edh = EdhCheck(widget.lookup.db, widget.lookup.api);
+  late final YgoKinds _kinds = YgoKinds(widget.lookup.db, widget.lookup.api);
   bool _rulesAsked = false;
+
+  /// Yu-Gi-Oh: Namen, nach deren Art schon gefragt wurde.
+  final Set<String> _kindsAsked = {};
+
+  /// Fragt nach der Art der Yu-Gi-Oh-Karten, die noch fehlt: Sie entscheidet,
+  /// welche Karten im Extra Deck liegen.
+  void _loadKinds(List<DeckLine> lines) {
+    final open = [for (final l in lines) if (l.zoneOpen && _kindsAsked.add(l.name)) l.name];
+    if (open.isEmpty) return;
+    _kinds.load(open).then((added) {
+      if (added) _store.refresh();
+    });
+  }
 
   /// EDH: Die Kartenliste, für die zuletzt Commander Spellbook gefragt
   /// wurde, und ob die Antwort noch aussteht.
@@ -1106,7 +1137,8 @@ class _DeckScreenState extends State<DeckScreen> {
       line.imageUrl ??
       _images.putIfAbsent(line.name, () => _cardSearch.imageFor(_deck.game, line.name));
 
-  Future<void> _search() => Navigator.of(context).push(
+  /// Öffnet die Kartensuche. Was dort gewählt wird, kommt in [zone].
+  Future<void> _search({DeckZone zone = DeckZone.main}) => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => DeckSearchScreen(
         store: _store,
@@ -1114,7 +1146,18 @@ class _DeckScreenState extends State<DeckScreen> {
         session: widget.session,
         cardmarket: widget.cardmarket,
         deck: _deck,
+        zone: zone,
       ),
+    ),
+  );
+
+  Future<void> _showStats() => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => DeckStatsScreen(store: _store, lookup: widget.lookup, deck: _deck)),
+  );
+
+  Future<void> _showHand(List<DeckLine> lines) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => SampleHandScreen(game: _deck.game, cards: SampleHand.cardsOf(lines, _imageOf)),
     ),
   );
 
@@ -1174,6 +1217,7 @@ class _DeckScreenState extends State<DeckScreen> {
           // Die Zeile neu holen: Die Anzahl ändert sich, während das Blatt offen ist.
           final now = _store.lines(_deck).where((l) => l.id == line.id).firstOrNull;
           if (now == null) return const SizedBox.shrink();
+          final zones = _store.zonesFor(_deck, now);
           return SheetBody(
             title: now.name,
             children: [
@@ -1182,6 +1226,15 @@ class _DeckScreenState extends State<DeckScreen> {
               Group(
                 children: [
                   GroupStepper(label: tr('Im Deck', 'In deck'), value: now.quantity, onChanged: (n) => _store.setLineQuantity(now, n)),
+                  // Der Commander liegt nicht im Sideboard.
+                  if (!now.commander && zones.length > 1)
+                    GroupMenu<DeckZone>(
+                      key: const ValueKey('bereich'),
+                      label: tr('Bereich', 'Section'),
+                      value: now.zone,
+                      items: [for (final z in zones) (z, z.label(_deck.game))],
+                      onChanged: (z) => _store.setLineZone(now, z),
+                    ),
                   GroupRow(title: tr('Besitz', 'Owned'), subtitle: deckOwnedText(now), chevron: false),
                   GroupRow(title: tr('Preis', 'Price'), value: deckPriceText(now), chevron: false),
                   if (now.missing > 0 || now.proxy)
@@ -1269,7 +1322,7 @@ class _DeckScreenState extends State<DeckScreen> {
       if (answer == null) return;
       withSet = answer;
     }
-    await Clipboard.setData(ClipboardData(text: TradeStore.deckText(lines, withSet: withSet)));
+    await Clipboard.setData(ClipboardData(text: TradeStore.deckText(lines, withSet: withSet, game: _deck.game)));
     _toast(tr('Deckliste kopiert.', 'Deck list copied.'));
   }
 
@@ -1325,7 +1378,7 @@ class _DeckScreenState extends State<DeckScreen> {
       ),
     );
     if (ok != true) return;
-    _store.addCards(_deck, ScanSession.parseText(list.text));
+    _store.addList(_deck, DeckList.parse(list.text, _deck.game));
     // EDH: Commander aus der Liste übernehmen, wenn noch keiner gewählt ist.
     final leaders = ScanSession.commandersIn(list.text);
     if ((DeckFormat.byKey(_deck.format)?.hasBrackets ?? false) &&
@@ -1386,6 +1439,7 @@ class _DeckScreenState extends State<DeckScreen> {
       builder: (context, _) {
         final lines = _store.lines(_deck);
         _lookUpGerman(lines);
+        if (_deck.game == Game.yugioh) _loadKinds(lines);
         final format = DeckFormat.byKey(_deck.format);
         _loadRules(format, lines);
         _checkEdh(format, lines);
@@ -1402,10 +1456,37 @@ class _DeckScreenState extends State<DeckScreen> {
                 colors: _colors.of,
               );
         final missing = lines.fold<int>(0, (s, l) => s + l.toBuy);
+        // Die Liste: je Bereich eine Überschrift, darunter seine Karten. Das
+        // Sideboard (Side Deck) steht auch leer da, damit man es findet, nur
+        // nicht bei Formaten ohne Sideboard wie EDH. Ein Deck, das nur aus
+        // dem Hauptdeck besteht, kommt ohne Überschriften aus.
+        final sideAlways = !(format?.singleton ?? false);
+        final shown = [
+          for (final z in DeckZone.of(_deck.game))
+            if (lines.any((l) => l.zone == z) || (z == DeckZone.side && sideAlways)) z,
+        ];
+        final items = <Object>[
+          for (final z in shown) ...[
+            if (shown.length > 1) z,
+            ...lines.where((l) => l.zone == z),
+          ],
+        ];
         return Scaffold(
           appBar: AppBar(
             title: Text(_deck.name),
             actions: [
+              IconButton(
+                key: const ValueKey('statistik'),
+                tooltip: tr('Statistik', 'Statistics'),
+                icon: const Icon(Icons.bar_chart_rounded),
+                onPressed: lines.isEmpty ? null : _showStats,
+              ),
+              IconButton(
+                key: const ValueKey('probehand'),
+                tooltip: tr('Probehand', 'Sample hand'),
+                icon: const Icon(Icons.back_hand_outlined),
+                onPressed: lines.isEmpty ? null : () => _showHand(lines),
+              ),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
                   'paste' => _paste(),
@@ -1465,8 +1546,11 @@ class _DeckScreenState extends State<DeckScreen> {
                 )
               : ListView.separated(
                   padding: const EdgeInsets.only(bottom: Space.l),
-                  itemCount: lines.length + 1,
-                  separatorBuilder: (_, i) => i == 0 ? const SizedBox.shrink() : const Divider(height: 1, indent: 72),
+                  itemCount: items.length + 1,
+                  // Trennlinien nur zwischen zwei Karten, nicht an Überschriften.
+                  separatorBuilder: (_, i) => i > 0 && items[i - 1] is DeckLine && i < items.length && items[i] is DeckLine
+                      ? const Divider(height: 1, indent: 72)
+                      : const SizedBox.shrink(),
                   itemBuilder: (context, i) {
                     if (i == 0) {
                       return _DeckHeader(
@@ -1482,7 +1566,18 @@ class _DeckScreenState extends State<DeckScreen> {
                         onIssues: () => _showIssues(format!, issues),
                       );
                     }
-                    final l = lines[i - 1];
+                    final item = items[i - 1];
+                    if (item is DeckZone) {
+                      return _ZoneHeader(
+                        zone: item,
+                        game: _deck.game,
+                        cards: TradeStore.count(lines, item),
+                        // Ins Sideboard führt dieser Weg; alles andere sortiert
+                        // die Suche oben selbst ein.
+                        onAdd: item == DeckZone.side ? () => _search(zone: item) : null,
+                      );
+                    }
+                    final l = item as DeckLine;
                     final german = l.card?.printedName ?? _german[l.name];
                     final keys = {
                       TradeStore.nameKey(_deck.game, l.name),
@@ -1927,6 +2022,49 @@ class _DeckHeader extends StatelessWidget {
           const SizedBox(height: Space.s),
           _rulesCard(context),
         ],
+      ),
+    );
+  }
+}
+
+/// Überschrift eines Bereichs in der Deckliste: Name und Kartenzahl, beim
+/// Sideboard rechts ein Plus, das die Suche für diesen Bereich öffnet.
+class _ZoneHeader extends StatelessWidget {
+  const _ZoneHeader({required this.zone, required this.game, required this.cards, this.onAdd});
+
+  final DeckZone zone;
+  final Game game;
+  final int cards;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final label = zone.label(game);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.xs, 0),
+      child: SizedBox(
+        height: 40,
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '$label · $cards',
+                key: ValueKey('bereich-${zone.name}'),
+                style: theme.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant),
+              ),
+            ),
+            if (onAdd != null)
+              IconButton(
+                key: ValueKey('bereich-plus-${zone.name}'),
+                tooltip: tr('Karte fürs $label suchen', 'Search a card for the $label'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.add),
+                onPressed: onAdd,
+              ),
+          ],
+        ),
       ),
     );
   }

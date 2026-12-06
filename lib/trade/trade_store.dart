@@ -7,8 +7,12 @@ import '../core/text_norm.dart';
 import '../data/app_db.dart';
 import '../data/cardmarket_data.dart';
 import '../data/models.dart';
+import '../data/ygo_kinds.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
+import 'deck_list.dart';
+
+export 'deck_list.dart' show DeckZone;
 
 class Deck {
   Deck(this.id, this.game, this.name, {this.format, this.bracket});
@@ -38,9 +42,18 @@ class DeckLine {
     this.unitPrice,
     this.proxy = false,
     this.commander = false,
+    this.zone = DeckZone.main,
+    this.zoneOpen = false,
   });
 
   final int id;
+
+  /// Bereich des Decks, in dem die Zeile steht.
+  final DeckZone zone;
+
+  /// Yu-Gi-Oh: Die Art der Karte ist unbekannt. Sie steht im Main Deck,
+  /// könnte aber ins Extra Deck gehören.
+  final bool zoneOpen;
 
   /// Englischer Kartenname, so führt ihn Cardmarket.
   final String name;
@@ -190,29 +203,139 @@ class TradeStore extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
+  /// Fügt eine eingefügte Deckliste ein, jede Karte in ihren Bereich.
+  void addList(Deck deck, List<ListCard> cards) {
+    _db.db.execute('BEGIN');
+    try {
+      for (final c in cards) {
+        _add(deck, _canonical(deck.game, c.name), c.quantity, zone: c.zone);
+      }
+      _db.db.execute('COMMIT');
+    } catch (_) {
+      if (!_db.db.autocommit) _db.db.execute('ROLLBACK');
+      rethrow;
+    }
+    notifyListeners();
+  }
+
+  // --- Bereiche -----------------------------------------------------------
+
+  late final YgoKinds _kinds = YgoKinds(_db);
+
+  /// Der Bereich, in dem eine gespeicherte Zeile steht. Bei Yu-Gi-Oh
+  /// entscheidet die Karte selbst zwischen Main und Extra Deck: Fusions-,
+  /// Synchro-, Xyz- und Link-Monster liegen im Extra Deck, alles andere im
+  /// Main Deck. Gespeichert zählt dort nur, ob die Karte im Side Deck liegt,
+  /// und für Karten unbekannter Art, wohin der Spieler sie gelegt hat.
+  DeckZone _zoneOf(Game game, String name, Object? stored) {
+    final zone = DeckZone.parse(stored);
+    if (zone == DeckZone.side) return zone;
+    if (game == Game.magic) return DeckZone.main;
+    final extra = _kinds.isExtra(name);
+    if (extra == null) return zone;
+    return extra ? DeckZone.extra : DeckZone.main;
+  }
+
+  /// Was für [zone] gespeichert wird. Karten bekannter Art stehen als
+  /// „main“ in der Datenbank, auch wenn sie im Extra Deck liegen: So bleibt
+  /// es bei einer Zeile je Karte, gleich wann ihre Art bekannt wurde.
+  String _stored(Game game, String name, DeckZone zone) {
+    if (zone == DeckZone.side) return 'side';
+    if (zone == DeckZone.extra && game == Game.yugioh && _kinds.of(name) == null) return 'extra';
+    return 'main';
+  }
+
+  /// Die Bereiche, in denen diese Zeile liegen darf: bei Magic Hauptdeck
+  /// und Sideboard, bei Yu-Gi-Oh Side Deck und der Bereich, in den die Karte
+  /// gehört. Ist ihre Art unbekannt, stehen Main und Extra Deck zur Wahl.
+  List<DeckZone> zonesFor(Deck deck, DeckLine line) {
+    if (deck.game == Game.magic) return DeckZone.of(Game.magic);
+    final extra = _kinds.isExtra(line.name);
+    return [
+      if (extra != true) DeckZone.main,
+      if (extra != false) DeckZone.extra,
+      DeckZone.side,
+    ];
+  }
+
+  /// Legt eine Zeile in einen anderen Bereich. Steht die Karte dort in
+  /// derselben Version schon, gehen beide Zeilen in einer auf.
+  void setLineZone(DeckLine line, DeckZone zone) {
+    final rows = _db.db.select(
+      'SELECT e.*, d.game FROM deck_entries e JOIN decks d ON d.id = e.deck_id WHERE e.id = ?',
+      [line.id],
+    );
+    if (rows.isEmpty) return;
+    final row = rows.first;
+    final stored = _stored(_game(row['game']), row['name'] as String, zone);
+    if (row['zone'] == stored) return;
+    final twin = _db.db.select(
+      'SELECT id FROM deck_entries WHERE deck_id = ? AND name = ? AND version_key = ? AND zone = ? AND id <> ?',
+      [row['deck_id'], row['name'], row['version_key'], stored, line.id],
+    );
+    _db.db.execute('BEGIN');
+    try {
+      if (twin.isNotEmpty) {
+        _db.db.execute('UPDATE deck_entries SET quantity = quantity + ? WHERE id = ?', [row['quantity'], twin.first['id']]);
+        _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [line.id]);
+      } else {
+        // Im Sideboard führt keine Karte das Deck an.
+        _db.db.execute(
+          'UPDATE deck_entries SET zone = ?, commander = CASE WHEN ? THEN 0 ELSE commander END WHERE id = ?',
+          [stored, stored == 'side' ? 1 : 0, line.id],
+        );
+      }
+      _db.db.execute('COMMIT');
+    } catch (_) {
+      if (!_db.db.autocommit) _db.db.execute('ROLLBACK');
+      rethrow;
+    }
+    notifyListeners();
+  }
+
+  /// Sagt allen Seiten, dass sich etwas geändert hat, das nicht in der
+  /// Datenbank der Decks steht, etwa neu bekannte Kartenarten.
+  void refresh() => notifyListeners();
+
   /// Fügt eine Karte aus der Suche hinzu. Ohne [version] ist jede Version
   /// recht, [imageUrl] ist dann das Vorschaubild. Steht die Karte in dieser
   /// Version schon im Deck, steigt die Stückzahl, und die Zeile übernimmt
   /// die Angaben der neu gewählten Version, etwa eine inzwischen bekannte
   /// Seltenheit.
-  void addCard(Deck deck, String name, {CardCandidate? version, String? imageUrl, int quantity = 1}) {
-    _add(deck, name.trim(), quantity, version: version, imageUrl: imageUrl);
+  void addCard(
+    Deck deck,
+    String name, {
+    CardCandidate? version,
+    String? imageUrl,
+    int quantity = 1,
+    DeckZone zone = DeckZone.main,
+  }) {
+    _add(deck, name.trim(), quantity, version: version, imageUrl: imageUrl, zone: zone);
     notifyListeners();
   }
 
-  void _add(Deck deck, String name, int quantity, {CardCandidate? version, String? imageUrl}) {
+  void _add(
+    Deck deck,
+    String name,
+    int quantity, {
+    CardCandidate? version,
+    String? imageUrl,
+    DeckZone zone = DeckZone.main,
+  }) {
     if (quantity <= 0 || name.isEmpty) return;
+    final spelled = _spelling(deck.id, deck.game, name);
     _db.db.execute(
-      'INSERT INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url) VALUES (?,?,?,?,?,?) '
-      'ON CONFLICT(deck_id, name, version_key) DO UPDATE SET quantity = quantity + excluded.quantity, '
+      'INSERT INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url, zone) VALUES (?,?,?,?,?,?,?) '
+      'ON CONFLICT(deck_id, name, version_key, zone) DO UPDATE SET quantity = quantity + excluded.quantity, '
       'card_json = COALESCE(excluded.card_json, card_json), image_url = COALESCE(image_url, excluded.image_url)',
       [
         deck.id,
-        _spelling(deck.id, deck.game, name),
+        spelled,
         quantity,
         versionKey(version),
         version == null ? null : jsonEncode(version.toJson()),
         version == null ? imageUrl : null,
+        _stored(deck.game, spelled, zone),
       ],
     );
   }
@@ -261,8 +384,8 @@ class TradeStore extends ChangeNotifier {
     // Das Bild der bisherigen Version bleibt als Vorschau erhalten.
     final image = _version(row)?.imageUrl ?? row['image_url'] as String?;
     final twin = _db.db.select(
-      'SELECT id FROM deck_entries WHERE deck_id = ? AND name = ? AND version_key = ? AND id <> ?',
-      [row['deck_id'], target, key, line.id],
+      'SELECT id FROM deck_entries WHERE deck_id = ? AND name = ? AND version_key = ? AND zone = ? AND id <> ?',
+      [row['deck_id'], target, key, row['zone'], line.id],
     );
     _db.db.execute('BEGIN');
     try {
@@ -331,6 +454,14 @@ class TradeStore extends ChangeNotifier {
       );
       if (r.isNotEmpty) return r.first['name'] as String;
     } else {
+      // Listen im YDK-Format nennen statt des Namens den Passcode der Karte.
+      if (RegExp(r'^\d{4,9}$').hasMatch(name.trim())) {
+        final byCode = _db.db.select(
+          'SELECT c.name FROM ygo_ids i JOIN ygo_cards c ON c.id = i.id WHERE i.passcode = ?',
+          [int.parse(name.trim())],
+        );
+        if (byCode.isNotEmpty) return byCode.first['name'] as String;
+      }
       final r = _db.db.select(
         'SELECT name FROM ygo_cards WHERE name_norm = ? UNION ALL '
         'SELECT name FROM products WHERE game = 3 AND name_norm = ? LIMIT 1',
@@ -430,10 +561,22 @@ class TradeStore extends ChangeNotifier {
     List<SessionEntry> owned(String key) => library[key] ?? const <SessionEntry>[];
 
     _checkCheapest();
-    final rows = _db.db.select(
+    final read = _db.db.select(
       "SELECT * FROM deck_entries WHERE deck_id = ? ORDER BY commander DESC, name COLLATE NOCASE, version_key <> '', id",
       [deck.id],
     );
+    // Nach Bereichen geordnet: Das Hauptdeck nimmt sich seine Exemplare aus
+    // der Bibliothek zuerst, das Sideboard bekommt, was übrig bleibt.
+    final zones = <int, DeckZone>{
+      for (final r in read) r['id'] as int: _zoneOf(deck.game, r['name'] as String, r['zone']),
+    };
+    final rows = [
+      for (final z in DeckZone.values)
+        for (final r in read)
+          if (zones[r['id']] == z) r,
+    ];
+    bool open(Map<String, dynamic> r) =>
+        deck.game == Game.yugioh && zones[r['id']] != DeckZone.side && _kinds.of(r['name'] as String) == null;
     final versions = <int, CardCandidate>{};
     final exact = <int, int>{};
     for (final r in rows) {
@@ -479,6 +622,8 @@ class TradeStore extends ChangeNotifier {
           unitPrice: card.price?.value,
           proxy: (r['proxy'] as int? ?? 0) == 1,
           commander: (r['commander'] as int? ?? 0) == 1,
+          zone: zones[id]!,
+          zoneOpen: open(r),
         ));
       } else {
         // Was die festgelegten Versionen übrig lassen, teilen sich die Zeilen
@@ -494,6 +639,8 @@ class TradeStore extends ChangeNotifier {
           unitPrice: _cheapestKnown(deck.game, name),
           proxy: (r['proxy'] as int? ?? 0) == 1,
           commander: (r['commander'] as int? ?? 0) == 1,
+          zone: zones[id]!,
+          zoneOpen: open(r),
         ));
       }
     }
@@ -517,10 +664,11 @@ class TradeStore extends ChangeNotifier {
       db.execute('UPDATE deck_entries SET commander = 0 WHERE deck_id = ?', [deck.id]);
       for (final n in names) {
         final name = _spelling(deck.id, deck.game, _canonical(deck.game, n));
-        if (db.select('SELECT 1 FROM deck_entries WHERE deck_id = ? AND name = ?', [deck.id, name]).isEmpty) {
+        // Ein Commander steht im Hauptdeck, eine Zeile im Sideboard zählt nicht.
+        if (db.select("SELECT 1 FROM deck_entries WHERE deck_id = ? AND name = ? AND zone <> 'side'", [deck.id, name]).isEmpty) {
           _add(deck, name, 1, imageUrl: images[n]);
         }
-        db.execute('UPDATE deck_entries SET commander = 1 WHERE deck_id = ? AND name = ?', [deck.id, name]);
+        db.execute("UPDATE deck_entries SET commander = 1 WHERE deck_id = ? AND name = ? AND zone <> 'side'", [deck.id, name]);
       }
       db.execute('COMMIT');
     } catch (_) {
@@ -555,9 +703,27 @@ class TradeStore extends ChangeNotifier {
     return [for (final r in rows.entries) '${r.value} ${r.key}'];
   }
 
-  /// Die Deckliste als Text, eine Karte pro Zeile.
-  static String deckText(Iterable<DeckLine> lines, {bool withSet = false}) =>
-      _textRows(lines, (l) => l.quantity, withSet).join('\n');
+  /// Die Deckliste als Text, eine Karte pro Zeile. Hat das Deck mehr als
+  /// einen Bereich, steht jeder für sich, durch eine Leerzeile getrennt und
+  /// mit Überschrift: bei Magic „Sideboard“ (das Hauptdeck steht ohne
+  /// Überschrift davor, so lesen es Arena, MTGO und Moxfield), bei Yu-Gi-Oh
+  /// „Main Deck“, „Extra Deck“ und „Side Deck“.
+  static String deckText(Iterable<DeckLine> lines, {bool withSet = false, Game game = Game.magic}) {
+    final all = lines.toList();
+    final zones = [for (final z in DeckZone.values) if (all.any((l) => l.zone == z && l.quantity > 0)) z];
+    if (zones.length <= 1) return _textRows(all, (l) => l.quantity, withSet).join('\n');
+    return [
+      for (final z in zones)
+        [
+          if (game == Game.yugioh || z != DeckZone.main) z.header(game),
+          ..._textRows(all.where((l) => l.zone == z), (l) => l.quantity, withSet),
+        ].join('\n'),
+    ].join('\n\n');
+  }
+
+  /// Wie viele Karten in einem Bereich liegen.
+  static int count(Iterable<DeckLine> lines, DeckZone zone) =>
+      lines.fold(0, (s, l) => l.zone == zone ? s + l.quantity : s);
 
   /// Fehlende Karten als Text, in Blöcken zu höchstens 150 Zeilen: So viele
   /// Einträge nimmt eine Wantslist bei Cardmarket.
@@ -601,7 +767,7 @@ class TradeStore extends ChangeNotifier {
               if (d.bracket != null) 'bracket': d.bracket,
               'entries': [
                 for (final r in _db.db.select(
-                  'SELECT name, quantity, version_key, card_json, image_url, proxy, commander FROM deck_entries WHERE deck_id = ? ORDER BY id',
+                  'SELECT name, quantity, version_key, card_json, image_url, proxy, commander, zone FROM deck_entries WHERE deck_id = ? ORDER BY id',
                   [d.id],
                 ))
                   {
@@ -610,6 +776,7 @@ class TradeStore extends ChangeNotifier {
                     'versionKey': r['version_key'],
                     if ((r['proxy'] as int? ?? 0) == 1) 'proxy': true,
                     if ((r['commander'] as int? ?? 0) == 1) 'commander': true,
+                    if (r['zone'] != null && r['zone'] != 'main') 'zone': r['zone'],
                     if (r['card_json'] != null) 'card': jsonDecode(r['card_json'] as String),
                     if (r['image_url'] != null) 'imageUrl': r['image_url'],
                   },
@@ -662,8 +829,8 @@ class TradeStore extends ChangeNotifier {
             final name = e['name']?.toString() ?? '';
             if (name.isEmpty) continue;
             db.execute(
-              'INSERT OR IGNORE INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url, proxy, commander) '
-              'VALUES (?,?,?,?,?,?,?,?)',
+              'INSERT OR IGNORE INTO deck_entries (deck_id, name, quantity, version_key, card_json, image_url, proxy, commander, zone) '
+              'VALUES (?,?,?,?,?,?,?,?,?)',
               [
                 id,
                 name,
@@ -673,6 +840,7 @@ class TradeStore extends ChangeNotifier {
                 e['imageUrl']?.toString(),
                 e['proxy'] == true ? 1 : 0,
                 e['commander'] == true ? 1 : 0,
+                DeckZone.parse(e['zone']).name,
               ],
             );
           }

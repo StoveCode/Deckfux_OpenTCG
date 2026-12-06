@@ -77,6 +77,13 @@ Brackets: Game Changers, mass land denial, extra turns and two-card combos.
 For each card the app shows how many you own, marks proxies and copies the
 missing cards as a wants list for Cardmarket.
 
+A deck has its sections: main deck and sideboard for Magic, Main, Extra and
+Side Deck for Yu-Gi-Oh. Deckfux puts Fusion, Synchro, Xyz and Link monsters
+into the Extra Deck by itself. Pasted lists keep their sections (Arena,
+Moxfield, MTGO, YDK), copied lists name them. Statistics show mana curve,
+colours and card types, for Yu-Gi-Oh monsters, spells and traps. The sample
+hand shuffles the deck and draws the opening hand, with mulligans for Magic.
+
 <p align="center">
   <img src="docs/screenshots/en/ios/deck.jpg" width="200" alt="Yu-Gi-Oh deck">
   <img src="docs/screenshots/en/ios/edh-dunkel.jpg" width="200" alt="EDH deck in dark mode">
