@@ -18,6 +18,37 @@ class LanguageScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return SetupPage(
+      question: 'Sprache wählen · Choose your language', // l10n-ok: beide Sprachen
+      child: Group(
+        // Beide Sprachen, weil noch keine gewählt ist.
+        footer: 'Später in den Einstellungen änderbar. Kartennamen bleiben in der Sprache der Karte.\n' // l10n-ok
+            'You can change this later in Settings. Card names stay in the language of the card.',
+        children: [
+          for (final language in AppLanguage.values)
+            GroupRow(
+              key: ValueKey('sprache-${language.name}'),
+              title: language.label,
+              subtitle: _subtitles[language],
+              chevron: true,
+              onTap: () => onChosen(language),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Seite der Einrichtung beim ersten Start: Fuchs, Name, eine Frage und
+/// darunter die Auswahl.
+class SetupPage extends StatelessWidget {
+  const SetupPage({super.key, required this.question, required this.child});
+
+  final String question;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     return Scaffold(
@@ -40,26 +71,12 @@ class LanguageScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: Space.s),
                   Text(
-                    'Sprache wählen · Choose your language', // l10n-ok: beide Sprachen
+                    question,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(color: muted),
                   ),
                   const SizedBox(height: Space.xl),
-                  Group(
-                    // Beide Sprachen, weil noch keine gewählt ist.
-                    footer: 'Später in den Einstellungen änderbar. Kartennamen bleiben in der Sprache der Karte.\n' // l10n-ok
-                        'You can change this later in Settings. Card names stay in the language of the card.',
-                    children: [
-                      for (final language in AppLanguage.values)
-                        GroupRow(
-                          key: ValueKey('sprache-${language.name}'),
-                          title: language.label,
-                          subtitle: _subtitles[language],
-                          chevron: true,
-                          onTap: () => onChosen(language),
-                        ),
-                    ],
-                  ),
+                  child,
                 ],
               ),
             ),

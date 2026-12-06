@@ -297,6 +297,9 @@ class _DecksScreenState extends State<DecksScreen> {
         _loadColors(decks);
         _loadRules(decks);
         final formats = [for (final f in DeckFormat.all) if (decks.any((d) => d.format == f.key)) f];
+        // Spiele zur Wahl: die gewählten und jedes, von dem es ein Deck gibt.
+        final games = gamesToFilter(decks.map((d) => d.game));
+        if (_game != null && (games.length < 2 || !games.contains(_game))) _game = null;
         final showColors = _game != Game.yugioh && decks.any((d) => d.game == Game.magic);
         final shown = [
           for (final d in decks)
@@ -365,19 +368,21 @@ class _DecksScreenState extends State<DecksScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: Space.l),
                       child: Row(
                         children: [
-                          for (final g in <Game?>[null, ...Game.values])
-                            Padding(
-                              padding: const EdgeInsets.only(right: Space.s),
-                              child: ChoiceChip(
-                                label: Text(g?.label ?? tr('Alle', 'All')),
-                                selected: _game == g,
-                                onSelected: (_) => setState(() {
-                                  _game = g;
-                                  if (g == Game.yugioh) _colors.clear();
-                                  if (g != null && DeckFormat.byKey(_format)?.game != g) _format = null;
-                                }),
+                          // Bei nur einem Spiel gibt es nichts zu wählen.
+                          if (games.length > 1)
+                            for (final g in <Game?>[null, ...games])
+                              Padding(
+                                padding: const EdgeInsets.only(right: Space.s),
+                                child: ChoiceChip(
+                                  label: Text(g?.label ?? tr('Alle', 'All')),
+                                  selected: _game == g,
+                                  onSelected: (_) => setState(() {
+                                    _game = g;
+                                    if (g == Game.yugioh) _colors.clear();
+                                    if (g != null && DeckFormat.byKey(_format)?.game != g) _format = null;
+                                  }),
+                                ),
                               ),
-                            ),
                           if (formats.isNotEmpty)
                             MenuChip<String>(
                               label: tr('Alle Formate', 'All formats'),

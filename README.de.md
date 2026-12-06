@@ -37,6 +37,7 @@
 
 > Die App spricht Deutsch oder Englisch: Wahl beim ersten Start, jederzeit änderbar in den Einstellungen.
 > Karten auf Deutsch und Englisch; Kartennamen und Kartentexte bleiben in der Sprache der Karte.
+> Beim ersten Start wählst du auch deine Spiele: Magic, Yu-Gi-Oh oder beide. Die App zeigt dann nur, was dazugehört.
 
 ## Was die App kann
 
@@ -139,7 +140,7 @@ Schlüssel signiert ist.
 
 Beim ersten Start bietet die App die Kartendaten an (Magic rund 81 MB,
 deutsche Magic-Namen rund 408 MB, Yu-Gi-Oh rund 4 MB, deutsche Yu-Gi-Oh-Namen
-rund 25 MB). Ohne sie sucht sie online.
+rund 25 MB), nur für die gewählten Spiele. Ohne sie sucht sie online.
 
 Wie ein Release entsteht: [RELEASING.md](RELEASING.md).
 
@@ -208,7 +209,9 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   (`lib/share/`).
 - **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
   Produktseite, zur Suche und zu den Wants.
-- **Einstellungen** (Zahnrad oben rechts): Darstellung hell, dunkel oder wie
+- **Einstellungen** (Zahnrad oben rechts): Sprache, Spiele (Magic, Yu-Gi-Oh
+  oder beide; Umschalter, Filter, Kartendaten und Preise richten sich danach,
+  vorhandene Karten und Decks bleiben), Darstellung hell, dunkel oder wie
   das Gerät, Kartendaten und Preise laden und aktuell halten, entweder alles
   in einem Zug („Alle Kartendaten laden“, danach „Alle Kartendaten
   aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens

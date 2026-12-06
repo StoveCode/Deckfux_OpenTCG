@@ -184,7 +184,7 @@ class _SalesScreenState extends State<SalesScreen> {
 
   Future<void> _openWants(List<Sale> list) async {
     final counts = _perGame(list);
-    final game = counts.isEmpty ? Game.magic : await pickGame(context, counts);
+    final game = counts.isEmpty ? activeGames.first : await pickGame(context, counts);
     if (game == null || !mounted) return;
     showOnCardmarket(context, widget.cardmarket, CardmarketUrls.wants(game));
   }

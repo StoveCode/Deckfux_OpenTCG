@@ -213,7 +213,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   double get _autoMin => _zoomPlan.min.clamp(1.0, _maxZoom);
   double get _autoMax => _zoomPlan.max.clamp(1.0, _maxZoom);
   DateTime _lastDiag = DateTime.fromMillisecondsSinceEpoch(0);
-  Game? _forced;
+  /// Das Spiel, das der Umschalter oben festlegt (ohne: Auto).
+  Game? _picked;
+
+  /// Worauf der Scan festgelegt ist. Ist nur ein Spiel gewählt, gilt immer
+  /// dieses, und der Umschalter entfällt.
+  Game? get _forced => onlyGame ?? (activeGames.contains(_picked) ? _picked : null);
   final ScanAggregator _aggregator = ScanAggregator();
   final ArtMatcher _art = ArtMatcher();
   static const LookupGate _gate = LookupGate();
@@ -860,7 +865,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         result = await widget.lookup.resolve(snapshot);
       } catch (e) {
         result = ScanResult(
-          game: snapshot.game ?? Game.magic,
+          game: snapshot.game ?? activeGames.first,
           confidence: Confidence.nichtGefunden,
           candidates: const [],
           summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
@@ -1037,7 +1042,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _manualSearch({Game? initial}) async {
     _pauseDepth++;
     try {
-    final game0 = initial ?? _forced ?? _snapshot?.game ?? Game.magic;
+    final game0 = initial ?? _forced ?? _snapshot?.game ?? activeGames.first;
     final picked = await Navigator.of(context).push<(Game, String)>(
       MaterialPageRoute(
         builder: (_) => ManualSearchScreen(
@@ -1421,6 +1426,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
         children: [
+          if (onlyGame != null)
+            const Spacer()
+          else
           Expanded(
             child: SegmentedButton<Game?>(
               showSelectedIcon: false,
@@ -1439,7 +1447,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               ],
               selected: {_forced},
               onSelectionChanged: (s) => setState(() {
-                _forced = s.first;
+                _picked = s.first;
                 _aggregator.reset();
                 _suppressed = null;
               }),
@@ -1698,7 +1706,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     return ListenableBuilder(
       listenable: Listenable.merge([cards, settings]),
       builder: (context, _) {
-        if (settings.dataHintDismissed || Game.values.any(cards.loaded)) return const SizedBox.shrink();
+        if (settings.dataHintDismissed || activeGames.any(cards.loaded)) return const SizedBox.shrink();
         return Material(
           color: theme.colorScheme.surfaceContainerHigh,
           child: Padding(

@@ -37,6 +37,7 @@
 
 > The app speaks English or German: you choose on first start and can switch any time in Settings.
 > Magic and Yu-Gi-Oh cards in German and English; card names and texts stay in the card's language.
+> You also choose your games on first start: Magic, Yu-Gi-Oh or both. The app then shows only what belongs to them.
 
 ## Features
 
@@ -138,7 +139,7 @@ every release is signed with the same key.
 
 On first start the app offers to download the card data (Magic about 81 MB,
 German Magic names about 408 MB, Yu-Gi-Oh about 4 MB, German Yu-Gi-Oh about
-25 MB). Without them it searches online.
+25 MB), only for the games you chose. Without them it searches online.
 
 ## Support
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/app_db.dart';
+import '../scan/frame_reading.dart';
 import 'language.dart';
 
 /// Was der Nutzer an der App eingestellt hat. Liegt in der Tabelle `meta`.
@@ -23,6 +24,20 @@ class AppSettings extends ChangeNotifier {
     // Ohne Wahl bleibt die Vorgabe stehen; die App fragt beim Start.
     _language = AppLanguage.parse(_db.meta('app_language'));
     if (_language case final l?) appLanguage = l;
+    // Wer die App schon vor der Frage nach den Spielen benutzt hat (die
+    // Sprache steht fest), behält beide und wird nicht gefragt.
+    _games = _parseGames(_db.meta('app_games')) ?? (_language != null ? Game.values : null);
+    activeGames = _games ?? Game.values;
+  }
+
+  static List<Game>? _parseGames(String? stored) {
+    if (stored == null) return null;
+    final names = stored.split(',');
+    final games = [
+      for (final g in Game.values)
+        if (names.contains(g.name)) g,
+    ];
+    return games.isEmpty ? null : games;
   }
 
   /// Wonach die Bibliothek sortiert sein kann, mit der Beschriftung.
@@ -40,6 +55,28 @@ class AppSettings extends ChangeNotifier {
   late bool _scanHighRes;
   late bool _ygoAskVersion;
   AppLanguage? _language;
+  List<Game>? _games;
+
+  /// Beim ersten Start wählt man nach der Sprache die Spiele.
+  bool get gamesChosen => _games != null;
+
+  /// Die Spiele, die man nutzt: Magic, Yu-Gi-Oh oder beide. Alle Seiten
+  /// lesen sie über [activeGames]; ein Wechsel baut sie neu auf.
+  List<Game> get games => activeGames;
+
+  set games(List<Game> value) {
+    final next = [
+      for (final g in Game.values)
+        if (value.contains(g)) g,
+    ];
+    if (next.isEmpty) return;
+    final changed = _games == null || next.length != activeGames.length || !next.every(activeGames.contains);
+    _games = next;
+    activeGames = next;
+    _db.setMeta('app_games', next.map((g) => g.name).join(','));
+    notifyListeners();
+    if (changed) rebuildAllWidgets();
+  }
 
   /// Beim ersten Start wählt man die Sprache, bevor die App aufgeht.
   bool get languageChosen => _language != null;

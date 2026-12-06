@@ -146,6 +146,9 @@ void main() {
     await tester.pumpWidget(TcgCollectorApp(db: db));
     await station('sprache');
     await tap(find.byKey(const ValueKey('sprache-$sprache')));
+    // Danach nach den Spielen. Der Rundgang zeigt beide.
+    await station('spiele');
+    await tap(find.byKey(const ValueKey('spiele-beide')));
     await station('scan');
     // Die Rückfrage nach der Version, wie nach einem Yu-Gi-Oh-Scan.
     CardCandidate kalli(String variant, int id, double trend) => CardCandidate(

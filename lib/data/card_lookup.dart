@@ -32,11 +32,11 @@ class CardLookup {
   /// Preisdateien, Katalog und die Set-Listen. Fehler (kein Netz) bleiben
   /// still, der Scan versucht es dann selbst noch einmal.
   Future<void> warmUp() async {
+    // Nur für die gewählten Spiele: Wer nur eines nutzt, lädt das andere
+    // nicht mit.
     for (final step in <Future<void> Function()>[
-      () => cardmarket.ensure(Game.magic),
-      magic.warmUp,
-      () => cardmarket.ensure(Game.yugioh),
-      yugioh.warmUp,
+      if (activeGames.contains(Game.magic)) ...[() => cardmarket.ensure(Game.magic), magic.warmUp],
+      if (activeGames.contains(Game.yugioh)) ...[() => cardmarket.ensure(Game.yugioh), yugioh.warmUp],
       cards.refreshIfDue,
     ]) {
       try {

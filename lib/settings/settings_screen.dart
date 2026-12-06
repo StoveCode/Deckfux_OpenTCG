@@ -21,6 +21,7 @@ import '../scan/frame_reading.dart';
 import '../scan/scan_log.dart';
 import '../scan/scan_session.dart';
 import '../trade/trade_store.dart';
+import 'games_screen.dart';
 
 /// Einstellungen: Darstellung, die Daten auf dem Gerät (Kartendaten pro Spiel
 /// und Preise von Cardmarket), die Sicherung und das Scan-Protokoll.
@@ -220,15 +221,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         failed: tr('Nicht geladen', 'Not loaded'));
   }
 
-  /// Holt für alles Geladene das Neueste: Karten beider Spiele, deutsche
-  /// Namen und die Preise von Cardmarket.
+  /// Holt für alles Geladene das Neueste: Karten der gewählten Spiele,
+  /// deutsche Namen und die Preise von Cardmarket.
   Future<void> _refreshAll() async {
     final cards = widget.lookup.cards;
     await _runAll([
-      for (final g in Game.values)
+      for (final g in activeGames)
         if (cards.loaded(g)) (tr('${g.label} Karten', '${g.label} cards'), () => cards.refreshNow(g)),
-      if (cards.germanLoaded(Game.yugioh)) (tr('Yu-Gi-Oh Deutsch', 'Yu-Gi-Oh German'), cards.refreshGerman),
-      for (final g in Game.values) (tr('${g.label} Preise', '${g.label} prices'), () => _cm.ensure(g, force: true)),
+      if (activeGames.contains(Game.yugioh) && cards.germanLoaded(Game.yugioh))
+        (tr('Yu-Gi-Oh Deutsch', 'Yu-Gi-Oh German'), cards.refreshGerman),
+      for (final g in activeGames) (tr('${g.label} Preise', '${g.label} prices'), () => _cm.ensure(g, force: true)),
     ], done: tr('Alles ist auf dem neuesten Stand.', 'Everything is up to date.'),
         failed: tr('Nicht aktualisiert', 'Not updated'));
   }
@@ -384,6 +386,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ];
 
+  List<Widget> _games() => [
+        Group(
+          footer: tr(
+              'Die App zeigt nur, was dazugehört: Auswahl, Filter, Kartendaten und Preise. '
+                  'Karten und Decks, die schon da sind, bleiben.',
+              'The app shows only what belongs to it: choices, filters, card data and prices. '
+                  'Cards and decks you already have stay.'),
+          children: [
+            for (final (label, games) in gameChoices)
+              GroupCheck(
+                key: gameChoiceKey(games),
+                title: label,
+                selected: widget.settings.games.length == games.length && games.every(widget.settings.games.contains),
+                onTap: () => widget.settings.games = games,
+              ),
+          ],
+        ),
+      ];
+
   List<Widget> _appearance() => [
         Group(
           footer: tr('Der Scan bleibt immer dunkel.', 'The scan screen always stays dark.'),
@@ -417,6 +438,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        if (activeGames.contains(Game.yugioh))
         Group(
           title: 'Yu-Gi-Oh',
           footer: tr(
@@ -438,20 +460,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ];
 
+  /// Spiele auf der Seite Kartendaten: die gewählten, dazu ein abgewähltes,
+  /// solange von ihm noch Daten auf dem Gerät liegen.
+  List<Game> get _dataGames {
+    final cards = widget.lookup.cards;
+    return gamesToFilter([
+      for (final g in Game.values)
+        if (cards.loaded(g) || cards.germanLoaded(g)) g,
+    ]);
+  }
+
   List<Widget> _data() {
     final cards = widget.lookup.cards;
     final missing = cards.missingPackages;
     final total = missing.fold<int>(0, (s, p) => s + p.megabytes);
     final running = cards.busy || _pricesBusy || _allStep != null;
     final attention = Theme.of(context).colorScheme.tertiary;
+    final games = _dataGames;
     return [
       Group(
         footer: _allStep != null
             ? '$_allStep${cards.status == null ? '' : '\n${cards.status}'}'
             : cards.status ??
                 (missing.isEmpty
-                    ? tr('Beide Spiele sind in Englisch und Deutsch geladen.',
-                        'Both games are loaded in English and German.')
+                    ? (onlyGame == null
+                        ? tr('Beide Spiele sind in Englisch und Deutsch geladen.',
+                            'Both games are loaded in English and German.')
+                        : tr('${onlyGame!.label} ist in Englisch und Deutsch geladen.',
+                            '${onlyGame!.label} is loaded in English and German.'))
                     : tr(
                         'Lädt alles, was noch fehlt: '
                             '${[for (final p in missing) packageLabel(p)].join(', ')}. '
@@ -473,11 +509,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       ),
-      for (final g in Game.values)
+      for (final g in games)
         Group(
           title: g.label,
+          // Ein abgewähltes Spiel steht nur noch da, solange Daten von ihm
+          // auf dem Gerät liegen: zum Löschen.
+          footer: activeGames.contains(g)
+              ? null
+              : tr('Nicht mehr gewählt. Die Daten liegen noch auf dem Gerät und lassen sich hier löschen.',
+                  'No longer selected. The data is still on the device and can be deleted here.'),
           children: [
             for (final german in const [false, true])
+              if (activeGames.contains(g) || (german ? cards.germanLoaded(g) : cards.loaded(g)))
               Builder(builder: (context) {
                 final warn = (!german && g == Game.magic && cards.magicRarityMissing) ||
                     (german && g == Game.magic && cards.magicGermanImagesMissing);
@@ -510,7 +553,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'while it runs. The trend counts as the price.'),
           footerColor: _error != null ? Theme.of(context).colorScheme.error : null,
           children: [
-            for (final g in Game.values)
+            for (final g in activeGames)
               GroupRow(
                 title: g.label,
                 subtitle: tr('Preisstand ${_date(_cm.createdAt(CmFile.prices, g))}',
@@ -743,7 +786,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         listenable: _changes,
         builder: (context, _) {
           final loaded = [
-            for (final g in Game.values) ...[cards.loaded(g), cards.germanLoaded(g)],
+            for (final g in activeGames) ...[cards.loaded(g), cards.germanLoaded(g)],
           ].where((x) => x).length;
           final log = ScanLog.instance.entries;
           final mode = switch (widget.settings.themeMode) {
@@ -776,6 +819,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   category(Icons.translate, const Color(0xFF3F5F8A), tr('Sprache', 'Language'),
                       widget.settings.language.label, () => _open(() => tr('Sprache', 'Language'), _language)),
+                  category(Icons.style_outlined, const Color(0xFF8A4A3F), tr('Spiele', 'Games'),
+                      gameChoiceLabel(widget.settings.games), () => _open(() => tr('Spiele', 'Games'), _games)),
                   category(Icons.contrast, const Color(0xFF4E5A55), tr('Darstellung', 'Appearance'), mode,
                       () => _open(() => tr('Darstellung', 'Appearance'), _appearance)),
                   category(Icons.photo_camera_outlined, const Color(0xFF0E5A49), 'Scan',
@@ -788,7 +833,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Icons.download_outlined,
                       const Color(0xFF2F6F73),
                       tr('Kartendaten', 'Card data'),
-                      cards.busy || _allStep != null ? tr('lädt …', 'loading …') : tr('$loaded von 4', '$loaded of 4'),
+                      cards.busy || _allStep != null ? tr('lädt …', 'loading …') : tr('$loaded von ${activeGames.length * 2}', '$loaded of ${activeGames.length * 2}'),
                       () => _open(() => tr('Kartendaten', 'Card data'), _data)),
                   category(Icons.euro, const Color(0xFF7A5B12), tr('Cardmarket-Preise', 'Cardmarket prices'),
                       _pricesBusy ? tr('lädt …', 'loading …') : null,

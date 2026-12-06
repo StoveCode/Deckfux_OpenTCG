@@ -41,7 +41,8 @@ class TradeSearchScreen extends StatefulWidget {
   /// Für „besitzt n“ an den Treffern.
   final ScanSession? session;
 
-  /// Spiel zu Beginn. Ohne Angabe das Spiel mit Kartendaten, sonst Magic.
+  /// Spiel zu Beginn. Ohne Angabe das erste gewählte Spiel mit Kartendaten,
+  /// sonst das erste gewählte.
   final Game? game;
 
   @override
@@ -53,7 +54,10 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
   final FocusNode _focus = FocusNode();
   Timer? _debounce;
   late Game _game = widget.game ??
-      (!widget.search.hasLocal(Game.magic) && widget.search.hasLocal(Game.yugioh) ? Game.yugioh : Game.magic);
+      activeGames.firstWhere(widget.search.hasLocal, orElse: () => activeGames.first);
+
+  /// Spiele zur Wahl: die gewählten, dazu das, mit dem die Suche aufging.
+  List<Game> get _games => gamesToFilter([_game]);
   String _query = '';
   List<CardSuggestion> _suggestions = const [];
   String? _searching;
@@ -190,7 +194,8 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
             },
           ),
         ],
-        bottom: PreferredSize(
+        // Bei nur einem Spiel gibt es nichts zu wählen.
+        bottom: _games.length < 2 ? null : PreferredSize(
           preferredSize: const Size.fromHeight(48),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
@@ -200,7 +205,7 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    for (final g in Game.values)
+                    for (final g in _games)
                       Padding(
                         padding: const EdgeInsets.only(right: Space.s),
                         child: ChoiceChip(label: Text(g.label), selected: _game == g, onSelected: (_) => _setGame(g)),

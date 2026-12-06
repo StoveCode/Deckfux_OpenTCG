@@ -65,13 +65,13 @@ class CardData extends ChangeNotifier {
         (Game.yugioh, true) => 25,
       };
 
-  /// Was noch fehlt, bis alle Kartendaten beider Spiele in Englisch und
-  /// Deutsch vollständig auf dem Gerät liegen, in der Reihenfolge des Ladens
-  /// (erst die Grundlage, dann Deutsch). Dazu zählen auch Daten aus alten
-  /// Fassungen, denen etwas fehlt: die Seltenheit der Magic-Drucke und die
-  /// Bilder der deutschen Magic-Drucke.
+  /// Was noch fehlt, bis alle Kartendaten der gewählten Spiele in Englisch
+  /// und Deutsch vollständig auf dem Gerät liegen, in der Reihenfolge des
+  /// Ladens (erst die Grundlage, dann Deutsch). Dazu zählen auch Daten aus
+  /// alten Fassungen, denen etwas fehlt: die Seltenheit der Magic-Drucke und
+  /// die Bilder der deutschen Magic-Drucke.
   List<DataPackage> get missingPackages => [
-        for (final g in Game.values) ...[
+        for (final g in activeGames) ...[
           if (!loaded(g) || (g == Game.magic && magicRarityMissing))
             (game: g, german: false, megabytes: downloadMegabytes(g, german: false)),
           if (!germanLoaded(g) || (g == Game.magic && magicGermanImagesMissing))
@@ -216,7 +216,9 @@ class CardData extends ChangeNotifier {
   Future<void> refreshIfDue() => _exclusive(() async {
         // Hier läuft kein anderer Download: Reste dürfen weg.
         await _removeLeftovers();
-        for (final g in Game.values) {
+        // Nur für die gewählten Spiele; was von einem abgewählten noch da
+        // ist, bleibt auf seinem Stand.
+        for (final g in activeGames) {
           if (!loaded(g)) continue;
           final last = DateTime.tryParse(_db.meta('cards_${g.name}_checked') ?? '');
           if (last != null && DateTime.now().difference(last) < const Duration(hours: 24)) continue;
@@ -228,7 +230,8 @@ class CardData extends ChangeNotifier {
         // Nach dem Update von einer Fassung vor 0.8.0: Die deutschen
         // Yu-Gi-Oh-Namen kommen jetzt aus laufend gepflegten Dateien. Sie
         // werden einmal geholt, ohne auf die nächste Prüfung zu warten.
-        if (germanLoaded(Game.yugioh) &&
+        if (activeGames.contains(Game.yugioh) &&
+            germanLoaded(Game.yugioh) &&
             (_db.meta('ygo_de_yaml_etag') == null || _db.meta('ygo_de_skill_etag') == null)) {
           try {
             await _downloadYgoGerman(force: false);

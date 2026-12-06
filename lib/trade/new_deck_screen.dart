@@ -36,7 +36,7 @@ class NewDeckScreen extends StatefulWidget {
 class _NewDeckScreenState extends State<NewDeckScreen> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _list = TextEditingController();
-  Game _game = Game.magic;
+  Game _game = activeGames.first;
 
   /// Leer heißt ohne Format (ein Menü kann null nicht wählen).
   String _format = '';
@@ -92,17 +92,20 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.xl),
         children: [
-          SegmentedButton<Game>(
-            showSelectedIcon: false,
-            segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
-            selected: {_game},
-            onSelectionChanged: (sel) => setState(() {
-              _game = sel.first;
-              _format = '';
-              _bracket = 0;
-            }),
-          ),
-          const SizedBox(height: Space.l),
+          // Bei nur einem Spiel gibt es nichts zu wählen.
+          if (onlyGame == null) ...[
+            SegmentedButton<Game>(
+              showSelectedIcon: false,
+              segments: [for (final g in activeGames) ButtonSegment(value: g, label: SegmentLabel(g.label))],
+              selected: {_game},
+              onSelectionChanged: (sel) => setState(() {
+                _game = sel.first;
+                _format = '';
+                _bracket = 0;
+              }),
+            ),
+            const SizedBox(height: Space.l),
+          ],
           Group(
             footer: _format.isEmpty
                 ? tr('Mit Format prüft die App Größe, Anzahl je Karte und erlaubte Karten. Sie warnt nur.',

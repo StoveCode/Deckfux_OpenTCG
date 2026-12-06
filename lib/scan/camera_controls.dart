@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
 import '../core/language.dart';
+import 'frame_reading.dart';
 import 'print_code_boost.dart';
 
 /// Zoom als Text, etwa „2,5×“.
@@ -86,6 +87,24 @@ class CameraPanel extends StatelessWidget {
   final VoidCallback onClose;
 
   bool get _canZoom => maxZoom >= 1.4;
+
+  /// Hinweis unter der Lesbarkeit. Er nennt Yu-Gi-Oh nur, wenn beide Spiele
+  /// gewählt sind; ohne Yu-Gi-Oh gibt es zur Automatik nichts zu sagen
+  /// (bei Magic bleibt der Ausschnitt, wie er ist).
+  static String? _readabilityNote({required bool manual}) {
+    if (manual) {
+      return onlyGame != null
+          ? null
+          : tr('Gilt für die kleine Schrift beider Spiele. Der Streifen hilft nur bei Yu-Gi-Oh.',
+              'Applies to the small print of both games. The strip only helps with Yu-Gi-Oh.');
+    }
+    if (!activeGames.contains(Game.yugioh)) return null;
+    return onlyGame != null
+        ? tr('Die App probiert selbst, was den Druckcode lesbar macht, und merkt sich, was wirkt.',
+            'The app tries on its own what makes the set code readable and remembers what works.')
+        : tr('Bei Yu-Gi-Oh probiert die App selbst, was den Druckcode lesbar macht, und merkt sich, was wirkt.',
+            'For Yu-Gi-Oh, the app tries on its own what makes the set code readable and remembers what works.');
+  }
 
   static Widget _switchRow(String title, bool on, TextStyle? style, ValueChanged<bool> changed) => MergeSemantics(
         child: InkWell(
@@ -291,20 +310,16 @@ class CameraPanel extends StatelessWidget {
                   ),
                   _switchRow(tr('Kontrast verstärken', 'Boost contrast'), tuning!.contrast, small,
                       (v) => onTuning!(tuning!.copyWith(contrast: v))),
-                  _switchRow(tr('Nur der Streifen um den Druckcode', 'Only the strip around the set code'), tuning!.strip, small,
-                      (v) => onTuning!(tuning!.copyWith(strip: v))),
+                  // Der Streifen hilft nur bei Yu-Gi-Oh.
+                  if (activeGames.contains(Game.yugioh))
+                    _switchRow(tr('Nur der Streifen um den Druckcode', 'Only the strip around the set code'), tuning!.strip, small,
+                        (v) => onTuning!(tuning!.copyWith(strip: v))),
                 ],
-                Padding(
-                  padding: const EdgeInsets.only(right: Space.s, bottom: Space.xs),
-                  child: Text(
-                    tuning == null
-                        ? tr('Bei Yu-Gi-Oh probiert die App selbst, was den Druckcode lesbar macht, und merkt sich, was wirkt.',
-                            'For Yu-Gi-Oh, the app tries on its own what makes the set code readable and remembers what works.')
-                        : tr('Gilt für die kleine Schrift beider Spiele. Der Streifen hilft nur bei Yu-Gi-Oh.',
-                            'Applies to the small print of both games. The strip only helps with Yu-Gi-Oh.'),
-                    style: small,
+                if (_readabilityNote(manual: tuning != null) case final note?)
+                  Padding(
+                    padding: const EdgeInsets.only(right: Space.s, bottom: Space.xs),
+                    child: Text(note, style: small),
                   ),
-                ),
               ],
               if (onHighRes != null)
                 _switchRow(tr('Kamera in 4K (liest kleinere Schrift, wird wärmer)', 'Camera in 4K (reads smaller print, runs warmer)'),

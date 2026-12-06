@@ -476,7 +476,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _importText() async {
-    var game = _game ?? Game.magic;
+    var game = activeGames.contains(_game) ? _game! : activeGames.first;
     // Die Zwischenablage liest die App erst auf Knopfdruck: Ungefragt
     // fragt das iPhone sonst jedes Mal, ob Deckfux einsetzen darf.
     final text = TextEditingController();
@@ -491,13 +491,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SegmentedButton<Game>(
-                  showSelectedIcon: false,
-                  segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
-                  selected: {game},
-                  onSelectionChanged: (s) => setLocal(() => game = s.first),
-                ),
-                const SizedBox(height: 8),
+                if (onlyGame == null) ...[
+                  SegmentedButton<Game>(
+                    showSelectedIcon: false,
+                    segments: [for (final g in activeGames) ButtonSegment(value: g, label: SegmentLabel(g.label))],
+                    selected: {game},
+                    onSelectionChanged: (s) => setLocal(() => game = s.first),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 TextField(
                   controller: text,
                   minLines: 4,
@@ -1023,6 +1025,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         if (_filter.folder case final id? when id != LibraryFilter.noFolder && _lib.folder(id) == null) {
           _filter.folder = null;
         }
+        // Spiele zur Wahl: die gewählten und jedes, von dem Karten da sind.
+        final games = gamesToFilter(_lib.entries.map((e) => e.card.game));
+        if (_game != null && (games.length < 2 || !games.contains(_game))) _game = null;
         final active = _activeFilters();
         // Das gewählte Set kann es im gewählten Spiel nicht mehr geben.
         if (_filter.set case final set? when !_lib.entries.any((e) => (_game == null || e.card.game == _game) && e.card.setName == set)) {
@@ -1150,7 +1155,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   onChanged: (v) => setState(() => _query = normName(v)),
                 ),
               ),
-              SingleChildScrollView(
+              // Links bündig, auch wenn die Zeile kurz ist (ein Spiel, ein Set).
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: Space.l - 4),
                 child: Row(
@@ -1170,15 +1178,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           child: Icon(Icons.sort, size: 22),
                         ),
                       ),
-                    for (final g in <Game?>[null, ...Game.values])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(g?.label ?? tr('Alle', 'All')),
-                          selected: _game == g,
-                          onSelected: (_) => setState(() => _game = g),
+                    // Bei nur einem Spiel gibt es nichts zu wählen.
+                    if (games.length > 1)
+                      for (final g in <Game?>[null, ...games])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(g?.label ?? tr('Alle', 'All')),
+                            selected: _game == g,
+                            onSelected: (_) => setState(() => _game = g),
+                          ),
                         ),
-                      ),
                     // Der Ordner: wo die Karten liegen. Alles Weitere, auch das
                     // Set, liegt im Filterblatt, damit die Zeile auf ein Handy passt.
                     SheetChip(
@@ -1194,6 +1204,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                   ],
                 ),
+              ),
               ),
               // Was aus dem Filterblatt gilt, steht hier und lässt sich einzeln
               // wegnehmen, daneben alles auf einmal. Ohne Filter gibt es die

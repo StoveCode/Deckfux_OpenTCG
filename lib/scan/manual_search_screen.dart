@@ -60,7 +60,7 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
 
   void _update() {
     _hits = _local ? widget.search.suggest(_game, _text.text) : const [];
-    _other = _hits.isEmpty && widget.search.hasLocal(_otherGame)
+    _other = _hits.isEmpty && activeGames.contains(_otherGame) && widget.search.hasLocal(_otherGame)
         ? widget.search.suggest(_otherGame, _text.text, limit: 3)
         : const [];
   }
@@ -92,20 +92,22 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.s),
-            child: SegmentedButton<Game>(
-              showSelectedIcon: false,
-              segments: [for (final g in Game.values) ButtonSegment(value: g, label: SegmentLabel(g.label))],
-              selected: {_game},
-              onSelectionChanged: (s) => setState(() {
-                _game = s.first;
-                _update();
-              }),
+          // Bei nur einem Spiel gibt es nichts zu wählen.
+          if (onlyGame == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.s),
+              child: SegmentedButton<Game>(
+                showSelectedIcon: false,
+                segments: [for (final g in activeGames) ButtonSegment(value: g, label: SegmentLabel(g.label))],
+                selected: {_game},
+                onSelectionChanged: (s) => setState(() {
+                  _game = s.first;
+                  _update();
+                }),
+              ),
             ),
-          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
+            padding: EdgeInsets.fromLTRB(Space.l, onlyGame == null ? 0 : Space.xs, Space.l, Space.s),
             child: TextField(
               controller: _text,
               autofocus: true,

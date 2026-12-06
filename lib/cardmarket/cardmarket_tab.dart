@@ -70,7 +70,7 @@ class _CardmarketTabState extends State<CardmarketTab> {
   int _progress = 0;
   String? _error;
   Uri _current = CardmarketUrls.home(Game.magic);
-  Game _game = Game.magic;
+  Game _game = activeGames.first;
   bool _loadedOnce = false;
 
   /// Seite, die nach ERR_CACHE_MISS frisch geholt wurde (gegen Schleifen).
@@ -135,6 +135,11 @@ class _CardmarketTabState extends State<CardmarketTab> {
   @override
   void didUpdateWidget(CardmarketTab old) {
     super.didUpdateWidget(old);
+    // Das Spiel wurde in den Einstellungen abgewählt: zum ersten gewählten.
+    if (!activeGames.contains(_game)) {
+      _game = activeGames.first;
+      if (_loadedOnce) _load(CardmarketUrls.home(_game));
+    }
     if (widget.active && !_loadedOnce) _load(CardmarketUrls.home(_game));
   }
 
@@ -149,7 +154,9 @@ class _CardmarketTabState extends State<CardmarketTab> {
     final url = widget.navigator.takePending();
     if (url != null) {
       // Die Auswahl des Spiels folgt der Seite, die ein anderer Bereich öffnet.
-      for (final g in Game.values) {
+      // Nur unter den gewählten Spielen: Für ein anderes gibt es hier keinen
+      // Umschalter zurück.
+      for (final g in activeGames) {
         if (url.pathSegments.contains(g.cardmarketPath)) _game = g;
       }
       _load(url);
@@ -208,26 +215,32 @@ class _CardmarketTabState extends State<CardmarketTab> {
       ),
       body: Column(
         children: [
-          SingleChildScrollView(
+          // Links bündig, auch wenn die Zeile ohne die Spiele kurz ist.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.s),
             child: Row(
               children: [
                 // Spiel wie in Bibliothek und Decks; ein Wechsel öffnet gleich dessen Startseite.
-                for (final g in Game.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: Space.s),
-                    child: ChoiceChip(
-                      label: Text(g.label),
-                      selected: _game == g,
-                      onSelected: (_) {
-                        setState(() => _game = g);
-                        _load(CardmarketUrls.home(g));
-                      },
+                // Bei nur einem Spiel gibt es nichts zu wählen.
+                if (onlyGame == null) ...[
+                  for (final g in activeGames)
+                    Padding(
+                      padding: const EdgeInsets.only(right: Space.s),
+                      child: ChoiceChip(
+                        label: Text(g.label),
+                        selected: _game == g,
+                        onSelected: (_) {
+                          setState(() => _game = g);
+                          _load(CardmarketUrls.home(g));
+                        },
+                      ),
                     ),
-                  ),
-                Container(width: 1, height: 24, color: Theme.of(context).colorScheme.outlineVariant),
-                const SizedBox(width: Space.s),
+                  Container(width: 1, height: 24, color: Theme.of(context).colorScheme.outlineVariant),
+                  const SizedBox(width: Space.s),
+                ],
                 for (final (label, url) in [
                   ('Wants', CardmarketUrls.wants(_game)),
                   (tr('Käufe', 'Purchases'), CardmarketUrls.purchases(_game)),
@@ -238,6 +251,7 @@ class _CardmarketTabState extends State<CardmarketTab> {
                     child: ActionChip(label: Text(label), onPressed: () => _load(url)),
                   ),
               ],
+            ),
             ),
           ),
           Expanded(child: _body()),

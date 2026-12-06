@@ -20,6 +20,7 @@ import 'trade/sales_screen.dart';
 import 'trade/trade_store.dart';
 import 'scan/scan_session.dart';
 import 'library/library_screen.dart';
+import 'settings/games_screen.dart';
 import 'settings/language_screen.dart';
 import 'settings/settings_screen.dart';
 import 'scan/text_recognition_service.dart';
@@ -61,9 +62,12 @@ class _TcgCollectorAppState extends State<TcgCollectorApp> {
         locale: _settings.language.locale,
         supportedLocales: [for (final l in AppLanguage.values) l.locale],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: _settings.languageChosen
-            ? HomeShell(db: widget.db, settings: _settings)
-            : LanguageScreen(onChosen: (l) => _settings.language = l),
+        // Erster Start: erst die Sprache, dann die Spiele.
+        home: !_settings.languageChosen
+            ? LanguageScreen(onChosen: (l) => _settings.language = l)
+            : !_settings.gamesChosen
+                ? GamesScreen(onChosen: (g) => _settings.games = g)
+                : HomeShell(db: widget.db, settings: _settings),
       ),
     );
   }

@@ -13,6 +13,26 @@ extension GameLabel on Game {
   String get cardmarketPath => this == Game.magic ? 'Magic' : 'YuGiOh';
 }
 
+/// Die Spiele, die man nutzt, in der Reihenfolge von [Game.values] und nie
+/// leer. Gewählt beim ersten Start, änderbar in den Einstellungen;
+/// `AppSettings` setzt die Liste. Nach ihr richtet sich, was die App zur
+/// Wahl stellt und von selbst lädt: Umschalter, Filter, Kartendaten, Preise.
+/// Karten und Decks eines abgewählten Spiels bleiben, wo sie sind.
+List<Game> activeGames = Game.values;
+
+/// Das Spiel, wenn nur eines gewählt ist. Dann braucht es keinen Umschalter.
+Game? get onlyGame => activeGames.length == 1 ? activeGames.first : null;
+
+/// Die Spiele für einen Filter über [present]: die gewählten und dazu jedes,
+/// von dem schon etwas da ist. Ein Filter lohnt erst ab zwei Spielen.
+List<Game> gamesToFilter(Iterable<Game> present) {
+  final there = present.toSet();
+  return [
+    for (final g in Game.values)
+      if (activeGames.contains(g) || there.contains(g)) g,
+  ];
+}
+
 /// Eine erkannte Textzeile. Die Koordinaten sind auf den Kartenrahmen
 /// bezogen: (0,0) ist die linke obere Ecke der Karte, (1,1) die rechte untere.
 class OcrLine {
