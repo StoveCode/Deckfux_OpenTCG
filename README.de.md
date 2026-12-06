@@ -16,7 +16,7 @@
   <a href="https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest"><img src="https://img.shields.io/github/v/release/StoveCode/Deckfux_OpenTCG?label=Version&color=0E5A49" alt="Neueste Version"></a>
   <img src="https://img.shields.io/badge/Plattform-Android%20%7C%20iOS-4E5A55" alt="Android und iOS">
   <img src="https://img.shields.io/badge/Flutter-3.38-02569B?logo=flutter&logoColor=white" alt="Flutter 3.38">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-Apache%202.0-0E5A49" alt="Apache 2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-Apache%202.0%20%2B%20Commons%20Clause-0E5A49" alt="Apache 2.0 mit Commons Clause"></a>
   <a href="https://ko-fi.com/stovecode"><img src="https://img.shields.io/badge/Ko--fi-Kaffee%20ausgeben-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
@@ -103,7 +103,7 @@ Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
 
 <p align="center">
   <img src="docs/screenshots/ios/handel.jpg" width="200" alt="Verkauf mit Status">
-  <img src="docs/screenshots/ios/ueber.jpg" width="200" alt="Über Deckfux mit Updates">
+  <img src="docs/screenshots/ios/ueber.jpg" width="200" alt="Über Deckfux">
   <img src="docs/screenshots/ios/scanhalter.jpg" width="200" alt="Scan-Halter in den Einstellungen">
 </p>
 
@@ -505,7 +505,13 @@ Nutzung.** Im Slicer geprüft, noch nicht gedruckt.
 
 - Bedingungen der Datenquellen, Marken und der Scan-Turm: [THIRD_PARTY.md](THIRD_PARTY.md)
 - Datenschutz: [PRIVACY.md](PRIVACY.md)
-- Lizenz des Codes: [Apache License 2.0](LICENSE), dazu [NOTICE](NOTICE); der Scan-Turm steht unter CC BY-NC-SA 4.0, nur für private Nutzung. Kartendaten sind nicht Teil des Repos und behalten die Bedingungen ihrer Quellen.
+- Lizenz des Codes ab Version 1.1.1: [Apache License 2.0 mit Commons Clause](LICENSE), dazu [NOTICE](NOTICE). Der Quellcode ist öffentlich, mit der Commons Clause gilt Deckfux aber als „source available“ und nicht als Open Source im Sinn der Open Source Initiative:
+  - Jeder darf die App und den Code nutzen, kopieren, ändern und weitergeben, privat oder in einer Firma.
+  - Verkaufen ist nicht erlaubt. Das umfasst jedes Produkt und jeden Dienst gegen Entgelt oder andere Gegenleistung, dessen Wert ganz oder im Wesentlichen aus Deckfux stammt, auch bezahltes Hosting, Beratung oder Support dafür.
+  - Anfragen für eine Lizenz, die das Verkaufen erlaubt, über [github.com/StoveCode](https://github.com/StoveCode).
+  - Versionen bis einschließlich 1.1.0 sind unter der Apache License 2.0 ohne Commons Clause erschienen und bleiben darunter verfügbar (Tags bis `v1.1.0`).
+  - Wer einen Pull Request schickt, ist einverstanden, dass der Autor den Beitrag auch verkaufen und unter anderen Bedingungen lizenzieren darf.
+- Der Scan-Turm steht unter CC BY-NC-SA 4.0, nur für private Nutzung. Kartendaten sind nicht Teil des Repos und behalten die Bedingungen ihrer Quellen.
 
 Deckfux ist inoffizielle Fan-Software. Kartennamen, -texte und -bilder:
 © Wizards of the Coast (Magic: The Gathering) und © Konami (Yu-Gi-Oh!).

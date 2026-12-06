@@ -1,7 +1,13 @@
 Deckfux
 Copyright 2026 StoveCode
 
-Licensed under the Apache License, Version 2.0 (see LICENSE).
+Licensed under the Apache License, Version 2.0, with the "Commons Clause"
+License Condition v1.0 (see LICENSE). You may use, copy, change and share the
+software, but the license does not grant the right to sell it. For a separate
+license ask via https://github.com/StoveCode.
+
+Versions up to and including 1.1.0 were published under the Apache License,
+Version 2.0, without the Commons Clause, and remain available under it.
 
 The scan tower files in assets/downloads/scanturm_v3.zip are licensed
 separately under CC BY-NC-SA 4.0 (private, non-commercial use only).

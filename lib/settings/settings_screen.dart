@@ -649,8 +649,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         Group(
-          footer: tr('$appName ist Open Source (Apache 2.0). Fehler und Ideen gern als Issue auf GitHub.',
-              '$appName is open source (Apache 2.0). Bugs and ideas are welcome as issues on GitHub.'),
+          footer: tr('Der Code ist öffentlich (Apache 2.0 mit Commons Clause): Nutzen und Ändern ist erlaubt, Verkaufen nicht. Fehler und Ideen gern als Issue auf GitHub.',
+              'The code is public (Apache 2.0 with Commons Clause): you may use and change it, but not sell it. Bugs and ideas are welcome as issues on GitHub.'),
           children: [
             GroupRow(
               key: const ValueKey('github'),

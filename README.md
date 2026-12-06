@@ -16,7 +16,7 @@
   <a href="https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest"><img src="https://img.shields.io/github/v/release/StoveCode/Deckfux_OpenTCG?label=release&color=0E5A49" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-4E5A55" alt="Android and iOS">
   <img src="https://img.shields.io/badge/Flutter-3.38-02569B?logo=flutter&logoColor=white" alt="Flutter 3.38">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-0E5A49" alt="Apache 2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20Commons%20Clause-0E5A49" alt="Apache 2.0 with Commons Clause"></a>
   <a href="https://ko-fi.com/stovecode"><img src="https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
@@ -103,7 +103,7 @@ hand shuffles the deck and draws the opening hand, with mulligans for Magic.
 
 <p align="center">
   <img src="docs/screenshots/en/ios/handel.jpg" width="200" alt="Sales with status">
-  <img src="docs/screenshots/en/ios/ueber.jpg" width="200" alt="About page with updates">
+  <img src="docs/screenshots/en/ios/ueber.jpg" width="200" alt="About page">
   <img src="docs/screenshots/en/ios/scanhalter.jpg" width="200" alt="Scan tower in the settings">
 </p>
 
@@ -212,8 +212,25 @@ in the slicer but not yet printed.
 
 ## License
 
-The code is licensed under the [Apache License 2.0](LICENSE), see also
-[NOTICE](NOTICE). The scan tower files are licensed separately under
+From version 1.1.1 on, the code is licensed under the
+[Apache License 2.0 with the Commons Clause](LICENSE), see also
+[NOTICE](NOTICE). The source is public, but with the Commons Clause Deckfux is
+"source available", not open source as the Open Source Initiative defines it:
+
+- You may use, copy, change and share the app and its code, privately or
+  inside a company.
+- You may not sell it. That covers any product or service offered for a fee
+  or other consideration whose value comes entirely or substantially from
+  Deckfux, including paid hosting, consulting or support for it.
+- For a license that allows selling, get in touch through
+  [github.com/StoveCode](https://github.com/StoveCode).
+- Versions up to and including 1.1.0 were released under the Apache License
+  2.0 without the Commons Clause and stay available under it (tags up to
+  `v1.1.0`).
+- If you send a pull request, you agree that the author may also sell your
+  contribution and license it under other terms.
+
+The scan tower files are licensed separately under
 CC BY-NC-SA 4.0 (private, non-commercial use only), see
 [THIRD_PARTY.md](THIRD_PARTY.md). Card data are not part of this repository
 and keep the terms of their sources.
