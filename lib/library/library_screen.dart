@@ -1136,8 +1136,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ? 'Filter'
                           : tr('Filter, ${active.length} aktiv', 'Filters, ${active.length} active'),
                       onPressed: _openFilter,
+                      // In der Farbe der App: Die Zahl ist ein Hinweis, kein Alarm.
                       icon: Badge(
                         isLabelVisible: active.isNotEmpty,
+                        backgroundColor: theme.colorScheme.primary,
+                        textColor: theme.colorScheme.onPrimary,
                         label: Text('${active.length}'),
                         child: const Icon(Icons.tune),
                       ),
@@ -1181,54 +1184,48 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     SheetChip(
                       key: const ValueKey('ordner-chip'),
                       label: switch (_filter.folder) {
-                        null => _lib.folders.isEmpty ? tr('Ordner', 'Folders') : tr('Alle Ordner', 'All folders'),
+                        // Kurz, damit die Zeile auf ein schmales Handy passt.
+                        null => tr('Ordner', 'Folders'),
                         LibraryFilter.noFolder => tr('Ohne Ordner', 'No folder'),
                         final id => _lib.folder(id)?.name ?? tr('Ordner', 'Folders'),
                       },
                       selected: _filter.folder != null,
                       onTap: _chooseFolder,
                     ),
-                    // Sobald ein Filter gilt: alles mit einem Tipp zurück. Gilt
-                    // etwas aus dem Filterblatt, steht der Knopf in der Zeile
-                    // darunter, bei dem, was er zurücksetzt.
-                    if (_anyFilter && active.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(left: Space.s),
-                        child: ActionChip(
-                          avatar: const Icon(Icons.filter_alt_off_outlined, size: 18),
-                          label: Text(tr('Zurücksetzen', 'Reset')),
-                          onPressed: _resetFilters,
-                        ),
-                      ),
                   ],
                 ),
               ),
               // Was aus dem Filterblatt gilt, steht hier und lässt sich einzeln
-              // wegnehmen. Ohne Filter gibt es die Zeile nicht.
+              // wegnehmen, daneben alles auf einmal. Ohne Filter gibt es die
+              // Zeile nicht: Spiel und Ordner setzt man an ihrem Chip zurück.
               if (active.isNotEmpty)
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: Space.l),
-                  child: Row(
-                    children: [
-                      for (final (key, label, clear) in active)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: InputChip(
-                            key: ValueKey('aktiv-$key'),
-                            label: label,
-                            selected: true,
-                            onPressed: _openFilter,
-                            onDeleted: clear,
-                            deleteButtonTooltipMessage: tr('Filter entfernen', 'Remove filter'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: Space.l),
+                    child: Row(
+                      children: [
+                        for (final (key, label, clear) in active)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: InputChip(
+                              key: ValueKey('aktiv-$key'),
+                              label: label,
+                              selected: true,
+                              onPressed: _openFilter,
+                              onDeleted: clear,
+                              deleteButtonTooltipMessage: tr('Filter entfernen', 'Remove filter'),
+                            ),
                           ),
+                        ActionChip(
+                          key: const ValueKey('aktiv-zuruecksetzen'), // l10n-ok
+                          avatar: const Icon(Icons.filter_alt_off_outlined, size: 18),
+                          label: Text(tr('Zurücksetzen', 'Reset')),
+                          onPressed: _resetFilters,
                         ),
-                      ActionChip(
-                        avatar: const Icon(Icons.filter_alt_off_outlined, size: 18),
-                        label: Text(tr('Zurücksetzen', 'Reset')),
-                        onPressed: _resetFilters,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               if (_busy != null)

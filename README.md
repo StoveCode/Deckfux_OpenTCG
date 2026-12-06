@@ -62,6 +62,11 @@ text in German or English and every version you own, each one expandable for
 editing. Search in German and English, list or album, copy as text, paste a
 list, share the collection as a read-only HTML file.
 
+Folders say where a card is kept, such as a box or a binder: move single
+copies or everything shown at once, then filter by folder. One filter sheet
+holds the rest: value (say, everything from €10 up), set, rarity, color,
+condition, language and foil.
+
 <p align="center">
   <img src="docs/screenshots/en/ios/album.jpg" width="200" alt="Library as album">
   <img src="docs/screenshots/en/ios/bibliothek-dunkel.jpg" width="200" alt="Library in dark mode">

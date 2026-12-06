@@ -62,6 +62,11 @@ auf Deutsch oder Englisch und jede Version, die du hast, zum Aufklappen und
 Bearbeiten. Suche auf Deutsch und Englisch, Liste oder Album, als Text
 kopieren, Liste einfügen, Sammlung als HTML-Datei teilen.
 
+Ordner sagen, wo eine Karte liegt, etwa in einer Kiste oder einer Mappe:
+einzelne Exemplare oder alles Angezeigte auf einmal hineinlegen, danach
+filtern. Ein Filterblatt fasst den Rest zusammen: Wert (etwa alles ab 10 €),
+Set, Seltenheit, Farbe, Zustand, Sprache und Foil.
+
 <p align="center">
   <img src="docs/screenshots/ios/album.jpg" width="200" alt="Bibliothek als Album">
   <img src="docs/screenshots/ios/bibliothek-dunkel.jpg" width="200" alt="Bibliothek dunkel">
@@ -167,6 +172,10 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Kopieren als Text in drei Formaten, Kartenliste als Text einfügen.
+  Ordner als Lagerort (jeder Eintrag liegt in höchstens einem; einzelne
+  Exemplare oder die ganze Auswahl verschieben). Filterblatt mit Wert von/bis,
+  Set, Seltenheit, Farbe (Magic), Zustand, Sprache und Foil; aktive Filter
+  stehen als Chips unter der Filterzeile.
 - **Decks:** nach Spiel, Format und (bei Magic) enthaltenen Farben filterbar,
   Suche über Deck- und Kartennamen. Neues Deck auf eigener Seite, Listen aus
   Arena, Moxfield, Archidekt und MTGO einfügen (Set-Kürzel und Markierungen

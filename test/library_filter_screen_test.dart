@@ -229,7 +229,7 @@ void main() {
     await tester.tap(find.text('Abbrechen'));
     await tester.pumpAndSettle();
     await closeSheet(tester);
-    expect(find.descendant(of: chip, matching: find.text('Alle Ordner')), findsOneWidget);
+    expect(find.descendant(of: chip, matching: find.text('Ordner')), findsOneWidget);
     expect(lib.folders.single.name, 'Kiste 1');
 
     // Was gerade zu sehen ist, in den Ordner legen.
@@ -313,9 +313,10 @@ void main() {
     await closeSheet(tester);
     expect(find.byTooltip('Filters, 1 active'), findsOneWidget);
     await tapFolderChip(tester);
-    for (final text in ['Folders', 'All cards', 'No folder', 'New folder', 'Box 1']) {
+    for (final text in ['All cards', 'No folder', 'New folder', 'Box 1']) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
+    expect(find.text('Folders'), findsNWidgets(2), reason: 'Chip und Titel des Blatts');
     expect(tester.takeException(), isNull);
   });
 }
