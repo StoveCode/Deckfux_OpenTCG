@@ -1,0 +1,12 @@
+Deckfux
+Copyright 2026 StoveCode
+
+Licensed under the Apache License, Version 2.0, with the "Commons Clause"
+License Condition v1.0 (see LICENSE). You may use, copy, change and share the
+software, but the license does not grant the right to sell it. For a separate
+license ask via https://github.com/StoveCode.
+
+Card data, card text and card images are not part of this repository. They are
+downloaded at runtime from third-party sources under their own terms. Magic:
+The Gathering is a trademark of Wizards of the Coast LLC; Yu-Gi-Oh! is a
+trademark of Konami. This is unofficial fan software.
