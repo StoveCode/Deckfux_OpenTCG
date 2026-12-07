@@ -5,8 +5,11 @@ import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../core/language.dart';
 import '../scan/frame_reading.dart';
+import '../scan/scan_session.dart';
 import 'deck_formats.dart';
+import 'deck_list.dart';
 import 'edh_brackets.dart';
+import 'trade_store.dart';
 
 /// Was auf der Seite „Neues Deck“ gewählt wurde.
 class NewDeck {
@@ -19,6 +22,31 @@ class NewDeck {
 
   /// Eingefügte Deckliste, leer, wenn keine.
   final String list;
+}
+
+/// Öffnet die Seite „Neues Deck“ und legt das Deck an. Gibt das Deck zurück
+/// und ob es noch nach seinem Commander fragen soll (EDH ohne Commander in
+/// der eingefügten Liste); null, wenn abgebrochen wurde.
+Future<(Deck, bool)?> createDeckFromPage(BuildContext context, TradeStore store) async {
+  final spec = await Navigator.of(context).push<NewDeck>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => NewDeckScreen(suggestedName: 'Deck ${store.deckCount + 1}'),
+    ),
+  );
+  if (spec == null) return null;
+  final format = spec.format;
+  final deck = store.createDeck(spec.game, spec.name, const [], format: format, bracket: spec.bracket);
+  store.addList(deck, DeckList.parse(spec.list, spec.game));
+  // EDH: Steht der Commander in der Liste (Arena, Moxfield, MTGO …), gilt
+  // er gleich; sonst fragt das Deck nach ihm.
+  var askCommander = false;
+  if (DeckFormat.byKey(format)?.hasBrackets ?? false) {
+    final leaders = ScanSession.commandersIn(spec.list);
+    if (leaders.isNotEmpty) store.setCommanders(deck, leaders);
+    askCommander = leaders.isEmpty;
+  }
+  return (deck, askCommander);
 }
 
 /// Neues Deck anlegen: Spiel, Name, Format (bei EDH das Bracket) und, wer

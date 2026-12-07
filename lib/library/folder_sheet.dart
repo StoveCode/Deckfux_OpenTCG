@@ -16,6 +16,56 @@ String cardsSummary(Iterable<SessionEntry> entries, {String? empty}) {
       ' · ${formatEuro(ScanSession.valueOf(entries))}';
 }
 
+/// Fragt nach dem Namen eines Ordners. [own] ist der Ordner, der gerade
+/// umbenannt wird: Sein eigener Name gilt nicht als vergeben.
+Future<String?> askFolderName(
+  BuildContext context,
+  ScanSession library, {
+  required String title,
+  String initial = '',
+  LibraryFolder? own,
+}) {
+  final name = TextEditingController(text: initial);
+  bool taken(String text) {
+    final key = text.trim().toLowerCase();
+    return library.folders.any((f) => f.id != own?.id && f.name.toLowerCase() == key);
+  }
+
+  return showDialog<String>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setLocal) {
+        final clean = name.text.trim();
+        final ok = clean.isNotEmpty && !taken(clean);
+        return AlertDialog(
+          title: Text(title),
+          content: TextField(
+            controller: name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: tr('Name des Ordners', 'Folder name'),
+              hintText: tr('Kiste 1', 'Box 1'),
+              errorText: taken(clean) ? tr('Diesen Ordner gibt es schon.', 'This folder already exists.') : null,
+            ),
+            onChanged: (_) => setLocal(() {}),
+            onSubmitted: (_) {
+              if (ok) Navigator.pop(context, clean);
+            },
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
+            FilledButton(
+              onPressed: ok ? () => Navigator.pop(context, clean) : null,
+              child: Text(tr('Speichern', 'Save')),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
 /// Was im Ordnerblatt gewählt wurde.
 class FolderPick {
   const FolderPick(this.folder, {this.count});
@@ -83,49 +133,8 @@ class _FolderSheetState extends State<_FolderSheet> {
   void _pick(int? folder) =>
       Navigator.pop(context, FolderPick(folder, count: (widget.copies ?? 1) > 1 ? _count : null));
 
-  /// Fragt nach dem Namen eines Ordners. [own] ist der Ordner, der gerade
-  /// umbenannt wird: Sein eigener Name gilt nicht als vergeben.
-  Future<String?> _askName({required String title, String initial = '', LibraryFolder? own}) {
-    final name = TextEditingController(text: initial);
-    bool taken(String text) {
-      final key = text.trim().toLowerCase();
-      return _lib.folders.any((f) => f.id != own?.id && f.name.toLowerCase() == key);
-    }
-
-    return showDialog<String>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) {
-          final clean = name.text.trim();
-          final ok = clean.isNotEmpty && !taken(clean);
-          return AlertDialog(
-            title: Text(title),
-            content: TextField(
-              controller: name,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                labelText: tr('Name des Ordners', 'Folder name'),
-                hintText: tr('Kiste 1', 'Box 1'),
-                errorText: taken(clean) ? tr('Diesen Ordner gibt es schon.', 'This folder already exists.') : null,
-              ),
-              onChanged: (_) => setLocal(() {}),
-              onSubmitted: (_) {
-                if (ok) Navigator.pop(context, clean);
-              },
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
-              FilledButton(
-                onPressed: ok ? () => Navigator.pop(context, clean) : null,
-                child: Text(tr('Speichern', 'Save')),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+  Future<String?> _askName({required String title, String initial = '', LibraryFolder? own}) =>
+      askFolderName(context, _lib, title: title, initial: initial, own: own);
 
   Future<void> _create() async {
     final name = await _askName(title: tr('Neuer Ordner', 'New folder'));

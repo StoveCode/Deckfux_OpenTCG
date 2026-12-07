@@ -37,10 +37,17 @@ import 'rarity_picker.dart';
 
 /// Minus, Stückzahl, Plus.
 class QuantityStepper extends StatelessWidget {
-  const QuantityStepper({super.key, required this.session, required this.entry});
+  const QuantityStepper({super.key, required this.session, required this.entry, this.onStep});
 
   final ScanSession session;
   final SessionEntry entry;
+
+  /// Übernimmt das Ändern um +1 oder −1, wenn mehr als die Stückzahl des
+  /// Eintrags mitziehen soll (Scan in ein Deck).
+  final void Function(int delta)? onStep;
+
+  void _step(int delta) =>
+      onStep != null ? onStep!(delta) : session.setQuantity(entry, entry.quantity + delta);
 
   @override
   Widget build(BuildContext context) {
@@ -51,14 +58,14 @@ class QuantityStepper extends StatelessWidget {
           tooltip: tr('Eine weniger', 'One fewer'),
           visualDensity: VisualDensity.compact,
           icon: Icon(entry.quantity > 1 ? Icons.remove_circle_outline : Icons.delete_outline),
-          onPressed: () => session.setQuantity(entry, entry.quantity - 1),
+          onPressed: () => _step(-1),
         ),
         Text('${entry.quantity}', style: Theme.of(context).textTheme.titleMedium),
         IconButton(
           tooltip: tr('Eine mehr', 'One more'),
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.add_circle_outline),
-          onPressed: () => session.setQuantity(entry, entry.quantity + 1),
+          onPressed: () => _step(1),
         ),
       ],
     );

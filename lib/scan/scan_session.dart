@@ -326,14 +326,18 @@ class ScanSession extends ChangeNotifier {
   }
 
   /// Übernimmt eine Karte. Liegt dieselbe Version mit gleichen Angaben schon
-  /// in der Bibliothek, steigt ihre Stückzahl.
+  /// in der Bibliothek, steigt ihre Stückzahl. Mit [folderId] kommt sie in
+  /// diesen Ordner (Scan direkt in einen Ordner), sonst in keinen.
   SessionEntry add(
     CardCandidate card, {
     List<CardCandidate> alternatives = const [],
     bool versionOpen = false,
     int quantity = 1,
     String? language,
+    int? folderId,
   }) {
+    // Ein Ordner, den es nicht mehr gibt, gilt als keiner.
+    if (folder(folderId) == null) folderId = null;
     if (card.price == null) card = _priced(card);
     final lang = language ?? card.language ?? (card.printedName != null ? 'DE' : 'EN');
     card = _named(card);
@@ -343,14 +347,14 @@ class ScanSession extends ChangeNotifier {
       card = card.withPrintedName(card.germanName);
     }
     for (final e in _entries) {
-      // Eine neue Karte liegt noch in keinem Ordner: Sie kommt nicht zu
-      // Exemplaren, die schon einsortiert sind.
+      // Ohne Ziel liegt eine neue Karte in keinem Ordner: Sie kommt nicht
+      // zu Exemplaren, die schon einsortiert sind.
       if (sameCard(e.card, card) &&
           e.condition == 'NM' &&
           e.language == lang &&
           !e.foil &&
           e.rarity == null &&
-          e.folderId == null) {
+          e.folderId == folderId) {
         // Ein älterer Eintrag ohne deutschen Namen übernimmt ihn von der
         // eben gescannten Karte.
         if (e.card.printedName == null && card.printedName != null) e.card = e.card.withPrintedName(card.printedName);
@@ -371,6 +375,7 @@ class ScanSession extends ChangeNotifier {
       alternatives: alternatives,
       versionOpen: versionOpen && alternatives.length > 1,
       language: lang,
+      folderId: folderId,
     );
     _entries.insert(0, entry);
     _save(entry);
@@ -738,6 +743,9 @@ class ScanSession extends ChangeNotifier {
       if (replace) {
         db?.execute('DELETE FROM library');
         db?.execute('DELETE FROM folders');
+        // Die Ordner bekommen neue Nummern: Der Scan legt wieder in die
+        // Bibliothek, bis man neu wählt (Eintrag von ScanTarget).
+        db?.execute("DELETE FROM meta WHERE key = 'scan_target'");
         _entries.clear();
         _folders.clear();
       }

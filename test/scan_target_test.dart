@@ -1,0 +1,382 @@
+// Scan direkt in einen Ordner oder ein Deck, und der Schalter „Seltenheit
+// abfragen“ oben im Scan.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
+import 'package:tcg_collector/core/app_settings.dart';
+import 'package:tcg_collector/core/app_theme.dart';
+import 'package:tcg_collector/core/language.dart';
+import 'package:tcg_collector/data/api_client.dart';
+import 'package:tcg_collector/data/app_db.dart';
+import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/scan_screen.dart';
+import 'package:tcg_collector/scan/scan_session.dart';
+import 'package:tcg_collector/scan/scan_target.dart';
+import 'package:tcg_collector/scan/text_recognition_service.dart';
+import 'package:tcg_collector/trade/trade_store.dart';
+
+CardCandidate card(Game game, String name, int id, {double trend = 1}) => CardCandidate(
+      game: game,
+      name: name,
+      setName: 'Testset',
+      setCode: 'TST',
+      collectorNumber: '$id',
+      cardmarketId: id,
+      price: PriceInfo(trend: trend),
+    );
+
+void main() {
+  late AppDb db;
+  late CardLookup lookup;
+  late ScanSession lib;
+  late TradeStore trade;
+
+  setUp(() {
+    db = AppDb.at('${Directory.systemTemp.createTempSync('scanziel').path}/t.sqlite');
+    lookup = CardLookup(db, api: ApiClient());
+    lib = ScanSession(db, lookup.cardmarket);
+    trade = TradeStore(db, lookup.cardmarket, lib);
+  });
+
+  tearDown(() {
+    activeGames = Game.values;
+    hideOtherGames = true;
+    appLanguage = AppLanguage.de;
+  });
+
+  group('Ziel', () {
+    test('Gespeicherte Form und zurück', () {
+      for (final t in [
+        const ScanTarget.library(),
+        const ScanTarget.folder(3),
+        const ScanTarget.deck(7),
+        const ScanTarget.deck(7, side: true),
+      ]) {
+        expect(ScanTarget.parse(t.stored), t);
+      }
+      expect(const ScanTarget.library().stored, isNull);
+      expect(ScanTarget.parse('unsinn:x'), const ScanTarget.library());
+      expect(ScanTarget.parse('deck:'), const ScanTarget.library());
+    });
+
+    test('Gibt es Ordner oder Deck nicht mehr, gilt die Bibliothek', () {
+      final box = lib.addFolder('Kiste 1')!;
+      final deck = trade.createDeck(Game.yugioh, 'Drachen', const []);
+      expect(ScanTarget.folder(box.id).valid(lib, trade), ScanTarget.folder(box.id));
+      expect(ScanTarget.deck(deck.id, side: true).valid(lib, trade), ScanTarget.deck(deck.id, side: true));
+      lib.deleteFolder(box);
+      trade.deleteDeck(deck);
+      expect(ScanTarget.folder(box.id).valid(lib, trade), const ScanTarget.library());
+      expect(ScanTarget.deck(deck.id).valid(lib, trade), const ScanTarget.library());
+      expect(const ScanTarget.deck(1).valid(lib, null), const ScanTarget.library(), reason: 'ohne Decks kein Deck');
+    });
+
+    test('Ein Deck eines abgewählten Spiels ist kein Ziel', () {
+      final magic = trade.createDeck(Game.magic, 'Elfen', const []);
+      final ygo = trade.createDeck(Game.yugioh, 'Drachen', const []);
+      expect(scanDecks(trade).map((d) => d.name), ['Drachen', 'Elfen']);
+      activeGames = [Game.yugioh];
+      expect(scanDecks(trade).map((d) => d.name), ['Drachen']);
+      expect(ScanTarget.deck(magic.id).valid(lib, trade), const ScanTarget.library());
+      // Auch wenn das abgewählte Spiel sichtbar bleibt: Der Scan liest es nicht.
+      hideOtherGames = false;
+      expect(scanDecks(trade).map((d) => d.name), ['Drachen']);
+      expect(ScanTarget.deck(ygo.id).valid(lib, trade), ScanTarget.deck(ygo.id));
+    });
+
+    test('Eine eingespielte Sicherung setzt das Ziel zurück', () {
+      final box = lib.addFolder('Kiste 1')!;
+      lib.add(card(Game.magic, 'Adler', 1), folderId: box.id);
+      final backup = lib.exportBackup();
+      db.setMeta(ScanTarget.metaKey, ScanTarget.folder(box.id).stored);
+      lib.importBackup(backup, replace: true);
+      expect(db.meta(ScanTarget.metaKey), isNull);
+    });
+  });
+
+  group('Ordner', () {
+    test('Der Scan legt in den Ordner, weitere Scans derselben Karte zählen dort hoch', () {
+      final box = lib.addFolder('Kiste 1')!;
+      final adler = card(Game.magic, 'Adler', 1);
+      final first = lib.add(adler, folderId: box.id);
+      expect((first.folderId, first.quantity), (box.id, 1));
+      final again = lib.add(adler, folderId: box.id);
+      expect(identical(again, first), isTrue);
+      expect(first.quantity, 2);
+      // Ohne Ziel bleibt der Scan ohne Ordner und ein eigener Eintrag.
+      final loose = lib.add(adler);
+      expect((loose.folderId, loose.quantity), (null, 1));
+      expect(lib.entries.length, 2);
+      // Nach dem Neustart liegt alles, wo es war.
+      final reread = ScanSession(db, lookup.cardmarket);
+      expect({for (final e in reread.entries) e.folderId: e.quantity}, {box.id: 2, null: 1});
+    });
+
+    test('Ein Ordner, den es nicht gibt, gilt als keiner', () {
+      final e = lib.add(card(Game.magic, 'Adler', 1), folderId: 99);
+      expect(e.folderId, isNull);
+    });
+  });
+
+  group('Deck', () {
+    // Wie der Scan: erst fragen, dann in die Bibliothek, dann ins Deck.
+    DeckAdd? scan(ScanTarget goal, CardCandidate c) {
+      final add = trade.scanBegin(goal, c);
+      final entry = lib.add(c);
+      if (add != null) trade.scanCommit(add, entry);
+      return add;
+    }
+
+    int owned(Deck deck) => trade.lines(deck).fold(0, (n, l) => n + l.quantity - l.missing);
+
+    test('Leeres Deck: Die Karte steht mit ihrer Version im Deck und zählt als vorhanden', () {
+      final deck = trade.createDeck(Game.magic, 'Elfen', const []);
+      final goal = ScanTarget.deck(deck.id);
+      final elf = card(Game.magic, 'Llanowar Elves', 1);
+      expect(scan(goal, elf)!.grew, [true]);
+      final line = trade.lines(deck).single;
+      expect((line.name, line.quantity, line.owned, line.missing, line.zone), ('Llanowar Elves', 1, 1, 0, DeckZone.main));
+      expect(line.card?.cardmarketId, 1);
+      // Dieselbe Karte noch einmal: eine Zeile, zwei Exemplare.
+      scan(goal, elf);
+      expect((trade.lines(deck).single.quantity, trade.lines(deck).single.missing), (2, 0));
+      expect((trade.cardCount(deck), trade.cardCount(deck, side: true)), (2, 0));
+    });
+
+    test('Sideboard: Die Karte steht im gewählten Bereich', () {
+      final deck = trade.createDeck(Game.magic, 'Elfen', const []);
+      final add = scan(ScanTarget.deck(deck.id, side: true), card(Game.magic, 'Naturalize', 2))!;
+      expect(add.zone, DeckZone.side);
+      expect(trade.lines(deck).single.zone, DeckZone.side);
+      expect((trade.cardCount(deck), trade.cardCount(deck, side: true)), (0, 1));
+    });
+
+    test('Die Liste steht schon: Der Scan hakt ab und verdoppelt nichts', () {
+      // Eine eingefügte Liste nennt keine Version.
+      final deck = trade.createDeck(Game.magic, 'Elfen', const [(3, 'Llanowar Elves'), (1, 'Forest')]);
+      final goal = ScanTarget.deck(deck.id);
+      final elf = card(Game.magic, 'Llanowar Elves', 1);
+      for (var i = 1; i <= 3; i++) {
+        expect(scan(goal, elf)!.grew, [false], reason: 'Exemplar $i steht schon auf der Liste');
+        expect(trade.cardCount(deck), 4);
+        expect(owned(deck), i);
+      }
+      expect(trade.scanProgress(deck, side: false), (listed: 4, owned: 3));
+      // Das vierte steht nicht mehr auf der Liste: Das Deck wächst.
+      expect(scan(goal, elf)!.grew, [true]);
+      expect(trade.cardCount(deck), 5);
+      expect(owned(deck), 4);
+    });
+
+    test('Eine Zeile mit genau dieser Version deckt der Scan, eine mit anderer Version nicht', () {
+      final deck = trade.createDeck(Game.magic, 'Elfen', const []);
+      final a = card(Game.magic, 'Llanowar Elves', 1);
+      final b = card(Game.magic, 'Llanowar Elves', 2);
+      trade.addCard(deck, 'Llanowar Elves', version: a, quantity: 2);
+      final goal = ScanTarget.deck(deck.id);
+      expect(scan(goal, a)!.grew, [false]);
+      expect((trade.cardCount(deck), owned(deck)), (2, 1));
+      // Version B ist nicht die verlangte: Sie kommt dazu.
+      expect(scan(goal, b)!.grew, [true]);
+      expect((trade.cardCount(deck), owned(deck)), (3, 2));
+    });
+
+    test('Dieselbe Karte in Haupt- und Sideboard: Die Reihenfolge der Scans ist gleich', () {
+      final deck = trade.createDeck(Game.magic, 'Elfen', const [(2, 'Naturalize')]);
+      trade.addCard(deck, 'Naturalize', zone: DeckZone.side);
+      final c = card(Game.magic, 'Naturalize', 2);
+      // Erst das Sideboard, dann das Hauptdeck.
+      expect(scan(ScanTarget.deck(deck.id, side: true), c)!.grew, [false]);
+      expect(scan(ScanTarget.deck(deck.id), c)!.grew, [false]);
+      expect(scan(ScanTarget.deck(deck.id), c)!.grew, [false]);
+      expect((trade.cardCount(deck), trade.cardCount(deck, side: true), owned(deck)), (2, 1, 3));
+      // Nichts fehlt mehr: Ein weiteres Exemplar fürs Sideboard kommt dazu.
+      expect(scan(ScanTarget.deck(deck.id, side: true), c)!.grew, [true]);
+      expect(trade.cardCount(deck, side: true), 2);
+    });
+
+    test('Eine Karte des anderen Spiels kommt nur in die Bibliothek', () {
+      final deck = trade.createDeck(Game.yugioh, 'Drachen', const []);
+      expect(scan(ScanTarget.deck(deck.id), card(Game.magic, 'Adler', 1)), isNull);
+      expect(trade.lines(deck), isEmpty);
+      expect(lib.count, 1);
+    });
+
+    test('Stückzahl ändern: Deck und Bibliothek ziehen gleich, „eine weniger“ nimmt zurück', () {
+      final deck = trade.createDeck(Game.magic, 'Elfen', const [(2, 'Llanowar Elves')]);
+      final goal = ScanTarget.deck(deck.id);
+      final elf = card(Game.magic, 'Llanowar Elves', 1);
+      final add = scan(goal, elf)!;
+      final entry = lib.entries.single;
+      expect((entry.quantity, trade.cardCount(deck), owned(deck)), (1, 2, 1));
+      // Das zweite steht auf der Liste, das dritte nicht mehr.
+      trade.scanStep(add, lib, entry, 1);
+      expect((entry.quantity, trade.cardCount(deck), owned(deck)), (2, 2, 2));
+      trade.scanStep(add, lib, entry, 1);
+      expect((entry.quantity, trade.cardCount(deck), owned(deck)), (3, 3, 3));
+      expect(add.grew, [false, false, true]);
+      // Zurück: erst das dazugekommene, dann die abgehakten.
+      trade.scanStep(add, lib, entry, -1);
+      expect((entry.quantity, trade.cardCount(deck), owned(deck)), (2, 2, 2));
+      trade.scanStep(add, lib, entry, -1);
+      trade.scanStep(add, lib, entry, -1);
+      expect((lib.count, trade.cardCount(deck), owned(deck)), (0, 2, 0));
+      expect(trade.lines(deck).single.card, isNull, reason: 'die Liste ist, wie sie war');
+    });
+
+    test('Ältere Exemplare in der Bibliothek: „eine weniger“ nimmt nur den Scan aus dem Deck', () {
+      final deck = trade.createDeck(Game.magic, 'Elfen', const []);
+      final elf = card(Game.magic, 'Llanowar Elves', 1);
+      lib.add(elf, quantity: 2);
+      // Die zwei älteren sind frei, das Deck ist leer: Der Scan legt eins hinein.
+      final add = scan(ScanTarget.deck(deck.id), elf)!;
+      final entry = lib.entries.single;
+      expect((entry.quantity, trade.cardCount(deck)), (3, 1));
+      trade.scanStep(add, lib, entry, -1);
+      expect((entry.quantity, trade.cardCount(deck)), (2, 0));
+      // Darunter geht es nur noch um die Bibliothek.
+      trade.scanStep(add, lib, entry, -1);
+      expect((entry.quantity, trade.cardCount(deck)), (1, 0));
+    });
+
+    test('Version wechseln: Die Zeile im Deck wechselt mit', () {
+      final deck = trade.createDeck(Game.magic, 'Elfen', const []);
+      final a = card(Game.magic, 'Llanowar Elves', 1);
+      final b = card(Game.magic, 'Llanowar Elves', 2);
+      final add = trade.scanBegin(ScanTarget.deck(deck.id), a)!;
+      final entry = lib.add(a, alternatives: [a, b]);
+      trade.scanCommit(add, entry);
+      final now = lib.chooseVersion(entry, b);
+      trade.scanSwap(add, now.card);
+      expect(add.card.cardmarketId, 2);
+      final line = trade.lines(deck).single;
+      expect((line.card?.cardmarketId, line.quantity, line.missing), (2, 1, 0));
+    });
+  });
+
+  group('Scan-Bildschirm', () {
+    Future<void> phone(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    // Verdeckt (active: false) öffnet der Scan keine Kamera.
+    Widget scan(AppSettings settings) => MaterialApp(
+          theme: AppTheme.light,
+          home: ScanScreen(
+            active: false,
+            lookup: lookup,
+            session: lib,
+            cardmarket: CardmarketNavigator(),
+            ocr: TextRecognitionService(),
+            onShowList: () {},
+            settings: settings,
+            trade: trade,
+          ),
+        );
+
+    testWidgets('Nur Yu-Gi-Oh: „Seltenheit abfragen“ steht oben im Scan und ist derselbe Schalter', (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      await tester.pumpWidget(scan(settings));
+      final toggle = find.byKey(const ValueKey('seltenheit-abfragen'));
+      expect(toggle, findsOneWidget);
+      expect(find.text('Seltenheit abfragen'), findsOneWidget);
+      expect(find.text('Auto'), findsNothing, reason: 'kein Umschalter der Spiele');
+      expect(settings.ygoAskVersion, isFalse);
+      await tester.tap(find.text('Seltenheit abfragen'));
+      await tester.pump();
+      expect(settings.ygoAskVersion, isTrue);
+      expect(db.meta('ygo_ask_version'), '1', reason: 'der Scan liest genau diesen Eintrag');
+      // In den Einstellungen umgestellt: Der Scan zeigt es.
+      settings.ygoAskVersion = false;
+      await tester.pump();
+      expect(tester.widget<SegmentedButton<bool>>(toggle).selected, isEmpty);
+      await tester.pump(const Duration(seconds: 4));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Beide Spiele oder nur Magic: kein Schalter für die Seltenheit im Scan', (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = Game.values;
+      await tester.pumpWidget(scan(settings));
+      expect(find.byKey(const ValueKey('seltenheit-abfragen')), findsNothing);
+      expect(find.text('Auto'), findsOneWidget);
+      settings.games = [Game.magic];
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('seltenheit-abfragen')), findsNothing);
+      expect(find.text('Auto'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Ziel wählen: neuer Ordner, dann ein Deck mit Bereich', (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = Game.values;
+      final deck = trade.createDeck(Game.magic, 'Elfen', const []);
+      trade.createDeck(Game.yugioh, 'Drachen', const []);
+      await tester.pumpWidget(scan(settings));
+      final pill = find.byKey(const ValueKey('scan-ziel'));
+      expect(find.descendant(of: pill, matching: find.text('Bibliothek')), findsOneWidget);
+      expect(find.text('Noch keine Karte übernommen'), findsOneWidget);
+
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      expect(find.text('Scannen in'), findsOneWidget);
+      // Beide Spiele: Das Spiel steht am Deck.
+      expect(find.text('Magic · 0 Karten'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ziel-ordner-neu')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Kiste 1');
+      await tester.pump();
+      await tester.tap(find.text('Speichern'));
+      await tester.pumpAndSettle();
+      final box = lib.folders.single;
+      expect(find.descendant(of: pill, matching: find.text('Kiste 1')), findsOneWidget);
+      expect(db.meta(ScanTarget.metaKey), 'folder:${box.id}');
+      expect(find.text('Kiste 1 · noch leer'), findsOneWidget);
+
+      // Ein Deck: erst aufklappen, dann den Bereich wählen.
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(ValueKey('ziel-deck-${deck.id}')));
+      await tester.tap(find.byKey(ValueKey('ziel-deck-${deck.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Hauptdeck'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(ValueKey('ziel-deck-${deck.id}-side')));
+      await tester.tap(find.byKey(ValueKey('ziel-deck-${deck.id}-side')));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: pill, matching: find.text('Elfen')), findsOneWidget);
+      expect(find.descendant(of: pill, matching: find.text(' · Sideboard')), findsOneWidget);
+      expect(db.meta(ScanTarget.metaKey), 'deck:${deck.id}:side');
+      expect(find.text('Elfen · Sideboard · noch leer'), findsOneWidget);
+      // In ein Magic-Deck scannt man Magic: Der Umschalter steht darauf.
+      expect(tester.widget<SegmentedButton<Game?>>(find.byType(SegmentedButton<Game?>)).selected, {Game.magic});
+
+      // Das Deck wird gelöscht: Es gilt wieder die Bibliothek.
+      trade.deleteDeck(deck);
+      await tester.pump();
+      expect(find.descendant(of: pill, matching: find.text('Bibliothek')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Das Ziel übersteht den Neustart, auch auf Englisch passt die Zeile', (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)
+        ..games = Game.values
+        ..language = AppLanguage.en;
+      final box = lib.addFolder('A very long folder name for my oldest cards')!;
+      lib.add(card(Game.magic, 'Eagle', 1, trend: 2.5), folderId: box.id, quantity: 3);
+      db.setMeta(ScanTarget.metaKey, ScanTarget.folder(box.id).stored);
+      await tester.pumpWidget(scan(settings));
+      final pill = find.byKey(const ValueKey('scan-ziel'));
+      expect(find.descendant(of: pill, matching: find.text(box.name)), findsOneWidget);
+      expect(find.text('${box.name} · 3 cards · Total €7.50'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'kein Überlauf bei langem Namen');
+    });
+  });
+}

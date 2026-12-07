@@ -384,10 +384,13 @@ class TradeStore extends ChangeNotifier {
   /// Zeilen in einer auf. [name] ist der englische Name der Karte, falls die
   /// Zeile bisher anders heißt, etwa deutsch aus einer eingefügten Liste. Die
   /// Zeile bekommt dann diesen Namen.
-  void setLineVersion(DeckLine line, CardCandidate? version, {String? name}) {
+  void setLineVersion(DeckLine line, CardCandidate? version, {String? name}) =>
+      _setVersion(line.id, version, name: name);
+
+  void _setVersion(int id, CardCandidate? version, {String? name}) {
     final rows = _db.db.select(
       'SELECT e.*, d.game FROM deck_entries e JOIN decks d ON d.id = e.deck_id WHERE e.id = ?',
-      [line.id],
+      [id],
     );
     if (rows.isEmpty) return;
     final row = rows.first;
@@ -402,7 +405,7 @@ class TradeStore extends ChangeNotifier {
     final image = _version(row)?.imageUrl ?? row['image_url'] as String?;
     final twin = _db.db.select(
       'SELECT id FROM deck_entries WHERE deck_id = ? AND name = ? AND version_key = ? AND zone = ? AND id <> ?',
-      [row['deck_id'], target, key, row['zone'], line.id],
+      [row['deck_id'], target, key, row['zone'], id],
     );
     _db.db.execute('BEGIN');
     try {
@@ -411,7 +414,7 @@ class TradeStore extends ChangeNotifier {
           'UPDATE deck_entries SET quantity = quantity + ?, image_url = COALESCE(image_url, ?) WHERE id = ?',
           [row['quantity'], version == null ? image : null, twin.first['id']],
         );
-        _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [line.id]);
+        _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [id]);
       } else {
         _db.db.execute(
           'UPDATE deck_entries SET name = ?, version_key = ?, card_json = ?, image_url = ? WHERE id = ?',
@@ -420,7 +423,7 @@ class TradeStore extends ChangeNotifier {
             key,
             version == null ? null : jsonEncode(version.toJson()),
             version == null ? image : null,
-            line.id,
+            id,
           ],
         );
       }
@@ -430,6 +433,54 @@ class TradeStore extends ChangeNotifier {
       rethrow;
     }
     notifyListeners();
+  }
+
+  // --- Scan direkt ins Deck -----------------------------------------------
+
+  /// Das angezeigte Deck mit dieser Nummer, sonst null.
+  Deck? deckById(int id) => decks.where((d) => d.id == id).firstOrNull;
+
+  /// Wie viele Karten im Deck stehen: mit [side] nur im Side Deck oder
+  /// Sideboard, sonst im Rest (Hauptdeck, bei Yu-Gi-Oh Main und Extra Deck).
+  int cardCount(Deck deck, {bool side = false}) =>
+      _db.db.select(
+        "SELECT COALESCE(SUM(quantity), 0) AS n FROM deck_entries WHERE deck_id = ? AND (zone = 'side') = ?",
+        [deck.id, side ? 1 : 0],
+      ).first['n'] as int;
+
+  /// Die Zeile, in der [version] in diesem Bereich steht.
+  Map<String, dynamic>? _versionRow(Deck deck, String name, CardCandidate version, DeckZone zone) {
+    final spelled = _spelling(deck.id, deck.game, name.trim());
+    return _db.db.select(
+      'SELECT id, quantity FROM deck_entries WHERE deck_id = ? AND name = ? AND version_key = ? AND zone = ?',
+      [deck.id, spelled, versionKey(version), _stored(deck.game, spelled, zone)],
+    ).firstOrNull;
+  }
+
+  /// Wie oft [version] in diesem Bereich des Decks steht.
+  int copiesOf(Deck deck, String name, {required CardCandidate version, DeckZone zone = DeckZone.main}) =>
+      _versionRow(deck, name, version, zone)?['quantity'] as int? ?? 0;
+
+  /// Nimmt [quantity] Exemplare einer festgelegten Version wieder aus dem
+  /// Deck, etwa wenn ein Scan zurückgenommen wird. Bleibt keins übrig,
+  /// verschwindet die Zeile.
+  void removeCard(Deck deck, String name, {required CardCandidate version, int quantity = 1, DeckZone zone = DeckZone.main}) {
+    final row = _versionRow(deck, name, version, zone);
+    if (row == null || quantity <= 0) return;
+    final left = (row['quantity'] as int) - quantity;
+    if (left <= 0) {
+      _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [row['id']]);
+    } else {
+      _db.db.execute('UPDATE deck_entries SET quantity = ? WHERE id = ?', [left, row['id']]);
+    }
+    notifyListeners();
+  }
+
+  /// Stellt die Zeile von [from] auf die Version [to] um, wenn der Scan die
+  /// Version nachträglich wechselt.
+  void swapVersion(Deck deck, String name, {required CardCandidate from, required CardCandidate to, DeckZone zone = DeckZone.main}) {
+    final row = _versionRow(deck, name, from, zone);
+    if (row != null) _setVersion(row['id'] as int, to);
   }
 
   void setFormat(Deck deck, String? format) {
@@ -831,7 +882,12 @@ class TradeStore extends ChangeNotifier {
     db.execute('BEGIN');
     try {
       if (decks != null) {
-        if (replace) db.execute('DELETE FROM deck_entries; DELETE FROM decks;');
+        if (replace) {
+          db.execute('DELETE FROM deck_entries; DELETE FROM decks;');
+          // Die Decks bekommen neue Nummern: Ein Deck als Ziel des Scans
+          // (Eintrag von ScanTarget) gilt danach nicht mehr.
+          db.execute("DELETE FROM meta WHERE key = 'scan_target' AND value LIKE 'deck:%'");
+        }
         for (final d in decks) {
           final bracket = d['bracket'] is int && (d['bracket'] as int) >= 1 && (d['bracket'] as int) <= 5 ? d['bracket'] : null;
           db.execute('INSERT INTO decks (game, name, created_at, format, bracket) VALUES (?,?,?,?,?)', [

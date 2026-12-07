@@ -264,24 +264,9 @@ class _DecksScreenState extends State<DecksScreen> {
       TabSwitchLog.measure('Farben', () => _magicColors.ofDeck([for (final l in _linesOf(d)) _englishName(l)]));
 
   Future<void> _create(BuildContext context) async {
-    final spec = await Navigator.of(context).push<NewDeck>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => NewDeckScreen(suggestedName: 'Deck ${widget.store.deckCount + 1}'),
-      ),
-    );
-    if (spec == null || !context.mounted) return;
-    final format = spec.format;
-    final deck = widget.store.createDeck(spec.game, spec.name, const [], format: format, bracket: spec.bracket);
-    widget.store.addList(deck, DeckList.parse(spec.list, spec.game));
-    // EDH: Steht der Commander in der Liste (Arena, Moxfield, MTGO …), gilt
-    // er gleich; sonst fragt das Deck nach ihm.
-    var askCommander = false;
-    if (DeckFormat.byKey(format)?.hasBrackets ?? false) {
-      final leaders = ScanSession.commandersIn(spec.list);
-      if (leaders.isNotEmpty) widget.store.setCommanders(deck, leaders);
-      askCommander = leaders.isEmpty;
-    }
+    final made = await createDeckFromPage(context, widget.store);
+    if (made == null) return;
+    final (deck, askCommander) = made;
     if (!context.mounted) return;
     await _open(context, deck, askCommander: askCommander);
   }

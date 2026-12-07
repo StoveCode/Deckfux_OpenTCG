@@ -1,0 +1,402 @@
+import 'package:flutter/material.dart';
+
+import '../core/grouped.dart';
+import '../core/language.dart';
+import '../data/models.dart';
+import '../library/folder_sheet.dart';
+import '../trade/new_deck_screen.dart';
+import '../trade/trade_store.dart';
+import 'frame_reading.dart';
+import 'scan_session.dart';
+
+/// Wohin der Scan eine Karte legt. Jede gescannte Karte kommt in die
+/// Bibliothek: Man hält sie in der Hand, also besitzt man sie. Ein Ordner
+/// ist dort ihr Lagerort, in ein Deck wird sie zusätzlich eingetragen.
+@immutable
+class ScanTarget {
+  const ScanTarget.library()
+      : folderId = null,
+        deckId = null,
+        side = false;
+
+  const ScanTarget.folder(int id)
+      : folderId = id,
+        deckId = null,
+        side = false;
+
+  /// Mit [side] ins Sideboard oder Side Deck. Sonst ins Hauptdeck; bei
+  /// Yu-Gi-Oh entscheidet die Karte selbst zwischen Main und Extra Deck.
+  const ScanTarget.deck(int id, {this.side = false})
+      : deckId = id,
+        folderId = null;
+
+  final int? folderId;
+  final int? deckId;
+  final bool side;
+
+  bool get isLibrary => folderId == null && deckId == null;
+
+  DeckZone get zone => side ? DeckZone.side : DeckZone.main;
+
+  /// Eintrag in `meta`, unter dem das Ziel den Neustart übersteht.
+  static const String metaKey = 'scan_target';
+
+  /// Gespeicherte Form, null für die Bibliothek.
+  String? get stored => folderId != null
+      ? 'folder:$folderId'
+      : deckId != null
+          ? 'deck:$deckId${side ? ':side' : ''}'
+          : null;
+
+  static ScanTarget parse(String? stored) {
+    final parts = (stored ?? '').split(':');
+    final id = parts.length > 1 ? int.tryParse(parts[1]) : null;
+    if (id == null) return const ScanTarget.library();
+    return switch (parts.first) {
+      'folder' => ScanTarget.folder(id),
+      'deck' => ScanTarget.deck(id, side: parts.length > 2 && parts[2] == 'side'),
+      _ => const ScanTarget.library(),
+    };
+  }
+
+  /// Dieses Ziel, solange es den Ordner oder das Deck noch gibt und das
+  /// Spiel des Decks gescannt wird; sonst die Bibliothek.
+  ScanTarget valid(ScanSession library, TradeStore? trade) {
+    if (folderId != null) return library.folder(folderId) == null ? const ScanTarget.library() : this;
+    if (deckId != null) return deckOf(trade) == null ? const ScanTarget.library() : this;
+    return this;
+  }
+
+  /// Das Deck dieses Ziels, wenn es zur Wahl steht.
+  Deck? deckOf(TradeStore? trade) {
+    final id = deckId;
+    if (id == null || trade == null) return null;
+    return scanDecks(trade).where((d) => d.id == id).firstOrNull;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScanTarget && other.folderId == folderId && other.deckId == deckId && other.side == side;
+
+  @override
+  int get hashCode => Object.hash(folderId, deckId, side);
+}
+
+/// Die Decks, in die sich scannen lässt: die angezeigten, deren Spiel der
+/// Scan auch liest.
+List<Deck> scanDecks(TradeStore trade) => [
+      for (final d in trade.decks)
+        if (activeGames.contains(d.game)) d,
+    ];
+
+/// Eine Karte, die der Scan in ein Deck gelegt hat: das Deck, der Bereich
+/// und die Version, unter der sie dort steht.
+class DeckAdd {
+  DeckAdd(this.deck, this.zone, this.card);
+
+  final Deck deck;
+  final DeckZone zone;
+  CardCandidate card;
+
+  /// Je gescanntem Exemplar, ob das Deck dadurch um eine Karte gewachsen
+  /// ist. Sonst hat das Exemplar eine Karte gedeckt, die schon auf der
+  /// Liste stand. Daran hängt, was „eine weniger“ zurücknimmt.
+  final List<bool> grew = [];
+}
+
+/// Was mit einer gescannten Karte geschieht, wenn ein Deck das Ziel ist.
+///
+/// In die Bibliothek kommt sie immer. Im Deck gilt: Steht die Karte im
+/// gewählten Bereich schon auf der Liste und fehlen dem Deck noch Exemplare
+/// von ihr, deckt der Scan eines davon; die Liste bleibt, wie sie ist. So
+/// lässt sich ein Deck, dessen Liste schon steht, Karte für Karte abhaken,
+/// ohne dass sich etwas verdoppelt. Sonst kommt die Karte als weiteres
+/// Exemplar dazu, mit ihrer Version: So zählt das Deck sie als vorhanden.
+extension ScanIntoDeck on TradeStore {
+  /// Deckt ein weiteres Exemplar von [card] eine Karte, die im Bereich schon
+  /// auf der Liste steht und noch fehlt? Zu fragen, bevor das Exemplar in
+  /// der Bibliothek liegt. Es zählen Zeilen ohne festgelegte Version und
+  /// solche mit genau dieser; eine Zeile, die eine andere Version verlangt,
+  /// deckt der Scan nicht.
+  bool scanCovers(Deck deck, DeckZone zone, CardCandidate card) {
+    final key = TradeStore.nameKey(deck.game, card.name);
+    final listed = [
+      for (final l in lines(deck))
+        if (TradeStore.nameKey(deck.game, l.name) == key && (l.card == null || ScanSession.sameCard(l.card!, card))) l,
+    ];
+    final side = zone == DeckZone.side;
+    return listed.any((l) => (l.zone == DeckZone.side) == side) && listed.any((l) => l.missing > 0);
+  }
+
+  /// Beginnt das Ablegen von [card] im Deck von [goal], bevor die Karte in
+  /// der Bibliothek liegt. Null, wenn kein Deck das Ziel ist oder die Karte
+  /// zu einem anderen Spiel gehört als das Deck.
+  DeckAdd? scanBegin(ScanTarget goal, CardCandidate card) {
+    final deck = goal.deckOf(this);
+    if (deck == null || deck.game != card.game) return null;
+    return DeckAdd(deck, goal.zone, card)..grew.add(!scanCovers(deck, goal.zone, card));
+  }
+
+  /// Schließt [scanBegin] ab, sobald die Karte als [entry] in der Bibliothek
+  /// liegt: Wächst das Deck, steht sie jetzt dort.
+  void scanCommit(DeckAdd add, SessionEntry entry) {
+    add.card = entry.card;
+    if (add.grew.last) addCard(add.deck, entry.card.name, version: entry.card, zone: add.zone);
+  }
+
+  /// Ändert die Stückzahl einer eben gescannten Karte um eins nach oben
+  /// oder unten: Die Bibliothek zieht gleich, das Deck nach derselben Regel
+  /// wie beim Scan. „Eine weniger“ nimmt das letzte Exemplar zurück.
+  void scanStep(DeckAdd add, ScanSession library, SessionEntry entry, int delta) {
+    if (delta > 0) {
+      final grows = !scanCovers(add.deck, add.zone, add.card);
+      library.setQuantity(entry, entry.quantity + 1);
+      if (grows) addCard(add.deck, add.card.name, version: add.card, zone: add.zone);
+      add.grew.add(grows);
+    } else if (delta < 0) {
+      library.setQuantity(entry, entry.quantity - 1);
+      if (add.grew.isNotEmpty && add.grew.removeLast()) {
+        removeCard(add.deck, add.card.name, version: add.card, zone: add.zone);
+      }
+    }
+  }
+
+  /// Die Karte hat in der Bibliothek die Version gewechselt: Eine Zeile des
+  /// Decks, die auf die alte Version festgelegt war, wechselt mit.
+  void scanSwap(DeckAdd add, CardCandidate to) {
+    if (ScanSession.sameCard(add.card, to)) return;
+    swapVersion(add.deck, add.card.name, from: add.card, to: to, zone: add.zone);
+    add.card = to;
+  }
+
+  /// Wie viele Karten im Bereich des Ziels stehen und wie viele davon in
+  /// der Bibliothek liegen.
+  ({int listed, int owned}) scanProgress(Deck deck, {required bool side}) {
+    var listed = 0, owned = 0;
+    for (final l in lines(deck)) {
+      if ((l.zone == DeckZone.side) != side) continue;
+      listed += l.quantity;
+      owned += l.quantity - l.missing;
+    }
+    return (listed: listed, owned: owned);
+  }
+}
+
+/// „12 Karten“.
+String cardsCount(int n) => tr('$n ${n == 1 ? 'Karte' : 'Karten'}', n == 1 ? '1 card' : '$n cards');
+
+/// Symbol der Bibliothek, wie im Reiter unten.
+const IconData _libraryIcon = Icons.collections_bookmark_outlined;
+const IconData _folderIcon = Icons.folder_outlined;
+const IconData _deckIcon = Icons.layers_outlined;
+
+/// Kleine Anzeige im Kamerabild, wohin die Karten gehen. Antippen öffnet
+/// die Auswahl. Sie sieht aus wie die Anzeige der Kamera gegenüber.
+class TargetPill extends StatelessWidget {
+  const TargetPill({super.key, required this.target, required this.library, required this.trade, this.onTap});
+
+  final ScanTarget target;
+  final ScanSession library;
+  final TradeStore? trade;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final deck = target.deckOf(trade);
+    final folder = library.folder(target.folderId);
+    final name = deck?.name ?? folder?.name ?? tr('Bibliothek', 'Library');
+    final zone = deck != null && target.side ? DeckZone.side.label(deck.game) : null;
+    final icon = deck != null
+        ? _deckIcon
+        : folder != null
+            ? _folderIcon
+            : _libraryIcon;
+    final accent = Theme.of(context).colorScheme.primary;
+    // Ein Ordner oder Deck als Ziel fällt auf: Wer es vergessen hat, sieht es.
+    final special = deck != null || folder != null;
+    const text = TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, height: 1);
+    return Semantics(
+      label: tr('Scannen in: ', 'Scan to: ') + [name, ?zone].join(', '),
+      button: onTap != null,
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.black38,
+        shape: StadiumBorder(side: BorderSide(color: special ? accent : Colors.white24)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: special ? accent : Colors.white),
+                const SizedBox(width: 5),
+                Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: text)),
+                if (zone != null) Text(' · $zone', maxLines: 1, style: text),
+                const Padding(
+                  padding: EdgeInsets.only(left: 3),
+                  child: Icon(Icons.expand_more, size: 16, color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lässt wählen, wohin der Scan die Karten legt: in die Bibliothek, dort in
+/// einen Ordner, oder zusätzlich in ein Deck. Ordner und Decks lassen sich
+/// hier auch gleich anlegen.
+Future<ScanTarget?> pickScanTarget(
+  BuildContext context, {
+  required ScanSession library,
+  required TradeStore? trade,
+  required ScanTarget current,
+}) =>
+    showModalBottomSheet<ScanTarget>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+      builder: (context) => _TargetSheet(library: library, trade: trade, current: current),
+    );
+
+class _TargetSheet extends StatefulWidget {
+  const _TargetSheet({required this.library, required this.trade, required this.current});
+
+  final ScanSession library;
+  final TradeStore? trade;
+  final ScanTarget current;
+
+  @override
+  State<_TargetSheet> createState() => _TargetSheetState();
+}
+
+class _TargetSheetState extends State<_TargetSheet> {
+  /// Das Deck, dessen Bereiche gerade zur Wahl stehen.
+  late int? _open = widget.current.deckId;
+
+  void _pick(ScanTarget target) => Navigator.pop(context, target);
+
+  Future<void> _newFolder() async {
+    final name = await askFolderName(context, widget.library, title: tr('Neuer Ordner', 'New folder'));
+    if (name == null || !mounted) return;
+    final folder = widget.library.addFolder(name);
+    if (folder != null) _pick(ScanTarget.folder(folder.id));
+  }
+
+  Future<void> _newDeck() async {
+    final made = await createDeckFromPage(context, widget.trade!);
+    if (made == null || !mounted) return;
+    _pick(ScanTarget.deck(made.$1.id));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final trade = widget.trade;
+    final current = widget.current;
+    Widget check(bool on) => on ? Icon(Icons.check, size: 20, color: s.primary) : const SizedBox(width: 20);
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.library, ?trade]),
+      builder: (context, _) {
+        final entries = widget.library.entries;
+        final folders = widget.library.folders;
+        final decks = trade == null ? const <Deck>[] : scanDecks(trade);
+        final games = {for (final d in decks) d.game};
+        return SheetBody(
+          title: tr('Scannen in', 'Scan to'),
+          children: [
+            Group(
+              children: [
+                GroupRow(
+                  key: const ValueKey('ziel-bibliothek'), // l10n-ok
+                  leading: const Icon(_libraryIcon, size: 22),
+                  title: tr('Bibliothek', 'Library'),
+                  subtitle: cardsSummary(entries),
+                  trailing: check(current.isLibrary),
+                  onTap: () => _pick(const ScanTarget.library()),
+                ),
+              ],
+            ),
+            Group(
+              title: tr('Ordner', 'Folders'),
+              children: [
+                for (final f in folders)
+                  GroupRow(
+                    key: ValueKey('ziel-ordner-${f.id}'), // l10n-ok
+                    leading: const Icon(_folderIcon, size: 22),
+                    title: f.name,
+                    subtitle: cardsSummary(entries.where((e) => e.folderId == f.id)),
+                    trailing: check(current.folderId == f.id),
+                    onTap: () => _pick(ScanTarget.folder(f.id)),
+                  ),
+                GroupRow(
+                  key: const ValueKey('ziel-ordner-neu'), // l10n-ok
+                  leading: Icon(Icons.create_new_folder_outlined, size: 22, color: s.primary),
+                  title: tr('Neuer Ordner', 'New folder'),
+                  action: true,
+                  onTap: _newFolder,
+                ),
+              ],
+            ),
+            if (trade != null)
+              Group(
+                title: 'Decks',
+                footer: tr(
+                  'Jede gescannte Karte kommt in die Bibliothek. Im Deck füllt sie zuerst, was auf der Liste noch fehlt, sonst kommt sie dazu.',
+                  'Every scanned card goes into the library. In a deck it first fills what the list still lacks; otherwise it is added.',
+                ),
+                children: [
+                  for (final d in decks) ...[
+                    GroupRow(
+                      key: ValueKey('ziel-deck-${d.id}'), // l10n-ok
+                      leading: const Icon(_deckIcon, size: 22),
+                      title: d.name,
+                      subtitle: [
+                        // Das Spiel steht nur dabei, wenn es etwas unterscheidet.
+                        if (games.length > 1) d.game.label,
+                        cardsCount(trade.cardCount(d) + trade.cardCount(d, side: true)),
+                      ].join(' · '),
+                      trailing: Icon(_open == d.id ? Icons.expand_less : Icons.expand_more,
+                          size: 20, color: s.onSurfaceVariant),
+                      onTap: () => setState(() => _open = _open == d.id ? null : d.id),
+                    ),
+                    // Aufgeklappt: die Bereiche des Decks. Bei Yu-Gi-Oh
+                    // entscheidet die Karte selbst zwischen Main und Extra Deck.
+                    if (_open == d.id)
+                      for (final side in const [false, true])
+                        GroupRow(
+                          key: ValueKey('ziel-deck-${d.id}-${side ? 'side' : 'main'}'), // l10n-ok
+                          leading: const SizedBox(width: 22),
+                          title: side
+                              ? DeckZone.side.label(d.game)
+                              : d.game == Game.yugioh
+                                  ? tr('Main und Extra Deck', 'Main and Extra Deck')
+                                  : DeckZone.main.label(d.game),
+                          value: cardsCount(trade.cardCount(d, side: side)),
+                          trailing: check(current.deckId == d.id && current.side == side),
+                          onTap: () => _pick(ScanTarget.deck(d.id, side: side)),
+                        ),
+                  ],
+                  GroupRow(
+                    key: const ValueKey('ziel-deck-neu'), // l10n-ok
+                    leading: Icon(Icons.add, size: 22, color: s.primary),
+                    title: tr('Neues Deck', 'New deck'),
+                    action: true,
+                    onTap: _newDeck,
+                  ),
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+}

@@ -51,8 +51,17 @@ App nach der Version. Auto-Zoom, Fokus, Helligkeit und Lesbarkeit helfen beim
 winzigen Druckcode. Die Suche von Hand verzeiht Tippfehler. Solange der Scan
 offen ist, sperrt sich der Bildschirm nicht von selbst.
 
+Eine kleine Anzeige im Kamerabild sagt, wohin gescannte Karten kommen: in die
+Bibliothek, gleich in einen Ordner oder in ein Deck (Hauptdeck oder Sideboard;
+bei Yu-Gi-Oh entscheidet die Karte selbst zwischen Main und Extra Deck). Jede
+gescannte Karte liegt in der Bibliothek. Im Deck füllt sie zuerst, was auf der
+Liste noch fehlt, sonst kommt sie dazu: So hakt man eine fertige Liste ab oder
+baut ein Deck aus dem Stapel. Wer nur Yu-Gi-Oh nutzt, findet den Schalter
+„Seltenheit abfragen“ direkt oben im Scan.
+
 <p align="center">
   <img src="docs/screenshots/ios/scan-auswahl.jpg" width="200" alt="Version wählen nach dem Scan">
+  <img src="docs/screenshots/ios/scan-ziel.jpg" width="200" alt="Wählen, wohin gescannte Karten kommen: Bibliothek, Ordner oder Deck">
   <img src="docs/screenshots/ios/suche.jpg" width="200" alt="Suche von Hand mit Vorschlägen">
 </p>
 

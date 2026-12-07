@@ -51,8 +51,17 @@ app asks which version it is. Auto zoom, focus, brightness and readability
 tuning help with the tiny print code. Manual search forgives typos. While the
 scanner is open, the screen does not lock by itself.
 
+A small indicator in the camera image says where scanned cards go: into the
+library, straight into a folder, or into a deck (main deck or sideboard; for
+Yu-Gi-Oh the card itself decides between Main and Extra Deck). Every scanned
+card lands in the library. In a deck it first fills what the list still lacks;
+otherwise it is added: tick off a finished list or build a deck from a pile.
+If Yu-Gi-Oh is your only game, the switch *Ask for rarity* sits right at the
+top of the scanner.
+
 <p align="center">
   <img src="docs/screenshots/en/ios/scan-auswahl.jpg" width="200" alt="Choosing the version after a scan">
+  <img src="docs/screenshots/en/ios/scan-ziel.jpg" width="200" alt="Choosing where scanned cards go: library, folder or deck">
   <img src="docs/screenshots/en/ios/suche.jpg" width="200" alt="Manual search with suggestions">
 </p>
 
