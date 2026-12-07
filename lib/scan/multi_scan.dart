@@ -265,6 +265,13 @@ class MultiScan {
         jobs.add(_Job.quad(refined, upright: !refined.sideways));
         continue;
       }
+      // Nur vom Titel her geschätzt (Größe von den anderen Karten), aber auf
+      // einem Umriss, der allein ihr gehört: Der Umriss ist gemessen, die
+      // Schätzung nicht (etwa bei schräg fotografierten Karten).
+      if (q != null && hits[q] == 1 && !text.anchored) {
+        jobs.add(_Job.quad(quads[q], upright: !quads[q].sideways));
+        continue;
+      }
       // Halb über einem Umriss, ohne eigenen und nur vom Titel her
       // geschätzt: Zeilen zweier Nachbarn, zu einer Karte zusammengelesen.
       if (q == null && !text.anchored && quads.any((o) => _overlap(text.rect, o.bounds) >= 0.2)) continue;
