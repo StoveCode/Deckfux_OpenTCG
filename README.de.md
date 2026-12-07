@@ -57,7 +57,10 @@ bei Yu-Gi-Oh entscheidet die Karte selbst zwischen Main und Extra Deck). Jede
 gescannte Karte liegt in der Bibliothek. Im Deck füllt sie zuerst, was auf der
 Liste noch fehlt, sonst kommt sie dazu: So hakt man eine fertige Liste ab oder
 baut ein Deck aus dem Stapel. Wer nur Yu-Gi-Oh nutzt, findet den Schalter
-„Seltenheit abfragen“ direkt oben im Scan.
+„Seltenheit abfragen“ direkt oben im Scan, wer nur Magic nutzt, dort „Foil
+abfragen“. Damit fragt der Scan bei Magic-Karten, die es normal und als Foil
+gibt, welches von beiden es ist. Karten, die es nur als Foil gibt, sind immer
+Foil.
 
 „Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis
 zu neun nebeneinander, aus mindestens 25 cm. Zoom, Licht und Scharfstellen per

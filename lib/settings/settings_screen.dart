@@ -304,7 +304,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         (tr('Aktualisieren', 'Update'), () => cards.refreshNow(g), tr('Aktualisieren', 'Update'), false),
       if (loaded && german && g == Game.yugioh)
         (tr('Aktualisieren', 'Update'), cards.refreshGerman, tr('Aktualisieren', 'Update'), false),
-      if (loaded && !german && g == Game.magic && cards.magicRarityMissing)
+      if (loaded && !german && g == Game.magic && cards.magicOutdated)
         (tr('Neu laden', 'Reload'), () => cards.download(g), 'Download', false),
       if (loaded && german && g == Game.magic && cards.magicGermanImagesMissing)
         (tr('Neu laden', 'Reload'), () => cards.downloadGerman(g), 'Download', false),
@@ -492,6 +492,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        if (activeGames.contains(Game.magic))
+        Group(
+          title: 'Magic',
+          footer: tr(
+              'An: Nach dem Scan einer Magic-Karte, die es normal und als Foil gibt, fragt die App, welches von beiden '
+                  'du hast. Aus: keine Frage, die Karte gilt als normal. Karten, die es nur als Foil gibt, sind immer '
+                  'Foil. Von Hand lässt sich Foil in der Bibliothek jederzeit setzen.',
+              'On: after scanning a Magic card that exists in regular and in foil, the app asks which one you have. '
+                  'Off: no question, the card counts as regular. Cards that only exist in foil are always foil. '
+                  'You can set foil by hand in the library at any time.'),
+          children: [
+            GroupSwitch(
+              title: tr('Foil abfragen', 'Ask for foil'),
+              value: widget.settings.mtgAskFoil,
+              onChanged: (v) => widget.settings.mtgAskFoil = v,
+            ),
+          ],
+        ),
         if (activeGames.contains(Game.yugioh))
         Group(
           title: 'Yu-Gi-Oh',
@@ -576,14 +594,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             for (final german in const [false, true])
               if (activeGames.contains(g) || (german ? cards.germanLoaded(g) : cards.loaded(g)))
               Builder(builder: (context) {
-                final warn = (!german && g == Game.magic && cards.magicRarityMissing) ||
+                final warn = (!german && g == Game.magic && cards.magicOutdated) ||
                     (german && g == Game.magic && cards.magicGermanImagesMissing);
                 return GroupRow(
                   title: german ? tr('Deutsch', 'German') : tr('Englisch', 'English'),
                   subtitle: warn
                       ? (german
                           ? tr('Ohne deutsche Bilder · bitte neu laden', 'No German images · please reload')
-                          : tr('Ohne Seltenheiten · bitte neu laden', 'No rarities · please reload'))
+                          : cards.magicRarityMissing
+                              ? tr('Ohne Seltenheiten · bitte neu laden', 'No rarities · please reload')
+                              : tr('Ohne Foil-Angaben · bitte neu laden', 'No foil details · please reload'))
                       : _packageStatus(g, german: german),
                   subtitleColor: warn ? attention : null,
                   onTap: cards.busy ? null : () => _packageActions(g, german: german),

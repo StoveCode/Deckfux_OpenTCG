@@ -297,15 +297,15 @@ class ValueHistory {
       if (id == null || value == null || old == null) continue;
       // Wie der Wert eines Exemplars: bei Foil der Foil-Preis, sonst der normale.
       final stand = PriceInfo(trend: old.$2, trendFoil: old.$3);
-      final before = e.foil ? (stand.foilValue ?? stand.value) : stand.value;
+      final before = e.isFoil ? (stand.foilValue ?? stand.value) : stand.value;
       if (before == null || before <= 0 || (value - before).abs() < 0.005) continue;
-      final known = out[(id, e.foil)];
+      final known = out[(id, e.isFoil)];
       if (known != null) {
         known.quantity += e.quantity;
       } else {
         // Ein Stand von vor dem Zeitraum galt an dessen erstem Tag noch.
         final since = from != null && old.$1.compareTo(start) < 0 ? _day(start) : _day(old.$1);
-        out[(id, e.foil)] = Mover(e, before: before, now: value, since: since, quantity: e.quantity);
+        out[(id, e.isFoil)] = Mover(e, before: before, now: value, since: since, quantity: e.quantity);
       }
     }
     return out.values.toList()..sort((a, b) => b.change.compareTo(a.change));

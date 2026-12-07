@@ -128,7 +128,7 @@ class _ValueScreenState extends State<ValueScreen> {
       ].join(' · ');
 
   Widget _moverRow(Mover m) => ValueRow(
-        key: ValueKey('bewegung-${m.entry.card.cardmarketId}-${m.entry.foil}'),
+        key: ValueKey('bewegung-${m.entry.card.cardmarketId}-${m.entry.isFoil}'),
         card: m.entry.shown,
         detail: _detail(m.entry, m.quantity, m.before, m.now),
         amount: m.change,

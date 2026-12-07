@@ -58,8 +58,8 @@ void main() {
       String released = '2022-09-09',
     }) =>
         db.db.execute(
-          'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          [id, 'o-$name', name, normName(name), 'en', set, 'Set $set', number, released, cm, 0, 1, 1.0, 2.0, rarity],
+          'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          [id, 'o-$name', name, normName(name), 'en', set, 'Set $set', number, released, cm, 0, 1, 1.0, 2.0, rarity, null],
         );
     print('aa01', 'Karn, Living Legacy', 'dmu', '1', 101, rarity: 'mythic');
     print('aa02', 'Karn, Living Legacy', 'dmu', '301', 102, rarity: 'mythic');
@@ -316,16 +316,16 @@ void main() {
 
     test('Name ist auch die Seite einer doppelseitigen Karte: gemeint ist die Karte, die so heißt', () async {
       db.db.execute(
-        'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        ['cc01', 'o-bolt', 'Lightning Bolt', 'lightning bolt', 'en', 'm10', 'Magic 2010', '146', '2009-07-17', 201, 0, 1, 1.0, 2.0, 'common'],
+        'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        ['cc01', 'o-bolt', 'Lightning Bolt', 'lightning bolt', 'en', 'm10', 'Magic 2010', '146', '2009-07-17', 201, 0, 1, 1.0, 2.0, 'common', null],
       );
       db.db.execute(
-        'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        ['cc02', 'o-bolt', 'Lightning Bolt', 'lightning bolt', 'en', '2xm', 'Double Masters', '141', '2020-08-07', 202, 0, 1, 1.0, 2.0, 'uncommon'],
+        'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        ['cc02', 'o-bolt', 'Lightning Bolt', 'lightning bolt', 'en', '2xm', 'Double Masters', '141', '2020-08-07', 202, 0, 1, 1.0, 2.0, 'uncommon', null],
       );
       db.db.execute(
-        'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        ['dd01', 'o-emeritus', 'Emeritus of Conflict // Lightning Bolt', 'emeritus of conflict lightning bolt', 'en', 'xyz', 'Neues Set', '120', '2026-10-01', 203, 0, 1, 1.0, 2.0, 'rare'],
+        'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        ['dd01', 'o-emeritus', 'Emeritus of Conflict // Lightning Bolt', 'emeritus of conflict lightning bolt', 'en', 'xyz', 'Neues Set', '120', '2026-10-01', 203, 0, 1, 1.0, 2.0, 'rare', null],
       );
       db.db.execute("INSERT INTO mtg_names (name_norm, oracle_id, name) VALUES "
           "('lightning bolt', 'o-emeritus', 'Emeritus of Conflict // Lightning Bolt')");
@@ -414,8 +414,8 @@ void main() {
       const twinQuery = 'q:oracleid:o-New Wonder lang:en game:paper (e:plst or e:mb1 or e:mb2 or e:fmb1 or e:pnws)';
       setUp(() {
         db.db.execute(
-          'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          ['nw01', 'o-New Wonder', 'New Wonder', 'new wonder', 'en', 'nws', 'Neues Set', '5', yesterday, 401, 0, 1, 1.0, 2.0, 'rare'],
+          'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          ['nw01', 'o-New Wonder', 'New Wonder', 'new wonder', 'en', 'nws', 'Neues Set', '5', yesterday, 401, 0, 1, 1.0, 2.0, 'rare', null],
         );
       });
 

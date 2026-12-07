@@ -7,6 +7,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/language.dart';
 import '../data/card_lookup.dart';
@@ -17,6 +18,7 @@ import '../library/rarity_picker.dart';
 import 'camera_controls.dart';
 import '../trade/trade_store.dart';
 import 'art_matcher.dart';
+import 'foil_picker.dart';
 import 'frame_reading.dart';
 import 'manual_search_screen.dart';
 import 'multi_scan.dart';
@@ -88,6 +90,9 @@ class _Item {
 
   /// Die Seltenheit ist gewählt oder übersprungen.
   bool rarityDone = false;
+
+  /// Normal oder Foil ist gewählt oder übersprungen.
+  bool foilDone = false;
 
   bool get added => entry != null;
   bool get pending => result == null;
@@ -170,6 +175,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   String? _failure;
 
   bool get _askRarity => widget.lookup.db.meta('ygo_ask_version') == '1';
+  bool get _askFoil => widget.lookup.db.meta(AppSettings.mtgAskFoilKey) == '1';
 
   @override
   void initState() {
@@ -456,7 +462,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     item
       ..entry = entry
       ..deck = deck
-      ..rarityDone = false;
+      ..rarityDone = false
+      ..foilDone = false;
   }
 
   void _remove(_Item item) {
@@ -594,6 +601,17 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     setState(() {
       item.rarityDone = true;
       if (picked != null && picked.isNotEmpty) item.entry = widget.session.splitRarity(entry, picked);
+    });
+  }
+
+  Future<void> _foil(_Item item) async {
+    final entry = item.entry;
+    if (entry == null) return;
+    final foil = await pickFoil(_dark, card: entry.card);
+    if (!mounted) return;
+    setState(() {
+      item.foilDone = true;
+      if (foil == true) item.entry = widget.session.splitFoil(entry);
     });
   }
 
@@ -929,7 +947,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           : _details(entry.card);
       trailing = entry.card.game == Game.yugioh && _askRarity && !item.rarityDone
           ? TextButton(onPressed: () => _rarity(item), child: Text(tr('Seltenheit', 'Rarity')))
-          : Icon(Icons.check_circle, color: theme.colorScheme.primary);
+          : _askFoil && entry.card.foilChoice && !entry.isFoil && !item.foilDone
+              ? TextButton(onPressed: () => _foil(item), child: const Text('Foil?'))
+              : Icon(Icons.check_circle, color: theme.colorScheme.primary);
     } else if (result == null) {
       title = item.card.snapshot.bestName ?? tr('Karte', 'Card');
       subtitle = tr('wird gesucht …', 'searching …');

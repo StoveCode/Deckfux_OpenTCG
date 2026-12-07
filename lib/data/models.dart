@@ -45,6 +45,35 @@ String formatEuro(double? v) => v == null
         ? '€${formatNumber(v)}'
         : '${formatNumber(v)} €';
 
+/// Ausführungen, in denen es einen Magic-Druck gibt, laut Scryfall. Etched
+/// zählt als Foil, so führt es auch Cardmarket.
+enum Finishes {
+  normal,
+  foil,
+  both;
+
+  /// Aus dem Feld `finishes` von Scryfall (`nonfoil`, `foil`, `etched`).
+  /// Null, wenn die Angabe fehlt.
+  static Finishes? of(Object? list) {
+    if (list is! List || list.isEmpty) return null;
+    final normal = list.contains('nonfoil');
+    final foil = list.contains('foil') || list.contains('etched');
+    return normal && foil ? both : foil ? Finishes.foil : normal ? Finishes.normal : null;
+  }
+
+  /// Aus der Zahl in den lokalen Kartendaten (1 normal, 2 Foil, 3 beides).
+  static Finishes? ofCode(Object? code) => switch (code) { 1 => normal, 2 => foil, 3 => both, _ => null };
+
+  int get code => switch (this) { normal => 1, foil => 2, both => 3 };
+
+  static Finishes? ofName(Object? name) {
+    for (final f in values) {
+      if (f.name == name) return f;
+    }
+    return null;
+  }
+}
+
 /// Ein möglicher Treffer: eine bestimmte Version einer Karte.
 class CardCandidate {
   const CardCandidate({
@@ -62,6 +91,7 @@ class CardCandidate {
     this.note,
     this.language,
     this.germanName,
+    this.finishes,
   });
 
   final Game game;
@@ -115,6 +145,21 @@ class CardCandidate {
   /// So zeigt die App zu jeder Karte beide Namen und findet sie unter beiden.
   final String? germanName;
 
+  /// Magic: in welchen Ausführungen es den Druck gibt. Null heißt unbekannt
+  /// (Kartendaten aus einer Fassung vor 1.12.0): Dann entscheiden die Preise.
+  final Finishes? finishes;
+
+  /// Den Druck gibt es nur als Foil. Ohne Angabe in den Kartendaten gilt das,
+  /// wenn Cardmarket nur einen Foil-Preis führt.
+  bool get foilOnly =>
+      game == Game.magic && (finishes == null ? (price?.foilOnly ?? false) : finishes == Finishes.foil);
+
+  /// Den Druck gibt es normal und als Foil: Nur hier ist die Frage offen.
+  /// Ohne Angabe in den Kartendaten gilt das, wenn Cardmarket beide Preise führt.
+  bool get foilChoice =>
+      game == Game.magic &&
+      (finishes == null ? (price?.normalValue != null && price?.foilValue != null) : finishes == Finishes.both);
+
   /// Name in der Sprache der Karte: deutsch bei einer deutschen Karte, deren
   /// Name bekannt ist, sonst englisch.
   String get displayName => printedName ?? name;
@@ -145,6 +190,7 @@ class CardCandidate {
         if (imageUrl != null) 'imageUrl': imageUrl,
         if (releasedAt != null) 'releasedAt': releasedAt,
         if (language != null) 'language': language,
+        if (finishes != null) 'finishes': finishes!.name,
       };
 
   factory CardCandidate.fromJson(Map<String, dynamic> j, {PriceInfo? price}) => CardCandidate(
@@ -161,6 +207,7 @@ class CardCandidate {
         imageUrl: j['imageUrl'] as String?,
         releasedAt: j['releasedAt'] as String?,
         language: j['language'] as String?,
+        finishes: Finishes.ofName(j['finishes']),
         price: price,
       );
 
@@ -187,6 +234,7 @@ class CardCandidate {
         note: note ?? this.note,
         language: language,
         germanName: germanName ?? this.germanName,
+        finishes: finishes,
       );
 
   /// Dieselbe Karte mit dem Namen aus den Daten. [printed] darf null sein:
@@ -206,6 +254,7 @@ class CardCandidate {
         note: note,
         language: language,
         germanName: germanName,
+        finishes: finishes,
       );
 }
 

@@ -21,6 +21,7 @@ class AppSettings extends ChangeNotifier {
     // ruckelte; seit 0.9.9 ist 4K eine Wahl und beginnt für alle bei aus.
     _scanHighRes = _db.meta('scan_4k') == '1';
     _ygoAskVersion = _db.meta('ygo_ask_version') == '1';
+    _mtgAskFoil = _db.meta(mtgAskFoilKey) == '1';
     // Ohne Wahl bleibt die Vorgabe stehen; die App fragt beim Start.
     _language = AppLanguage.parse(_db.meta('app_language'));
     if (_language case final l?) appLanguage = l;
@@ -56,6 +57,7 @@ class AppSettings extends ChangeNotifier {
   late bool _dataHintDismissed;
   late bool _scanHighRes;
   late bool _ygoAskVersion;
+  late bool _mtgAskFoil;
   AppLanguage? _language;
   List<Game>? _games;
   late bool _hideOtherGames;
@@ -161,6 +163,20 @@ class AppSettings extends ChangeNotifier {
     if (value == _ygoAskVersion) return;
     _ygoAskVersion = value;
     _db.setMeta('ygo_ask_version', value ? '1' : '0');
+    notifyListeners();
+  }
+
+  /// Magic: Gibt es eine gescannte Karte normal und als Foil, fragt der Scan,
+  /// welches von beiden es ist. Ohne Wahl (Vorgabe): Sie gilt als normal.
+  /// Karten, die es nur als Foil gibt, sind immer Foil.
+  static const mtgAskFoilKey = 'mtg_ask_foil';
+
+  bool get mtgAskFoil => _mtgAskFoil;
+
+  set mtgAskFoil(bool value) {
+    if (value == _mtgAskFoil) return;
+    _mtgAskFoil = value;
+    _db.setMeta(mtgAskFoilKey, value ? '1' : '0');
     notifyListeners();
   }
 

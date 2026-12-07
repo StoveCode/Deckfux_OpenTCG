@@ -96,12 +96,14 @@ class SessionEntry {
   /// Exemplar zeigt den deutschen Namen zuerst, ein englisches den englischen.
   CardCandidate get shown => card.named(language);
 
-  /// Foil-Exemplar: vom Nutzer so gekennzeichnet, oder den Druck gibt es bei
-  /// Cardmarket nur als Foil.
-  bool get isFoil => foil || (card.price?.foilOnly ?? false);
+  /// Foil-Exemplar: vom Nutzer so gekennzeichnet, oder den Druck gibt es nur
+  /// als Foil. Das zweite wird nicht gespeichert, sondern gilt, solange die
+  /// Karte des Eintrags ein solcher Druck ist: Wechselt die Version, stimmt
+  /// es weiter.
+  bool get isFoil => foil || card.foilOnly;
 
   /// Aktueller Wert eines Exemplars: Trend, bei Foil der Foil-Trend.
-  double? get unitValue => foil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
+  double? get unitValue => isFoil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
 
   /// [folder] ist der Name des Ordners: Die Sicherung nennt ihn beim Namen,
   /// die Nummer gilt nur auf diesem Gerät.
@@ -364,8 +366,9 @@ class ScanSession extends ChangeNotifier {
       if (sameCard(e.card, card) &&
           e.condition == condition &&
           e.language == lang &&
-          // Ein Druck, den es nur als Foil gibt, ist immer dasselbe Exemplar.
-          ((e.card.price?.foilOnly ?? false) || e.foil == foil) &&
+          // Ein Druck, den es nur als Foil gibt, ist immer Foil, gleich wie
+          // er eingetragen wird.
+          e.isFoil == (foil || card.foilOnly) &&
           e.rarity == null &&
           e.folderId == folderId) {
         // Ein älterer Eintrag ohne deutschen Namen übernimmt ihn von der
@@ -404,9 +407,15 @@ class ScanSession extends ChangeNotifier {
   /// mehreren Exemplaren wandert eins in einen eigenen Eintrag, bei einem
   /// ändert sich nur die Seltenheit. Gibt den Eintrag zurück, in dem das
   /// Exemplar danach liegt.
-  SessionEntry splitRarity(SessionEntry entry, String? rarity) {
+  SessionEntry splitRarity(SessionEntry entry, String? rarity) => _split(entry, (e) => e.rarity = rarity);
+
+  /// Legt ein Exemplar von [entry] als Foil ab, nach derselben Regel wie
+  /// [splitRarity].
+  SessionEntry splitFoil(SessionEntry entry) => entry.isFoil ? entry : _split(entry, (e) => e.foil = true);
+
+  SessionEntry _split(SessionEntry entry, void Function(SessionEntry copy) change) {
     if (entry.quantity <= 1) {
-      entry.rarity = rarity;
+      change(entry);
       update(entry);
       return _entries.firstWhere(
         (e) => sameCard(e.card, entry.card) && _sameCopy(e, entry),
@@ -422,10 +431,11 @@ class ScanSession extends ChangeNotifier {
       language: entry.language,
       foil: entry.foil,
       buyPrice: entry.buyPrice,
-      rarity: rarity,
+      rarity: entry.rarity,
       folderId: entry.folderId,
     );
-    // Gibt es den Eintrag in dieser Seltenheit schon, kommt das Exemplar dazu.
+    change(copy);
+    // Gibt es den Eintrag mit diesen Angaben schon, kommt das Exemplar dazu.
     final twin = _entries.where((e) => sameCard(e.card, copy.card) && _sameCopy(e, copy)).firstOrNull;
     if (twin != null) {
       twin.quantity += 1;

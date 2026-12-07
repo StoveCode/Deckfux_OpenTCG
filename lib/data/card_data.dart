@@ -13,6 +13,7 @@ import '../scan/frame_reading.dart';
 import 'api_client.dart';
 import 'app_db.dart';
 import 'json_object_stream.dart';
+import 'models.dart';
 
 /// Kartendaten auf dem Gerät. Der Nutzer wählt pro Spiel, ob er sie lädt.
 /// Mit lokalen Daten braucht der Scan für englische Magic-Karten und für
@@ -57,6 +58,14 @@ class CardData extends ChangeNotifier {
   /// bis die Daten einmal neu geladen sind.
   bool get magicRarityMissing => loaded(Game.magic) && _db.meta('cards_magic_rarity') == null;
 
+  /// Magic-Daten aus einer Fassung vor 1.12.0: Es fehlt, welchen Druck es
+  /// normal und welchen es als Foil gibt, bis die Daten einmal neu geladen
+  /// sind. Bis dahin schließt die App es aus den Preisen.
+  bool get magicFinishesMissing => loaded(Game.magic) && _db.meta('cards_magic_finishes') == null;
+
+  /// Den Magic-Daten fehlt etwas, das erst ein neuer Download bringt.
+  bool get magicOutdated => magicRarityMissing || magicFinishesMissing;
+
   /// Ungefähre Größe eines Downloads in MB, für den Hinweis vor dem Laden.
   static int downloadMegabytes(Game g, {required bool german}) => switch ((g, german)) {
         (Game.magic, false) => 81,
@@ -72,7 +81,7 @@ class CardData extends ChangeNotifier {
   /// die Bilder der deutschen Magic-Drucke.
   List<DataPackage> get missingPackages => [
         for (final g in activeGames) ...[
-          if (!loaded(g) || (g == Game.magic && magicRarityMissing))
+          if (!loaded(g) || (g == Game.magic && magicOutdated))
             (game: g, german: false, megabytes: downloadMegabytes(g, german: false)),
           if (!germanLoaded(g) || (g == Game.magic && magicGermanImagesMissing))
             (game: g, german: true, megabytes: downloadMegabytes(g, german: true)),
@@ -112,7 +121,7 @@ class CardData extends ChangeNotifier {
   Future<void> remove(Game g) => _exclusive(() async {
         if (g == Game.magic) {
           _db.db.execute('DELETE FROM mtg_prints');
-          _db.db.execute("DELETE FROM meta WHERE key = 'cards_magic_rarity'");
+          _db.db.execute("DELETE FROM meta WHERE key IN ('cards_magic_rarity', 'cards_magic_finishes')");
         } else {
           _db.db.execute('DELETE FROM ygo_cards; DELETE FROM ygo_ids; DELETE FROM ygo_prints; DELETE FROM ygo_names;');
           _db.db.execute('DELETE FROM ygo_name_checks; DELETE FROM ygo_prints_de;');
@@ -347,6 +356,8 @@ class CardData extends ChangeNotifier {
     _db.setMeta('cards_magic_at', DateTime.now().toIso8601String());
     // Ab 0.7.0 steht die Seltenheit jedes Drucks in den Daten.
     _db.setMeta('cards_magic_rarity', '1');
+    // Ab 1.12.0 auch, ob es den Druck normal, als Foil oder beides gibt.
+    _db.setMeta('cards_magic_finishes', '1');
     _db.setMeta('cards_magic_checked', DateTime.now().toIso8601String());
   }
 
@@ -742,7 +753,7 @@ int writeYgoGermanPrints(Database db, Iterable<YgoGermanPrint> prints) {
 }
 
 PreparedStatement prepareMagicInsert(Database db) =>
-    db.prepare('INSERT OR REPLACE INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    db.prepare('INSERT OR REPLACE INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
 
 final PreparedStatementCache _aliasCache = PreparedStatementCache();
 
@@ -765,6 +776,7 @@ void insertMagicCard(Database db, PreparedStatement stmt, Map<String, dynamic> c
     ((c['games'] as List?) ?? const []).contains('paper') ? 1 : 0,
     double.tryParse(prices?['eur']?.toString() ?? ''), double.tryParse(prices?['eur_foil']?.toString() ?? ''),
     c['rarity'],
+    Finishes.of(c['finishes'])?.code,
   ]);
   if (faces != null && oracle != null) {
     for (final f in faces) {

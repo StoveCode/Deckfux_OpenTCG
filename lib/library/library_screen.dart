@@ -750,14 +750,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 if (magic)
                   GroupSwitch(
                     title: 'Foil',
-                    subtitle: e.card.price?.foilValue == null
-                        ? null
-                        : e.card.price!.foilOnly
-                            ? tr('Diese Version gibt es nur als Foil', 'This version only exists in foil')
+                    subtitle: e.card.foilOnly
+                        ? tr('Diese Version gibt es nur als Foil', 'This version only exists in foil')
+                        : e.card.price?.foilValue == null
+                            ? null
                             : tr('Wert als Foil ${formatEuro(e.card.price?.foilValue)}', 'Foil value ${formatEuro(e.card.price?.foilValue)}'),
                     value: e.isFoil,
                     // Ein Druck, den es nur als Foil gibt, lässt keine Wahl.
-                    onChanged: e.card.price?.foilOnly ?? false
+                    onChanged: e.card.foilOnly
                         ? null
                         : (v) {
                             e.foil = v;
@@ -788,7 +788,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
                 // Wie sich der Preis dieser Version bewegt hat.
                 if (widget.history case final history? when e.card.cardmarketId != null)
-                  if (priceTrendLabel(history, e.card.cardmarketId!, foil: e.foil, today: e.unitValue) case final trend?)
+                  if (priceTrendLabel(history, e.card.cardmarketId!, foil: e.isFoil, today: e.unitValue) case final trend?)
                     GroupRow(
                       key: ValueKey('verlauf-zeile-${e.id ?? identityHashCode(e)}'),
                       title: tr('Preisverlauf', 'Price history'),
@@ -801,14 +801,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             ),
                       chevron: true,
                       onTap: () =>
-                          showPriceHistory(context, history: history, card: e.shown, foil: e.foil, today: e.unitValue),
+                          showPriceHistory(context, history: history, card: e.shown, foil: e.isFoil, today: e.unitValue),
                     ),
                 // Der Alarm gilt dieser Version (bei Magic auch Foil oder nicht).
                 if (widget.alerts case final alerts? when e.card.cardmarketId != null)
                   GroupRow(
                     key: ValueKey('alarm-zeile-${e.id ?? identityHashCode(e)}'),
                     title: tr('Preisalarm', 'Price alert'),
-                    value: switch (alerts.forCard(e.card, foil: e.foil)) {
+                    value: switch (alerts.forCard(e.card, foil: e.isFoil)) {
                       final a? when gameShown(a.card.game) => alertLabel(a),
                       _ => tr('Aus', 'Off'),
                     },
@@ -817,7 +817,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         context,
                         alerts: alerts,
                         card: e.shown,
-                        foil: e.foil,
+                        foil: e.isFoil,
                         device: widget.alertDevice,
                         history: widget.history,
                       );

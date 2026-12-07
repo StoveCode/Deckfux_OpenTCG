@@ -28,6 +28,7 @@ import 'card_finder.dart';
 import 'multi_scan_screen.dart';
 import 'other_game_sheet.dart';
 import 'fine_print.dart';
+import 'foil_picker.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
 import 'manual_search_screen.dart';
@@ -322,6 +323,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   bool _auto = true;
 
   late bool _shownAskRarity = _askRarity;
+  late bool _shownAskFoil = _askFoil;
 
   @override
   void initState() {
@@ -354,6 +356,28 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Einstellungen.
   bool get _askRarity => widget.settings?.ygoAskVersion ?? widget.lookup.db.meta('ygo_ask_version') == '1';
 
+  /// „Foil abfragen“ (Magic), derselbe Schalter wie in den Einstellungen.
+  bool get _askFoil => widget.settings?.mtgAskFoil ?? widget.lookup.db.meta(AppSettings.mtgAskFoilKey) == '1';
+
+  void _setAskFoil(bool on) {
+    final settings = widget.settings;
+    if (settings != null) {
+      settings.mtgAskFoil = on;
+    } else {
+      widget.lookup.db.setMeta(AppSettings.mtgAskFoilKey, on ? '1' : '0');
+    }
+    setState(() {});
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(seconds: 3),
+        content: Text(on
+            ? tr('Gibt es eine Karte normal und als Foil, fragt die App nach dem Scan.',
+                'If a card exists in regular and in foil, the app asks after the scan.')
+            : tr('Die App fragt nicht mehr nach Foil.', 'The app no longer asks for foil.')),
+      ));
+  }
+
   void _setAskRarity(bool on) {
     final settings = widget.settings;
     if (settings != null) {
@@ -377,6 +401,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _onSettings() async {
     // „Seltenheit abfragen“ steht auch oben im Scan.
     if (mounted && _shownAskRarity != _askRarity) setState(() => _shownAskRarity = _askRarity);
+    if (mounted && _shownAskFoil != _askFoil) setState(() => _shownAskFoil = _askFoil);
     final want = widget.settings?.scanHighRes;
     if (want == null || want == _wantHighRes || _camera == null) return;
     _wantHighRes = want;
@@ -1286,7 +1311,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         alternatives: result.candidates.length > 1 ? result.candidates : const [],
         folderId: _goal.folderId,
       );
-      _confirmAdded(await _withRarity(entry, result.best!), deck);
+      _confirmAdded(await _withDetails(entry, result.best!), deck);
       return;
     }
     // Ist die Version offen, wird immer gefragt: Set und Seltenheit stehen
@@ -1322,10 +1347,31 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // Lag die gewählte Version schon in der Bibliothek, steht die Karte
       // danach in jenem Eintrag.
       final placed = result.candidates.length > 1 ? session.chooseVersion(entry, picked) : entry;
-      _confirmAdded(await _withRarity(placed, picked), deck);
+      _confirmAdded(await _withDetails(placed, picked), deck);
     } else if (manual) {
       await _manualSearch(initial: result.game);
     }
+  }
+
+  /// Die Fragen nach dem Scan: bei Yu-Gi-Oh die Seltenheit, bei Magic Foil.
+  Future<SessionEntry> _withDetails(SessionEntry entry, CardCandidate card) async =>
+      _withFoil(await _withRarity(entry, card));
+
+  /// Mit „Foil abfragen“ (Magic): Gibt es den Druck normal und als Foil,
+  /// fragt die App nach dem Scan, welches von beiden das Exemplar ist. Foil
+  /// legt es in den Foil-Eintrag; alles andere lässt es, wie es ist. Einen
+  /// Druck, den es nur als Foil gibt, trägt die Bibliothek von selbst so ein.
+  Future<SessionEntry> _withFoil(SessionEntry entry) async {
+    if (!_askFoil || !entry.card.foilChoice || entry.isFoil || !mounted) return entry;
+    final foil = await pickFoil(
+      _dark,
+      card: entry.card,
+      footer: onlyGame == Game.magic
+          ? tr('Abschalten oben im Scan: „Foil abfragen“.', 'Turn off at the top of the scan: “Ask for foil”.')
+          : tr('Abschalten unter Einstellungen, Scan, „Foil abfragen“.', 'Turn off under Settings, Scan, “Ask for foil”.'),
+    );
+    if (foil != true || !mounted) return entry;
+    return widget.session.splitFoil(entry);
   }
 
   /// Mit „Seltenheit abfragen“ (Yu-Gi-Oh): Nach dem Scan fragt die App nach
@@ -1746,8 +1792,32 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Nur Yu-Gi-Oh: die Frage nach der Seltenheit an- und abschalten, über
   /// dem Kamerabild (Stove, 07.12.2026). Derselbe Schalter wie in den
   /// Einstellungen.
-  Widget _askRarityToggle(ThemeData theme) => SegmentedButton<bool>(
-        key: const ValueKey('seltenheit-abfragen'), // l10n-ok
+  Widget _askRarityToggle(ThemeData theme) => _askToggle(
+        theme,
+        key: 'seltenheit-abfragen', // l10n-ok
+        label: tr('Seltenheit abfragen', 'Ask for rarity'),
+        on: _askRarity,
+        onChanged: _setAskRarity,
+      );
+
+  /// Nur Magic: die Frage nach Foil an derselben Stelle (Stove, 07.12.2026).
+  Widget _askFoilToggle(ThemeData theme) => _askToggle(
+        theme,
+        key: 'foil-abfragen', // l10n-ok
+        label: tr('Foil abfragen', 'Ask for foil'),
+        on: _askFoil,
+        onChanged: _setAskFoil,
+      );
+
+  Widget _askToggle(
+    ThemeData theme, {
+    required String key,
+    required String label,
+    required bool on,
+    required ValueChanged<bool> onChanged,
+  }) =>
+      SegmentedButton<bool>(
+        key: ValueKey(key),
         emptySelectionAllowed: true,
         style: SegmentedButton.styleFrom(
           foregroundColor: Colors.white,
@@ -1758,11 +1828,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           visualDensity: VisualDensity.compact,
         ),
-        segments: [
-          ButtonSegment(value: true, label: SegmentLabel(tr('Seltenheit abfragen', 'Ask for rarity'))),
-        ],
-        selected: {if (_askRarity) true},
-        onSelectionChanged: (s) => _setAskRarity(s.isNotEmpty),
+        segments: [ButtonSegment(value: true, label: SegmentLabel(label))],
+        selected: {if (on) true},
+        onSelectionChanged: (s) => onChanged(s.isNotEmpty),
       );
 
   Widget _toolbar(ThemeData theme) {
@@ -1890,7 +1958,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           child: Row(
             children: [
               // Links das Ziel; ist nur ein Spiel gewählt, steht es oben in der
-              // Leiste und hier bei nur Yu-Gi-Oh die Frage nach der Seltenheit.
+              // Leiste und hier bei nur Yu-Gi-Oh die Frage nach der Seltenheit,
+              // bei nur Magic die nach Foil.
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
@@ -1898,7 +1967,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       ? _targetPill()
                       : onlyGame == Game.yugioh
                           ? _askRarityToggle(AppTheme.dark)
-                          : const SizedBox.shrink(),
+                          : _askFoilToggle(AppTheme.dark),
                 ),
               ),
               // Rechts nur eine kleine Anzeige, was gerade gilt. Antippen

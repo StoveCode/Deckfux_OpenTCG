@@ -57,7 +57,9 @@ Yu-Gi-Oh the card itself decides between Main and Extra Deck). Every scanned
 card lands in the library. In a deck it first fills what the list still lacks;
 otherwise it is added: tick off a finished list or build a deck from a pile.
 If Yu-Gi-Oh is your only game, the switch *Ask for rarity* sits right at the
-top of the scanner.
+top of the scanner; if Magic is your only game, *Ask for foil* sits there.
+With it, the scanner asks "regular or foil?" for Magic cards that exist in
+both. Cards that only exist in foil are always added as foil.
 
 *Multiple* in the camera image takes one photo of several cards, ideally up to
 nine side by side, from at least 25 cm. Zoom, flashlight and tap to focus work

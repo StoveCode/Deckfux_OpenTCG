@@ -50,6 +50,9 @@ class AppDb {
       // Seltenheit eines Magic-Drucks (common, uncommon, rare, mythic). Sie
       // steht immer am Ende, die Einlese-Befehle zählen die Spalten ab.
       'ALTER TABLE mtg_prints ADD COLUMN rarity TEXT',
+      // Ausführungen eines Magic-Drucks (1 normal, 2 Foil, 3 beides), seit
+      // 1.12.0; leer heißt unbekannt. Auch sie steht am Ende.
+      'ALTER TABLE mtg_prints ADD COLUMN finishes INTEGER',
       // Verkauf oder Einkauf. Einträge aus Fassungen vor 0.9.0 sind Verkäufe.
       "ALTER TABLE sales ADD COLUMN kind TEXT NOT NULL DEFAULT 'verkauf'",
       // Format eines Decks (Commander, Standard, Advanced …), seit 0.9.35.

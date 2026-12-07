@@ -26,9 +26,9 @@ class SharedEntry {
   CardCandidate get shown => card.named(language);
 
   /// Wie in der Bibliothek: Ein Druck, den es nur als Foil gibt, ist Foil.
-  bool get isFoil => foil || (card.price?.foilOnly ?? false);
+  bool get isFoil => foil || card.foilOnly;
 
-  double? get unitValue => foil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
+  double? get unitValue => isFoil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
 
   Map<String, dynamic> toJson() => {
         'card': {

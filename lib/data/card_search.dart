@@ -441,6 +441,7 @@ class CardSearch {
                     ((p['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['image_uris'] as Map?))?['small']
                 as String?,
             releasedAt: p['released_at'] as String?,
+            finishes: Finishes.of(p['finishes']),
             note: tr('Nur auf Deutsch erschienen', 'Only released in German'),
           ),
     ];

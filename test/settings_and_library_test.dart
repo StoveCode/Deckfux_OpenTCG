@@ -143,16 +143,23 @@ void main() {
       ..setMeta('cards_yugioh_at', now)
       ..setMeta('names_de_yugioh_at', now)
       ..setMeta('cards_magic_at', now)
-      ..setMeta('cards_magic_rarity', '1');
+      ..setMeta('cards_magic_rarity', '1')
+      ..setMeta('cards_magic_finishes', '1');
     expect(names(cards.missingPackages), 'Magic Deutsch');
 
     // Daten aus alten Fassungen zählen als fehlend, bis sie neu geladen sind:
-    // deutsche Magic-Namen ohne Bilder, Magic-Drucke ohne Seltenheit.
+    // deutsche Magic-Namen ohne Bilder, Magic-Drucke ohne Seltenheit oder
+    // ohne die Angabe, ob es sie normal oder als Foil gibt.
     db.setMeta('names_de_magic_at', now);
     expect(names(cards.missingPackages), 'Magic Deutsch');
     db.setMeta('names_de_magic_images', '1');
     expect(cards.missingPackages, isEmpty);
     db.db.execute("DELETE FROM meta WHERE key = 'cards_magic_rarity'");
+    expect(names(cards.missingPackages), 'Magic Englisch');
+    db.setMeta('cards_magic_rarity', '1');
+    expect(cards.missingPackages, isEmpty);
+    db.db.execute("DELETE FROM meta WHERE key = 'cards_magic_finishes'");
+    expect(cards.magicFinishesMissing, isTrue);
     expect(names(cards.missingPackages), 'Magic Englisch');
   });
 
@@ -255,6 +262,7 @@ void main() {
     }
     db
       ..setMeta('cards_magic_rarity', '1')
+      ..setMeta('cards_magic_finishes', '1')
       ..setMeta('names_de_magic_images', '1');
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.dark,

@@ -188,6 +188,13 @@ class MagicResolver {
         'cardmarket_id': r['cardmarket_id'],
         'full_art': r['full_art'] == 1,
         'rarity': r['rarity'],
+        // Wie bei Scryfall, damit beide Wege dieselbe Karte ergeben.
+        'finishes': switch (Finishes.ofCode(r['finishes'])) {
+          Finishes.normal => const ['nonfoil'],
+          Finishes.foil => const ['foil'],
+          Finishes.both => const ['nonfoil', 'foil'],
+          null => null,
+        },
         'prices': {'eur': r['eur'], 'eur_foil': r['eur_foil']},
       };
 
@@ -1036,6 +1043,7 @@ class MagicResolver {
       price: price,
       imageUrl: germanImage ?? images?['small'] as String? ?? _imageUrl(p['id'] as String?),
       releasedAt: p['released_at'] as String?,
+      finishes: Finishes.of(p['finishes']),
     );
   }
 }
