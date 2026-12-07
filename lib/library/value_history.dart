@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../data/app_db.dart';
 import '../data/cardmarket_data.dart';
+import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 
@@ -61,8 +62,8 @@ class Holding {
 
 /// Der Wertverlauf der Sammlung. Die Preisdatei von Cardmarket kennt nur den
 /// Stand von heute; darum schreibt die App an jedem Tag, an dem sie läuft,
-/// den Wert der Sammlung und die Preise der eigenen Karten mit. Alles bleibt
-/// auf dem Gerät.
+/// den Wert der Sammlung und die Preise der eigenen Karten mit, dazu die der
+/// Karten mit Preisalarm. Alles bleibt auf dem Gerät.
 ///
 /// Der Wert steht je Spiel da, auch für ein ausgeblendetes: So stimmt der
 /// Verlauf wieder, wenn man es später einblendet. Gezeigt wird nur, was
@@ -86,8 +87,8 @@ class ValueHistory {
   String? _written;
 
   /// Schreibt den Stand von heute mit: den Wert je Spiel und den Preis jeder
-  /// eigenen Karte. Mehrere Aufrufe am selben Tag überschreiben einander,
-  /// der letzte gilt.
+  /// eigenen Karte und jeder Karte mit Preisalarm. Mehrere Aufrufe am selben
+  /// Tag überschreiben einander, der letzte gilt.
   void record(ScanSession library, {DateTime? now}) {
     final today = dayKey(now ?? DateTime.now());
     final entries = library.everything;
@@ -101,6 +102,15 @@ class ValueHistory {
       if (id != null && price != null && (price.value != null || price.foilValue != null)) {
         prices[id] = (price.value, price.foilValue);
       }
+    }
+    // Karten mit Preisalarm gehören dazu, auch wenn man sie nicht besitzt:
+    // Ihr Verlauf steht am Alarm.
+    for (final r in _db.db.select(
+        'SELECT a.id_product, p.trend, p.trend_foil FROM price_alerts a JOIN prices p ON p.id_product = a.id_product')) {
+      final id = r['id_product'] as int;
+      if (prices.containsKey(id)) continue;
+      final price = PriceInfo(trend: (r['trend'] as num?)?.toDouble(), trendFoil: (r['trend_foil'] as num?)?.toDouble());
+      if (price.value != null || price.foilValue != null) prices[id] = (price.value, price.foilValue);
     }
     // Ohne geladene Preisdatei stünde der Wert eines Spiels fälschlich bei null.
     final games = [
@@ -188,6 +198,61 @@ class ValueHistory {
     final anchor = before;
     if (anchor != null && from != null && (out.isEmpty || out.first.day.isAfter(_day(start!)))) {
       out.insert(0, ValuePoint(_day(start!), anchor.value, anchor.cards));
+    }
+    return out;
+  }
+
+  /// Schreibt Preise von heute mit, die nicht aus der App kommen: Die Prüfung
+  /// der Preisalarme im Hintergrund liest die neuen Preise ihrer Karten auch
+  /// an Tagen, an denen die App zu bleibt. Je Produkt der Trend und der
+  /// Foil-Trend.
+  void notePrices(Map<int, (double?, double?)> prices, {DateTime? now}) {
+    final today = dayKey(now ?? DateTime.now());
+    try {
+      for (final p in prices.entries) {
+        final price = PriceInfo(trend: p.value.$1, trendFoil: p.value.$2);
+        if (price.value == null && price.foilValue == null) continue;
+        _db.db.execute('INSERT OR REPLACE INTO price_history (id_product, day, trend, trend_foil) VALUES (?,?,?,?)',
+            [p.key, today, price.value, price.foilValue]);
+      }
+    } catch (_) {
+      // Beiwerk wie in [record]: Der nächste Lauf schreibt wieder.
+    }
+  }
+
+  /// Schreibt die App den Preis dieser Karte mit? Das tut sie für eigene
+  /// Karten und für Karten mit Preisalarm.
+  bool tracked(int idProduct) =>
+      _db.db.select('SELECT 1 FROM price_history WHERE id_product = ? LIMIT 1', [idProduct]).isNotEmpty;
+
+  /// Der Preis einer Karte über die Zeit: ein Punkt je Tag, an dem er
+  /// mitgeschrieben wurde, bei [foil] der Foil-Preis (sonst, und wo es keinen
+  /// gibt, der normale). [today] ist der Preis von heute, wie die App ihn
+  /// gerade zeigt; er steht als letzter Punkt da, auch wenn [record] heute
+  /// noch nicht lief. Mit [from] beginnt die Reihe an diesem Tag; gab es davor
+  /// schon einen Stand, steht er als erster Punkt an [from].
+  List<ValuePoint> priceSeries(int idProduct, {bool foil = false, DateTime? from, double? today, DateTime? now}) {
+    final todayKey = dayKey(now ?? DateTime.now());
+    final start = from == null ? null : dayKey(from);
+    final out = <ValuePoint>[];
+    ValuePoint? before;
+    for (final r in _db.db
+        .select('SELECT day, trend, trend_foil FROM price_history WHERE id_product = ? ORDER BY day', [idProduct])) {
+      final day = r['day'] as String;
+      if (today != null && day.compareTo(todayKey) >= 0) continue;
+      final trend = (r['trend'] as num?)?.toDouble();
+      final price = foil ? ((r['trend_foil'] as num?)?.toDouble() ?? trend) : trend;
+      if (price == null || price <= 0) continue;
+      final point = ValuePoint(_day(day), price, 0);
+      if (start != null && day.compareTo(start) < 0) {
+        before = point;
+      } else {
+        out.add(point);
+      }
+    }
+    if (today != null && today > 0) out.add(ValuePoint(_day(todayKey), today, 0));
+    if (before != null && (out.isEmpty || out.first.day.isAfter(_day(start!)))) {
+      out.insert(0, ValuePoint(_day(start!), before.value, 0));
     }
     return out;
   }

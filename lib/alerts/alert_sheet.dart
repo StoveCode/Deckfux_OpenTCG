@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/app_theme.dart';
-import '../core/cached_image.dart';
 import '../core/grouped.dart';
 import '../core/language.dart';
 import '../data/models.dart';
+import '../library/price_history.dart';
+import '../library/value_history.dart';
 import '../scan/frame_reading.dart';
 import '../trade/deck_search_screen.dart';
 import 'alert_service.dart';
@@ -24,7 +25,8 @@ String alertLabel(PriceAlert a) => a.reached
 ///
 /// [foil] ist das Exemplar aus der Bibliothek; mit [chooseFoil] (Suche)
 /// wählt man es bei Magic im Blatt. Beim ersten gestellten Alarm fragt das
-/// Gerät über [device], ob Deckfux Mitteilungen schicken darf.
+/// Gerät über [device], ob Deckfux Mitteilungen schicken darf. Mit [history]
+/// steht unter dem Preis von heute sein Verlauf, sobald es einen gibt.
 Future<bool> showAlertSheet(
   BuildContext context, {
   required PriceAlerts alerts,
@@ -33,6 +35,7 @@ Future<bool> showAlertSheet(
   bool chooseFoil = false,
   AlertDevice? device,
   CardmarketNavigator? cardmarket,
+  ValueHistory? history,
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -46,6 +49,7 @@ Future<bool> showAlertSheet(
       chooseFoil: chooseFoil,
       device: device,
       cardmarket: cardmarket,
+      history: history,
     ),
   );
   return saved ?? false;
@@ -59,6 +63,7 @@ class _AlertSheet extends StatefulWidget {
     required this.chooseFoil,
     this.device,
     this.cardmarket,
+    this.history,
   });
 
   final PriceAlerts alerts;
@@ -67,6 +72,7 @@ class _AlertSheet extends StatefulWidget {
   final bool chooseFoil;
   final AlertDevice? device;
   final CardmarketNavigator? cardmarket;
+  final ValueHistory? history;
 
   @override
   State<_AlertSheet> createState() => _AlertSheetState();
@@ -121,14 +127,6 @@ class _AlertSheetState extends State<_AlertSheet> {
     // Ein unveränderter Alarm hat nichts zu speichern.
     final changed =
         existing == null || existing.reached || target == null || (target - existing.target).abs() >= 0.005;
-    final details = [
-      _card.setName,
-      if (_card.setCode != null && _card.collectorNumber != null)
-        '${_card.setCode} ${_card.collectorNumber}'
-      else if (_card.setCode != null)
-        _card.setCode!,
-      if (_foil) 'Foil',
-    ].where((t) => t.isNotEmpty).join(' · ');
     final hint = now == null
         ? tr(
             'Für diese Karte führt Cardmarket gerade keinen Preis. Ein Alarm lässt sich stellen, sobald es einen gibt.',
@@ -156,28 +154,10 @@ class _AlertSheetState extends State<_AlertSheet> {
     return SheetBody(
       title: tr('Preisalarm', 'Price alert'),
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CardImage(url: _card.imageUrl, width: 84, label: _card.displayName),
-            const SizedBox(width: Space.m),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(_card.displayName, style: theme.textTheme.titleLarge),
-                  if (details.isNotEmpty)
-                    Text(details, style: theme.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant)),
-                  const SizedBox(height: Space.s),
-                  Text(tr('Preis heute', 'Price today'),
-                      style: theme.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant)),
-                  Text(formatEuro(now), style: theme.textTheme.headlineSmall),
-                ],
-              ),
-            ),
-          ],
-        ),
+        CardPriceHead(card: _card, foil: _foil, price: now),
         const SizedBox(height: Space.l),
+        if (widget.history case final history?)
+          PriceTrend(history: history, idProduct: _card.cardmarketId!, foil: _foil, today: now, compact: true),
         if (existing != null && existing.reached)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.l),

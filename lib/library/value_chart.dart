@@ -10,9 +10,12 @@ import 'value_history.dart';
 /// auf der Fläche wählt einen Tag; [onScrub] meldet ihn, damit die Seite
 /// Datum und Wert oben zeigen kann, und null, sobald der Finger loslässt.
 class ValueChart extends StatefulWidget {
-  const ValueChart({super.key, required this.points, this.onScrub, this.height = 168});
+  const ValueChart({super.key, required this.points, this.onScrub, this.height = 168, this.price = false});
 
   final List<ValuePoint> points;
+
+  /// Die Linie zeigt den Preis einer Karte, nicht den Wert der Sammlung.
+  final bool price;
   final ValueChanged<ValuePoint?>? onScrub;
   final double height;
 
@@ -56,16 +59,17 @@ class _ValueChartState extends State<ValueChart> {
         final last = points.isEmpty ? null : points.last.day;
         final today = DateUtils.dateOnly(DateTime.now());
         String day(DateTime d) => DateUtils.isSameDay(d, today) ? tr('heute', 'today') : formatDayMonth(d);
+        final name = widget.price ? tr('Preisverlauf', 'Price history') : tr('Wertverlauf', 'Value history');
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Semantics(
               label: points.length < 2
-                  ? tr('Wertverlauf, noch ohne Vergleich', 'Value history, nothing to compare yet')
+                  ? '$name, ${tr('noch ohne Vergleich', 'nothing to compare yet')}'
                   : tr(
-                      'Wertverlauf von ${formatDate(first!)} bis ${formatDate(last!)}, '
+                      '$name von ${formatDate(first!)} bis ${formatDate(last!)}, '
                           'von ${formatEuro(points.first.value)} auf ${formatEuro(points.last.value)}',
-                      'Value history from ${formatDate(first)} to ${formatDate(last)}, '
+                      '$name from ${formatDate(first)} to ${formatDate(last)}, '
                           'from ${formatEuro(points.first.value)} to ${formatEuro(points.last.value)}',
                     ),
               child: GestureDetector(

@@ -222,6 +222,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // Der Punkt am Reiter Handel folgt den erreichten Alarmen.
     if (mounted) setState(() {});
     _syncBackgroundCheck();
+    // Eine Karte mit neuem Alarm bekommt gleich ihren ersten Preis im Verlauf.
+    _noteValue();
   }
 
   /// Der Lauf im Hintergrund ist nur an, solange ein Alarm wartet.
@@ -278,6 +280,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         search: CardSearch(widget.db, _lookup),
         store: _trade,
         session: _session,
+        history: _history,
       ),
     ));
   }

@@ -82,7 +82,8 @@ Ein Tippen auf den Wert der Sammlung öffnet die Seite „Wert“: der Verlauf a
 Linie, die Gewinner und Verlierer unter deinen Karten und, für Karten mit
 Einkaufspreis, Gewinn und Verlust seit dem Kauf. Den Verlauf schreibt die App
 selbst mit, an jedem Tag, an dem sie läuft; er beginnt deshalb mit der
-Installation von Version 1.5.0.
+Installation von Version 1.5.0. Im Blatt jeder Karte zeigt „Preisverlauf“,
+wie sich ihr Preis seitdem bewegt hat.
 
 <p align="center">
   <img src="docs/screenshots/ios/wert.jpg" width="200" alt="Wert der Sammlung im Verlauf, Gewinner und Verlierer">
@@ -221,6 +222,14 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Sammlung und die Preise der eigenen Karten täglich auf dem Gerät mit (die
   Preisdatei von Cardmarket kennt nur den Stand von heute); ältere Preise je
   Karte bleiben für 40 Tage täglich, danach einmal im Monat.
+- **Preisverlauf** (Zeile im Blatt einer Karte der Bibliothek, und im Blatt
+  eines Preisalarms unter dem Preis von heute): der Preis dieser Version als
+  Linie, mit der Änderung im Zeitraum; ein Finger auf der Linie zeigt Tag und
+  Preis. Die Zeile nennt die Änderung der letzten 30 Tage. Mitgeschrieben
+  werden eigene Karten und Karten mit Preisalarm, auch ohne Besitz; der
+  Verlauf beginnt mit dem ersten Tag, an dem die App den Preis kennt, am
+  ersten Tag steht dort ein Hinweis statt einer Linie. Reicht er weiter als
+  eine Woche zurück, lässt sich der Zeitraum wählen.
 - **Decks:** nach Spiel, Ordner, Format und (bei Magic) enthaltenen Farben
   filterbar, Suche über Deck- und Kartennamen. Ordner für Decks (jedes Deck
   liegt in höchstens einem): Der Chip „Ordner“ öffnet das Blatt zum Filtern,
@@ -306,8 +315,9 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   über mehrere Bilder, Bildabgleich, Bibliothek (`scan_session.dart`)
 - `lib/data/` Zuordnung zur Karte (`magic_resolver.dart`, `ygo_resolver.dart`),
   Kartendaten und Preise in SQLite, Kartensuche für den Deckbau
-- `lib/library/` Bibliothek, Wertverlauf (`value_history.dart`) und die
-  Seite „Wert“ (`value_screen.dart`, `value_chart.dart`)
+- `lib/library/` Bibliothek, Wertverlauf (`value_history.dart`), die
+  Seite „Wert“ (`value_screen.dart`, `value_chart.dart`) und der Preisverlauf
+  einer Karte (`price_history.dart`)
 - `lib/trade/` Decks, Formate (`deck_formats.dart`), EDH-Brackets
   (`edh_brackets.dart`), Commander (`commander_picker.dart`), Verkauf und
   Einkauf, Verkaufsvorschlag (`sell_suggestions.dart`,
@@ -580,6 +590,11 @@ Verkaufsvorschlag zum Ansehen, ebenfalls mit Beispielkarten und Stationen
 Ordner der Decks zum Ansehen, mit denselben Schaltern:
 
     flutter test integration_test/deck_ordner_test.dart -d <gerät>
+
+Preisverlauf einer Karte zum Ansehen (`--dart-define=SPRACHE=en`,
+`DUNKEL=true`):
+
+    flutter test integration_test/preisverlauf_test.dart -d <gerät>
 
 Stresstest: alles schnell und durcheinander, wie es ein Mensch tun könnte
 (Tabs im Takt, Kamera an und aus, Blätter und Menüs, App in den Hintergrund,

@@ -8,6 +8,7 @@ import '../core/grouped.dart';
 import '../core/language.dart';
 import '../data/card_search.dart';
 import '../data/models.dart';
+import '../library/value_history.dart';
 import '../scan/scan_session.dart';
 import '../trade/trade_search_screen.dart';
 import '../trade/trade_store.dart';
@@ -28,6 +29,7 @@ class AlertsScreen extends StatefulWidget {
     this.search,
     this.store,
     this.session,
+    this.history,
   });
 
   final PriceAlerts alerts;
@@ -40,6 +42,9 @@ class AlertsScreen extends StatefulWidget {
 
   /// Bibliothek, für „besitzt n“ in der Suche.
   final ScanSession? session;
+
+  /// Für den Preisverlauf im Blatt eines Alarms.
+  final ValueHistory? history;
 
   @override
   State<AlertsScreen> createState() => _AlertsScreenState();
@@ -84,6 +89,7 @@ class _AlertsScreenState extends State<AlertsScreen> with WidgetsBindingObserver
       foil: a.foil,
       device: widget.device,
       cardmarket: widget.cardmarket,
+      history: widget.history,
     );
     if (mounted) widget.alerts.markSeen();
   }
@@ -113,6 +119,7 @@ class _AlertsScreenState extends State<AlertsScreen> with WidgetsBindingObserver
             card: card,
             chooseFoil: true,
             device: widget.device,
+            history: widget.history,
           ),
         ),
       ),

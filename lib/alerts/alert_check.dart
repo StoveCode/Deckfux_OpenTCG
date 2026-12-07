@@ -9,6 +9,7 @@ import '../data/app_db.dart';
 import '../data/cardmarket_data.dart';
 import '../data/json_object_stream.dart';
 import '../data/models.dart';
+import '../library/value_history.dart';
 import '../scan/frame_reading.dart';
 import 'price_alerts.dart';
 
@@ -21,8 +22,9 @@ import 'price_alerts.dart';
 ///   legt sie einmal am Tag neu ab; an allen anderen Läufen ist nach einer
 ///   Anfrage Schluss.
 /// - Eine neue Datei liest er im Vorbeigehen und merkt sich nur die Preise
-///   der Karten mit Alarm. In die Datenbank schreibt er nichts außer den
-///   erreichten Alarmen; die Preise liest die App wie bisher beim Öffnen ein.
+///   der Karten mit Alarm. In die Datenbank schreibt er nur die erreichten
+///   Alarme und diese Preise für den Preisverlauf der Karten; die Preisdatei
+///   liest die App wie bisher beim Öffnen ein.
 ///
 /// Gibt die Alarme zurück, die dabei erreicht wurden.
 Future<List<PriceAlert>> checkAlertsFromNet(AppDb db, http.Client client, {DateTime? now}) async {
@@ -67,6 +69,9 @@ Future<List<PriceAlert>> checkAlertsFromNet(AppDb db, http.Client client, {DateT
       throw ApiException(0, tr('Cardmarket Preise unvollständig', 'Cardmarket prices incomplete'));
     }
     hits.addAll(alerts.checkAgainst(game, found, now: now));
+    // Der Preisverlauf der Karten mit Alarm wächst so auch an Tagen, an denen
+    // die App zu bleibt.
+    ValueHistory(db).notePrices(found, now: now);
     final etag = res.headers['etag'];
     db.setMeta(PriceAlerts.checkedKey(game), etag);
     // Die App hat diese Fassung noch nicht eingelesen: Beim nächsten Öffnen

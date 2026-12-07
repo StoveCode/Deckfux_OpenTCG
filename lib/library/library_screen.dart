@@ -38,6 +38,7 @@ import 'csv_exchange.dart';
 import 'folder_sheet.dart';
 import 'import_export.dart';
 import 'library_filter.dart';
+import 'price_history.dart';
 import 'rarity_picker.dart';
 import 'value_history.dart';
 import 'value_screen.dart';
@@ -780,6 +781,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     _lib.update(e);
                   },
                 ),
+                // Wie sich der Preis dieser Version bewegt hat.
+                if (widget.history case final history? when e.card.cardmarketId != null)
+                  if (priceTrendLabel(history, e.card.cardmarketId!, foil: e.foil, today: e.unitValue) case final trend?)
+                    GroupRow(
+                      key: ValueKey('verlauf-zeile-${e.id ?? identityHashCode(e)}'),
+                      title: tr('Preisverlauf', 'Price history'),
+                      value: trend.change == null || trend.change == 0 ? trend.text : null,
+                      trailing: trend.change == null || trend.change == 0
+                          ? null
+                          : Text(
+                              trend.text,
+                              style: theme.textTheme.bodyMedium?.copyWith(color: gainColor(context, trend.change!)),
+                            ),
+                      chevron: true,
+                      onTap: () =>
+                          showPriceHistory(context, history: history, card: e.shown, foil: e.foil, today: e.unitValue),
+                    ),
                 // Der Alarm gilt dieser Version (bei Magic auch Foil oder nicht).
                 if (widget.alerts case final alerts? when e.card.cardmarketId != null)
                   GroupRow(
@@ -790,7 +808,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       _ => tr('Aus', 'Off'),
                     },
                     onTap: () async {
-                      await showAlertSheet(context, alerts: alerts, card: e.shown, foil: e.foil, device: widget.alertDevice);
+                      await showAlertSheet(
+                        context,
+                        alerts: alerts,
+                        card: e.shown,
+                        foil: e.foil,
+                        device: widget.alertDevice,
+                        history: widget.history,
+                      );
                       setLocal(() {});
                     },
                   ),

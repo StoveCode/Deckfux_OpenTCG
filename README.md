@@ -89,7 +89,9 @@ condition, language and foil.
 Tap the collection value to open the Value page: the history as a line, the
 winners and losers among your cards and, for cards with a purchase price, gain
 and loss since you bought them. The app records the history itself, on every
-day it runs, so it starts when version 1.5.0 is installed.
+day it runs, so it starts when version 1.5.0 is installed. On every card,
+"Price history" shows how its price has moved since then; cards with a price
+alert are recorded too, even if you do not own them.
 
 <p align="center">
   <img src="docs/screenshots/en/ios/wert.jpg" width="200" alt="Collection value over time, winners and losers">
