@@ -1,4 +1,5 @@
 import '../core/language.dart';
+import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 
 /// Preise eines Cardmarket-Produkts aus der täglichen Preisdatei, in Euro.
@@ -141,7 +142,9 @@ class CardCandidate {
         game: j['game'] == 'yugioh' ? Game.yugioh : Game.magic,
         name: j['name'] as String? ?? '',
         printedName: j['printedName'] as String?,
-        setName: j['setName'] as String? ?? '',
+        // Vor 1.7.0 gespeicherte Set-Namen von YGOPRODeck können noch
+        // HTML-Zeichen tragen („5D&apos;s“).
+        setName: decodeHtmlEntities(j['setName'] as String? ?? ''),
         setCode: j['setCode'] as String?,
         collectorNumber: j['collectorNumber'] as String?,
         variant: j['variant'] as String?,

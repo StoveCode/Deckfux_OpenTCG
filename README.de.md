@@ -118,6 +118,9 @@ Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
 - **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
   angekommen) und Einkauf mit Status, Mehrfachauswahl und Wants-Liste.
   Deckfux kauft und verkauft nicht selbst.
+- **Verkaufsvorschlag:** zeigt, welche Karten der Sammlung ab einem Betrag
+  wert sind und sich zu verkaufen lohnen. Ein Tipp merkt sie zum Verkauf
+  vor. Was ein Deck braucht, steht getrennt.
 - **Preisalarm:** Wunschpreis für eine Karte setzen. Deckfux meldet sich,
   sobald der Cardmarket-Preis ihn erreicht, wenn das Handy es zulässt auch
   als Mitteilung bei geschlossener App.
@@ -129,6 +132,7 @@ Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
 
 <p align="center">
   <img src="docs/screenshots/ios/handel.jpg" width="200" alt="Verkauf mit Status">
+  <img src="docs/screenshots/ios/verkaufsvorschlag.jpg" width="200" alt="Verkaufsvorschlag: Karten ab einem Betrag, Karten aus Decks getrennt">
   <img src="docs/screenshots/ios/preisalarm.jpg" width="200" alt="Preisalarme: erreicht und wartend">
   <img src="docs/screenshots/ios/ueber.jpg" width="200" alt="Über Deckfux">
   <img src="docs/screenshots/ios/scanhalter.jpg" width="200" alt="Scan-Halter in den Einstellungen">
@@ -229,6 +233,19 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   App kauft und verkauft nicht selbst, der Status wird von Hand gepflegt.
   Die Einkaufsliste lässt sich für die Wants bei Cardmarket kopieren (je
   Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen).
+- **Verkaufsvorschlag** (Knopf unten im Handel unter „Verkauf“): alle
+  Exemplare der Bibliothek, die einzeln mindestens den gewählten Betrag wert
+  sind (1, 5, 10, 20, 50 € oder ein eigener Betrag; Vorgabe 5 €),
+  wertvollste zuerst. Maßgeblich ist der Trendpreis von Cardmarket, bei Foil
+  der Foil-Trend. Ein Tipp auf eine Karte merkt sie mit dem Trend als Preis
+  zum Verkauf vor, ein zweiter nimmt das zurück; „Alle vormerken“ nimmt alle
+  freien Karten auf einmal (mit „Rückgängig“). „Liste kopieren“ kopiert
+  Anzahl und Name, auf Wunsch mit Set. Karten, die eines der Decks braucht,
+  stehen getrennt unter „In deinen Decks“ und gehören nicht zu „Alle
+  vormerken“: Jedes Deck nimmt sich erst seine festgelegten Versionen, dann
+  die günstigsten Exemplare, sodass eine teure Zweitversion frei bleibt.
+  Schon Vorgemerktes fehlt im Vorschlag. Eingestellt wird danach von Hand:
+  im Handel den Eintrag antippen und „Auf Cardmarket einstellen“ wählen.
 - **Preisalarm** (Glocke oben im Handel, oder die Zeile „Preisalarm“ im Blatt
   einer Karte der Bibliothek): ein Wunschpreis je Karte, auch für Karten, die
   man nicht besitzt (über die Suche). Liegt der Wunschpreis über dem Preis
@@ -275,7 +292,9 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
 - `lib/library/` Bibliothek, Wertverlauf (`value_history.dart`) und die
   Seite „Wert“ (`value_screen.dart`, `value_chart.dart`)
 - `lib/trade/` Decks, Formate (`deck_formats.dart`), EDH-Brackets
-  (`edh_brackets.dart`), Commander (`commander_picker.dart`), Verkauf und Einkauf
+  (`edh_brackets.dart`), Commander (`commander_picker.dart`), Verkauf und
+  Einkauf, Verkaufsvorschlag (`sell_suggestions.dart`,
+  `sell_suggestions_screen.dart`)
 - `lib/alerts/` Preisalarm: Alarme (`price_alerts.dart`), Prüfung der Preise
   ohne die App (`alert_check.dart`), Mitteilungen und Hintergrundlauf
   (`alert_service.dart`), Seite und Blatt (`alerts_screen.dart`,
@@ -535,6 +554,11 @@ Mit `--dart-define=GERAET=echt` kommen die echte Frage nach Mitteilungen und
 eine echte Mitteilung; beides beantwortet und tippt man von außen:
 
     flutter test integration_test/preisalarm_test.dart -d <gerät>
+
+Verkaufsvorschlag zum Ansehen, ebenfalls mit Beispielkarten und Stationen
+(`--dart-define=SPRACHE=en`, `SPIEL=yugioh`, `DUNKEL=true`):
+
+    flutter test integration_test/verkaufsvorschlag_test.dart -d <gerät>
 
 Stresstest: alles schnell und durcheinander, wie es ein Mensch tun könnte
 (Tabs im Takt, Kamera an und aus, Blätter und Menüs, App in den Hintergrund,

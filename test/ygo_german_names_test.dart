@@ -8,6 +8,7 @@ import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_data.dart';
 import 'package:tcg_collector/data/json_object_stream.dart';
 import 'package:tcg_collector/data/local_names.dart';
+import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 
 void main() {
@@ -26,6 +27,73 @@ void main() {
 
     test('ungültige Zeichennummern bleiben stehen', () {
       expect(decodeHtmlEntities('&#0;&#xD800;&#99999999;'), '&#0;&#xD800;&#99999999;');
+    });
+  });
+
+  group('Set-Namen von YGOPRODeck mit HTML-Zeichen', () {
+    const raw = 'Legendary 5D&apos;s Decks';
+    const clean = "Legendary 5D's Decks";
+
+    test('werden beim Einlesen zu Text', () async {
+      final dir = Directory.systemTemp.createTempSync('tcg');
+      final file = File('${dir.path}/ygo.json')
+        ..writeAsStringSync(jsonEncode({
+          'data': [
+            {
+              'id': 44508094,
+              'name': 'Stardust Dragon',
+              'card_sets': [
+                {'set_name': raw, 'set_code': 'LC5D-EN031', 'set_rarity': 'Ultra Rare'},
+                {'set_name': 'Yugi & Kaiba Collector Box', 'set_code': 'YKCB-EN001', 'set_rarity': 'Common'},
+              ],
+            },
+          ],
+        }));
+      final path = '${dir.path}/t.sqlite';
+      final db = AppDb.at(path);
+      expect(await importYgoFile(path, file.path), 1);
+      expect([for (final r in db.db.select('SELECT set_name FROM ygo_prints ORDER BY set_code')) r['set_name']],
+          [clean, 'Yugi & Kaiba Collector Box']);
+      expect(db.db.select('SELECT json FROM ygo_cards').single['json'], isNot(contains('&apos;')));
+    });
+
+    test('Daten aus älteren Fassungen werden beim Öffnen einmal nachgezogen', () {
+      final path = '${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite';
+      var db = AppDb.at(path);
+      db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [
+        44508094,
+        'Stardust Dragon',
+        'stardust dragon',
+        jsonEncode({
+          'id': 44508094,
+          'name': 'Stardust Dragon',
+          'card_sets': [
+            {'set_name': raw, 'set_code': 'LC5D-EN031'},
+            {'set_name': 'Yugi & Kaiba Collector Box', 'set_code': 'YKCB-EN001'},
+          ],
+        }),
+      ]);
+      db.db.execute('INSERT INTO ygo_prints VALUES (?,?,?)', [44508094, raw, 'LC5D-EN031']);
+      db.db.execute('INSERT INTO ygo_prints VALUES (?,?,?)', [44508094, 'Yugi & Kaiba Collector Box', 'YKCB-EN001']);
+      db.db.execute('INSERT INTO ygo_set_map (set_name, id_expansion, ok) VALUES (?,?,?)', [raw, 7, 1]);
+      // Wie vor 1.7.0: Die Fassung hat noch nichts nachgezogen.
+      db.db.execute("DELETE FROM meta WHERE key = 'ygo_set_names_text'");
+      db.db.close();
+
+      db = AppDb.at(path);
+      expect([for (final r in db.db.select('SELECT set_name FROM ygo_prints ORDER BY set_code')) r['set_name']],
+          [clean, 'Yugi & Kaiba Collector Box']);
+      final sets = (jsonDecode(db.db.select('SELECT json FROM ygo_cards').single['json'] as String) as Map)['card_sets'] as List;
+      expect([for (final s in sets) (s as Map)['set_name']], [clean, 'Yugi & Kaiba Collector Box']);
+      expect(db.db.select('SELECT 1 FROM ygo_set_map'), isEmpty, reason: 'unter dem alten Namen gemerkt');
+      expect(db.meta('ygo_set_names_text'), '1');
+    });
+
+    test('eine gespeicherte Karte zeigt den Namen als Text', () {
+      final card = CardCandidate.fromJson({'game': 'yugioh', 'name': 'Stardust Dragon', 'setName': raw});
+      expect(card.setName, clean);
+      expect(CardCandidate.fromJson({'game': 'yugioh', 'name': 'X', 'setName': 'Yugi & Kaiba Collector Box'}).setName,
+          'Yugi & Kaiba Collector Box');
     });
   });
 

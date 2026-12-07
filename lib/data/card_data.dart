@@ -831,6 +831,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
       if (c['id'] is! int || c['name'] is! String) return;
       final id = c['id'] as int;
       final name = c['name'] as String;
+      decodeYgoSetNames(c);
       // Nur was der Scan braucht: Das hält die Datenbank klein.
       final slim = {
         'id': id,

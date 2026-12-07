@@ -17,6 +17,7 @@ import '../scan/result_sheet.dart';
 import '../scan/scan_session.dart';
 import 'copy_dialogs.dart';
 import 'deck_search_screen.dart';
+import 'sell_suggestions_screen.dart';
 import 'trade_search_screen.dart';
 import 'trade_store.dart';
 
@@ -147,6 +148,33 @@ class _SalesScreenState extends State<SalesScreen> {
     _query.clear();
     // Was eben vorgemerkt wurde, steht unter „Vorgemerkt“.
     if (mounted && _buying == buying) setState(() => _filter = 'vorgemerkt');
+  }
+
+  /// Der Verkaufsvorschlag: was aus der Bibliothek ab einem Betrag wert ist.
+  /// Danach zeigt die Liste, was vorgemerkt wurde.
+  Future<void> _openSuggestions() async {
+    int planned() => widget.store.sales.where((x) => x.status == 'vorgemerkt').length;
+    final before = planned();
+    final ids = await Navigator.of(context).push(MaterialPageRoute<List<int>>(
+      builder: (_) => SellSuggestionsScreen(store: widget.store),
+    ));
+    if (!mounted) return;
+    if (!_buying && planned() > before) setState(() => _filter = 'vorgemerkt');
+    if (ids == null || ids.isEmpty) return;
+    final n = widget.store.sales.where((x) => ids.contains(x.id)).fold<int>(0, (a, x) => a + x.quantity);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(tr('${_cards(n)} zum Verkauf vorgemerkt.', '${_cards(n)} planned for sale.')),
+        // Mit Knopf bliebe die Meldung sonst stehen und läge über dem Weg
+        // zurück zum Vorschlag.
+        persist: false,
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+          label: tr('Rückgängig', 'Undo'),
+          onPressed: () => widget.store.removeSales(ids),
+        ),
+      ));
   }
 
   static Map<Game, int> _perGame(List<Sale> list) {
@@ -673,9 +701,24 @@ class _SalesScreenState extends State<SalesScreen> {
               ],
             ),
             // Einkauf: die Liste für die Wants bei Cardmarket, wie bei den
-            // fehlenden Karten eines Decks.
-            bottomNavigationBar: _buying && !_selecting
-                ? Material(
+            // fehlenden Karten eines Decks. Verkauf: der Weg zu dem, was sich
+            // aus der Bibliothek zu verkaufen lohnt.
+            bottomNavigationBar: _selecting
+                ? null
+                : !_buying
+                    ? Material(
+                        color: s.surfaceContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(Space.l, 10, Space.l, 10),
+                          child: FilledButton.tonalIcon(
+                            key: const ValueKey('vorschlag-oeffnen'), // l10n-ok
+                            onPressed: _openSuggestions,
+                            icon: const Icon(Icons.lightbulb_outline),
+                            label: Text(tr('Verkaufsvorschlag', 'Selling suggestions')),
+                          ),
+                        ),
+                      )
+                    : Material(
                     color: s.surfaceContainer,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(Space.l, 10, Space.l, 10),
@@ -697,8 +740,7 @@ class _SalesScreenState extends State<SalesScreen> {
                         ],
                       ),
                     ),
-                  )
-                : null,
+                  ),
           ),
         );
       },

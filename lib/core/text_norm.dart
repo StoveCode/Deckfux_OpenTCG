@@ -77,6 +77,19 @@ String decodeHtmlEntities(String s) {
   return text;
 }
 
+/// YGOPRODeck schreibt einzelne Set-Namen mit HTML-Zeichen („Legendary
+/// 5D&apos;s Decks“). Macht daraus in den `card_sets` einer Karte Text,
+/// bevor die App die Namen speichert, zeigt oder vergleicht.
+void decodeYgoSetNames(Map<String, dynamic> card) {
+  final sets = card['card_sets'];
+  if (sets is! List) return;
+  for (final s in sets) {
+    if (s is! Map) continue;
+    final name = s['set_name'];
+    if (name is String && name.contains('&')) s['set_name'] = decodeHtmlEntities(name);
+  }
+}
+
 int editDistance(String a, String b, {int? max}) {
   if (a == b) return 0;
   if (a.isEmpty) return b.length;

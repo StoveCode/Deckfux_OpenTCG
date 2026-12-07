@@ -11,6 +11,7 @@ import '../data/ygo_kinds.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 import 'deck_list.dart';
+import 'sell_suggestions.dart';
 
 export 'deck_list.dart' show DeckZone;
 
@@ -1050,12 +1051,99 @@ class TradeStore extends ChangeNotifier {
       ].fold(0, (a, b) => a + b);
 
   /// Merkt eine Karte zum Verkauf vor. Der Preisvorschlag ist der Trend.
-  void offer(SessionEntry entry, {int quantity = 1}) {
+  /// Gibt die Nummer des neuen Eintrags zurück.
+  int offer(SessionEntry entry, {int quantity = 1}) {
+    final id = _offer(entry, quantity);
+    notifyListeners();
+    return id;
+  }
+
+  int _offer(SessionEntry entry, int quantity) {
     final now = DateTime.now().toIso8601String();
     _db.db.execute(
       'INSERT INTO sales (card_json, quantity, price, status, created_at, updated_at) VALUES (?,?,?,?,?,?)',
       [jsonEncode(entry.card.toJson()), quantity, entry.unitValue ?? _priced(entry.card).price?.value, 'vorgemerkt', now, now],
     );
+    return _db.db.lastInsertRowId;
+  }
+
+  // --- Verkaufsvorschlag --------------------------------------------------
+
+  /// Vorgabe für den Betrag, ab dem der Verkaufsvorschlag eine Karte nennt.
+  static const double defaultSellMin = 5;
+
+  /// Ab welchem Wert eines Exemplars sich das Verkaufen lohnt, in Euro. Der
+  /// Nutzer stellt es auf der Seite „Verkaufsvorschlag“ ein.
+  double get sellMin {
+    final stored = double.tryParse(_db.meta('sell_min') ?? '');
+    return stored != null && stored >= 0 ? stored : defaultSellMin;
+  }
+
+  set sellMin(double value) {
+    if (value == sellMin) return;
+    _db.setMeta('sell_min', '$value');
+    notifyListeners();
+  }
+
+  /// Ob die Bibliothek leer ist: Dann gibt es nichts vorzuschlagen.
+  bool get libraryIsEmpty => _library.entries.isEmpty;
+
+  /// Was sich aus der Bibliothek zu verkaufen lohnt: Exemplare ab [min] Euro
+  /// (ohne Angabe [sellMin]), getrennt nach frei und in Decks gebraucht.
+  /// Schon vorgemerkte Karten fehlen; die Einträge [ignore] des Handels
+  /// zählen dabei nicht als vorgemerkt, damit eine eben vorgemerkte Zeile
+  /// auf der Seite stehen bleibt.
+  SellSuggestions sellSuggestions({double? min, Set<int> ignore = const {}}) {
+    final shown = {for (final d in decks) d.id: d};
+    final needs = <DeckNeed>[];
+    for (final r in _db.db.select('SELECT deck_id, name, quantity, card_json FROM deck_entries ORDER BY id')) {
+      final deck = shown[r['deck_id']];
+      if (deck == null) continue;
+      needs.add(DeckNeed(
+        deckId: deck.id,
+        deck: deck.name,
+        game: deck.game,
+        key: nameKey(deck.game, r['name'] as String),
+        quantity: r['quantity'] as int,
+        version: _version(r),
+      ));
+    }
+    return suggestSales(
+      entries: _library.entries,
+      min: min ?? sellMin,
+      nameKey: nameKey,
+      needs: needs,
+      planned: [
+        for (final s in sales)
+          if (s.status == 'vorgemerkt' && !ignore.contains(s.id)) (s.card, s.quantity),
+      ],
+    );
+  }
+
+  /// Merkt mehrere Vorschläge auf einmal zum Verkauf vor und gibt die
+  /// Nummern der neuen Einträge zurück.
+  List<int> offerAll(Iterable<SellSuggestion> suggestions) {
+    final ids = <int>[];
+    _db.db.execute('BEGIN');
+    try {
+      for (final s in suggestions) {
+        ids.add(_offer(s.entry, s.quantity));
+      }
+      _db.db.execute('COMMIT');
+    } catch (_) {
+      if (!_db.db.autocommit) _db.db.execute('ROLLBACK');
+      rethrow;
+    }
+    notifyListeners();
+    return ids;
+  }
+
+  /// Nimmt Einträge des Handels wieder heraus, etwa eine Vormerkung, die
+  /// gleich zurückgenommen wird.
+  void removeSales(Iterable<int> ids) {
+    final list = ids.toList();
+    if (list.isEmpty) return;
+    _db.db.execute('DELETE FROM sales WHERE id IN (${List.filled(list.length, '?').join(',')})', list);
     notifyListeners();
   }
 

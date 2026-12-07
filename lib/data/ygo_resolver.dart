@@ -94,7 +94,9 @@ class YgoResolver {
       nullOn400: true,
     );
     if (res is! Map<String, dynamic> || res['error'] != null) return const [];
-    return ((res['data'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final cards = ((res['data'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    cards.forEach(decodeYgoSetNames);
+    return cards;
   }
 
   Future<ScanResult> resolve(ScanSnapshot s) async {
@@ -847,13 +849,17 @@ class YgoResolver {
     final cached = _db.meta('ygo_sets');
     final at = DateTime.tryParse(_db.meta('ygo_sets_at') ?? '');
     if (cached != null && at != null && DateTime.now().difference(at) < const Duration(days: 3)) {
-      return _setDates = (jsonDecode(cached) as Map<String, dynamic>).cast<String, String?>();
+      // Vor 1.7.0 gemerkte Namen können noch HTML-Zeichen tragen.
+      return _setDates = {
+        for (final e in (jsonDecode(cached) as Map<String, dynamic>).entries)
+          decodeHtmlEntities(e.key): e.value as String?,
+      };
     }
     try {
       final res = await _api.getJson(Uri.parse('$_base/cardsets.php')) as List?;
       final map = <String, String?>{
         for (final s in (res ?? const []).cast<Map<String, dynamic>>())
-          s['set_name'] as String: s['tcg_date'] as String?,
+          decodeHtmlEntities(s['set_name'] as String): s['tcg_date'] as String?,
       };
       _db.setMeta('ygo_sets', jsonEncode(map));
       _db.setMeta('ygo_sets_at', DateTime.now().toIso8601String());

@@ -206,6 +206,11 @@ void main() {
       await settle(1200);
     }
 
+    /// Ein Reiter der Leiste unten. Dieselben Symbole stehen auch im Scan
+    /// (Scan-Ziel), darum reicht das Symbol allein nicht.
+    Finder reiter(IconData icon) =>
+        find.descendant(of: find.byType(NavigationBar), matching: find.byIcon(icon));
+
     Future<void> back() async {
       // tester.pageBack() sucht den Tooltip „Back“, den es auf Deutsch nicht gibt.
       await tester.tap(find.byType(BackButton).hitTestable().last);
@@ -259,7 +264,7 @@ void main() {
     await station('suche', seconds: 8);
     await back();
 
-    await tap(find.byIcon(Icons.collections_bookmark_outlined));
+    await tap(reiter(Icons.collections_bookmark_outlined));
     await station('bibliothek', seconds: 12);
     await tap(find.textContaining('Sheoldred'));
     await station('karte', seconds: 10);
@@ -268,7 +273,7 @@ void main() {
     await station('album', seconds: 10);
     await tap(find.byTooltip(tr('Als Liste zeigen', 'Show as list')));
 
-    await tap(find.byIcon(Icons.layers_outlined));
+    await tap(reiter(Icons.layers_outlined));
     await station('decks', seconds: 14);
     await tap(find.text('Krenko Goblins'));
     await station('edh', seconds: 12);
@@ -279,8 +284,11 @@ void main() {
     await station('deck', seconds: 10);
     await back();
 
-    await tap(find.byIcon(Icons.sell_outlined));
+    await tap(reiter(Icons.sell_outlined));
     await station('handel');
+    await tap(find.byKey(const ValueKey('vorschlag-oeffnen')));
+    await station('verkaufsvorschlag');
+    await back();
 
     await tap(find.byTooltip(tr('Einstellungen', 'Settings')));
     await station('einstellungen', seconds: 4);
@@ -295,11 +303,11 @@ void main() {
     await back();
     await back();
 
-    await tap(find.byIcon(Icons.collections_bookmark_outlined));
+    await tap(reiter(Icons.collections_bookmark_outlined));
     await station('bibliothek-dunkel', seconds: 6);
     await tap(find.byTooltip(tr('Als Album zeigen', 'Show as album')));
     await station('album-dunkel', seconds: 6);
-    await tap(find.byIcon(Icons.layers_outlined));
+    await tap(reiter(Icons.layers_outlined));
     await tester.drag(find.byType(ListView).first, const Offset(0, 2000));
     await settle(800);
     await station('decks-dunkel', seconds: 6);

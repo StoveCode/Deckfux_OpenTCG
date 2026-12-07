@@ -131,7 +131,9 @@ class CardTexts {
           Uri.https('db.ygoprodeck.com', '/api/v7/cardinfo.php', {'name': c.name}),
           nullOn400: true,
         ) as Map<String, dynamic>?;
-        found = of(((res?['data'] as List?)?.firstOrNull as Map?)?.cast<String, dynamic>());
+        final card = ((res?['data'] as List?)?.firstOrNull as Map?)?.cast<String, dynamic>();
+        if (card != null) decodeYgoSetNames(card);
+        found = of(card);
       } catch (_) {
         return const [];
       }

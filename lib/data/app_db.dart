@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
@@ -6,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../core/language.dart';
+import '../core/text_norm.dart';
 
 /// Führt eine Arbeit (meist ein Einlesen in die Datenbank) in einem eigenen
 /// Isolate aus, in der Sprache der Oberfläche: Ein neuer Isolate beginnt
@@ -95,7 +97,43 @@ class AppDb {
         rethrow;
       }
     }
+    _cleanYgoSetNames(db);
     return db;
+  }
+
+  /// YGOPRODeck schreibt einzelne Set-Namen mit HTML-Zeichen („Legendary
+  /// 5D&apos;s Decks“). Seit 1.7.0 liest die App sie als Text ein; Daten
+  /// aus älteren Fassungen werden hier einmal nachgezogen.
+  static void _cleanYgoSetNames(Database db) {
+    const done = 'ygo_set_names_text';
+    if (db.select('SELECT 1 FROM meta WHERE key = ?', [done]).isNotEmpty) return;
+    final names = [
+      for (final r in db.select("SELECT DISTINCT set_name FROM ygo_prints WHERE set_name LIKE '%&%;%'"))
+        if (decodeHtmlEntities(r['set_name'] as String) != r['set_name']) r['set_name'] as String,
+    ];
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      for (final raw in names) {
+        final cards = db.select(
+          'SELECT id, json FROM ygo_cards WHERE id IN (SELECT id FROM ygo_prints WHERE set_name = ?)',
+          [raw],
+        );
+        for (final c in cards) {
+          final card = jsonDecode(c['json'] as String) as Map<String, dynamic>;
+          decodeYgoSetNames(card);
+          db.execute('UPDATE ygo_cards SET json = ? WHERE id = ?', [jsonEncode(card), c['id']]);
+        }
+        db.execute('UPDATE ygo_prints SET set_name = ? WHERE set_name = ?', [decodeHtmlEntities(raw), raw]);
+        // Was unter dem alten Namen gemerkt war, leitet die App neu her.
+        db.execute('DELETE FROM ygo_set_names WHERE set_name = ?', [raw]);
+        db.execute('DELETE FROM ygo_set_map WHERE set_name = ?', [raw]);
+      }
+      db.execute('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [done, '1']);
+      db.execute('COMMIT');
+    } catch (_) {
+      if (!db.autocommit) db.execute('ROLLBACK');
+      // Dann beim nächsten Öffnen noch einmal; die Daten bleiben lesbar.
+    }
   }
 
   static const String _schema = '''
