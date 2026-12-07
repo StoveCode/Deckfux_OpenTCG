@@ -197,7 +197,7 @@ void main() {
       expect(find.text('Für Wants kopieren'), findsOneWidget);
     });
 
-    testWidgets('ein Tipp merkt vor, ein zweiter nimmt es zurück', (tester) async {
+    testWidgets('Tippen wählt aus, der Knopf merkt die Auswahl vor', (tester) async {
       final ragavan = lib.add(card('Ragavan', 3, 45), quantity: 2);
       lib.add(card('Sheoldred', 2, 60));
       lib.add(card('Bolt', 1, 2.5));
@@ -207,22 +207,53 @@ void main() {
       expect(find.text('3 Karten'), findsOneWidget);
       expect(find.text('2 × 45,00 €'), findsOneWidget);
       expect(find.text('Bolt'), findsNothing);
+      expect(find.text('Alle vormerken'), findsOneWidget);
 
-      await tester.tap(find.byKey(ValueKey('vorschlag-${ragavan.id}')));
-      await tester.pumpAndSettle();
-      expect(store.sales.single.quantity, 2);
-      expect(store.sales.single.price, 45);
-      // Die Zeile bleibt stehen, mit Haken; oben zählt nur noch, was offen ist.
-      expect(find.text('Ragavan'), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
-      expect(find.text('60,00 €'), findsNWidgets(2));
-      expect(find.text('1 Karte'), findsOneWidget);
-
+      // Ein Tipp wählt aus und merkt noch nichts vor. Oben und an den
+      // Knöpfen zählt jetzt die Auswahl.
       await tester.tap(find.byKey(ValueKey('vorschlag-${ragavan.id}')));
       await tester.pumpAndSettle();
       expect(store.sales, isEmpty);
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(find.text('Wert der Auswahl'), findsOneWidget);
+      expect(find.text('90,00 €'), findsNWidgets(2), reason: 'oben und an der Zeile');
+      expect(find.text('2 Karten vormerken'), findsOneWidget);
+      expect(find.text('Auswahl kopieren'), findsOneWidget);
+      expect(find.text('Alle vormerken'), findsNothing);
+
+      // Ein zweiter Tipp nimmt die Karte wieder aus der Auswahl.
+      await tester.tap(find.byKey(ValueKey('vorschlag-${ragavan.id}')));
+      await tester.pumpAndSettle();
       expect(find.byIcon(Icons.check_circle), findsNothing);
       expect(find.text('150,00 €'), findsOneWidget);
+      expect(find.text('Alle vormerken'), findsOneWidget);
+
+      // Der Knopf merkt nur die Auswahl vor und führt zurück in den Verkauf.
+      await tester.tap(find.byKey(ValueKey('vorschlag-${ragavan.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('vorschlag-vormerken')));
+      await tester.pumpAndSettle();
+      expect(find.text('Handel'), findsOneWidget);
+      expect(find.text('2 Karten zum Verkauf vorgemerkt.'), findsOneWidget);
+      expect(store.sales.single.quantity, 2);
+      expect(store.sales.single.price, 45);
+      expect(find.text('Sheoldred'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('eine Karte aus einem Deck lässt sich bewusst dazuwählen', (tester) async {
+      final ragavan = lib.add(card('Ragavan', 3, 45));
+      store.createDeck(Game.magic, 'Rot', [(1, 'Ragavan')]);
+      await openPage(tester);
+      // Nichts ist frei: Ohne Auswahl gibt es unten nichts zu tun.
+      expect(find.text('In deinen Decks'), findsOneWidget);
+      expect(find.byKey(const ValueKey('vorschlag-vormerken')), findsNothing);
+      await tester.tap(find.byKey(ValueKey('vorschlag-${ragavan.id}-deck')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 Karte vormerken'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('vorschlag-vormerken')));
+      await tester.pumpAndSettle();
+      expect(store.sales.single.card.name, 'Ragavan');
       expect(tester.takeException(), isNull);
     });
 
@@ -267,7 +298,7 @@ void main() {
       // Was das Deck braucht, steht darunter und gehört nicht zu „alle“.
       expect(find.text('In deinen Decks'), findsOneWidget);
       expect(find.text('Rot'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('vorschlag-alle')));
+      await tester.tap(find.byKey(const ValueKey('vorschlag-vormerken')));
       await tester.pumpAndSettle();
       expect(find.text('Handel'), findsOneWidget);
       expect(find.text('2 Karten zum Verkauf vorgemerkt.'), findsOneWidget);

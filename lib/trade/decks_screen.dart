@@ -16,10 +16,13 @@ import '../data/magic_colors.dart';
 import '../data/card_search.dart';
 import '../data/models.dart';
 import '../data/ygo_kinds.dart';
+import '../library/folder_sheet.dart';
+import '../library/library_filter.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 import 'commander_picker.dart';
 import 'copy_dialogs.dart';
+import 'deck_folders.dart';
 import 'deck_formats.dart';
 import 'deck_list.dart';
 import 'deck_search_screen.dart';
@@ -267,8 +270,32 @@ class _DecksScreenState extends State<DecksScreen> {
     final made = await createDeckFromPage(context, widget.store);
     if (made == null) return;
     final (deck, askCommander) = made;
+    // Wer gerade einen Ordner ansieht, legt das neue Deck dort an.
+    if (_folder case final id? when id != LibraryFilter.noFolder) store.moveDeck(deck, id);
     if (!context.mounted) return;
     await _open(context, deck, askCommander: askCommander);
+  }
+
+  /// Der Ordner, dessen Decks die Liste zeigt: null für alle,
+  /// [LibraryFilter.noFolder] für Decks ohne Ordner, sonst seine Nummer.
+  int? _folder;
+
+  bool _inFolder(Deck d) =>
+      _folder == null || (_folder == LibraryFilter.noFolder ? d.folderId == null : d.folderId == _folder);
+
+  Future<void> _chooseFolder() async {
+    final pick = await pickFolderIn(context, book: DeckFolders(store), filter: true, current: _folder);
+    if (pick == null || !mounted) return;
+    setState(() => _folder = pick.folder);
+  }
+
+  /// Langer Druck auf ein Deck legt es in einen Ordner, ohne es zu öffnen.
+  Future<void> _move(Deck deck) async {
+    final text = await moveDeckToFolder(context, store, deck);
+    if (text == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 3)));
   }
 
   @override
@@ -285,10 +312,14 @@ class _DecksScreenState extends State<DecksScreen> {
         // Spiele zur Wahl: die gewählten und jedes, von dem es ein Deck gibt.
         final games = gamesToFilter(decks.map((d) => d.game));
         if (_game != null && (games.length < 2 || !games.contains(_game))) _game = null;
+        // Der gewählte Ordner kann inzwischen gelöscht sein.
+        if (_folder case final id? when id != LibraryFilter.noFolder && store.deckFolder(id) == null) _folder = null;
+        final folders = {for (final f in store.deckFolders) f.id: f.name};
         final showColors = _game != Game.yugioh && decks.any((d) => d.game == Game.magic);
         final shown = [
           for (final d in decks)
-            if ((_game == null || d.game == _game) &&
+            if (_inFolder(d) &&
+                (_game == null || d.game == _game) &&
                 (_colors.isEmpty || (d.game == Game.magic && _deckColors(d).containsAll(_colors))) &&
                 (_format == null || d.format == _format) &&
                 _matches(d, _query ?? ''))
@@ -368,6 +399,20 @@ class _DecksScreenState extends State<DecksScreen> {
                                   }),
                                 ),
                               ),
+                          // Der Ordner an derselben Stelle wie in der Bibliothek.
+                          Padding(
+                            padding: const EdgeInsets.only(right: Space.s),
+                            child: SheetChip(
+                              key: const ValueKey('deckordner-chip'), // l10n-ok
+                              label: switch (_folder) {
+                                null => tr('Ordner', 'Folders'),
+                                LibraryFilter.noFolder => tr('Ohne Ordner', 'No folder'),
+                                final id => folders[id] ?? tr('Ordner', 'Folders'),
+                              },
+                              selected: _folder != null,
+                              onTap: _chooseFolder,
+                            ),
+                          ),
                           if (formats.isNotEmpty)
                             MenuChip<String>(
                               label: tr('Alle Formate', 'All formats'),
@@ -413,13 +458,22 @@ class _DecksScreenState extends State<DecksScreen> {
                                       'Kein Deck heißt so oder enthält eine Karte mit diesem Namen.',
                                       'No deck has this name or contains a card with this name.',
                                     )
-                                  : tr('Kein Deck passt zum Filter.', 'No deck matches the filter.'),
+                                  // Ein leerer Ordner sagt, wie Decks hineinkommen.
+                                  : _folder != null && _folder != LibraryFilter.noFolder && !decks.any(_inFolder)
+                                      ? tr(
+                                          'In diesem Ordner liegt noch kein Deck. Lege mit Plus eins an, oder '
+                                              'drücke lange auf ein Deck und wähle den Ordner.',
+                                          'There is no deck in this folder yet. Create one with the plus button, '
+                                              'or long press a deck and choose the folder.',
+                                        )
+                                      : tr('Kein Deck passt zum Filter.', 'No deck matches the filter.'),
                               action: tr('Filter zurücksetzen', 'Reset filters'),
                               onAction: () {
                                 _closeSearch();
                                 setState(() {
                                   _game = null;
                                   _format = null;
+                                  _folder = null;
                                   _colors.clear();
                                 });
                               },
@@ -452,7 +506,10 @@ class _DecksScreenState extends State<DecksScreen> {
                                             imageOf: (l) => _imageOf(d, l),
                                             colors: d.game == Game.magic ? _deckColors(d) : null,
                                             issues: _issues(d).length,
+                                            // Im Ordner selbst wäre sein Name auf jeder Kachel doppelt.
+                                            folder: _folder == null ? folders[d.folderId] : null,
                                             onTap: () => _open(context, d),
+                                            onLongPress: () => _move(d),
                                           ),
                                         ),
                                     const SizedBox(height: Space.s),
@@ -661,11 +718,17 @@ class _DeckTile extends StatelessWidget {
     required this.imageOf,
     this.colors,
     this.issues = 0,
+    this.folder,
+    this.onLongPress,
   });
 
   final Deck deck;
   final List<DeckLine> lines;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  /// Name des Ordners, in dem das Deck liegt; steht neben dem Format.
+  final String? folder;
   final String? Function(DeckLine line) imageOf;
 
   /// Zahl der Regelverstöße im Format des Decks.
@@ -704,6 +767,7 @@ class _DeckTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -739,11 +803,14 @@ class _DeckTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(deck.name, style: theme.textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
-                      if (DeckFormat.byKey(deck.format) case final f?)
+                      if ([
+                        if (DeckFormat.byKey(deck.format) case final f?) deckFormatLabel(deck, f),
+                        ?folder,
+                      ] case final facts when facts.isNotEmpty)
                         Row(
                           children: [
                             Flexible(
-                              child: Text(deckFormatLabel(deck, f),
+                              child: Text(facts.join(' · '),
                                   maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
                             ),
                             if (issues > 0) ...[
@@ -1400,6 +1467,11 @@ class _DeckScreenState extends State<DeckScreen> {
     if (ok == true && name.text.trim().isNotEmpty) _store.renameDeck(_deck, name.text.trim());
   }
 
+  Future<void> _moveToFolder() async {
+    final text = await moveDeckToFolder(context, _store, _deck);
+    if (text != null) _toast(text);
+  }
+
   Future<void> _delete() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -1483,6 +1555,7 @@ class _DeckScreenState extends State<DeckScreen> {
                   'paste' => _paste(),
                   'buy' => _planPurchase(lines),
                   'rename' => _rename(),
+                  'folder' => _moveToFolder(),
                   _ => _delete(),
                 },
                 itemBuilder: (context) => [
@@ -1490,6 +1563,7 @@ class _DeckScreenState extends State<DeckScreen> {
                   menuEntry('buy', Icons.add_shopping_cart, tr('Fehlende zum Kauf vormerken', 'Plan missing cards to buy')),
                   const PopupMenuDivider(),
                   menuEntry('rename', Icons.edit_outlined, tr('Umbenennen', 'Rename')),
+                  menuEntry('folder', Icons.drive_file_move_outlined, tr('In Ordner legen', 'Move to folder')),
                   menuEntry('delete', Icons.delete_outline, tr('Deck löschen', 'Delete deck'), destructive: true),
                 ],
               ),
@@ -1607,6 +1681,23 @@ extension on String {
 }
 
 /// Format eines Decks für Kacheln, bei EDH mit Bracket: „EDH · Bracket 3“.
+/// Fragt nach dem Ordner für [deck] und legt es hinein. Gibt den Satz
+/// zurück, der sagt, wo es jetzt liegt; null, wenn nichts geändert wurde.
+Future<String?> moveDeckToFolder(BuildContext context, TradeStore store, Deck deck) async {
+  final pick = await pickFolderIn(
+    context,
+    book: DeckFolders(store),
+    current: deck.folderId ?? LibraryFilter.noFolder,
+    hint: deck.name,
+  );
+  if (pick == null || pick.target == deck.folderId) return null;
+  store.moveDeck(deck, pick.target);
+  final name = store.deckFolder(deck.folderId)?.name;
+  return name == null
+      ? tr('„${deck.name}“ liegt jetzt in keinem Ordner.', '“${deck.name}” is now in no folder.')
+      : tr('„${deck.name}“ liegt jetzt in „$name“.', '“${deck.name}” is now in “$name”.');
+}
+
 String deckFormatLabel(Deck deck, DeckFormat f) {
   final b = f.hasBrackets ? CommanderBracket.of(deck.bracket) : null;
   return b == null ? f.label : '${f.label} · ${b.short}';

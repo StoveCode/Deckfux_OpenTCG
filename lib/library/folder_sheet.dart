@@ -16,19 +16,124 @@ String cardsSummary(Iterable<SessionEntry> entries, {String? empty}) {
       ' · ${formatEuro(ScanSession.valueOf(entries))}';
 }
 
-/// Fragt nach dem Namen eines Ordners. [own] ist der Ordner, der gerade
-/// umbenannt wird: Sein eigener Name gilt nicht als vergeben.
+/// Was das Ordnerblatt von seinem Bereich wissen muss. Die Bibliothek ordnet
+/// Karten ([LibraryFolders]), die Decks ordnen sich selbst (`DeckFolders`);
+/// das Blatt ist für beide dasselbe.
+abstract class FolderBook {
+  /// Meldet, wenn sich Ordner oder ihr Inhalt ändern.
+  Listenable get changes;
+
+  /// Die Ordner mit Nummer und Name, nach Namen geordnet.
+  List<(int, String)> get folders;
+
+  /// Die Zeile unter dem Namen: was im Ordner liegt. null meint alles,
+  /// [LibraryFilter.noFolder] das, was in keinem Ordner liegt.
+  String summary(int? folder);
+
+  /// Die Zeile für alles, etwa „Alle Karten“, mit ihrem Symbol.
+  String get allLabel;
+  IconData get allIcon;
+
+  /// Beispiel im Feld für den Namen und der Satz, der erklärt, wozu ein
+  /// Ordner dient (solange es keinen gibt).
+  String get nameExample;
+  String get explanation;
+
+  /// Legt einen Ordner an und gibt seine Nummer zurück.
+  int? add(String name);
+
+  void rename(int folder, String name);
+
+  /// Die Rückfrage vor dem Löschen; null heißt: Der Ordner ist leer und
+  /// verschwindet ohne Frage.
+  String? deleteQuestion(int folder);
+
+  void delete(int folder);
+}
+
+/// Die Ordner der Bibliothek: Orte, an denen Karten liegen.
+class LibraryFolders implements FolderBook {
+  const LibraryFolders(this.library);
+
+  final ScanSession library;
+
+  @override
+  Listenable get changes => library;
+
+  @override
+  List<(int, String)> get folders => [for (final f in library.folders) (f.id, f.name)];
+
+  @override
+  String summary(int? folder) => cardsSummary(switch (folder) {
+        null => library.entries,
+        LibraryFilter.noFolder => library.entries.where((e) => e.folderId == null),
+        _ => library.entries.where((e) => e.folderId == folder),
+      });
+
+  @override
+  String get allLabel => tr('Alle Karten', 'All cards');
+
+  @override
+  IconData get allIcon => Icons.style_outlined;
+
+  @override
+  String get nameExample => tr('Kiste 1', 'Box 1');
+
+  @override
+  String get explanation => tr(
+        'Ein Ordner ist der Ort, an dem Karten liegen, etwa eine Kiste oder eine Mappe.',
+        'A folder is the place where you keep cards, such as a box or a binder.',
+      );
+
+  @override
+  int? add(String name) => library.addFolder(name)?.id;
+
+  @override
+  void rename(int folder, String name) {
+    if (library.folder(folder) case final f?) library.renameFolder(f, name);
+  }
+
+  @override
+  String? deleteQuestion(int folder) {
+    final name = library.folder(folder)?.name ?? '';
+    final cards = library.entries.where((e) => e.folderId == folder).fold<int>(0, (n, e) => n + e.quantity);
+    if (cards == 0) return null;
+    return tr(
+      '„$name“ wird gelöscht. ${cards == 1 ? 'Die Karte darin bleibt' : 'Die $cards Karten darin bleiben'} '
+          'in der Bibliothek, danach ohne Ordner.',
+      '“$name” will be deleted. ${cards == 1 ? 'The card in it stays' : 'The $cards cards in it stay'} '
+          'in the library, without a folder.',
+    );
+  }
+
+  @override
+  void delete(int folder) {
+    if (library.folder(folder) case final f?) library.deleteFolder(f);
+  }
+}
+
+/// Fragt nach dem Namen eines Ordners der Bibliothek. [own] ist der Ordner,
+/// der gerade umbenannt wird: Sein eigener Name gilt nicht als vergeben.
 Future<String?> askFolderName(
   BuildContext context,
   ScanSession library, {
   required String title,
   String initial = '',
   LibraryFolder? own,
+}) =>
+    _askName(context, LibraryFolders(library), title: title, initial: initial, own: own?.id);
+
+Future<String?> _askName(
+  BuildContext context,
+  FolderBook book, {
+  required String title,
+  String initial = '',
+  int? own,
 }) {
   final name = TextEditingController(text: initial);
   bool taken(String text) {
     final key = text.trim().toLowerCase();
-    return library.folders.any((f) => f.id != own?.id && f.name.toLowerCase() == key);
+    return book.folders.any((f) => f.$1 != own && f.$2.toLowerCase() == key);
   }
 
   return showDialog<String>(
@@ -45,7 +150,7 @@ Future<String?> askFolderName(
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(
               labelText: tr('Name des Ordners', 'Folder name'),
-              hintText: tr('Kiste 1', 'Box 1'),
+              hintText: book.nameExample,
               errorText: taken(clean) ? tr('Diesen Ordner gibt es schon.', 'This folder already exists.') : null,
             ),
             onChanged: (_) => setLocal(() {}),
@@ -97,25 +202,37 @@ Future<FolderPick?> pickFolder(
   int? copies,
   String? hint,
 }) =>
+    pickFolderIn(context, book: LibraryFolders(library), filter: filter, current: current, copies: copies, hint: hint);
+
+/// Dasselbe Blatt für einen beliebigen Bereich mit Ordnern, siehe
+/// [pickFolder].
+Future<FolderPick?> pickFolderIn(
+  BuildContext context, {
+  required FolderBook book,
+  bool filter = false,
+  int? current,
+  int? copies,
+  String? hint,
+}) =>
     showModalBottomSheet<FolderPick>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
       showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
-      builder: (context) => _FolderSheet(library: library, filter: filter, current: current, copies: copies, hint: hint),
+      builder: (context) => _FolderSheet(book: book, filter: filter, current: current, copies: copies, hint: hint),
     );
 
 class _FolderSheet extends StatefulWidget {
   const _FolderSheet({
-    required this.library,
+    required this.book,
     required this.filter,
     required this.current,
     required this.copies,
     required this.hint,
   });
 
-  final ScanSession library;
+  final FolderBook book;
   final bool filter;
   final int? current;
   final int? copies;
@@ -128,41 +245,34 @@ class _FolderSheet extends StatefulWidget {
 class _FolderSheetState extends State<_FolderSheet> {
   late int _count = widget.copies ?? 1;
 
-  ScanSession get _lib => widget.library;
+  FolderBook get _book => widget.book;
 
   void _pick(int? folder) =>
       Navigator.pop(context, FolderPick(folder, count: (widget.copies ?? 1) > 1 ? _count : null));
 
-  Future<String?> _askName({required String title, String initial = '', LibraryFolder? own}) =>
-      askFolderName(context, _lib, title: title, initial: initial, own: own);
-
   Future<void> _create() async {
-    final name = await _askName(title: tr('Neuer Ordner', 'New folder'));
+    final name = await _askName(context, _book, title: tr('Neuer Ordner', 'New folder'));
     if (name == null || !mounted) return;
-    final folder = _lib.addFolder(name);
+    final folder = _book.add(name);
     // Beim Verschieben ist der neue Ordner gleich das Ziel.
-    if (folder != null && !widget.filter) _pick(folder.id);
+    if (folder != null && !widget.filter) _pick(folder);
   }
 
-  Future<void> _rename(LibraryFolder folder) async {
-    final name = await _askName(title: tr('Ordner umbenennen', 'Rename folder'), initial: folder.name, own: folder);
-    if (name != null) _lib.renameFolder(folder, name);
+  Future<void> _rename((int, String) folder) async {
+    final name = await _askName(context, _book,
+        title: tr('Ordner umbenennen', 'Rename folder'), initial: folder.$2, own: folder.$1);
+    if (name != null) _book.rename(folder.$1, name);
   }
 
-  Future<void> _delete(LibraryFolder folder) async {
-    final cards = _lib.entries.where((e) => e.folderId == folder.id).fold<int>(0, (n, e) => n + e.quantity);
+  Future<void> _delete((int, String) folder) async {
     // Ein leerer Ordner verschwindet ohne Rückfrage.
-    if (cards > 0) {
+    final question = _book.deleteQuestion(folder.$1);
+    if (question != null) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(tr('Ordner löschen?', 'Delete folder?')),
-          content: Text(tr(
-            '„${folder.name}“ wird gelöscht. ${cards == 1 ? 'Die Karte darin bleibt' : 'Die $cards Karten darin bleiben'} '
-                'in der Bibliothek, danach ohne Ordner.',
-            '“${folder.name}” will be deleted. ${cards == 1 ? 'The card in it stays' : 'The $cards cards in it stay'} '
-                'in the library, without a folder.',
-          )),
+          content: Text(question),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
             FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Löschen', 'Delete'))),
@@ -171,7 +281,7 @@ class _FolderSheetState extends State<_FolderSheet> {
       );
       if (ok != true) return;
     }
-    _lib.deleteFolder(folder);
+    _book.delete(folder.$1);
   }
 
   @override
@@ -179,10 +289,9 @@ class _FolderSheetState extends State<_FolderSheet> {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     return ListenableBuilder(
-      listenable: _lib,
+      listenable: _book.changes,
       builder: (context, _) {
-        final entries = _lib.entries;
-        final folders = _lib.folders;
+        final folders = _book.folders;
         final copies = widget.copies ?? 1;
         Widget check(bool on) =>
             on ? Icon(Icons.check, size: 20, color: s.primary) : const SizedBox(width: 20);
@@ -211,9 +320,9 @@ class _FolderSheetState extends State<_FolderSheet> {
                 if (widget.filter)
                   GroupRow(
                     key: const ValueKey('ordner-alle'), // l10n-ok
-                    leading: const Icon(Icons.style_outlined, size: 22),
-                    title: tr('Alle Karten', 'All cards'),
-                    subtitle: cardsSummary(entries),
+                    leading: Icon(_book.allIcon, size: 22),
+                    title: _book.allLabel,
+                    subtitle: _book.summary(null),
                     trailing: check(widget.current == null),
                     onTap: () => _pick(null),
                   ),
@@ -221,7 +330,7 @@ class _FolderSheetState extends State<_FolderSheet> {
                   key: const ValueKey('ordner-ohne'), // l10n-ok
                   leading: const Icon(Icons.folder_off_outlined, size: 22),
                   title: tr('Ohne Ordner', 'No folder'),
-                  subtitle: cardsSummary(entries.where((e) => e.folderId == null)),
+                  subtitle: _book.summary(LibraryFilter.noFolder),
                   trailing: check(widget.current == LibraryFilter.noFolder),
                   onTap: () => _pick(LibraryFilter.noFolder),
                 ),
@@ -232,14 +341,14 @@ class _FolderSheetState extends State<_FolderSheet> {
                 children: [
                   for (final f in folders)
                     GroupRow(
-                      key: ValueKey('ordner-${f.id}'),
+                      key: ValueKey('ordner-${f.$1}'),
                       leading: const Icon(Icons.folder_outlined, size: 22),
-                      title: f.name,
-                      subtitle: cardsSummary(entries.where((e) => e.folderId == f.id)),
+                      title: f.$2,
+                      subtitle: _book.summary(f.$1),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (widget.current == f.id) check(true),
+                          if (widget.current == f.$1) check(true),
                           PopupMenuButton<String>(
                             tooltip: tr('Ordner bearbeiten', 'Edit folder'),
                             icon: Icon(Icons.more_horiz, color: s.onSurfaceVariant),
@@ -251,17 +360,12 @@ class _FolderSheetState extends State<_FolderSheet> {
                           ),
                         ],
                       ),
-                      onTap: () => _pick(f.id),
+                      onTap: () => _pick(f.$1),
                     ),
                 ],
               ),
             Group(
-              footer: folders.isEmpty
-                  ? tr(
-                      'Ein Ordner ist der Ort, an dem Karten liegen, etwa eine Kiste oder eine Mappe.',
-                      'A folder is the place where you keep cards, such as a box or a binder.',
-                    )
-                  : null,
+              footer: folders.isEmpty ? _book.explanation : null,
               children: [
                 GroupRow(
                   key: const ValueKey('ordner-neu'),

@@ -1,6 +1,7 @@
 // Sichttest für den Verkaufsvorschlag: der Knopf im Handel, die Seite mit
 // freien Karten und Karten aus Decks, der Betrag (Liste und eigener), eine
-// vorgemerkte Zeile, „Alle vormerken“ mit Rückweg in den Verkauf. Preise
+// ausgewählte Zeile, „Alle vormerken“ mit Rückweg in den Verkauf, dort die
+// Mehrfachauswahl mit ihren Aktionen. Preise
 // und Bilder kommen aus dem Netz. An jeder Station wartet der Test, damit
 // von außen ein Bildschirmfoto gemacht werden kann (iOS-Simulator:
 // `xcrun simctl io <gerät> screenshot`, Android-Emulator:
@@ -130,10 +131,14 @@ void main() {
     expect(find.text(tr('In deinen Decks', 'In your decks')), findsOneWidget);
     await station('seite', seconds: 8);
 
-    // Ein Tipp merkt vor: Die Zeile bleibt mit Haken stehen.
+    // Ein Tipp wählt aus: Haken an der Zeile, unten steht, was mit der
+    // Auswahl geschieht. Ein zweiter Tipp nimmt sie wieder weg.
     await tap(find.text('Stardust Dragon'));
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
-    await station('eine-vorgemerkt', seconds: 5);
+    expect(find.text(tr('1 Karte vormerken', 'Plan 1 card')), findsOneWidget);
+    await station('eine-gewaehlt', seconds: 5);
+    await tap(find.text('Stardust Dragon'));
+    expect(find.byIcon(Icons.check_circle), findsNothing);
 
     // Der Betrag: Liste mit Vorgaben und einem eigenen.
     await tap(find.byKey(const ValueKey('vorschlag-ab')));
@@ -163,9 +168,23 @@ void main() {
     await station('kopiert', seconds: 3);
 
     // Alle vormerken: zurück im Verkauf, mit Meldung und Rückgängig.
-    await tap(find.byKey(const ValueKey('vorschlag-alle')));
+    await tap(find.byKey(const ValueKey('vorschlag-vormerken')));
     expect(find.byType(SellSuggestionsScreen), findsNothing);
     await station('handel-vorgemerkt', seconds: 8);
+
+    // Mehrere Einträge im Handel: Lange drücken wählt aus, unten stehen die
+    // Aktionen für die Auswahl.
+    await tester.longPress(find.text('Blue-Eyes White Dragon').hitTestable().first);
+    await warte();
+    await tap(find.text('Stardust Dragon'));
+    expect(find.text(tr('2 ausgewählt', '2 selected')), findsOneWidget);
+    await station('auswahl', seconds: 6);
+    await tap(find.byKey(const ValueKey('auswahl-status')));
+    await station('auswahl-status', seconds: 5);
+    await tap(find.byKey(const ValueKey('auswahl-status-zu_verschicken')));
+    expect(find.text(tr('2 ausgewählt', '2 selected')), findsNothing);
+    await station('auswahl-gesetzt', seconds: 5);
+    await tap(find.text('${tr('Alle', 'All')} ${trade.sales.length}'));
 
     // Was vorgemerkt ist, fehlt beim nächsten Besuch im Vorschlag.
     await tap(knopf);

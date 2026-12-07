@@ -14,13 +14,13 @@ import 'sell_suggestions.dart';
 import 'trade_store.dart';
 
 /// Die Seite „Verkaufsvorschlag“: was aus der Bibliothek ab einem Betrag
-/// wert ist und sich zu verkaufen lohnt. Ein Tipp merkt eine Karte zum
-/// Verkauf vor, mit dem Trend als Preis. Eingestellt wird sie danach im
-/// Handel unter „Verkauf“. Karten, die ein Deck braucht, stehen getrennt
-/// darunter.
+/// wert ist und sich zu verkaufen lohnt. Ein Tipp wählt eine Karte aus, der
+/// Knopf unten merkt die Auswahl zum Verkauf vor (ohne Auswahl alles, was
+/// frei ist), mit dem Trend als Preis. Eingestellt wird danach im Handel
+/// unter „Verkauf“. Karten, die ein Deck braucht, stehen getrennt darunter.
 ///
-/// Schließt mit den Nummern der Einträge, die „Alle vormerken“ angelegt
-/// hat; sonst mit null.
+/// Schließt mit den Nummern der Einträge, die der Knopf angelegt hat; sonst
+/// mit null.
 class SellSuggestionsScreen extends StatefulWidget {
   const SellSuggestionsScreen({super.key, required this.store});
 
@@ -31,9 +31,9 @@ class SellSuggestionsScreen extends StatefulWidget {
 }
 
 class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
-  /// Was bei diesem Besuch vorgemerkt wurde: Zeile → Eintrag im Handel. Die
-  /// Zeile bleibt mit Haken stehen, ein zweiter Tipp nimmt sie zurück.
-  final Map<String, int> _done = {};
+  /// Die ausgewählten Zeilen. Ein Tipp nimmt eine dazu oder wieder weg; was
+  /// damit geschieht, sagen die Knöpfe unten.
+  final Set<String> _picked = {};
 
   TradeStore get _store => widget.store;
 
@@ -54,17 +54,12 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
 
   void _toggle(SellSuggestion x) {
     final key = _rowKey(x);
-    final sale = _done.remove(key);
-    if (sale != null) {
-      _store.removeSales([sale]);
-    } else {
-      _done[key] = _store.offer(x.entry, quantity: x.quantity);
-    }
-    setState(() {});
+    setState(() => _picked.remove(key) || _picked.add(key));
   }
 
-  void _planAll(List<SellSuggestion> open) {
-    final ids = _store.offerAll(open);
+  /// Merkt vor und führt zurück in den Handel, der das Vorgemerkte zeigt.
+  void _plan(List<SellSuggestion> list) {
+    final ids = _store.offerAll(list);
     Navigator.of(context).pop(ids);
   }
 
@@ -130,14 +125,15 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
       listenable: _store,
       builder: (context, _) {
         final min = _store.sellMin;
-        final all = _store.sellSuggestions(ignore: _done.values.toSet());
-        // Offen ist, was frei und bei diesem Besuch noch nicht vorgemerkt ist.
-        final open = [
-          for (final x in all.free)
-            if (!_done.containsKey(_rowKey(x))) x,
+        final all = _store.sellSuggestions();
+        final picked = [
+          for (final x in [...all.free, ...all.inDecks])
+            if (_picked.contains(_rowKey(x))) x,
         ];
-        final sum = open.fold<double>(0, (a, x) => a + x.sum);
-        final count = open.fold<int>(0, (a, x) => a + x.quantity);
+        // Oben und an den Knöpfen zählt die Auswahl; ohne sie alles, was frei ist.
+        final target = picked.isEmpty ? all.free : picked;
+        final sum = target.fold<double>(0, (a, x) => a + x.sum);
+        final count = target.fold<int>(0, (a, x) => a + x.quantity);
         return Scaffold(
           appBar: AppBar(title: Text(tr('Verkaufsvorschlag', 'Selling suggestions'))),
           body: Column(
@@ -154,7 +150,9 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            tr('Wert der Vorschläge', 'Value of the suggestions'),
+                            picked.isEmpty
+                                ? tr('Wert der Vorschläge', 'Value of the suggestions')
+                                : tr('Wert der Auswahl', 'Value of the selection'),
                             style: theme.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant),
                           ),
                           FittedBox(
@@ -226,10 +224,10 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
                             child: Text(
                               [
                                 tr(
-                                  'Tippe auf eine Karte, um sie vorzumerken. Der Preis ist der Trend bei Cardmarket; '
-                                      'eingestellt wird sie danach im Handel unter „Verkauf“.',
-                                  'Tap a card to plan it for sale. The price is the Cardmarket trend; you list it '
-                                      'afterwards from Trade under “Sales”.',
+                                  'Tippe Karten an, um sie auszuwählen, und merke sie unten vor. Der Preis ist der '
+                                      'Trend bei Cardmarket; eingestellt wird danach im Handel unter „Verkauf“.',
+                                  'Tap cards to select them, then plan them below. The price is the Cardmarket '
+                                      'trend; you list them afterwards from Trade under “Sales”.',
                                 ),
                                 if (all.planned > 0)
                                   tr(
@@ -245,7 +243,7 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
               ),
             ],
           ),
-          bottomNavigationBar: all.free.isEmpty
+          bottomNavigationBar: target.isEmpty
               ? null
               : SafeArea(
                   child: Padding(
@@ -254,11 +252,13 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
                       children: [
                         Expanded(
                           child: FilledButton(
-                            key: const ValueKey('vorschlag-alle'), // l10n-ok
-                            onPressed: open.isEmpty ? null : () => _planAll(open),
+                            key: const ValueKey('vorschlag-vormerken'), // l10n-ok
+                            onPressed: () => _plan(target),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: Text(tr('Alle vormerken', 'Plan all')),
+                              child: Text(picked.isEmpty
+                                  ? tr('Alle vormerken', 'Plan all')
+                                  : tr('${_cards(count)} vormerken', 'Plan ${_cards(count)}')),
                             ),
                           ),
                         ),
@@ -266,10 +266,12 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
                         Expanded(
                           child: OutlinedButton(
                             key: const ValueKey('vorschlag-kopieren'), // l10n-ok
-                            onPressed: () => _copy(all.free),
+                            onPressed: () => _copy(target),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: Text(tr('Liste kopieren', 'Copy list')),
+                              child: Text(picked.isEmpty
+                                  ? tr('Liste kopieren', 'Copy list')
+                                  : tr('Auswahl kopieren', 'Copy selection')),
                             ),
                           ),
                         ),
@@ -314,7 +316,7 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
     final s = theme.colorScheme;
     final SessionEntry e = x.entry;
     final card = e.shown;
-    final done = _done.containsKey(_rowKey(x));
+    final picked = _picked.contains(_rowKey(x));
     final details = [
       card.setCode ?? card.setName,
       ?e.rarity,
@@ -324,50 +326,54 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
     ].where((t) => t.isNotEmpty).join(' · ');
     return Semantics(
       button: true,
-      selected: done,
-      hint: done ? tr('Vormerkung zurücknehmen', 'Undo planning') : tr('Zum Verkauf vormerken', 'Plan to sell'),
-      child: InkWell(
-        key: ValueKey('vorschlag-${_rowKey(x)}'),
-        onTap: () => _toggle(x),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.s, Space.s),
-          child: Row(
-            children: [
-              CardImage(url: card.imageUrl, width: 40),
-              const SizedBox(width: Space.m),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      selected: picked,
+      hint: picked ? tr('Aus der Auswahl nehmen', 'Remove from selection') : tr('Auswählen', 'Select'),
+      // Ausgewählt ist die Zeile getönt, wie ein gewählter Eintrag im Handel.
+      child: Ink(
+        color: picked ? s.secondaryContainer : null,
+        child: InkWell(
+          key: ValueKey('vorschlag-${_rowKey(x)}'),
+          onTap: () => _toggle(x),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.s, Space.s),
+            child: Row(
+              children: [
+                CardImage(url: card.imageUrl, width: 40),
+                const SizedBox(width: Space.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(card.displayName, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge),
+                      Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                      if (x.decks.isNotEmpty)
+                        Text(
+                          x.decks.join(', '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: Space.s),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(card.displayName, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge),
-                    Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
-                    if (x.decks.isNotEmpty)
-                      Text(
-                        x.decks.join(', '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
-                      ),
+                    Text(formatEuro(x.sum), style: theme.textTheme.titleMedium),
+                    if (x.quantity > 1)
+                      Text('${x.quantity} × ${formatEuro(x.unit)}', style: theme.textTheme.bodySmall),
                   ],
                 ),
-              ),
-              const SizedBox(width: Space.s),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(formatEuro(x.sum), style: theme.textTheme.titleMedium),
-                  if (x.quantity > 1)
-                    Text('${x.quantity} × ${formatEuro(x.unit)}', style: theme.textTheme.bodySmall),
-                ],
-              ),
-              const SizedBox(width: Space.s),
-              // Der Kreis zeigt, was ein Tipp tut: vormerken oder zurücknehmen.
-              Icon(
-                done ? Icons.check_circle : Icons.add_circle_outline,
-                color: done ? s.primary : s.onSurfaceVariant,
-              ),
-              const SizedBox(width: Space.xs),
-            ],
+                const SizedBox(width: Space.s),
+                // Der Kreis zeigt, ob die Zeile ausgewählt ist, wie im Handel.
+                Icon(
+                  picked ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: picked ? s.primary : s.onSurfaceVariant,
+                ),
+                const SizedBox(width: Space.xs),
+              ],
+            ),
           ),
         ),
       ),

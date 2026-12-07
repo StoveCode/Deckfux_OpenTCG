@@ -106,6 +106,8 @@ Deckfux selbst ins Extra Deck. Eingefügte Listen bringen ihre Bereiche mit
 (Arena, Moxfield, MTGO, YDK), kopierte Listen nennen sie. Die Statistik zeigt
 Manakurve, Farben und Kartentypen, bei Yu-Gi-Oh Monster, Zauber und Fallen.
 Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
+Ordner fassen Decks zusammen, etwa für ein Turnier oder für Ideen; die
+Deckliste zeigt auf Wunsch nur einen Ordner.
 
 <p align="center">
   <img src="docs/screenshots/ios/deck.jpg" width="200" alt="Yu-Gi-Oh-Deck">
@@ -116,11 +118,13 @@ Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
 ### Handel, Cardmarket und mehr
 
 - **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
-  angekommen) und Einkauf mit Status, Mehrfachauswahl und Wants-Liste.
-  Deckfux kauft und verkauft nicht selbst.
+  angekommen) und Einkauf mit Status und Wants-Liste. Lange drücken wählt
+  mehrere Einträge aus; unten steht dann, was mit ihnen geschieht: Status
+  setzen, kopieren, löschen. Deckfux kauft und verkauft nicht selbst.
 - **Verkaufsvorschlag:** zeigt, welche Karten der Sammlung ab einem Betrag
-  wert sind und sich zu verkaufen lohnen. Ein Tipp merkt sie zum Verkauf
-  vor. Was ein Deck braucht, steht getrennt.
+  wert sind und sich zu verkaufen lohnen. Karten antippen und unten zum
+  Verkauf vormerken, oder alle auf einmal. Was ein Deck braucht, steht
+  getrennt.
 - **Preisalarm:** Wunschpreis für eine Karte setzen. Deckfux meldet sich,
   sobald der Cardmarket-Preis ihn erreicht, wenn das Handy es zulässt auch
   als Mitteilung bei geschlossener App.
@@ -217,8 +221,12 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Sammlung und die Preise der eigenen Karten täglich auf dem Gerät mit (die
   Preisdatei von Cardmarket kennt nur den Stand von heute); ältere Preise je
   Karte bleiben für 40 Tage täglich, danach einmal im Monat.
-- **Decks:** nach Spiel, Format und (bei Magic) enthaltenen Farben filterbar,
-  Suche über Deck- und Kartennamen. Neues Deck auf eigener Seite, Listen aus
+- **Decks:** nach Spiel, Ordner, Format und (bei Magic) enthaltenen Farben
+  filterbar, Suche über Deck- und Kartennamen. Ordner für Decks (jedes Deck
+  liegt in höchstens einem): Der Chip „Ordner“ öffnet das Blatt zum Filtern,
+  Anlegen, Umbenennen und Löschen; ein langer Druck auf ein Deck oder „In
+  Ordner legen“ im Menü des Decks legt es hinein. Ein neues Deck landet im
+  Ordner, den man gerade ansieht. Die Sicherung nimmt die Ordner mit. Neues Deck auf eigener Seite, Listen aus
   Arena, Moxfield, Archidekt und MTGO einfügen (Set-Kürzel und Markierungen
   fallen weg). Karten suchen mit Bild, Set, Seltenheit (Magic) und Preis,
   Version festlegen oder offen lassen, Abgleich mit der Bibliothek („4 von 6
@@ -237,16 +245,19 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
 - **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
   angekommen) und Einkauf (vorgemerkt, bestellt, unterwegs, angekommen). Die
   App kauft und verkauft nicht selbst, der Status wird von Hand gepflegt.
+  Mehrfachauswahl per langem Druck: Unten stehen „Status setzen“ (ein Blatt
+  mit den Stationen), „Kopieren“ und „Löschen“ für alle gewählten Einträge.
   Die Einkaufsliste lässt sich für die Wants bei Cardmarket kopieren (je
   Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen).
 - **Verkaufsvorschlag** (Knopf unten im Handel unter „Verkauf“): alle
   Exemplare der Bibliothek, die einzeln mindestens den gewählten Betrag wert
   sind (1, 5, 10, 20, 50 € oder ein eigener Betrag; Vorgabe 5 €),
   wertvollste zuerst. Maßgeblich ist der Trendpreis von Cardmarket, bei Foil
-  der Foil-Trend. Ein Tipp auf eine Karte merkt sie mit dem Trend als Preis
-  zum Verkauf vor, ein zweiter nimmt das zurück; „Alle vormerken“ nimmt alle
-  freien Karten auf einmal (mit „Rückgängig“). „Liste kopieren“ kopiert
-  Anzahl und Name, auf Wunsch mit Set. Karten, die eines der Decks braucht,
+  der Foil-Trend. Ein Tipp auf eine Karte wählt sie aus, ein zweiter nimmt
+  sie wieder weg; der Knopf unten merkt die Auswahl mit dem Trend als Preis
+  zum Verkauf vor („3 Karten vormerken“), ohne Auswahl alle freien Karten
+  („Alle vormerken“), beides mit „Rückgängig“ im Handel. „Liste kopieren“
+  oder „Auswahl kopieren“ gibt Anzahl und Name, auf Wunsch mit Set. Karten, die eines der Decks braucht,
   stehen getrennt unter „In deinen Decks“ und gehören nicht zu „Alle
   vormerken“: Jedes Deck nimmt sich erst seine festgelegten Versionen, dann
   die günstigsten Exemplare, sodass eine teure Zweitversion frei bleibt.
@@ -565,6 +576,10 @@ Verkaufsvorschlag zum Ansehen, ebenfalls mit Beispielkarten und Stationen
 (`--dart-define=SPRACHE=en`, `SPIEL=yugioh`, `DUNKEL=true`):
 
     flutter test integration_test/verkaufsvorschlag_test.dart -d <gerät>
+
+Ordner der Decks zum Ansehen, mit denselben Schaltern:
+
+    flutter test integration_test/deck_ordner_test.dart -d <gerät>
 
 Stresstest: alles schnell und durcheinander, wie es ein Mensch tun könnte
 (Tabs im Takt, Kamera an und aus, Blätter und Menüs, App in den Hintergrund,

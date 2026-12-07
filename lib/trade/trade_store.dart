@@ -15,11 +15,22 @@ import 'sell_suggestions.dart';
 
 export 'deck_list.dart' show DeckZone;
 
+/// Ein Ordner für Decks, etwa „Turnier“ oder „Ideen“. Ein Deck liegt in
+/// höchstens einem Ordner.
+class DeckFolder {
+  DeckFolder(this.id, this.name);
+  final int id;
+  String name;
+}
+
 class Deck {
-  Deck(this.id, this.game, this.name, {this.format, this.bracket});
+  Deck(this.id, this.game, this.name, {this.format, this.bracket, this.folderId});
   final int id;
   final Game game;
   String name;
+
+  /// Der Ordner, in dem das Deck liegt; null heißt in keinem.
+  int? folderId;
 
   /// Schlüssel des Formats (siehe `DeckFormat`), null heißt ohne Format.
   String? format;
@@ -188,11 +199,82 @@ class TradeStore extends ChangeNotifier {
           if (gameShown(d.game)) d,
       ];
 
-  List<Deck> get _allDecks => [
-        for (final r in _db.db.select('SELECT * FROM decks ORDER BY id DESC'))
-          Deck(r['id'] as int, _game(r['game']), r['name'] as String,
-              format: r['format'] as String?, bracket: r['bracket'] as int?),
-      ];
+  List<Deck> get _allDecks {
+    final known = {for (final f in deckFolders) f.id};
+    return [
+      for (final r in _db.db.select('SELECT * FROM decks ORDER BY id DESC'))
+        Deck(r['id'] as int, _game(r['game']), r['name'] as String,
+            format: r['format'] as String?,
+            bracket: r['bracket'] as int?,
+            folderId: known.contains(r['folder_id']) ? r['folder_id'] as int : null),
+    ];
+  }
+
+  // --- Ordner für Decks ---------------------------------------------------
+
+  /// Zahlen im Namen zählen als Zahl: „Liga 2“ steht vor „Liga 10“.
+  static String _folderKey(String name) =>
+      name.trim().toLowerCase().replaceAllMapped(RegExp(r'\d+'), (m) => m[0]!.padLeft(8, '0'));
+
+  /// Die Ordner der Decks, nach Namen geordnet.
+  List<DeckFolder> get deckFolders => [
+        for (final r in _db.db.select('SELECT id, name FROM deck_folders')) DeckFolder(r['id'] as int, r['name'] as String),
+      ]..sort((a, b) => _folderKey(a.name).compareTo(_folderKey(b.name)));
+
+  DeckFolder? deckFolder(int? id) => id == null ? null : deckFolders.where((f) => f.id == id).firstOrNull;
+
+  DeckFolder? _deckFolderNamed(String name) {
+    final key = name.trim().toLowerCase();
+    return deckFolders.where((f) => f.name.toLowerCase() == key).firstOrNull;
+  }
+
+  DeckFolder? _addDeckFolder(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty) return null;
+    final known = _deckFolderNamed(clean);
+    if (known != null) return known;
+    _db.db.execute('INSERT INTO deck_folders (name, created_at) VALUES (?, ?)', [clean, DateTime.now().toIso8601String()]);
+    return DeckFolder(_db.db.lastInsertRowId, clean);
+  }
+
+  /// Legt einen Ordner für Decks an. Gibt es den Namen schon (Großschreibung
+  /// egal), kommt der vorhandene zurück; ein leerer Name ergibt null.
+  DeckFolder? addDeckFolder(String name) {
+    final f = _addDeckFolder(name);
+    if (f != null) notifyListeners();
+    return f;
+  }
+
+  /// Benennt einen Ordner um. false, wenn der Name leer ist oder schon ein
+  /// anderer Ordner so heißt.
+  bool renameDeckFolder(DeckFolder folder, String name) {
+    final clean = name.trim();
+    final other = _deckFolderNamed(clean);
+    if (clean.isEmpty || (other != null && other.id != folder.id)) return false;
+    folder.name = clean;
+    _db.db.execute('UPDATE deck_folders SET name = ? WHERE id = ?', [clean, folder.id]);
+    notifyListeners();
+    return true;
+  }
+
+  /// Löscht einen Ordner. Seine Decks bleiben, danach in keinem Ordner.
+  void deleteDeckFolder(DeckFolder folder) {
+    _db.db.execute('UPDATE decks SET folder_id = NULL WHERE folder_id = ?', [folder.id]);
+    _db.db.execute('DELETE FROM deck_folders WHERE id = ?', [folder.id]);
+    notifyListeners();
+  }
+
+  /// Zahl der Decks in einem Ordner, auch die eines ausgeblendeten Spiels.
+  int decksInFolder(int folderId) =>
+      _db.db.select('SELECT COUNT(*) AS n FROM decks WHERE folder_id = ?', [folderId]).first['n'] as int;
+
+  /// Legt ein Deck in den Ordner [folderId], mit null in keinen.
+  void moveDeck(Deck deck, int? folderId) {
+    if (deckFolder(folderId) == null) folderId = null;
+    _db.db.execute('UPDATE decks SET folder_id = ? WHERE id = ?', [folderId, deck.id]);
+    deck.folderId = folderId;
+    notifyListeners();
+  }
 
   /// Zahl aller Decks, auch der ausgeblendeten: für den Namen des nächsten.
   int get deckCount => _db.db.select('SELECT COUNT(*) AS n FROM decks').first['n'] as int;
@@ -204,10 +286,11 @@ class TradeStore extends ChangeNotifier {
       _trades('verkauf').any((s) => s.card.game == game) ||
       _trades('einkauf').any((s) => s.card.game == game);
 
-  Deck createDeck(Game game, String name, List<(int, String)> cards, {String? format, int? bracket}) {
-    _db.db.execute('INSERT INTO decks (game, name, created_at, format, bracket) VALUES (?,?,?,?,?)',
-        [game.name, name, DateTime.now().toIso8601String(), format, bracket]);
-    final deck = Deck(_db.db.lastInsertRowId, game, name, format: format, bracket: bracket);
+  Deck createDeck(Game game, String name, List<(int, String)> cards, {String? format, int? bracket, int? folderId}) {
+    if (deckFolder(folderId) == null) folderId = null;
+    _db.db.execute('INSERT INTO decks (game, name, created_at, format, bracket, folder_id) VALUES (?,?,?,?,?,?)',
+        [game.name, name, DateTime.now().toIso8601String(), format, bracket, folderId]);
+    final deck = Deck(_db.db.lastInsertRowId, game, name, format: format, bracket: bracket, folderId: folderId);
     addCards(deck, cards, notify: false);
     notifyListeners();
     return deck;
@@ -827,6 +910,8 @@ class TradeStore extends ChangeNotifier {
 
   /// Decks und Handel für die Sicherungsdatei der Bibliothek.
   Map<String, dynamic> exportBackup() => {
+        // Die Ordner beim Namen, auch die leeren; ein Deck nennt seinen.
+        'deckFolders': [for (final f in deckFolders) f.name],
         'decks': [
           for (final d in _allDecks.reversed)
             {
@@ -834,6 +919,7 @@ class TradeStore extends ChangeNotifier {
               'name': d.name,
               if (d.format != null) 'format': d.format,
               if (d.bracket != null) 'bracket': d.bracket,
+              if (deckFolder(d.folderId) case final f?) 'folder': f.name,
               'entries': [
                 for (final r in _db.db.select(
                   'SELECT name, quantity, version_key, card_json, image_url, proxy, commander, zone FROM deck_entries WHERE deck_id = ? ORDER BY id',
@@ -884,19 +970,25 @@ class TradeStore extends ChangeNotifier {
     try {
       if (decks != null) {
         if (replace) {
-          db.execute('DELETE FROM deck_entries; DELETE FROM decks;');
+          db.execute('DELETE FROM deck_entries; DELETE FROM decks; DELETE FROM deck_folders;');
           // Die Decks bekommen neue Nummern: Ein Deck als Ziel des Scans
           // (Eintrag von ScanTarget) gilt danach nicht mehr.
           db.execute("DELETE FROM meta WHERE key = 'scan_target' AND value LIKE 'deck:%'");
         }
+        // Ordner gibt es in Sicherungen seit 1.9.0; gleiche Namen fallen zusammen.
+        for (final name in (data['deckFolders'] as List? ?? const []).whereType<String>()) {
+          _addDeckFolder(name);
+        }
         for (final d in decks) {
           final bracket = d['bracket'] is int && (d['bracket'] as int) >= 1 && (d['bracket'] as int) <= 5 ? d['bracket'] : null;
-          db.execute('INSERT INTO decks (game, name, created_at, format, bracket) VALUES (?,?,?,?,?)', [
+          final folder = d['folder'];
+          db.execute('INSERT INTO decks (game, name, created_at, format, bracket, folder_id) VALUES (?,?,?,?,?,?)', [
             d['game'] == 'yugioh' ? 'yugioh' : 'magic',
             d['name']?.toString() ?? 'Deck',
             now,
             d['format']?.toString(),
             bracket,
+            folder is String ? _addDeckFolder(folder)?.id : null,
           ]);
           final id = db.lastInsertRowId;
           for (final e in ((d['entries'] as List?) ?? const []).whereType<Map<String, dynamic>>()) {

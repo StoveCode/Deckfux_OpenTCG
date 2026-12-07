@@ -113,6 +113,8 @@ into the Extra Deck by itself. Pasted lists keep their sections (Arena,
 Moxfield, MTGO, YDK), copied lists name them. Statistics show mana curve,
 colours and card types, for Yu-Gi-Oh monsters, spells and traps. The sample
 hand shuffles the deck and draws the opening hand, with mulligans for Magic.
+Folders group decks, for example for a tournament or for ideas; the deck list
+can show a single folder.
 
 <p align="center">
   <img src="docs/screenshots/en/ios/deck.jpg" width="200" alt="Yu-Gi-Oh deck">
@@ -123,11 +125,13 @@ hand shuffles the deck and draws the opening hand, with mulligans for Magic.
 ### Trade, Cardmarket and more
 
 - **Trade:** sales (planned, sold, to ship, shipped, arrived) and purchases
-  with status, multi-select and a wants list. Deckfux does not buy or sell by
-  itself.
+  with status and a wants list. Long press selects several entries; the bar
+  at the bottom then says what happens to them: set status, copy, delete.
+  Deckfux does not buy or sell by itself.
 - **Selling suggestions:** shows which cards of your collection are worth a
-  chosen amount or more and so worth selling. One tap plans them for sale.
-  Cards one of your decks needs are listed separately.
+  chosen amount or more and so worth selling. Tap cards and plan them for
+  sale at the bottom, or all at once. Cards one of your decks needs are
+  listed separately.
 - **Price alert:** set a target price for a card. Deckfux tells you once the
   Cardmarket price reaches it, with a notification while the app is closed
   whenever the phone allows the background check (no server involved, so

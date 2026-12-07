@@ -381,6 +381,39 @@ class _SalesScreenState extends State<SalesScreen> {
     ));
   }
 
+  /// Drei Knöpfe nebeneinander: schmaler Rand, damit die Namen Platz haben.
+  static const ButtonStyle _compact =
+      ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)));
+
+  static String _entries(int n) => tr('$n ${n == 1 ? 'Eintrag' : 'Einträge'}', n == 1 ? '1 entry' : '$n entries');
+
+  /// Die Stationen zur Wahl für alle gewählten Einträge.
+  Future<void> _pickStatus(List<Sale> picked) async {
+    final status = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => SheetBody(
+        title: tr('Status für ${_entries(picked.length)}', 'Status for ${_entries(picked.length)}'),
+        children: [
+          Group(
+            children: [
+              for (final (v, l) in _statuses)
+                GroupRow(
+                  key: ValueKey('auswahl-status-$v'),
+                  title: l,
+                  chevron: false,
+                  onTap: () => Navigator.pop(context, v),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+    if (status != null && mounted) await _setStatusAll(picked, status);
+  }
+
   Future<void> _deleteAll(List<Sale> picked) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -462,22 +495,6 @@ class _SalesScreenState extends State<SalesScreen> {
                         tooltip: tr('Alle auswählen', 'Select all'),
                         icon: const Icon(Icons.select_all),
                         onPressed: () => setState(() => _selected.addAll([for (final x in list) x.id])),
-                      ),
-                      PopupMenuButton<String>(
-                        tooltip: tr('Status setzen', 'Set status'),
-                        icon: const Icon(Icons.local_shipping_outlined),
-                        onSelected: (v) => _setStatusAll(picked, v),
-                        itemBuilder: (context) => [
-                          for (final (v, l) in _statuses) PopupMenuItem(value: v, child: Text(l)),
-                        ],
-                      ),
-                      PopupMenuButton<String>(
-                        onSelected: (v) => v == 'copy' ? _copyList(picked) : _deleteAll(picked),
-                        itemBuilder: (context) => [
-                          menuEntry('copy', Icons.content_copy_outlined, tr('Auswahl kopieren', 'Copy selection')),
-                          const PopupMenuDivider(),
-                          menuEntry('delete', Icons.delete_outline, tr('Auswahl löschen', 'Delete selection'), destructive: true),
-                        ],
                       ),
                     ],
                   )
@@ -704,7 +721,47 @@ class _SalesScreenState extends State<SalesScreen> {
             // fehlenden Karten eines Decks. Verkauf: der Weg zu dem, was sich
             // aus der Bibliothek zu verkaufen lohnt.
             bottomNavigationBar: _selecting
-                ? null
+                // Was mit der Auswahl geschieht, steht mit Namen dort, wo
+                // sonst der Knopf der Liste ist.
+                ? Material(
+                    color: s.surfaceContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(Space.l, 10, Space.l, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 4,
+                            child: FilledButton(
+                              key: const ValueKey('auswahl-status'), // l10n-ok
+                              style: _compact,
+                              onPressed: () => _pickStatus(picked),
+                              child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Status setzen', 'Set status'))),
+                            ),
+                          ),
+                          const SizedBox(width: Space.s),
+                          Expanded(
+                            flex: 3,
+                            child: OutlinedButton(
+                              key: const ValueKey('auswahl-kopieren'), // l10n-ok
+                              style: _compact,
+                              onPressed: () => _copyList(picked),
+                              child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Kopieren', 'Copy'))),
+                            ),
+                          ),
+                          const SizedBox(width: Space.s),
+                          Expanded(
+                            flex: 3,
+                            child: OutlinedButton(
+                              key: const ValueKey('auswahl-loeschen'), // l10n-ok
+                              style: _compact.copyWith(foregroundColor: WidgetStatePropertyAll(s.error)),
+                              onPressed: () => _deleteAll(picked),
+                              child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Löschen', 'Delete'))),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
                 : !_buying
                     ? Material(
                         color: s.surfaceContainer,

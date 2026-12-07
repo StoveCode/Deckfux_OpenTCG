@@ -103,6 +103,76 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Auswahl: Lange drücken, unten stehen Status setzen, Kopieren und Löschen', (tester) async {
+    // Schmal wie das kleinste Handy: Drei Knöpfe müssen nebeneinander passen.
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
+    final cm = CardmarketData(db, ApiClient());
+    final library = ScanSession(db, cm);
+    final store = TradeStore(db, cm, library);
+    for (final (name, id) in [('Ragavan', 1), ('Sheoldred', 2), ('Bolt', 3)]) {
+      store.offer(library.add(CardCandidate(
+        game: Game.magic,
+        name: name,
+        setName: 'Testset',
+        cardmarketId: id,
+        price: const PriceInfo(trend: 10),
+      )));
+    }
+    await tester.pumpWidget(MaterialApp(home: SalesScreen(store: store, cardmarket: CardmarketNavigator())));
+    await tester.pump();
+    expect(find.text('Verkaufsvorschlag'), findsOneWidget);
+    expect(find.byKey(const ValueKey('auswahl-status')), findsNothing);
+
+    // Lange drücken beginnt die Auswahl, ein Tipp nimmt dazu.
+    await tester.longPress(find.text('Ragavan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sheoldred'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 ausgewählt'), findsOneWidget);
+    // Unten steht mit Namen, was mit der Auswahl geschieht; der Knopf der
+    // Liste macht dafür Platz.
+    expect(find.text('Verkaufsvorschlag'), findsNothing);
+    for (final t in ['Status setzen', 'Kopieren', 'Löschen']) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('auswahl-kopieren')));
+    await tester.pumpAndSettle();
+    expect(copied!.split('\n'), unorderedEquals(['1 Ragavan', '1 Sheoldred']));
+
+    // Status für alle gewählten: ein Blatt mit den Stationen des Verkaufs.
+    await tester.tap(find.byKey(const ValueKey('auswahl-status')));
+    await tester.pumpAndSettle();
+    expect(find.text('Status für 2 Einträge'), findsOneWidget);
+    expect(find.byKey(const ValueKey('auswahl-status-bestellt')), findsNothing, reason: 'Station des Einkaufs');
+    await tester.tap(find.byKey(const ValueKey('auswahl-status-zu_verschicken')));
+    await tester.pumpAndSettle();
+    expect([for (final s in store.sales) s.status]..sort(), ['vorgemerkt', 'zu_verschicken', 'zu_verschicken']);
+    // Danach ist die Auswahl beendet.
+    expect(find.text('2 ausgewählt'), findsNothing);
+    expect(find.text('Verkaufsvorschlag'), findsOneWidget);
+
+    // Löschen fragt nach.
+    await tester.longPress(find.text('Bolt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('auswahl-loeschen')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 Eintrag löschen?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Löschen'));
+    await tester.pumpAndSettle();
+    expect([for (final s in store.sales) s.card.name], unorderedEquals(['Ragavan', 'Sheoldred']));
+    expect(tester.takeException(), isNull);
+  });
+
   test('Wants in Blöcken zu 150 Zeilen, gleiche Karten zusammengezählt', () {
     final db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
     final cm = CardmarketData(db, ApiClient());

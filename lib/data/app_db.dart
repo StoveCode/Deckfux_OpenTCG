@@ -70,6 +70,8 @@ class AppDb {
       // Ordner eines Eintrags der Bibliothek (der Ort, an dem die Karte liegt),
       // seit 1.2.0. Leer heißt: in keinem Ordner.
       'ALTER TABLE library ADD COLUMN folder_id INTEGER',
+      // Ordner eines Decks, seit 1.9.0. Leer heißt: in keinem Ordner.
+      'ALTER TABLE decks ADD COLUMN folder_id INTEGER',
     ]) {
       try {
         db.execute(column);
@@ -180,6 +182,7 @@ CREATE TABLE IF NOT EXISTS library (
   quantity INTEGER NOT NULL DEFAULT 1, condition TEXT NOT NULL DEFAULT 'NM', language TEXT NOT NULL DEFAULT 'EN',
   foil INTEGER NOT NULL DEFAULT 0, buy_price REAL, version_open INTEGER NOT NULL DEFAULT 0, added_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS deck_folders (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS value_history (
   day TEXT NOT NULL, game TEXT NOT NULL, value REAL NOT NULL, cards INTEGER NOT NULL, PRIMARY KEY (day, game));
 CREATE TABLE IF NOT EXISTS price_history (
