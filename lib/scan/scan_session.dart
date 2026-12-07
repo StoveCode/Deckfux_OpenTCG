@@ -331,7 +331,8 @@ class ScanSession extends ChangeNotifier {
 
   /// Übernimmt eine Karte. Liegt dieselbe Version mit gleichen Angaben schon
   /// in der Bibliothek, steigt ihre Stückzahl. Mit [folderId] kommt sie in
-  /// diesen Ordner (Scan direkt in einen Ordner), sonst in keinen.
+  /// diesen Ordner (Scan direkt in einen Ordner), sonst in keinen. Zustand,
+  /// Foil und Einkaufspreis bringt nur eine eingelesene Datei mit.
   SessionEntry add(
     CardCandidate card, {
     List<CardCandidate> alternatives = const [],
@@ -339,6 +340,9 @@ class ScanSession extends ChangeNotifier {
     int quantity = 1,
     String? language,
     int? folderId,
+    String condition = 'NM',
+    bool foil = false,
+    double? buyPrice,
   }) {
     // Ein Ordner, den es nicht mehr gibt, gilt als keiner.
     if (folder(folderId) == null) folderId = null;
@@ -354,9 +358,9 @@ class ScanSession extends ChangeNotifier {
       // Ohne Ziel liegt eine neue Karte in keinem Ordner: Sie kommt nicht
       // zu Exemplaren, die schon einsortiert sind.
       if (sameCard(e.card, card) &&
-          e.condition == 'NM' &&
+          e.condition == condition &&
           e.language == lang &&
-          !e.foil &&
+          e.foil == foil &&
           e.rarity == null &&
           e.folderId == folderId) {
         // Ein älterer Eintrag ohne deutschen Namen übernimmt ihn von der
@@ -365,6 +369,7 @@ class ScanSession extends ChangeNotifier {
         if (e.card.germanName == null && card.germanName != null) e.card = e.card.copyWith(germanName: card.germanName);
         e.card = _pictured(e.card, e.language);
         e.quantity += quantity;
+        e.buyPrice ??= buyPrice;
         _entries
           ..remove(e)
           ..insert(0, e);
@@ -380,6 +385,9 @@ class ScanSession extends ChangeNotifier {
       versionOpen: versionOpen && alternatives.length > 1,
       language: lang,
       folderId: folderId,
+      condition: condition,
+      foil: foil,
+      buyPrice: buyPrice,
     );
     _entries.insert(0, entry);
     _save(entry);
@@ -533,6 +541,10 @@ class ScanSession extends ChangeNotifier {
 
   /// Mehrere Änderungen in einem Zug: Geht etwas schief, bleibt die
   /// Datenbank beim alten Stand und die Liste wird daraus neu gelesen.
+  /// Mehrere Änderungen in einem Zug, etwa beim Einlesen einer Datei:
+  /// Entweder gelingen alle, oder keine bleibt.
+  void bulk(void Function() job) => _inTransaction(job);
+
   void _inTransaction(void Function() job) {
     final db = _db?.db;
     db?.execute('BEGIN');

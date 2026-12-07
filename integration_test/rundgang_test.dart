@@ -256,7 +256,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await zurueck();
     await tester.pump(const Duration(milliseconds: 600));
-    await tap(find.byIcon(Icons.collections_bookmark_outlined));
+    await tap(find.descendant(of: find.byType(NavigationBar), matching: find.byIcon(Icons.collections_bookmark_outlined)));
     await station('bibliothek');
     Future<void> closeSheet() async {
       Navigator.of(tester.element(find.byType(SheetBody))).pop();
@@ -275,6 +275,12 @@ void main() {
     await station('album');
     await tap(find.byIcon(Icons.adaptive.more).first);
     await station('menue-bibliothek');
+    await tap(find.text(tr('Exportieren', 'Export')));
+    await station('blatt-exportieren');
+    await closeSheet();
+    await tap(find.byIcon(Icons.adaptive.more).first);
+    await tap(find.text(tr('Importieren', 'Import')));
+    await station('blatt-importieren');
     await tap(find.text(tr('Kartenliste einfügen', 'Paste card list')));
     await station('dialog-liste');
     await closeDialog();
@@ -328,7 +334,7 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump(const Duration(milliseconds: 600));
-    await tap(find.byIcon(Icons.collections_bookmark_outlined));
+    await tap(find.descendant(of: find.byType(NavigationBar), matching: find.byIcon(Icons.collections_bookmark_outlined)));
     await tap(find.byIcon(Icons.adaptive.more).first);
     await tap(find.text(tr('Geteilte Sammlungen', 'Shared collections')));
     await station('geteilte');

@@ -34,7 +34,9 @@ import '../trade/decks_screen.dart' show ManaSymbol;
 import '../trade/trade_store.dart';
 import 'card_text_view.dart';
 import 'filter_sheet.dart';
+import 'csv_exchange.dart';
 import 'folder_sheet.dart';
+import 'import_export.dart';
 import 'library_filter.dart';
 import 'rarity_picker.dart';
 import 'value_history.dart';
@@ -447,50 +449,38 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  /// Liste kopieren: ein Eintrag im Menü, die Form wählt man im Blatt, mit
-  /// Beispiel. Kopiert wird, was gerade zu sehen ist.
-  Future<void> _chooseCopy() async {
-    final n = _filtered.length;
-    final style = await showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) => SheetBody(
-        title: tr('Liste kopieren', 'Copy list'),
-        children: [
-          Group(
-            footer: tr(
-              'Kopiert wird, was gerade angezeigt wird: $n ${n == 1 ? 'Eintrag' : 'Einträge'}.',
-              'Copies what is shown right now: ${n == 1 ? '1 entry' : '$n entries'}.',
-            ),
-            children: [
-              GroupRow(
-                leading: const Icon(Icons.content_copy_outlined, size: 22),
-                title: tr('Nur Namen', 'Names only'),
-                subtitle: '2 Wall of Omens',
-                onTap: () => Navigator.pop(context, 'name'),
-              ),
-              GroupRow(
-                leading: const Icon(Icons.copy_all_outlined, size: 22),
-                title: tr('Mit Set-Kürzel', 'With set code'),
-                subtitle: '2 Wall of Omens (ROE)',
-                onTap: () => Navigator.pop(context, 'code'),
-              ),
-              GroupRow(
-                leading: const Icon(Icons.storefront_outlined, size: 22),
-                title: tr('Cardmarket-Format', 'Cardmarket format'),
-                subtitle: tr(
-                  '2 Wall of Omens (Rise of the Eldrazi), für die Wants',
-                  '2 Wall of Omens (Rise of the Eldrazi), for wants lists',
-                ),
-                onTap: () => Navigator.pop(context, 'cardmarket'),
-              ),
-            ],
-          ),
-        ],
-      ),
+  late final CsvTransfer _csv = CsvTransfer(library: _lib, lookup: widget.lookup);
+
+  /// Exportieren: ein Eintrag im Menü, die Form wählt man im Blatt, mit
+  /// Beispiel. Exportiert wird, was gerade zu sehen ist.
+  Future<void> _export() async {
+    final list = _filtered;
+    final style = await showExportSheet(
+      context,
+      count: list.length,
+      hasMagic: list.any((e) => e.card.game == Game.magic),
     );
-    if (style != null) await _copy(style);
+    if (style == null || !mounted) return;
+    return switch (style) {
+      'manabox' => _csv.export(CsvSource.manaBox, list, toast: _toast),
+      'dragonshield' => _csv.export(CsvSource.dragonShield, list, toast: _toast),
+      _ => _copy(style),
+    };
+  }
+
+  /// Importieren: als Text oder als CSV-Datei aus einer anderen App.
+  Future<void> _import() async {
+    final way = await showImportSheet(context);
+    if (way == null || !mounted) return;
+    if (way == 'text') return _importText();
+    await _csv.import(
+      context,
+      busy: (text) {
+        if (mounted) setState(() => _busy = text);
+      },
+      toast: _toast,
+      fallback: (result, name) => pickForTextImport(result, name, _lib.remembered(result.candidates)),
+    );
   }
 
   Future<void> _copy(String style) async {
@@ -1115,17 +1105,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
-                  'copy' => _chooseCopy(),
+                  'import' => _import(),
+                  'export' => _export(),
                   'folder' => _moveShown(),
-                  'text' => _importText(),
                   'shared' => _openShared(),
                   'reload' => _lib.reload(),
                   _ => _clear(),
                 },
                 itemBuilder: (context) => [
-                  menuEntry('copy', Icons.content_copy_outlined, tr('Liste kopieren', 'Copy list')),
+                  // Alles, was Karten hinein- oder hinausbringt, steht hinter
+                  // zwei Einträgen: Text und CSV-Datei wählt man im Blatt.
+                  menuEntry('import', Icons.file_download_outlined, tr('Importieren', 'Import')),
+                  menuEntry('export', Icons.file_upload_outlined, tr('Exportieren', 'Export')),
                   menuEntry('folder', Icons.drive_file_move_outlined, tr('In Ordner legen', 'Move to folder')),
-                  menuEntry('text', Icons.playlist_add, tr('Kartenliste einfügen', 'Paste card list')),
                   const PopupMenuDivider(),
                   menuEntry('shared', Icons.people_outline, tr('Geteilte Sammlungen', 'Shared collections')),
                   menuEntry('reload', Icons.refresh, tr('Preise neu einlesen', 'Reload prices')),

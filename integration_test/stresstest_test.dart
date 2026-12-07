@@ -421,7 +421,7 @@ void main() {
         await back();
       }
       await tapIf(find.byIcon(Icons.adaptive.more), wait: 150);
-      if (await tapIf(find.text('Kartenliste einfügen'), wait: 200)) {
+      if (await tapIf(find.text('Importieren'), wait: 200) && await tapIf(find.text('Kartenliste einfügen'), wait: 200)) {
         final f = find.byType(TextField).hitTestable();
         if (f.evaluate().isNotEmpty) await tester.enterText(f.last, '3 Lightning Bolt\nunsinn ### \n0 Kuriboh\n\n');
         await p(100);

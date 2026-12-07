@@ -70,8 +70,16 @@ top of the scanner.
 Quantity, condition, language, foil, purchase price, rarity (Yu-Gi-Oh, set by
 hand), trend price and total value. The card view shows the image, the card
 text in German or English and every version you own, each one expandable for
-editing. Search in German and English, list or album, copy as text, paste a
-list, share the collection as a read-only HTML file.
+editing. Search in German and English, list or album, share the collection
+as a read-only HTML file.
+
+Import and export sit behind two menu entries. Import: paste a card list, or
+open a CSV file from ManaBox, Dragon Shield or Delver Lens. Folders,
+condition, language and foil come along, and you see what the file holds
+before anything is added. Export: copy as text in three formats, or write a
+CSV file for ManaBox or Dragon Shield. The columns follow ManaBox's own guide
+and open-source readers of the other two apps; they have not been checked
+against files exported by the apps themselves.
 
 Folders say where a card is kept, such as a box or a binder: move single
 copies or everything shown at once, then filter by folder. One filter sheet

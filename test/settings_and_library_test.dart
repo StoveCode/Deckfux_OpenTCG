@@ -357,6 +357,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byIcon(Icons.adaptive.more).first);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Importieren'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Kartenliste einfügen'));
     await tester.pumpAndSettle();
     expect(reads, 0, reason: 'ungefragt fragt das iPhone sonst jedes Mal nach');

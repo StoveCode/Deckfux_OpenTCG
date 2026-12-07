@@ -197,7 +197,13 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
-  Wert. Kopieren als Text in drei Formaten, Kartenliste als Text einfügen.
+  Wert. Importieren: Kartenliste als Text einfügen oder eine CSV-Datei aus
+  ManaBox, Dragon Shield oder Delver Lens öffnen; Ordner, Zustand, Sprache
+  und Foil kommen mit, und vor dem Übernehmen zeigt die App, was in der Datei
+  steht. Exportieren: als Text in drei Formaten kopieren oder als CSV-Datei
+  für ManaBox oder Dragon Shield. Die Spalten folgen der Anleitung von
+  ManaBox und frei einsehbaren Lesern der beiden anderen Apps; mit
+  Exportdateien aus den Apps selbst ist das nicht geprüft.
   Ordner als Lagerort (jeder Eintrag liegt in höchstens einem; einzelne
   Exemplare oder die ganze Auswahl verschieben). Filterblatt mit Wert von/bis,
   Set, Seltenheit, Farbe (Magic), Zustand, Sprache und Foil; aktive Filter
