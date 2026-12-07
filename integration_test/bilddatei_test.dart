@@ -67,20 +67,21 @@ void main() {
       print('  FUND $c');
     }
     final watch = Stopwatch()..start();
-    final photo = await MultiScan(ocr).read(luma);
+    final photo = await MultiScan(ocr, outlines: const bool.fromEnvironment('UMRISS', defaultValue: true)).read(luma);
     // ignore: avoid_print
-    print('BILD ${photo.found} Karten laut Text, ${photo.cards.length} gelesen, ${watch.elapsedMilliseconds} ms');
+    print('BILD ${photo.found} Karten gefunden, ${photo.cards.length} gelesen, ${watch.elapsedMilliseconds} ms, '
+        '${photo.outlines} Umrisse in ${photo.outlineMs} ms');
     final art = ArtMatcher();
     for (final card in photo.cards) {
       var (result, _) = await ScanResolve.withArt(lookup, art, card.snapshot,
-          luma: photo.luma, cardInImage: card.rect, lines: card.lines);
+          luma: card.art ?? photo.luma, cardInImage: card.artRect ?? card.rect, lines: card.lines);
       if (result.candidates.isEmpty) {
         result = await ScanResolve.byTitleInOtherGame(lookup, card.snapshot, result.game) ?? result;
       }
       final s = card.snapshot;
       // ignore: avoid_print
       print('  KARTE ${card.rect.left.round()},${card.rect.top.round()} '
-          '${card.rect.width.round()}x${card.rect.height.round()} "${s.bestName}" '
+          '${card.rect.width.round()}x${card.rect.height.round()}${card.corners != null ? ' Umriss' : ''} "${s.bestName}" '
           'set=${s.ygoSetCode?.value.printed} code=${s.passcode?.value} nr=${s.collector?.value.printed} '
           '-> ${result.confidence.name}, ${result.candidates.length} Treffer'
           '${result.best == null ? '' : ', ${result.best!.name} ${result.best!.setCode ?? ''}'}');

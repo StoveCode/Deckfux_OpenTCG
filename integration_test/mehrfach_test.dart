@@ -10,6 +10,7 @@
 // DB_URL=<Adresse einer fertigen Datenbank> holt er stattdessen diese Datei.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -62,7 +63,8 @@ void main() {
       }
     }
     final ocr = TextRecognitionService();
-    final multi = MultiScan(ocr);
+    // UMRISS=false: nur der alte Weg über den Text, zum Vergleich.
+    final multi = MultiScan(ocr, outlines: const bool.fromEnvironment('UMRISS', defaultValue: true));
     final art = ArtMatcher();
     final photos = <String, ui.Image>{};
     for (final c in cases) {
@@ -87,7 +89,7 @@ void main() {
       watch.reset();
       for (final (i, card) in photo.cards.indexed) {
         var (result, _) = await ScanResolve.withArt(lookup, art, card.snapshot,
-            luma: photo.luma, cardInImage: card.rect, lines: card.lines);
+            luma: card.art ?? photo.luma, cardInImage: card.artRect ?? card.rect, lines: card.lines);
         // Wie die Seite der App: Findet das erkannte Spiel nichts, zählt der
         // Titel beim anderen, aber nie ohne Rückfrage.
         if (result.candidates.isEmpty) {
@@ -96,7 +98,10 @@ void main() {
         results[i] = result;
       }
       final lookupMs = watch.elapsedMilliseconds;
-      for (final (foto, rect) in c.cards) {
+      for (final (k, (foto, upright)) in c.cards.indexed) {
+        // Gedrehte und schräg gesehene Karten: das Rechteck um ihre Ecken,
+        // wie die App es für eine über den Umriss gelesene Karte meldet.
+        final rect = k < c.corners.length ? _bounds(c.corners[k]) : upright;
         var best = -1;
         var bestIou = 0.0;
         for (final (i, card) in photo.cards.indexed) {
@@ -145,6 +150,9 @@ void main() {
             'kennung_gelesen': idOk,
             'richtig_oder_in_auswahl': cardOk,
             'ohne_rueckfrage': sure,
+            'umriss': photo.outlines,
+            'umriss_ms': photo.outlineMs,
+            'ueber_umriss': photo.cards.where((k) => k.corners != null).length,
             'lesen_ms': readMs,
             'nachschlagen_ms': lookupMs,
           })}');
@@ -164,3 +172,10 @@ void main() {
     expect(wrongSure, 0, reason: 'Keine Karte darf ohne Rückfrage falsch übernommen werden.');
   }, timeout: const Timeout(Duration(minutes: 30)));
 }
+
+ui.Rect _bounds(List<ui.Offset> p) => ui.Rect.fromLTRB(
+      p.map((o) => o.dx).reduce(math.min),
+      p.map((o) => o.dy).reduce(math.min),
+      p.map((o) => o.dx).reduce(math.max),
+      p.map((o) => o.dy).reduce(math.max),
+    );

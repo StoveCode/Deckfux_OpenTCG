@@ -306,13 +306,17 @@ class CardFinder {
   /// Sortiert wie beim Lesen: Reihen von oben nach unten, darin von links
   /// nach rechts. Eine Reihe sind die Karten, deren Mitte auf der Höhe der
   /// ersten liegt.
-  static List<FoundCard> _inReadingOrder(List<FoundCard> cards) {
-    final rest = [...cards]..sort((a, b) => a.rect.center.dy.compareTo(b.rect.center.dy));
-    final out = <FoundCard>[];
+  static List<FoundCard> _inReadingOrder(List<FoundCard> cards) => inReadingOrder(cards, (c) => c.rect);
+
+  /// Ordnet Karten zeilenweise von oben links nach unten rechts; [rectOf]
+  /// sagt, wo eine liegt.
+  static List<T> inReadingOrder<T>(List<T> cards, Rect Function(T) rectOf) {
+    final rest = [...cards]..sort((a, b) => rectOf(a).center.dy.compareTo(rectOf(b).center.dy));
+    final out = <T>[];
     while (rest.isNotEmpty) {
-      final first = rest.first;
-      final row = rest.where((c) => c.rect.center.dy < first.rect.center.dy + first.rect.height * 0.5).toList()
-        ..sort((a, b) => a.rect.left.compareTo(b.rect.left));
+      final first = rectOf(rest.first);
+      final row = rest.where((c) => rectOf(c).center.dy < first.center.dy + first.height * 0.5).toList()
+        ..sort((a, b) => rectOf(a).left.compareTo(rectOf(b).left));
       out.addAll(row);
       rest.removeWhere(row.contains);
     }

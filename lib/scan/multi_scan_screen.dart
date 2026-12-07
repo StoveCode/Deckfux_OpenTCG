@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
@@ -413,8 +414,10 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       widget.lookup,
       _art,
       s,
-      luma: photo.luma,
-      cardInImage: item.card.rect,
+      // Über den Umriss gelesen: Das Bild kommt aus der gerade gezogenen
+      // Karte, nicht aus dem Foto.
+      luma: item.card.art ?? photo.luma,
+      cardInImage: item.card.artRect ?? item.card.rect,
       lines: item.card.lines,
     );
     if (result.candidates.isEmpty && onlyGame == null) {
@@ -440,8 +443,11 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     final added = items.where((i) => i.added).length;
     ScanLog.instance.add(ScanLogEntry(
       at: DateTime.now(),
-      readout: tr('Foto ${photo.size.width.round()}x${photo.size.height.round()}, ${photo.found} Karten im Bild',
-          'Photo ${photo.size.width.round()}x${photo.size.height.round()}, ${photo.found} cards in the picture'),
+      readout: tr(
+          'Foto ${photo.size.width.round()}x${photo.size.height.round()}, ${photo.found} Karten im Bild, '
+              '${photo.outlines} Umrisse (${photo.outlineMs} ms)',
+          'Photo ${photo.size.width.round()}x${photo.size.height.round()}, ${photo.found} cards in the picture, '
+              '${photo.outlines} outlines (${photo.outlineMs} ms)'),
       outcome: tr('${items.length} gelesen, $added ohne Rückfrage', '${items.length} read, $added without asking'),
       readMs: readMs,
       lookupMs: lookupMs,
@@ -450,7 +456,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       requests: items.fold(0, (sum, i) => sum + (i.result?.requests ?? 0)),
       steps: [
         for (final i in items)
-          '${_readout(i.card.snapshot)}: ${i.result?.confidence.name}, ${i.result?.candidates.length ?? 0}',
+          '${_readout(i.card.snapshot)}${i.card.corners != null ? tr(' (Umriss)', ' (outline)') : ''}: '
+              '${i.result?.confidence.name}, ${i.result?.candidates.length ?? 0}',
       ],
     ));
   }
@@ -798,8 +805,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
           child: Text(
-            tr('Bis zu 9 Karten nebeneinander legen und gerade von oben fotografieren, aus mindestens 25 cm.',
-                'Lay out up to 9 cards side by side and photograph them straight from above, from at least 25 cm.'),
+            tr('Bis zu 9 Karten nebeneinander legen oder eine Binderseite von oben fotografieren, aus mindestens 25 cm.',
+                'Lay out up to 9 cards side by side or photograph a binder page from above, from at least 25 cm.'),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
           ),
@@ -902,7 +909,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                 child: CustomPaint(
                   key: const ValueKey('foto'), // l10n-ok
                   painter: _PhotoPainter(image, [
-                    for (final i in _items) (i.card.rect, _color(theme, i)),
+                    for (final i in _items) (i.card, _color(theme, i)),
                   ]),
                 ),
               ),
@@ -1025,7 +1032,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                 child: SizedBox(
                   width: 40,
                   height: 56,
-                  child: CustomPaint(painter: _CropPainter(image, item.card.rect)),
+                  child: CustomPaint(painter: _CropPainter(image, item.card)),
                 ),
               ),
             const SizedBox(width: 12),
@@ -1048,27 +1055,33 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
 }
 
 /// Das Foto mit einem Rahmen um jede gefundene Karte: grün für übernommen,
-/// gelb für offen, rot für nicht erkannt.
+/// gelb für offen, rot für nicht erkannt. Eine über ihren Umriss gefundene
+/// Karte bekommt ihn als Rahmen, auch schräg.
 class _PhotoPainter extends CustomPainter {
   _PhotoPainter(this.image, this.cards);
 
   final ui.Image image;
-  final List<(Rect, Color)> cards;
+  final List<(PhotoCard, Color)> cards;
 
   @override
   void paint(Canvas canvas, Size size) {
     final src = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
     canvas.drawImageRect(image, src, Offset.zero & size, Paint()..filterQuality = FilterQuality.medium);
     final scale = size.width / image.width;
-    for (final (rect, color) in cards) {
+    for (final (card, color) in cards) {
+      final pen = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeJoin = StrokeJoin.round
+        ..color = color;
+      final corners = card.corners;
+      if (corners != null) {
+        canvas.drawPath(Path()..addPolygon([for (final c in corners) c * scale], true), pen);
+        continue;
+      }
+      final rect = card.rect;
       final r = Rect.fromLTRB(rect.left * scale, rect.top * scale, rect.right * scale, rect.bottom * scale);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(r, Radius.circular(r.width * 0.05)),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..color = color,
-      );
+      canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(r.width * 0.05)), pen);
     }
   }
 
@@ -1076,7 +1089,7 @@ class _PhotoPainter extends CustomPainter {
   bool shouldRepaint(_PhotoPainter old) =>
       old.image != image || old.cards.length != cards.length || !_same(old.cards, cards);
 
-  static bool _same(List<(Rect, Color)> a, List<(Rect, Color)> b) {
+  static bool _same(List<(PhotoCard, Color)> a, List<(PhotoCard, Color)> b) {
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
     }
@@ -1084,18 +1097,43 @@ class _PhotoPainter extends CustomPainter {
   }
 }
 
-/// Der Ausschnitt einer Karte aus dem Foto.
+/// Die Karte aus dem Foto, als kleines Bild. Eine über ihren Umriss
+/// gefundene Karte wird dabei gerade gedreht (die Ecken bestimmen eine
+/// affine Abbildung; ein Rest der Schräge bleibt, für ein Vorschaubild
+/// genügt das).
 class _CropPainter extends CustomPainter {
-  _CropPainter(this.image, this.rect);
+  _CropPainter(this.image, this.card);
 
   final ui.Image image;
-  final Rect rect;
+  final PhotoCard card;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawImageRect(image, rect, Offset.zero & size, Paint()..filterQuality = FilterQuality.medium);
+    final paint = Paint()..filterQuality = FilterQuality.medium;
+    final c = card.corners;
+    if (c == null) {
+      canvas.drawImageRect(image, card.rect, Offset.zero & size, paint);
+      return;
+    }
+    // Mittlere Seiten der Karte: u nach rechts, v nach unten.
+    final u = ((c[1] - c[0]) + (c[2] - c[3])) / 2;
+    final v = ((c[3] - c[0]) + (c[2] - c[1])) / 2;
+    final det = u.dx * v.dy - v.dx * u.dy;
+    if (det.abs() < 1e-6) {
+      canvas.drawImageRect(image, card.rect, Offset.zero & size, paint);
+      return;
+    }
+    final origin = (c[0] + c[1] + c[2] + c[3]) / 4 - u / 2 - v / 2;
+    // Foto → Vorschau: origin → (0, 0), origin + u → (Breite, 0),
+    // origin + v → (0, Höhe).
+    final a = size.width * v.dy / det, b = -size.width * v.dx / det;
+    final cc = -size.height * u.dy / det, d = size.height * u.dx / det;
+    final tx = -(a * origin.dx + b * origin.dy), ty = -(cc * origin.dx + d * origin.dy);
+    canvas.clipRect(Offset.zero & size);
+    canvas.transform(Float64List.fromList([a, cc, 0, 0, b, d, 0, 0, 0, 0, 1, 0, tx, ty, 0, 1]));
+    canvas.drawImageRect(image, card.rect, card.rect, paint);
   }
 
   @override
-  bool shouldRepaint(_CropPainter old) => old.image != image || old.rect != rect;
+  bool shouldRepaint(_CropPainter old) => old.image != image || old.card != card;
 }

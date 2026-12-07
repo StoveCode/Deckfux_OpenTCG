@@ -1,9 +1,13 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'art_match.dart';
 import 'card_finder.dart';
+import 'card_outline.dart';
+import 'card_warp.dart';
 import 'fine_print.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
@@ -14,9 +18,17 @@ import 'text_recognition_service.dart';
 
 /// Eine Karte aus einem Foto mit mehreren Karten.
 class PhotoCard {
-  const PhotoCard({required this.rect, required this.snapshot, required this.lines});
+  const PhotoCard({
+    required this.rect,
+    required this.snapshot,
+    required this.lines,
+    this.corners,
+    this.art,
+    this.artRect,
+  });
 
-  /// Wo die Karte im Foto liegt, in Bildpunkten.
+  /// Wo die Karte im Foto liegt, in Bildpunkten. Bei einer über ihren
+  /// Umriss gelesenen Karte das Rechteck um ihre Ecken.
   final ui.Rect rect;
 
   /// Was von ihr gelesen wurde, in der Form, in der der Einzelscan es
@@ -24,33 +36,65 @@ class PhotoCard {
   final ScanSnapshot snapshot;
 
   /// Alle Textzeilen an der Karte, aus beiden Lesedurchgängen: Aus ihnen
-  /// bestimmt der Bildvergleich, wo die Karte genau liegt.
+  /// bestimmt der Bildvergleich, wo die Karte genau liegt. In Bildpunkten
+  /// von [art], wenn es das gibt, sonst des Fotos.
   final List<RawLine> lines;
+
+  /// Die Ecken der Karte im Foto (oben links, oben rechts, unten rechts,
+  /// unten links der aufrechten Karte), wenn sie über ihren Umriss gefunden
+  /// und gerade gezogen gelesen wurde. Sonst null.
+  final List<ui.Offset>? corners;
+
+  /// Die Karte gerade gezogen, klein, für den Bildvergleich, und wo sie
+  /// darin liegt ([artRect]). Null bei einer Karte, die im Foto selbst
+  /// gelesen wurde: Dann vergleicht der Bildvergleich im Foto bei [rect].
+  final FrameLuma? art;
+  final ui.Rect? artRect;
 }
 
 /// Ein ausgewertetes Foto: seine Helligkeit für den Bildvergleich und die
 /// Karten darin, zeilenweise von oben links nach unten rechts.
 class MultiPhoto {
-  const MultiPhoto({required this.luma, required this.size, required this.cards, required this.found});
+  const MultiPhoto({
+    required this.luma,
+    required this.size,
+    required this.cards,
+    required this.found,
+    this.outlines = 0,
+    this.outlineMs = 0,
+  });
 
   final FrameLuma luma;
   final ui.Size size;
   final List<PhotoCard> cards;
 
-  /// So viele Karten lagen laut Text im Foto, auch solche, von denen danach
-  /// nichts Brauchbares zu lesen war.
+  /// So viele Karten lagen laut Text und Umrissen im Foto, auch solche, von
+  /// denen danach nichts Brauchbares zu lesen war.
   final int found;
+
+  /// So viele Umrisse von Karten wurden gefunden, und wie lange das dauerte
+  /// (fürs Protokoll).
+  final int outlines;
+  final int outlineMs;
 }
 
-/// Liest ein Foto mit mehreren Karten: Der erste Durchgang liest das ganze
-/// Foto und findet daran die Karten ([CardFinder]). Danach wird von jeder
-/// Karte der untere Teil mit der kleinen Schrift vergrößert gelesen, wie im
-/// Einzelscan. Das Foto hat mehr Bildpunkte als ein Bild aus dem Kamerastrom,
-/// darum reicht ein Foto je Karte.
+/// Liest ein Foto mit mehreren Karten. Die Karten werden auf zwei Wegen
+/// gefunden: an ihren Umrissen ([CardOutline], in einem eigenen Isolate)
+/// und, zur selben Zeit, am Text des ganzen Fotos ([CardFinder]). Eine Karte
+/// mit Umriss wird gerade gezogen ([CardWarp]) und dann gelesen wie im
+/// Einzelscan: erst die ganze Karte, dann ihr unterer Teil mit der kleinen
+/// Schrift vergrößert. So gehen auch schräg fotografierte und gedrehte
+/// Karten. Eine Karte, die nur der Text zeigt, wird wie bisher im Foto
+/// selbst gelesen. Das Foto hat mehr Bildpunkte als ein Bild aus dem
+/// Kamerastrom, darum reicht ein Foto je Karte.
 class MultiScan {
-  MultiScan(this.ocr);
+  MultiScan(this.ocr, {this.outlines = true});
 
   final TextRecognitionService ocr;
+
+  /// Umrisse suchen. Ohne sie findet nur der Text die Karten (zum Vergleich
+  /// in Tests).
+  final bool outlines;
 
   /// Höchstens so viele Karten je Foto. Mehr passen nicht lesbar ins Bild.
   static const int maxCards = 20;
@@ -106,16 +150,32 @@ class MultiScan {
     final w = luma.uprightWidth, h = luma.uprightHeight;
     final size = ui.Size(w.toDouble(), h.toDouble());
     final whole = ui.Rect.fromLTWH(0, 0, size.width, size.height);
-    final lines = await ocr.readGray(GrayImage(luma.crop(0, 0, w, h), w, h), whole);
-    final found = CardFinder.find(lines).take(maxCards).toList();
+    final gray = luma.crop(0, 0, w, h);
+    // Die Umrisse sucht ein eigener Isolate, während die Texterkennung das
+    // ganze Foto liest: Das kostet kaum zusätzliche Zeit.
+    final outlineJob = outlines ? _findOutlines(gray, w, h) : null;
+    final lines = await ocr.readGray(GrayImage(gray, w, h), whole);
+    var quads = const <CardQuad>[];
+    var outlineMs = 0;
+    if (outlineJob != null) {
+      try {
+        (quads, outlineMs) = await outlineJob;
+      } catch (_) {
+        // Ohne Umrisse bleibt der Weg über den Text.
+      }
+    }
+    final jobs = _plan(gray, w, h, CardFinder.find(lines), quads);
     // Zwei Karten zugleich: Der direkte Weg hat zwei Erkenner.
-    final results = List<PhotoCard?>.filled(found.length, null);
+    final results = List<PhotoCard?>.filled(jobs.length, null);
     var next = 0;
     Future<void> worker(int slot) async {
-      while (next < found.length) {
+      while (next < jobs.length) {
         final i = next++;
+        final job = jobs[i];
         try {
-          results[i] = await _readCard(luma, size, found[i].rect, forced, slot);
+          results[i] = job.quad != null
+              ? await _readQuad(gray, w, h, job, forced, slot)
+              : await _readCard(luma, size, job.rect, forced, slot);
         } catch (_) {
           // Diese Karte zählt nicht, die übrigen schon.
         }
@@ -126,17 +186,220 @@ class MultiScan {
     final cards = <PhotoCard>[];
     for (final c in results) {
       // Zwei Funde an derselben Stelle sind dieselbe Karte.
-      if (c == null || cards.any((o) => _overlap(o.rect, c.rect) > 0.3)) continue;
+      if (c == null || cards.any((o) => _same(o, c))) continue;
       cards.add(c);
     }
-    return MultiPhoto(luma: luma, size: size, cards: cards, found: found.length);
+    return MultiPhoto(
+      luma: luma,
+      size: size,
+      cards: cards,
+      found: jobs.length,
+      outlines: quads.length,
+      outlineMs: outlineMs,
+    );
+  }
+
+  /// Sucht die Umrisse in einem eigenen Isolate. Eine eigene Methode, damit
+  /// der Isolate nur das Graubild bekommt und nichts sonst aus [read].
+  static Future<(List<CardQuad>, int)> _findOutlines(Uint8List gray, int w, int h) {
+    return Isolate.run(() {
+      final clock = Stopwatch()..start();
+      final quads = CardOutline.find(gray, w, h);
+      return (quads, clock.elapsedMilliseconds);
+    });
+  }
+
+  /// Legt fest, welche Karten wie gelesen werden: Umriss und Text an
+  /// derselben Stelle sind eine Karte, die über den Umriss gelesen wird und
+  /// aufrecht liegt (der Text wurde aufrecht gelesen). Widersprechen sie sich
+  /// oder deckt ein Umriss zwei Textkarten, wird der Umriss an der Textkarte
+  /// neu gesucht. Eine Textkarte ohne Umriss in der Nähe bekommt eine Suche
+  /// an ihrer Stelle; findet die nichts, wird sie wie bisher im Foto gelesen.
+  /// Ein Umriss ohne Text wird gelesen, wie er liegt, und notfalls gedreht.
+  static List<_Job> _plan(Uint8List gray, int w, int h, List<FoundCard> texts, List<CardQuad> quads) {
+    final matched = List<int?>.filled(texts.length, null);
+    final hits = List<int>.filled(quads.length, 0);
+    // Eine Textkarte, viel kleiner als der Umriss, in dem sie liegt, ist Text
+    // auf der Karte (etwa der Kartentext einer gedrehten Karte), keine eigene
+    // Karte. Eine kleine Karte auf einem größeren Gegenstand (Buch, Deckbox)
+    // findet der Umriss selbst.
+    final fragment = List<bool>.filled(texts.length, false);
+    for (var t = 0; t < texts.length; t++) {
+      final rect = texts[t].rect;
+      var best = -1;
+      var bestShare = 0.0;
+      for (var q = 0; q < quads.length; q++) {
+        final share = _overlap(rect, quads[q].bounds);
+        if (share > bestShare) {
+          best = q;
+          bestShare = share;
+        }
+      }
+      if (bestShare < 0.5) continue;
+      if (rect.width * rect.height < 0.4 * quads[best].area) {
+        fragment[t] = true;
+        continue;
+      }
+      matched[t] = best;
+      hits[best]++;
+    }
+    final used = List<bool>.filled(quads.length, false);
+    final jobs = <_Job>[];
+    for (var t = 0; t < texts.length; t++) {
+      if (fragment[t]) continue;
+      final text = texts[t];
+      final q = matched[t];
+      if (q != null) used[q] = true;
+      if (q != null && hits[q] == 1 && _agrees(text.rect, quads[q])) {
+        jobs.add(_Job.quad(quads[q], upright: !quads[q].sideways));
+        continue;
+      }
+      // Umriss an der Stelle der Textkarte suchen.
+      CardQuad? refined;
+      try {
+        refined = CardOutline.refine(gray, w, h, text.rect);
+      } catch (_) {
+        refined = null;
+      }
+      if (refined != null && refined.score >= 0.55 && _agrees(text.rect, refined)) {
+        jobs.add(_Job.quad(refined, upright: !refined.sideways));
+        continue;
+      }
+      // Halb über einem Umriss, ohne eigenen und nur vom Titel her
+      // geschätzt: Zeilen zweier Nachbarn, zu einer Karte zusammengelesen.
+      if (q == null && !text.anchored && quads.any((o) => _overlap(text.rect, o.bounds) >= 0.2)) continue;
+      jobs.add(_Job.text(text.rect));
+    }
+    for (var q = 0; q < quads.length; q++) {
+      if (!used[q]) jobs.add(_Job.quad(quads[q], upright: false));
+    }
+    return CardFinder.inReadingOrder(jobs, (j) => j.rect).take(maxCards).toList();
+  }
+
+  /// Passen Textkarte und Umriss zueinander: ähnlich groß, Mitten nah
+  /// beieinander?
+  static bool _agrees(ui.Rect text, CardQuad quad) {
+    final ratio = quad.area / (text.width * text.height);
+    if (!(ratio >= 0.6 && ratio <= 1.6)) return false;
+    final off = (quad.center - text.center).distance;
+    return off <= 0.15 * math.max(text.width, text.height);
+  }
+
+  /// Rand um die gerade gezogene Karte, in Anteilen der Karte: Der Umriss
+  /// ist auf einige Prozent genau, die Lesung misst die Karte darin nach.
+  static const ui.Rect _margin = ui.Rect.fromLTRB(-0.08, -0.08, 1.08, 1.08);
+
+  /// So breit ist die Karte im kleinen Bild für den Bildvergleich.
+  static const double artWidth = 480;
+
+  /// Liest eine Karte über ihren Umriss. Liegt sie nicht sicher aufrecht und
+  /// ist wenig zu lesen, wird sie auch auf dem Kopf gelesen (bei quer
+  /// liegenden Karten ist offen, ob um 90 oder 270 Grad gedreht); die
+  /// ergiebigere Lesung zählt.
+  Future<PhotoCard?> _readQuad(Uint8List gray, int w, int h, _Job job, Game? forced, int slot) async {
+    final c = job.quad!.corners;
+    var best = await _readView(gray, w, h, c, forced, slot);
+    // Name und Spiel oder eine Nummer gelesen: Das war richtig herum.
+    if (job.upright || _strength(best, forced) >= 3) return best;
+    final turned = await _readView(gray, w, h, [c[2], c[3], c[0], c[1]], forced, slot);
+    if (_strength(turned, forced) > _strength(best, forced)) best = turned;
+    return best;
+  }
+
+  /// Wie viel von der Karte gelesen wurde: der Name zählt, das erkannte
+  /// Spiel (nur wenn es nicht vorgegeben ist), die Nummern am meisten. Auf
+  /// dem Kopf gelesener Text ergibt selten mehr als einen falschen Namen.
+  static int _strength(PhotoCard? card, Game? forced) {
+    final s = card?.snapshot;
+    if (s == null) return 0;
+    return (s.bestName != null ? 2 : 0) +
+        (forced == null && s.game != null ? 1 : 0) +
+        3 * [s.collector, s.ygoSetCode, s.passcode].where((v) => v != null).length;
+  }
+
+  /// Zieht die Karte mit den Ecken [corners] gerade und liest sie wie
+  /// [_readCard] eine Karte im Foto: Im gerade gezogenen Bild stimmen die
+  /// festen Anteile (Titel oben, kleine Schrift unten) genau.
+  Future<PhotoCard?> _readView(Uint8List gray0, int w, int h, List<ui.Offset> corners, Game? forced, int slot) async {
+    final width = ((corners[1] - corners[0]).distance + (corners[2] - corners[3]).distance) / 2;
+    if (!(width >= 16)) return null;
+    // So groß wie im Foto, kleine Karten bis doppelt so groß, höchstens
+    // [cardWidth] (oder so groß wie im Foto) und nie mehr als 1600 breit.
+    final cw = math.min(1600.0, width * (cardWidth / width).clamp(1.0, 2.0));
+    final ch = cw / FrameMapper.cardAspect;
+    final view = CardWarp.render(
+        gray0, w, h, corners, _margin, (cw * _margin.width).round(), (ch * _margin.height).round());
+    final viewLuma = FrameLuma(
+        bytes: view.bytes, width: view.width, height: view.height, rowStride: view.width, layout: PixelLayout.gray);
+    final viewSize = ui.Size(view.width.toDouble(), view.height.toDouble());
+    final inView = CardWarp.toImage(const ui.Rect.fromLTWH(0, 0, 1, 1), _margin, view);
+    // Die kleine Schrift unten wird nicht aus dem gerade gezogenen Bild
+    // vergrößert, sondern noch einmal direkt aus dem Foto gezeichnet: einmal
+    // abgetastet statt zweimal, so scharf wie im Einzelscan.
+    (GrayImage, ui.Rect) fine(ui.Rect cardInView, Boost boost) {
+      final region = FinePrint.regionInImage(cardInView, viewSize);
+      final part = CardWarp.toCard(region, _margin, view);
+      final src = part.width * width;
+      final out = src * (1900 / src).clamp(1.0, 2.0);
+      var gray = CardWarp.render(gray0, w, h, corners, part, out.round(), (out * region.height / region.width).round());
+      if (boost == Boost.sharpen) gray = PrintCodeBoost.sharpen(gray);
+      return (gray, region);
+    }
+
+    final card = await _readCard(viewLuma, viewSize, inView, forced, slot, finePart: fine);
+    if (card == null) return null;
+    // Wo die Karte im gerade gezogenen Bild gemessen wurde, zurück ins Foto.
+    final hom = Homography.squareToQuad(corners);
+    final r = CardWarp.toCard(card.rect, _margin, view);
+    final exact = [
+      hom.map(r.left, r.top),
+      hom.map(r.right, r.top),
+      hom.map(r.right, r.bottom),
+      hom.map(r.left, r.bottom),
+    ];
+    // Für den Bildvergleich ein kleines Bild derselben Ansicht: Die Zeilen
+    // werden nur verkleinert.
+    final aw = artWidth * _margin.width;
+    final small = CardWarp.render(gray0, w, h, corners, _margin, aw.round(), (aw / view.width * view.height).round());
+    final kx = small.width / view.width, ky = small.height / view.height;
+    ui.Rect scale(ui.Rect b) => ui.Rect.fromLTRB(b.left * kx, b.top * ky, b.right * kx, b.bottom * ky);
+    return PhotoCard(
+      rect: _bounds(exact),
+      snapshot: card.snapshot,
+      lines: [for (final l in card.lines) RawLine(l.text, scale(l.box))],
+      corners: exact,
+      art: FrameLuma(
+          bytes: small.bytes, width: small.width, height: small.height, rowStride: small.width, layout: PixelLayout.gray),
+      artRect: scale(card.rect),
+    );
+  }
+
+  static ui.Rect _bounds(List<ui.Offset> p) {
+    var l = p[0].dx, t = p[0].dy, r = l, b = t;
+    for (final c in p.skip(1)) {
+      l = math.min(l, c.dx);
+      t = math.min(t, c.dy);
+      r = math.max(r, c.dx);
+      b = math.max(b, c.dy);
+    }
+    return ui.Rect.fromLTRB(l, t, r, b);
+  }
+
+  /// Dieselbe Karte zweimal gefunden? Zwei Umrisse werden als Vierecke
+  /// verglichen (bei schrägen Karten überlappen schon die umschließenden
+  /// Rechtecke von Nachbarn), sonst die Rechtecke.
+  static bool _same(PhotoCard a, PhotoCard b) {
+    final ca = a.corners, cb = b.corners;
+    if (ca != null && cb != null) return CardOutline.iou(CardQuad(ca, 1), CardQuad(cb, 1)) > 0.25;
+    return _overlap(a.rect, b.rect) > (ca == null && cb == null ? 0.3 : 0.5);
   }
 
   /// Liest eine Karte: erst ihr ganzer Ausschnitt (im ganzen Foto geht der
   /// Texterkennung Kleines und Schiefes verloren, weil sie das Bild vorher
   /// verkleinert), dann ihr unterer Teil mit der kleinen Schrift vergrößert,
   /// wie im Einzelscan. Null, wenn nichts Brauchbares zu lesen war.
-  Future<PhotoCard?> _readCard(FrameLuma luma, ui.Size size, ui.Rect found, Game? forced, int slot) async {
+  Future<PhotoCard?> _readCard(FrameLuma luma, ui.Size size, ui.Rect found, Game? forced, int slot,
+      {_FineSource? finePart}) async {
     var rect = found;
     final region = FinePrint.regionInImage(rect, size, part: const ui.Rect.fromLTRB(-0.12, -0.10, 1.12, 1.10));
     final own = await ocr.readGray(
@@ -156,7 +419,8 @@ class MultiScan {
     // der Einzelscan den Druckcode am häufigsten), bei Magic unverändert.
     List<RawLine> fine;
     try {
-      final (gray, part) = PrintCodeBoost.prepare(luma, rect, size, ygo ? Boost.sharpen : Boost.none);
+      final boost = ygo ? Boost.sharpen : Boost.none;
+      final (gray, part) = finePart != null ? finePart(rect, boost) : PrintCodeBoost.prepare(luma, rect, size, boost);
       fine = await ocr.readGray(gray, part, slot: slot);
     } catch (_) {
       fine = const [];
@@ -191,4 +455,24 @@ class MultiScan {
     final s = i.width * i.height;
     return s / (a.width * a.height + b.width * b.height - s);
   }
+}
+
+/// Zeichnet die kleine Schrift unten einer Karte ([card], Bildpunkte des
+/// Bildes, in dem sie gelesen wird) für den zweiten Lesedurchgang, wie
+/// PrintCodeBoost.prepare: das Bild und der Ausschnitt, den es zeigt.
+typedef _FineSource = (GrayImage, ui.Rect) Function(ui.Rect card, Boost boost);
+
+/// Eine Karte, die gelesen werden soll: über ihren Umriss ([quad]) oder,
+/// wenn nur der Text sie zeigt, im Foto bei [rect].
+class _Job {
+  _Job.quad(CardQuad this.quad, {required this.upright}) : rect = quad.bounds;
+  _Job.text(this.rect)
+      : quad = null,
+        upright = true;
+
+  final CardQuad? quad;
+  final ui.Rect rect;
+
+  /// Die Karte liegt sicher aufrecht: Der Text wurde aufrecht gelesen.
+  final bool upright;
 }
