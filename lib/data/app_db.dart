@@ -142,6 +142,11 @@ CREATE TABLE IF NOT EXISTS library (
   quantity INTEGER NOT NULL DEFAULT 1, condition TEXT NOT NULL DEFAULT 'NM', language TEXT NOT NULL DEFAULT 'EN',
   foil INTEGER NOT NULL DEFAULT 0, buy_price REAL, version_open INTEGER NOT NULL DEFAULT 0, added_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS value_history (
+  day TEXT NOT NULL, game TEXT NOT NULL, value REAL NOT NULL, cards INTEGER NOT NULL, PRIMARY KEY (day, game));
+CREATE TABLE IF NOT EXISTS price_history (
+  id_product INTEGER NOT NULL, day TEXT NOT NULL, trend REAL, trend_foil REAL,
+  PRIMARY KEY (id_product, day)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS mtg_prints (
   id TEXT PRIMARY KEY, oracle_id TEXT, name TEXT, name_norm TEXT, lang TEXT, set_code TEXT, set_name TEXT,
   collector_number TEXT, released_at TEXT, cardmarket_id INTEGER, full_art INTEGER, paper INTEGER,

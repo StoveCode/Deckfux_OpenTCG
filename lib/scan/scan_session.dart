@@ -133,6 +133,10 @@ class ScanSession extends ChangeNotifier {
   /// ganzen Liste.
   List<SessionEntry> get entries => List.unmodifiable(_entries.where((e) => gameShown(e.card.game)));
 
+  /// Alle Einträge, auch die eines ausgeblendeten Spiels. Nur für das, was
+  /// je Spiel mitschreibt und selbst nichts anzeigt (der Wertverlauf).
+  List<SessionEntry> get everything => List.unmodifiable(_entries);
+
   /// Ob von diesem Spiel Karten in der Bibliothek liegen, auch ausgeblendete.
   bool hasGame(Game game) => _entries.any((e) => e.card.game == game);
 
@@ -685,8 +689,9 @@ class ScanSession extends ChangeNotifier {
   String exportBackup({Map<String, dynamic> extra = const {}}) => const JsonEncoder.withIndent(' ').convert({
         'format': 'tcg-collector-bibliothek',
         // Ab Version 2 stammen die Namen in der Sicherung aus den Daten, ab
-        // Version 3 gehören Decks und Handel dazu, ab Version 4 die Ordner.
-        'version': 4,
+        // Version 3 gehören Decks und Handel dazu, ab Version 4 die Ordner,
+        // ab Version 5 der Wertverlauf.
+        'version': 5,
         'exportedAt': DateTime.now().toIso8601String(),
         'folders': [for (final f in _folders) f.name],
         'entries': [for (final e in _entries.reversed) e.toJson(folder: folderName(e))],

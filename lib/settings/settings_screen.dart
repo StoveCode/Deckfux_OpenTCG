@@ -17,6 +17,7 @@ import '../core/update_check.dart';
 import '../data/card_data.dart';
 import '../data/card_lookup.dart';
 import '../data/cardmarket_data.dart';
+import '../library/value_history.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_log.dart';
 import '../scan/scan_session.dart';
@@ -130,8 +131,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final dir = await getTemporaryDirectory();
       final day = DateTime.now().toIso8601String().substring(0, 10);
       final file = File(p.join(dir.path, tr('deckfux-sicherung-$day.json', 'deckfux-backup-$day.json')));
-      // Die Sicherung enthält die Bibliothek, die Decks und den Handel.
-      await file.writeAsString(widget.session.exportBackup(extra: widget.trade.exportBackup()), flush: true);
+      // Die Sicherung enthält die Bibliothek, die Decks, den Handel und den
+      // Wertverlauf.
+      await file.writeAsString(
+        widget.session.exportBackup(extra: {...widget.trade.exportBackup(), ...ValueHistory(widget.lookup.db).exportBackup()}),
+        flush: true,
+      );
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')]));
     } catch (e) {
       _toast(tr('Die Sicherung ließ sich nicht erstellen: $e', 'The backup could not be created: $e'));
@@ -163,6 +168,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (replace == null) return;
       final n = widget.session.importBackup(text, replace: replace);
       final (decks, trades) = widget.trade.importBackup(text, replace: replace);
+      // Ersetzt die Sicherung die Bibliothek, gilt auch ihr Wertverlauf.
+      ValueHistory(widget.lookup.db).importBackup(text, replace: replace);
       final parts = [
         tr('$n ${n == 1 ? 'Eintrag' : 'Einträge'} der Bibliothek', n == 1 ? '1 library entry' : '$n library entries'),
         if (decks > 0) tr('$decks ${decks == 1 ? 'Deck' : 'Decks'}', decks == 1 ? '1 deck' : '$decks decks'),

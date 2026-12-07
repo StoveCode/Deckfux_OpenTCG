@@ -20,6 +20,7 @@ import 'trade/sales_screen.dart';
 import 'trade/trade_store.dart';
 import 'scan/scan_session.dart';
 import 'library/library_screen.dart';
+import 'library/value_history.dart';
 import 'settings/games_screen.dart';
 import 'settings/language_screen.dart';
 import 'settings/settings_screen.dart';
@@ -116,6 +117,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final TradeStore _trade = TradeStore(widget.db, _lookup.cardmarket, _session);
   final TextRecognitionService _ocr = TextRecognitionService();
   late final UpdateCheck _updates = UpdateCheck(widget.db);
+  late final ValueHistory _history = ValueHistory(widget.db, _lookup.cardmarket);
   int _tab = 0;
 
   /// Wie viele Einstellungs-Seiten gerade über den Reitern liegen.
@@ -152,7 +154,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _cardmarket.onShowTab = () => setState(() => _tab = 4);
+    _cardmarket.onShowTab = () {
+      // Seiten über den Reitern (etwa „Wert“) würden den Cardmarket-Tab verdecken.
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() => _tab = 4);
+    };
     // Preise und Katalog im Hintergrund vorladen, damit der erste Scan nicht wartet.
     // Danach die Werte der Bibliothek mit den neuen Preisen einlesen.
     _refresh();
@@ -161,13 +167,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // offen ist. Ob wirklich geladen wird, entscheidet CardmarketData
     // (höchstens alle drei Stunden, nur bei geänderter Datei).
     WidgetsBinding.instance.addObserver(this);
+    // Der Wertverlauf: beim Start und nach jeder Änderung der Bibliothek
+    // (neue Karten, neue Preise) kommt der Stand von heute dazu.
+    _session.addListener(_noteValue);
+    _noteValue();
     _timer = Timer.periodic(const Duration(hours: 1), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) _refresh();
     });
   }
 
   Timer? _timer;
+  Timer? _valueTimer;
   Future<void>? _refreshing;
+
+  /// Schreibt den Wert der Sammlung mit, kurz nachdem sich zuletzt etwas
+  /// geändert hat: Beim Scannen vieler Karten nur einmal am Ende.
+  void _noteValue() {
+    _valueTimer?.cancel();
+    _valueTimer = Timer(const Duration(seconds: 2), () => _history.record(_session));
+  }
 
   /// Lädt, was fällig ist (Preise, Katalog, Kartendaten), und rechnet danach
   /// die Werte der Bibliothek mit den neuen Preisen.
@@ -197,6 +215,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _valueTimer?.cancel();
+    _session.removeListener(_noteValue);
     _ocr.dispose();
     _updates.dispose();
     super.dispose();
@@ -273,6 +293,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               trade: _trade,
               settings: widget.settings,
               onOpenSettings: _openSettings,
+              history: _history,
             ),
           ),
           _screen(

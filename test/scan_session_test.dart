@@ -87,7 +87,7 @@ void bibliothekTests() {
     final neu = {for (final e in s.entries) e.card.name: e.card.printedName};
     expect(neu['Borderland Ranger'], 'Grenzlandwaldlaufer');
     // Version 3: Decks und Handel gehören zur Sicherung.
-    expect(jsonDecode(s.exportBackup())['version'], 4);
+    expect(jsonDecode(s.exportBackup())['version'], 5);
   });
 
   test('Yu-Gi-Oh: Seltenheit von Hand, Exemplare aufteilen, gespeichert und in der Sicherung', () {

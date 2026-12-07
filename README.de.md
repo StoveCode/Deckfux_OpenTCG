@@ -78,7 +78,14 @@ einzelne Exemplare oder alles Angezeigte auf einmal hineinlegen, danach
 filtern. Ein Filterblatt fasst den Rest zusammen: Wert (etwa alles ab 10 €),
 Set, Seltenheit, Farbe, Zustand, Sprache und Foil.
 
+Ein Tippen auf den Wert der Sammlung öffnet die Seite „Wert“: der Verlauf als
+Linie, die Gewinner und Verlierer unter deinen Karten und, für Karten mit
+Einkaufspreis, Gewinn und Verlust seit dem Kauf. Den Verlauf schreibt die App
+selbst mit, an jedem Tag, an dem sie läuft; er beginnt deshalb mit der
+Installation von Version 1.5.0.
+
 <p align="center">
+  <img src="docs/screenshots/ios/wert.jpg" width="200" alt="Wert der Sammlung im Verlauf, Gewinner und Verlierer">
   <img src="docs/screenshots/ios/album.jpg" width="200" alt="Bibliothek als Album">
   <img src="docs/screenshots/ios/bibliothek-dunkel.jpg" width="200" alt="Bibliothek dunkel">
   <img src="docs/screenshots/ios/album-dunkel.jpg" width="200" alt="Album dunkel">
@@ -113,7 +120,7 @@ Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
   Deckfux kauft und verkauft nicht selbst.
 - **Cardmarket:** die Webseite in der App, mit deinem eigenen Konto.
 - **Hell und dunkel**, oder wie das Gerät.
-- **Sicherung** von Bibliothek, Decks und Handel als Datei.
+- **Sicherung** von Bibliothek, Decks, Handel und Wertverlauf als Datei.
 - **Updates** aus diesem Repository, einmal am Tag geprüft (Android).
 - **Scan-Turm:** ein Ständer zum Scannen aus dem 3D-Drucker, siehe [unten](#scan-turm).
 
@@ -187,6 +194,15 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Exemplare oder die ganze Auswahl verschieben). Filterblatt mit Wert von/bis,
   Set, Seltenheit, Farbe (Magic), Zustand, Sprache und Foil; aktive Filter
   stehen als Chips unter der Filterzeile.
+- **Wert** (Tippen auf den Wert oben in der Bibliothek): Wertverlauf über 7
+  Tage, 30 Tage, ein Jahr oder alles, je Spiel wählbar; ein Finger auf der
+  Linie zeigt Datum und Wert des Tages. Gewinner und Verlierer: Preis je
+  Karte zu Beginn des Zeitraums und heute, mal Stückzahl. Gewinn und Verlust
+  seit Kauf für Karten mit Einkaufspreis, als Summe und je Karte; im Blatt
+  der Karte steht er beim Einkaufspreis. Die App schreibt den Wert der
+  Sammlung und die Preise der eigenen Karten täglich auf dem Gerät mit (die
+  Preisdatei von Cardmarket kennt nur den Stand von heute); ältere Preise je
+  Karte bleiben für 40 Tage täglich, danach einmal im Monat.
 - **Decks:** nach Spiel, Format und (bei Magic) enthaltenen Farben filterbar,
   Suche über Deck- und Kartennamen. Neues Deck auf eigener Seite, Listen aus
   Arena, Moxfield, Archidekt und MTGO einfügen (Set-Kürzel und Markierungen
@@ -227,8 +243,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   das Gerät, Kartendaten und Preise laden und aktuell halten, entweder alles
   in einem Zug („Alle Kartendaten laden“, danach „Alle Kartendaten
   aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens
-  bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks und
-  Handel), Scan-Protokoll.
+  bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks, Handel
+  und Wertverlauf), Scan-Protokoll.
 
 ## Aufbau
 
@@ -236,7 +252,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   über mehrere Bilder, Bildabgleich, Bibliothek (`scan_session.dart`)
 - `lib/data/` Zuordnung zur Karte (`magic_resolver.dart`, `ygo_resolver.dart`),
   Kartendaten und Preise in SQLite, Kartensuche für den Deckbau
-- `lib/library/` Bibliothek
+- `lib/library/` Bibliothek, Wertverlauf (`value_history.dart`) und die
+  Seite „Wert“ (`value_screen.dart`, `value_chart.dart`)
 - `lib/trade/` Decks, Formate (`deck_formats.dart`), EDH-Brackets
   (`edh_brackets.dart`), Commander (`commander_picker.dart`), Verkauf und Einkauf
 - `lib/share/` Sammlung teilen

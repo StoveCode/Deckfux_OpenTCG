@@ -34,6 +34,8 @@ import 'filter_sheet.dart';
 import 'folder_sheet.dart';
 import 'library_filter.dart';
 import 'rarity_picker.dart';
+import 'value_history.dart';
+import 'value_screen.dart';
 
 /// Minus, Stückzahl, Plus.
 class QuantityStepper extends StatelessWidget {
@@ -155,6 +157,7 @@ class LibraryScreen extends StatefulWidget {
     required this.trade,
     this.settings,
     this.onOpenSettings,
+    this.history,
   });
 
   final ScanSession session;
@@ -163,6 +166,9 @@ class LibraryScreen extends StatefulWidget {
   final TradeStore trade;
   final AppSettings? settings;
   final VoidCallback? onOpenSettings;
+
+  /// Der Wertverlauf. Mit ihm führt der Wert oben zur Seite „Wert“.
+  final ValueHistory? history;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -249,6 +255,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
         colors: _colors,
         shown: () => _filtered,
       );
+
+  /// Die Seite „Wert“: Verlauf, Gewinner und Verlierer, Gewinn seit Kauf.
+  /// Ein Tippen auf eine Karte dort öffnet ihr Blatt wie in der Liste.
+  Future<void> _openValue() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ValueScreen(library: _lib, history: widget.history!, game: _game, onOpenEntry: _edit),
+      ));
 
   /// Ordner wählen, dessen Karten die Bibliothek zeigt.
   Future<void> _chooseFolder() async {
@@ -755,6 +767,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   prefix: appLanguage == AppLanguage.en ? '€' : null,
                   suffix: appLanguage == AppLanguage.en ? null : '€',
                   hint: formatNumber(0),
+                  // Was ein Exemplar seit dem Kauf gewonnen oder verloren hat.
+                  subtitle: switch ((e.buyPrice, e.unitValue)) {
+                    (final paid?, final now?) => [
+                        now < paid ? tr('Verlust', 'Loss') : tr('Gewinn', 'Gain'),
+                        formatEuro((now - paid).abs()),
+                        if (paid > 0) '(${formatPercent((now - paid) / paid)})',
+                      ].join(' '),
+                    _ => null,
+                  },
                   onChanged: (v) {
                     e.buyPrice = parseNumber(v);
                     _lib.update(e);
@@ -1044,6 +1065,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final groups = _groupByCard(list);
         final qty = list.fold<int>(0, (s, e) => s + e.quantity);
         final paid = list.fold<double>(0, (s, e) => s + (e.buyPrice ?? 0) * e.quantity);
+        // Die Seite „Wert“ gilt der Sammlung (oder einem Spiel), nicht einer
+        // Auswahl nach Suche, Ordner oder Filterblatt.
+        final opensValue = widget.history != null && _query.isEmpty && !_filter.any && _lib.entries.isNotEmpty;
         return Scaffold(
           appBar: AppBar(
             title: Text(tr('Bibliothek', 'Library')),
@@ -1098,21 +1122,44 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _anyFilter
-                                ? tr('Wert der Auswahl', 'Selection value')
-                                : tr('Wert der Sammlung', 'Collection value'),
-                            style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        // Der Wert führt zu seinem Verlauf; der Pfeil zeigt es.
+                        child: Semantics(
+                          button: opensValue,
+                          hint: opensValue ? tr('Öffnet den Wertverlauf', 'Opens the value history') : null,
+                          child: InkWell(
+                            key: const ValueKey('wert-oeffnen'), // l10n-ok
+                            borderRadius: Corner.smallAll,
+                            onTap: opensValue ? _openValue : null,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _anyFilter
+                                      ? tr('Wert der Auswahl', 'Selection value')
+                                      : tr('Wert der Sammlung', 'Collection value'),
+                                  style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(formatEuro(ScanSession.valueOf(list)), style: theme.textTheme.displaySmall),
+                                      ),
+                                    ),
+                                    if (opensValue)
+                                      Icon(Icons.chevron_right, size: 28, color: theme.colorScheme.onSurfaceVariant),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(formatEuro(ScanSession.valueOf(list)), style: theme.textTheme.displaySmall),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),

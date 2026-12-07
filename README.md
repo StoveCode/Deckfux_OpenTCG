@@ -78,7 +78,13 @@ copies or everything shown at once, then filter by folder. One filter sheet
 holds the rest: value (say, everything from €10 up), set, rarity, color,
 condition, language and foil.
 
+Tap the collection value to open the Value page: the history as a line, the
+winners and losers among your cards and, for cards with a purchase price, gain
+and loss since you bought them. The app records the history itself, on every
+day it runs, so it starts when version 1.5.0 is installed.
+
 <p align="center">
+  <img src="docs/screenshots/en/ios/wert.jpg" width="200" alt="Collection value over time, winners and losers">
   <img src="docs/screenshots/en/ios/album.jpg" width="200" alt="Library as album">
   <img src="docs/screenshots/en/ios/bibliothek-dunkel.jpg" width="200" alt="Library in dark mode">
   <img src="docs/screenshots/en/ios/album-dunkel.jpg" width="200" alt="Album in dark mode">
@@ -113,7 +119,7 @@ hand shuffles the deck and draws the opening hand, with mulligans for Magic.
   itself.
 - **Cardmarket:** the website embedded in the app, with your own account.
 - **Light and dark mode**, or as the device.
-- **Backup** of library, decks and trades as a file.
+- **Backup** of library, decks, trades and value history as a file.
 - **Updates** from this repository, checked once a day (Android).
 - **Scan tower:** a 3D-printable stand for scanning, see [below](#scan-tower).
 

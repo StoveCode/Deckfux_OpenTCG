@@ -47,6 +47,21 @@ String formatDate(DateTime d) => appLanguage == AppLanguage.en
     ? '${d.day} ${_months[d.month - 1]} ${d.year}'
     : '${_two(d.day)}.${_two(d.month)}.${d.year}';
 
+/// Tag und Monat ohne Jahr: „03.12.“ oder „3 Dec“.
+String formatDayMonth(DateTime d) =>
+    appLanguage == AppLanguage.en ? '${d.day} ${_months[d.month - 1]}' : '${_two(d.day)}.${_two(d.month)}.';
+
+/// Betrag oder Anteil mit Vorzeichen davor: Plus, oder das Minuszeichen der
+/// Typografie. [text] ist der Betrag ohne Vorzeichen.
+String signed(num v, String text) => v > 0 ? '+$text' : v < 0 ? '−$text' : text;
+
+/// Anteil in Prozent: „12 %“ oder „12%“, unter zehn mit einer Nachkommastelle.
+String formatPercent(double share) {
+  final p = share.abs() * 100;
+  final number = formatNumber(p, digits: p < 10 ? 1 : 0);
+  return appLanguage == AppLanguage.en ? '$number%' : '$number\u00A0%';
+}
+
 /// Datum mit Uhrzeit (24 Stunden): „03.12.2026 14:05“ oder „3 Dec 2026 14:05“.
 String formatDateTime(DateTime d) => '${formatDate(d)} ${_two(d.hour)}:${_two(d.minute)}';
 
