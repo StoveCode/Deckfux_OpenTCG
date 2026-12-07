@@ -1,0 +1,131 @@
+// Sichttest für das Foto mit mehreren Karten: Die Seite liest statt der
+// Kamera eine Bilddatei, zusammengesetzt aus den Testfotos (Simulatoren
+// haben keine Kamera). Geprüft wird, dass sicher erkannte Karten sofort in
+// der Bibliothek liegen, eine offene Karte erst nach der Auswahl, und dass
+// sich eine Karte wieder herausnehmen lässt. An jeder Station wartet der
+// Test für ein Bildschirmfoto von außen.
+//
+//   python3 -m http.server 8765 --bind 127.0.0.1 --directory fototest/fotos
+//   flutter test integration_test/mehrfach_sicht_test.dart -d <gerät>
+//       --dart-define=DB_URL=<Adresse einer Datenbank mit Kartendaten>
+//       [--dart-define=FOTO=gemischt3x3] [--dart-define=SPRACHE=en]
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:integration_test/integration_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:tcg_collector/core/app_theme.dart';
+import 'package:tcg_collector/core/language.dart';
+import 'package:tcg_collector/data/app_db.dart';
+import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/scan/multi_scan_screen.dart';
+import 'package:tcg_collector/scan/result_sheet.dart';
+import 'package:tcg_collector/scan/scan_session.dart';
+import 'package:tcg_collector/scan/scan_target.dart';
+import 'package:tcg_collector/scan/text_recognition_service.dart';
+
+import 'support/collage.dart';
+import 'support/kamerabild.dart';
+
+const base = String.fromEnvironment('FOTO_URL', defaultValue: 'http://127.0.0.1:8765');
+const dbUrl = String.fromEnvironment('DB_URL');
+const foto = String.fromEnvironment('FOTO', defaultValue: 'gemischt3x3');
+const sprache = String.fromEnvironment('SPRACHE', defaultValue: 'de');
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Foto mit mehreren Karten: Liste, Auswahl, Herausnehmen', (tester) async {
+    final support = await getApplicationSupportDirectory();
+    await support.create(recursive: true);
+    final res = await http.get(Uri.parse(dbUrl));
+    expect(res.statusCode, 200, reason: 'Datenbank nicht erreichbar');
+    await File(p.join(support.path, 'tcg_collector.sqlite')).writeAsBytes(res.bodyBytes, flush: true);
+    final db = await AppDb.open();
+    appLanguage = AppLanguage.parse(sprache) ?? AppLanguage.de;
+    final lookup = CardLookup(db);
+    final session = ScanSession(db, lookup.cardmarket);
+
+    // Das Foto: zusammensetzen und als Datei ablegen, wie die Kamera es täte.
+    final photos = <String, ui.Image>{};
+    for (final c in cases) {
+      final r = await http.get(Uri.parse('$base/${c.$1}.jpg'));
+      expect(r.statusCode, 200, reason: 'Foto ${c.$1} nicht erreichbar');
+      final codec = await ui.instantiateImageCodec(r.bodyBytes);
+      photos[c.$1] = (await codec.getNextFrame()).image;
+    }
+    final (_, w, h, placed) = collages.firstWhere((c) => c.$1 == foto);
+    final collage = await composeCollage(photos, placed, w, h);
+    final buffer = await ui.ImmutableBuffer.fromUint8List(collage.rgba);
+    final descriptor = ui.ImageDescriptor.raw(buffer, width: w, height: h, pixelFormat: ui.PixelFormat.rgba8888);
+    final image = (await (await descriptor.instantiateCodec()).getNextFrame()).image;
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    final file = File(p.join((await getTemporaryDirectory()).path, 'mehrfach.png'));
+    await file.writeAsBytes(png!.buffer.asUint8List(), flush: true);
+
+    Future<void> station(String name, {int seconds = 5}) async {
+      // ignore: avoid_print
+      print('STATION $name ${DateTime.now().toIso8601String().substring(11, 19)}');
+      for (var i = 0; i < seconds * 4; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+    }
+
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder.hitTestable().first);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    final before = session.count;
+    await tester.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      home: MultiScanScreen(
+        lookup: lookup,
+        session: session,
+        ocr: TextRecognitionService(),
+        goal: ScanTarget.parse(null),
+        photo: file.path,
+      ),
+    ));
+    final stand = find.byKey(const ValueKey('stand'));
+    String text() => stand.evaluate().isEmpty ? '…' : tester.widget<Text>(stand).data ?? '…';
+    for (var i = 0; i < 600 && text().contains('…'); i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    // Die Liste baut nur die sichtbaren Zeilen: Gezählt wird an der Kopfzeile.
+    final numbers = RegExp(r'\d+').allMatches(text()).map((m) => int.parse(m[0]!)).toList();
+    final checks = numbers.isEmpty ? 0 : numbers.first;
+    final open = find.byIcon(Icons.chevron_right).evaluate().length;
+    // ignore: avoid_print
+    print('SICHT stand="${text()}" bibliothek=+${session.count - before}');
+    expect(session.count - before, checks, reason: 'Nur übernommene Karten liegen in der Bibliothek');
+    expect(checks, greaterThan(0));
+    await station('liste');
+
+    // Eine offene Karte: Die Auswahl fragt nach der Version.
+    if (open > 0) {
+      await tap(find.byIcon(Icons.chevron_right));
+      expect(find.byType(ResultSheet), findsOneWidget);
+      await station('auswahl');
+      await tap(find.byType(CandidateTile));
+      await tap(find.text(tr('Übernehmen', 'Add')));
+      expect(session.count - before, checks + 1);
+      expect(text(), contains('${checks + 1}'));
+    }
+
+    // Eine übernommene Karte wieder herausnehmen.
+    final now = session.count;
+    await tap(find.byIcon(Icons.check_circle));
+    await station('karte');
+    await tap(find.text(tr('Wieder herausnehmen', 'Take out again')));
+    expect(session.count, now - 1);
+    await station('ende', seconds: 3);
+  }, timeout: const Timeout(Duration(minutes: 15)));
+}

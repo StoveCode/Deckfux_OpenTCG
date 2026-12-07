@@ -59,9 +59,16 @@ Liste noch fehlt, sonst kommt sie dazu: So hakt man eine fertige Liste ab oder
 baut ein Deck aus dem Stapel. Wer nur Yu-Gi-Oh nutzt, findet den Schalter
 „Seltenheit abfragen“ direkt oben im Scan.
 
+„Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis
+zu neun nebeneinander. Danach stehen sie in einer Liste: Sicher erkannte sind
+übernommen, bei den übrigen fragt die Zeile nach der Version. Steht der Scan
+auf einem Spiel und liegt eine Karte des anderen im Rahmen, bietet die App an
+umzuschalten.
+
 <p align="center">
   <img src="docs/screenshots/ios/scan-auswahl.jpg" width="200" alt="Version wählen nach dem Scan">
   <img src="docs/screenshots/ios/scan-ziel.jpg" width="200" alt="Wählen, wohin gescannte Karten kommen: Bibliothek, Ordner oder Deck">
+  <img src="docs/screenshots/ios/scan-mehrere.jpg" width="200" alt="Foto mit mehreren Karten: übernommene und offene Karten in einer Liste">
   <img src="docs/screenshots/ios/suche.jpg" width="200" alt="Suche von Hand mit Vorschlägen">
 </p>
 
@@ -199,6 +206,16 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   den Druckcode). Zwei Finger zoomen, Antippen stellt an der Stelle scharf
   (Quadrat als Rückmeldung). Solange der Scan vorn ist, bleibt der Bildschirm
   an; in anderen Reitern und in den Einstellungen gilt die Sperre des Geräts.
+  Die Karte muss den Rahmen nicht genau füllen: Der Scan findet sie an ihrem
+  Text und liest sie dort, wo sie liegt. „Mehrere“ oben im Kamerabild öffnet
+  das Foto mit mehreren Karten (eigene Kamera in voller Auflösung, Auslöser,
+  danach die Liste: Haken für übernommen, Pfeil für „bitte wählen“, Lupe für
+  nicht erkannt; Antippen einer übernommenen Karte nimmt sie wieder heraus
+  oder fragt bei Yu-Gi-Oh nach der Seltenheit). Steht der Umschalter auf
+  Magic oder Yu-Gi-Oh und liegt eine Karte des anderen Spiels im Rahmen,
+  fragt die App, ob sie umschalten soll. Ein Deck als Ziel stellt den
+  Umschalter auf dessen Spiel; mit einem anderen Ziel steht er wieder auf
+  Auto.
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
@@ -415,6 +432,29 @@ Immer eine Auswahl bleiben:
   gelesene Copyright-Jahr engt die Auswahl ein, macht aber keinen Druck sicher.
 - Karten in anderen Sprachen als Deutsch und Englisch, wenn der Titel nicht
   gegenzuprüfen ist.
+
+## Wie der Scan die Karte findet
+
+Titel, Typzeile, Angriffswerte und Fußzeile stehen auf jeder Karte an festen
+Stellen. `lib/scan/card_finder.dart` sucht in den gelesenen Zeilen nach
+solchen Paaren (Titel oben, eine erkennbare Zeile weiter unten), rechnet
+daraus Lage und Größe der Karte und verwirft, was nicht passt (Text über dem
+Titel, Text im Bild der Karte, abweichende Größe). Der Einzelscan liest die
+Karte damit dort, wo sie liegt (`CardTrack`), nicht nur im Rahmen. Gemessen
+im iPhone-Simulator an 128 Bildern (16 Testfotos in acht Lagen, Full HD):
+Name richtig 91 statt 54, Kennung richtig 75 statt 67, Zeit je Bild
+unverändert (`integration_test/tempo_test.dart` mit `LAGEN=true`, mit und
+ohne `SPUR=true`).
+
+Das Foto mit mehreren Karten (`lib/scan/multi_scan.dart`) liest erst das
+ganze Foto, findet daran die Karten und liest dann jede aus ihrem eigenen,
+vergrößerten Ausschnitt noch einmal, den unteren Teil mit der kleinen
+Schrift ein drittes Mal. Jede Karte wird nachgeschlagen wie im Einzelscan,
+mit Bildvergleich; ohne Rückfrage übernommen wird nur, was zwei unabhängige
+Belege hat. An zehn zusammengesetzten Testfotos mit 4 bis 16 Karten
+(`integration_test/mehrfach_test.dart`) wurde keine Karte falsch übernommen;
+bei neun Karten im Foto mit 12 Megapixeln waren 5 bis 6 ohne Rückfrage
+richtig, die übrigen standen zur Auswahl.
 
 ## Wie der Scan die kleine Schrift liest
 

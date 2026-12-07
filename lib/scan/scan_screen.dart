@@ -16,16 +16,17 @@ import '../data/card_lookup.dart';
 import '../data/card_search.dart';
 import '../data/card_texts.dart';
 import '../library/rarity_picker.dart';
-import '../data/magic_resolver.dart';
 import '../core/cached_image.dart';
 import '../data/models.dart';
-import 'art_decision.dart';
 import 'art_match.dart';
 import 'art_matcher.dart';
 import 'auto_exposure.dart';
 import 'auto_zoom.dart';
 import 'print_code_boost.dart';
 import 'camera_controls.dart';
+import 'card_finder.dart';
+import 'multi_scan_screen.dart';
+import 'other_game_sheet.dart';
 import 'fine_print.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
@@ -33,6 +34,7 @@ import 'manual_search_screen.dart';
 import 'result_sheet.dart';
 import 'scan_aggregator.dart';
 import 'scan_log.dart';
+import 'scan_resolve.dart';
 import 'scan_session.dart';
 import 'scan_target.dart';
 import '../library/library_screen.dart';
@@ -136,6 +138,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// las und keine Sammlernummer ankam.
   int _upperMisses = 0;
 
+  /// Wo die Karte zuletzt wirklich lag, am Text gemessen. Gelesen wird sie
+  /// dort, nicht im Rahmen: Der ist nur die Zielhilfe.
+  final CardTrack _track = CardTrack();
+
   /// Aufbereitung des Ausschnitts für den Druckcode bei Yu-Gi-Oh, gemerkt
   /// unter [_boostKey]. Siehe [BoostChooser].
   late final BoostChooser _boost = BoostChooser(
@@ -231,6 +237,37 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Worauf der Scan festgelegt ist. Ist nur ein Spiel gewählt, gilt immer
   /// dieses, und der Umschalter entfällt.
   Game? get _forced => onlyGame ?? (activeGames.contains(_picked) ? _picked : null);
+
+  /// Der Umschalter steht auf einem Spiel, weil ein Deck als Ziel gewählt
+  /// wurde, nicht weil man ihn selbst gestellt hat: Mit einem anderen Ziel
+  /// gilt wieder Auto. (Sonst blieb er nach dem Deck stehen, und Karten des
+  /// anderen Spiels endeten in „Nicht gefunden“.)
+  bool _pickedByDeck = false;
+
+  /// Steht der Umschalter auf einem Spiel, liest der Scan nebenher ohne
+  /// Festlegung mit: Zeigt sich so eine Karte des anderen Spiels, fragt die
+  /// App, ob sie umschalten soll (Stove, 07.12.2026: Eine Yu-Gi-Oh-Karte
+  /// endete bei „Magic“ in „Nicht gefunden“).
+  final ScanAggregator _otherAgg = ScanAggregator();
+
+  /// Für die Karte im Rahmen ist die Frage nach dem anderen Spiel geklärt.
+  bool _otherAsked = false;
+
+  /// Für diesen Stand wurde schon vorab nachgeschlagen, siehe [_probe].
+  String? _probed;
+
+  /// Die Kamera gehört gerade dem Foto mit mehreren Karten.
+  bool _handedOver = false;
+
+  /// Die Karten, die das letzte Foto mit mehreren Karten übernommen hat.
+  /// Nach dem Foto liegen sie meist noch unter der Kamera: Bis [_photoUntil]
+  /// übernimmt der Einzelscan sie nicht noch einmal von selbst.
+  List<CardCandidate> _photoCards = const [];
+  DateTime _photoUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Kurzer Hinweis unter dem Rahmen, warum eine Karte nicht übernommen wurde.
+  String? _photoNote;
+  Timer? _photoNoteTimer;
   final ScanAggregator _aggregator = ScanAggregator();
   final ArtMatcher _art = ArtMatcher();
   static const LookupGate _gate = LookupGate();
@@ -377,6 +414,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     widget.trade?.removeListener(_onTrade);
     widget.settings?.removeListener(_onSettings);
     _flashTimer?.cancel();
+    _photoNoteTimer?.cancel();
     _focusMarkTimer?.cancel();
     _streamTimer?.cancel();
     _streamWatch?.cancel();
@@ -406,7 +444,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _start() async {
-    if (_starting || _camera != null) return;
+    if (_starting || _camera != null || _handedOver) return;
     _starting = true;
     // Eine noch laufende Freigabe der Kamera erst abwarten, aber nicht ewig:
     // Hängt sie, soll der neue Start es trotzdem versuchen.
@@ -560,6 +598,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _streamParked = false;
     _cardInFrame = false;
     _upperMisses = 0;
+    _track.reset();
     if (mounted) setState(() {});
     final done = () async {
       try {
@@ -749,9 +788,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final frameInImage =
         FrameMapper.viewToImage(FrameMapper.frameInView(_viewSize), _viewSize, camera.imageSize);
 
+    // Wo die Karte in diesem Bild zu erwarten ist: wo sie im vorigen lag,
+    // sonst im Rahmen. Danach richten sich die Ausschnitte.
+    var cardInImage = _track.expected(frameInImage);
+
     (GrayImage, Rect) cut(({ReadTuning? manual, Boost boost, bool strip, bool ygo}) plan) => plan.manual != null
-        ? PrintCodeBoost.prepareTuned(luma, frameInImage, camera.imageSize, plan.manual!)
-        : PrintCodeBoost.prepare(luma, frameInImage, camera.imageSize, plan.boost);
+        ? PrintCodeBoost.prepareTuned(luma, cardInImage, camera.imageSize, plan.manual!)
+        : PrintCodeBoost.prepare(luma, cardInImage, camera.imageSize, plan.boost);
 
     // Lag im vorigen Bild eine Karte im Rahmen, laufen beide Lesedurchgänge
     // gleichzeitig: Der zweite (unterer Kartenteil, vergrößert) wartet nicht
@@ -770,7 +813,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // Durchgang wieder das ganze Bild, bis die Karte den Rahmen verlässt:
       // Manche Nummer liest nur er (im Lichttest 5 von 162 Bildern).
       upperOnly = (_forced ?? _snapshot?.game) == Game.magic && !plan.strip && _upperMisses < 3;
-      first = widget.ocr.read(camera, within: upperOnly ? FinePrint.above(frameInImage) : null);
+      first = widget.ocr.read(camera, within: upperOnly ? FinePrint.above(cardInImage) : null);
       // Erst den ersten Durchgang auf den Weg bringen: Der Aufruf geht hinaus,
       // sobald Dart die Kontrolle abgibt, nicht während der Rechnung hier.
       await Future<void>.delayed(Duration.zero);
@@ -791,12 +834,16 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       rethrow;
     }
     if (!mounted || _paused) return;
-    final inFrame = FrameMapper.linesInFrame(frame, frameInImage);
+    // Der zweite Durchgang läuft schon (dann bleibt sein Ausschnitt, wo er
+    // ist), oder der erste zeigt jetzt, wo die Karte liegt.
+    if (second == null) cardInImage = _track.update(frame.lines, frameInImage);
+    var inFrame = FrameMapper.linesInFrame(frame, cardInImage);
     var reading = SignalParser.parse(inFrame, forced: _forced);
     // Zweiter Durchgang für die kleine Schrift: der untere Teil der Karte als
     // Ausschnitt in voller Auflösung.
     var fineLines = const <RawLine>[];
     List<RawLine>? fine;
+    List<OcrLine>? fineIn;
     if (second != null) {
       fine = await second;
     } else if (!ahead && FinePrint.wanted(reading, inFrame.length)) {
@@ -820,8 +867,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               : BoostChooser.label(boost);
       final sorted = [...fine]..sort((a, b) => a.box.top.compareTo(b.box.top));
       _lastFineText = sorted.map((l) => l.text.trim()).where((t) => t.isNotEmpty).join(' | ');
-      final fineInFrame = FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), frameInImage, margin: 0.06);
+      // Mit der kleinen Schrift ist die Karte oft erst genau zu finden.
+      cardInImage = _track.update([...frame.lines, ...fine], frameInImage);
+      inFrame = FrameMapper.linesInFrame(frame, cardInImage);
+      final fineInFrame = FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), cardInImage, margin: 0.06);
       fineCount = fineInFrame.length;
+      fineIn = fineInFrame;
       reading = FinePrint.read(
         inFrame,
         fineInFrame,
@@ -844,6 +895,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _cardInFrame = FinePrint.wanted(reading, inFrame.length + fineCount);
     if (!_cardInFrame) {
       _upperMisses = 0;
+      _track.reset();
     } else if (upperOnly) {
       _upperMisses = reading.collector == null ? _upperMisses + 1 : 0;
     }
@@ -882,6 +934,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (_emptyFrames >= 4 || (_emptyFrames >= 2 && idle > const Duration(milliseconds: 400))) {
         // Die Karte ist aus dem Rahmen: Die nächste darf dieselbe sein.
         _aggregator.reset();
+        _otherAgg.reset();
+        _otherAsked = false;
+        _probed = null;
         _suppressed = null;
         _resetTiming();
       }
@@ -908,8 +963,125 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         snapshot.names.first.votes >= _gate.minVotes &&
         snapshot.sinceFirstName >= const Duration(milliseconds: 600) &&
         widget.lookup.magic.printsWithoutNumber(snapshot.names.first.value);
-    if ((oldCard || _gate.ready(snapshot)) && !_sameCard(snapshot, _suppressed)) {
-      await _lookup(snapshot, frame, frameInImage, [...frame.lines, ...fineLines]);
+    if (_sameCard(snapshot, _suppressed)) return;
+    // Steht der Umschalter auf einem Spiel: Liegt eine Karte des anderen im
+    // Rahmen? Dazu dasselbe Bild noch einmal ohne Festlegung gelesen.
+    final forced = _forced;
+    if (forced != null && onlyGame == null && !_otherAsked) {
+      final free = fineIn == null
+          ? SignalParser.parse(inFrame)
+          : FinePrint.read(inFrame, fineIn, part: plan.strip ? PrintCodeBoost.codeStrip : FinePrint.part);
+      _otherAgg.add(free.game == null || free.game == forced ? const FrameReading() : free);
+      if (await _offerOtherGame(snapshot)) return;
+    }
+    if (oldCard || _gate.ready(snapshot) || await _probe(snapshot)) {
+      await _lookup(snapshot, frame, cardInImage, [...frame.lines, ...fineLines]);
+    }
+  }
+
+  /// Yu-Gi-Oh: Stehen der Titel und eine der beiden Kennungen, wartet der
+  /// Scan sonst bis zu 1,5 s auf die zweite. Bestimmen die Kartendaten auf
+  /// dem Gerät die Karte damit schon sicher, ist das Warten unnötig. Je
+  /// Stand wird nur einmal vorab nachgeschlagen.
+  Future<bool> _probe(ScanSnapshot s) async {
+    if (s.game != Game.yugioh || !widget.lookup.cards.loaded(Game.yugioh)) return false;
+    final min = _gate.minVotes;
+    if (s.names.isEmpty || s.names.first.votes < min) return false;
+    if ((s.passcode?.votes ?? 0) < min && (s.ygoSetCode?.votes ?? 0) < min) return false;
+    if (_probed == s.signature) return false;
+    _probed = s.signature;
+    try {
+      return (await widget.lookup.resolve(s)).confidence == Confidence.sicher;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Fragt, ob der Scan auf das andere Spiel umschalten soll, sobald dessen
+  /// Daten die Karte im Rahmen kennen. Gibt zurück, ob gefragt wurde.
+  /// [current] ist der Stand mit dem eingestellten Spiel: Bleibt es dabei,
+  /// meldet sich der Scan zu dieser Karte nicht noch einmal.
+  Future<bool> _offerOtherGame(ScanSnapshot current) async {
+    final forced = _forced;
+    final s = _otherAgg.snapshot();
+    final other = s.game;
+    if (forced == null || other == null || other == forced || !activeGames.contains(other)) return false;
+    final min = _gate.minVotes;
+    final voted = (s.names.isNotEmpty && s.names.first.votes >= min) ||
+        (s.passcode?.votes ?? 0) >= min ||
+        (s.ygoSetCode?.votes ?? 0) >= min ||
+        (s.collector?.votes ?? 0) >= min;
+    if (!voted) return false;
+    _otherAsked = true;
+    _pauseDepth++;
+    try {
+      ScanResult hit;
+      try {
+        hit = await widget.lookup.resolve(s);
+      } catch (_) {
+        return false;
+      }
+      final card = hit.best ?? (hit.candidates.isEmpty ? null : hit.candidates.first);
+      if (!mounted || card == null || hit.confidence == Confidence.nichtGefunden) return false;
+      final go = await showModalBottomSheet<bool>(
+        context: _dark,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (context) => OtherGameSheet(card: card, scanGame: forced),
+      );
+      if (!mounted) return true;
+      if (go == true) {
+        setState(() {
+          _picked = other;
+          _pickedByDeck = false;
+          _otherAsked = false;
+          _suppressed = null;
+        });
+      } else {
+        _suppressed = current;
+      }
+      return true;
+    } finally {
+      _aggregator.reset();
+      _otherAgg.reset();
+      _resetTiming();
+      _unpause();
+    }
+  }
+
+  /// Öffnet das Foto mit mehreren Karten. Die Kamera geht dafür an die neue
+  /// Seite: Sie fotografiert mit voller Auflösung, der Scan liest einen
+  /// Bildstrom.
+  Future<void> _openMulti() async {
+    if (_handedOver) return;
+    _handedOver = true;
+    _pauseDepth++;
+    try {
+      await _stop();
+      if (!mounted) return;
+      final added = await Navigator.of(context).push<List<CardCandidate>>(
+        MaterialPageRoute(
+          builder: (_) => MultiScanScreen(
+            lookup: widget.lookup,
+            session: widget.session,
+            ocr: widget.ocr,
+            goal: _goal,
+            trade: widget.trade,
+            auto: _auto,
+          ),
+        ),
+      );
+      _photoCards = added ?? const [];
+      _photoUntil = DateTime.now().add(const Duration(seconds: 90));
+    } finally {
+      _handedOver = false;
+      _aggregator.reset();
+      _unpause();
+      if (mounted) {
+        setState(() => _deckLine = null);
+        if (widget.active) _start();
+      }
     }
   }
 
@@ -946,42 +1118,18 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       final frames = _framesRead;
       final ocrMs = frames == 0 ? 0 : _ocrMsTotal ~/ frames;
       final watch = Stopwatch()..start();
-      ScanResult result;
-      try {
-        result = await widget.lookup.resolve(snapshot);
-      } catch (e) {
-        result = ScanResult(
-          game: snapshot.game ?? activeGames.first,
-          confidence: Confidence.nichtGefunden,
-          candidates: const [],
-          summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
-              'The request failed. Is there an internet connection? ($e)'),
-        );
-      }
-      // Das Kamerabild mit den Abbildungen vergleichen: mehrere Versionen
-      // ordnen, einen einzelnen Treffer gegenprüfen.
-      ArtRanking? ranking;
       final luma = frame.luma;
-      if (luma != null && result.candidates.length > 1 && result.confidence != Confidence.nichtGefunden) {
-        if (mounted) setState(() => _status = tr('Vergleiche Bilder …', 'Comparing images …'));
-        try {
-          ranking = await _art.rank(luma, frameInImage, result.candidates, lines: lines);
-        } catch (_) {
-          ranking = null;
-        }
-        if (ranking != null) {
-          result = ArtDecision.ranked(result, ranking, listLimit: MagicResolver.maxCandidates);
-        }
-      } else if (luma != null && ArtDecision.wantsSingle(result)) {
-        if (mounted) setState(() => _status = tr('Prüfe Bild …', 'Checking image …'));
-        double? score;
-        try {
-          score = await _art.scoreOne(luma, frameInImage, result.best!, lines: lines);
-        } catch (_) {
-          score = null;
-        }
-        result = ArtDecision.single(result, score);
-      }
+      final (result, ranking) = await ScanResolve.withArt(
+        widget.lookup,
+        _art,
+        snapshot,
+        luma: luma,
+        cardInImage: frameInImage,
+        lines: lines,
+        onStep: (status) {
+          if (mounted) setState(() => _status = status);
+        },
+      );
       final hits = result.candidates.length;
       final imageSize = '${frame.imageSize.width.round()}x${frame.imageSize.height.round()}';
       final brightness = '${exposureLabel(_exposure)}${_autoExposure ? ' (auto)' : ''}';
@@ -1022,6 +1170,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       await _present(result, _readout(snapshot), preselect: ranking != null && ranking.unique ? 0 : null);
     } finally {
       _aggregator.reset();
+      _otherAgg.reset();
+      _probed = null;
       _resetTiming();
       _unpause();
     }
@@ -1098,9 +1248,18 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         // nur dieses.
         if (deck != null && onlyGame == null && _picked != deck.game) {
           _picked = deck.game;
+          _pickedByDeck = true;
+          _aggregator.reset();
+          _suppressed = null;
+        } else if (deck == null && _pickedByDeck) {
+          // Das Deck ist nicht mehr das Ziel: Der Scan liest wieder alles.
+          _picked = null;
+          _pickedByDeck = false;
           _aggregator.reset();
           _suppressed = null;
         }
+        _otherAgg.reset();
+        _otherAsked = false;
       });
     } finally {
       _unpause();
@@ -1110,6 +1269,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Future<void> _present(ScanResult result, String readout, {bool ask = false, int? preselect}) async {
     final session = widget.session;
     if (!ask && _auto && result.confidence == Confidence.sicher && result.best != null) {
+      if (DateTime.now().isBefore(_photoUntil) && _photoCards.any((c) => ScanSession.sameCard(c, result.best!))) {
+        // Eben mit dem Foto übernommen und noch unter der Kamera.
+        _photoNoteTimer?.cancel();
+        setState(() => _photoNote = tr('Schon mit dem Foto übernommen', 'Already added with the photo'));
+        _photoNoteTimer = Timer(const Duration(milliseconds: 2600), () {
+          if (mounted) setState(() => _photoNote = null);
+        });
+        return;
+      }
       // Sicher erkannt: Die Karte wird ohne Rückfrage übernommen. Gab es
       // weitere Versionen, bleiben sie zum späteren Wechseln am Eintrag.
       final deck = widget.trade?.scanBegin(_goal, result.best!);
@@ -1615,7 +1783,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               selected: {_forced},
               onSelectionChanged: (s) => setState(() {
                 _picked = s.first;
+                _pickedByDeck = false;
                 _aggregator.reset();
+                _otherAgg.reset();
+                _otherAsked = false;
                 _suppressed = null;
               }),
             ),
@@ -1726,6 +1897,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               // Ein zweites Zahnrad unter dem der App wirkte doppelt (Stove,
               // 02.12.2026).
               if (ready) ...[
+                const SizedBox(width: 8),
+                MultiScanPill(key: const ValueKey('mehrere'), onTap: _status != null ? null : _openMulti), // l10n-ok
                 const SizedBox(width: 8),
                 Tooltip(
                   message: tr('Kamera und Lesbarkeit einstellen', 'Adjust camera and readability'),
@@ -1845,7 +2018,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 // Beim ersten Scan eines Spiels werden erst die Preise geladen.
                 valueListenable: widget.lookup.cardmarket.status,
                 builder: (context, loading, _) => Text(
-                  loading ?? _status ?? _distanceHint ?? _aimHint(),
+                  loading ?? _status ?? _photoNote ?? _distanceHint ?? _aimHint(),
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 4)]),
                 ),

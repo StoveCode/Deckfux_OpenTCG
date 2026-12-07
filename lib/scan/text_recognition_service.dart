@@ -402,13 +402,17 @@ class TextRecognitionService {
   /// mit dem Druckcode (`PrintCodeBoost`). Die Zeilen kommen in Bildpunkten
   /// des ganzen Bildes zurück; [region] ist der Ausschnitt, aus dem [gray]
   /// entstand.
-  Future<List<RawLine>> readGray(GrayImage gray, Rect region) async {
+  ///
+  /// [slot] wählt den Erkenner auf dem direkten Weg: 1 ist der des zweiten
+  /// Durchgangs. Wer zwei Ausschnitte zugleich liest (das Foto mit mehreren
+  /// Karten), gibt dem einen 0.
+  Future<List<RawLine>> readGray(GrayImage gray, Rect region, {int slot = 1}) async {
     if (gray.width < 32 || gray.height < 32) return const [];
     List<RawLine>? lines;
     if (_useDirect) {
       lines = Platform.isIOS
-          ? await _readDirect(gray.bytes, gray.width, gray.height, 1, gray: true)
-          : await _readDirect(_grayNv21(gray), gray.width, gray.height, 1);
+          ? await _readDirect(gray.bytes, gray.width, gray.height, slot, gray: true)
+          : await _readDirect(_grayNv21(gray), gray.width, gray.height, slot);
     }
     lines ??= _lines(await _recognizer.processImage(_grayInput(gray)));
     return [

@@ -58,6 +58,7 @@ class SignalParser {
   /// Seltenheit mit Nummer ohne Gesamtzahl auf Karten ab 2023, zum Beispiel "U 0123".
   static final RegExp _rarityNumber = RegExp(r'^[^A-Za-z0-9]*[CURMLTSP] ([0-9]{3,4})(?![0-9/‐-―-])');
   static final RegExp _context = RegExp(r'wizards|coast|llc|©|\(c\)', caseSensitive: false);
+  static final RegExp _wizards = RegExp(r'wizards|coast|\bllc\b', caseSensitive: false);
 
   /// Copyright-Zeile mit einem einzelnen Jahr, an deren Ende die Nummer ohne
   /// Gesamtzahl steht: "™ & © 2021 Wizards of the Coast 465". So drucken
@@ -178,6 +179,9 @@ class SignalParser {
     final cands = lines.where((l) => l.cy > 0.86 && l.left < 0.45).toList()
       ..sort((a, b) => a.left.compareTo(b.left));
     for (final l in cands) {
+      // Die Copyright-Zeile einer Magic-Karte, zusammengezogen gelesen
+      // ("19932009 Wizards of the Coast"), ist kein Kartencode.
+      if (_wizards.hasMatch(l.text)) continue;
       for (final m in _passcode.allMatches(l.text)) {
         final raw = m.group(1)!;
         final digits = RegExp('[0-9]').allMatches(raw).length;

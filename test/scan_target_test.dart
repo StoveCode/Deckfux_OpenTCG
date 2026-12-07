@@ -364,6 +364,43 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Ein Deck als Ziel stellt den Umschalter, ein anderes Ziel stellt ihn zurück', (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = Game.values;
+      final deck = trade.createDeck(Game.magic, 'Elfen', const []);
+      await tester.pumpWidget(scan(settings));
+      final pill = find.byKey(const ValueKey('scan-ziel'));
+      Set<Game?> switched() => tester.widget<SegmentedButton<Game?>>(find.byType(SegmentedButton<Game?>)).selected;
+      Future<void> pick(Key key) async {
+        await tester.tap(pill);
+        await tester.pumpAndSettle();
+        if (key != const ValueKey('ziel-bibliothek')) {
+          await tester.ensureVisible(find.byKey(ValueKey('ziel-deck-${deck.id}')));
+          await tester.tap(find.byKey(ValueKey('ziel-deck-${deck.id}')));
+          await tester.pumpAndSettle();
+        }
+        await tester.ensureVisible(find.byKey(key));
+        await tester.tap(find.byKey(key));
+        await tester.pumpAndSettle();
+      }
+
+      expect(switched(), {null});
+      await pick(ValueKey('ziel-deck-${deck.id}-main'));
+      expect(switched(), {Game.magic});
+      // Zurück in die Bibliothek: Der Scan liest wieder beide Spiele. (Sonst
+      // endet die nächste Yu-Gi-Oh-Karte in „Nicht gefunden“.)
+      await pick(const ValueKey('ziel-bibliothek'));
+      expect(switched(), {null});
+
+      // Von Hand gestellt, bleibt der Umschalter stehen.
+      await pick(ValueKey('ziel-deck-${deck.id}-main'));
+      await tester.tap(find.text('Yu-Gi-Oh'));
+      await tester.pump();
+      await pick(const ValueKey('ziel-bibliothek'));
+      expect(switched(), {Game.yugioh});
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Das Ziel übersteht den Neustart, auch auf Englisch passt die Zeile', (tester) async {
       await phone(tester);
       final settings = AppSettings(db)

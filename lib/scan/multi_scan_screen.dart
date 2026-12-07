@@ -1,0 +1,870 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:camera/camera.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/app_theme.dart';
+import '../core/language.dart';
+import '../data/card_lookup.dart';
+import '../data/card_search.dart';
+import '../data/card_texts.dart';
+import '../data/models.dart';
+import '../library/rarity_picker.dart';
+import '../trade/trade_store.dart';
+import 'art_matcher.dart';
+import 'frame_reading.dart';
+import 'manual_search_screen.dart';
+import 'multi_scan.dart';
+import 'result_sheet.dart';
+import 'scan_aggregator.dart';
+import 'scan_log.dart';
+import 'scan_resolve.dart';
+import 'scan_session.dart';
+import 'scan_target.dart';
+import 'text_recognition_service.dart';
+
+/// Der Knopf im Kamerabild des Scans, der das Foto mit mehreren Karten
+/// öffnet. Sieht aus wie die Anzeigen daneben.
+class MultiScanPill extends StatelessWidget {
+  const MultiScanPill({super.key, required this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = tr('Mehrere', 'Multiple');
+    return Tooltip(
+      message: tr('Mehrere Karten mit einem Foto scannen', 'Scan several cards with one photo'),
+      child: Semantics(
+        label: tr('Mehrere Karten mit einem Foto scannen', 'Scan several cards with one photo'),
+        button: true,
+        excludeSemantics: true,
+        child: Material(
+          color: Colors.black38,
+          shape: const StadiumBorder(side: BorderSide(color: Colors.white24)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.grid_view_rounded, size: 16, color: Colors.white),
+                  const SizedBox(width: 5),
+                  Text(label,
+                      maxLines: 1,
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, height: 1)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Eine Karte aus dem Foto und was aus ihr wurde.
+class _Item {
+  _Item(this.card);
+
+  final PhotoCard card;
+
+  /// Was das Nachschlagen ergab. Null, solange es läuft.
+  ScanResult? result;
+
+  /// Der Treffer, den das Motiv der Karte belegt.
+  int? preselect;
+
+  /// Der Eintrag der Bibliothek, sobald die Karte übernommen ist.
+  SessionEntry? entry;
+  DeckAdd? deck;
+
+  /// Die Seltenheit ist gewählt oder übersprungen.
+  bool rarityDone = false;
+
+  bool get added => entry != null;
+  bool get pending => result == null;
+  bool get unknown => result != null && result!.candidates.isEmpty;
+}
+
+/// Ein Foto mit mehreren Karten: auslösen, dann stehen die Karten in einer
+/// Liste. Sicher erkannte sind übernommen, bei den übrigen fragt die Zeile
+/// nach Set und Version, wie der Einzelscan. Nichts wird vorbelegt
+/// übernommen (Stove, 01.12.2026).
+///
+/// Die Seite hat ihre eigene Kamera: Sie fotografiert mit voller Auflösung,
+/// der Scan liest einen Bildstrom mit kleineren Bildern. Mit [photo] liest
+/// sie stattdessen eine Bilddatei (für Tests, der Simulator hat keine
+/// Kamera).
+class MultiScanScreen extends StatefulWidget {
+  const MultiScanScreen({
+    super.key,
+    required this.lookup,
+    required this.session,
+    required this.ocr,
+    required this.goal,
+    this.trade,
+    this.auto = true,
+    this.photo,
+  });
+
+  final CardLookup lookup;
+  final ScanSession session;
+  final TextRecognitionService ocr;
+
+  /// Wohin die Karten kommen, wie im Scan gewählt.
+  final ScanTarget goal;
+  final TradeStore? trade;
+
+  /// Die Automatik des Scans: Ohne sie fragt jede Zeile nach.
+  final bool auto;
+  final String? photo;
+
+  @override
+  State<MultiScanScreen> createState() => _MultiScanScreenState();
+}
+
+class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingObserver {
+  final GlobalKey _themed = GlobalKey();
+  BuildContext get _dark => _themed.currentContext ?? context;
+
+  CameraController? _camera;
+  bool _starting = false;
+  String? _cameraError;
+  bool _shooting = false;
+
+  final ArtMatcher _art = ArtMatcher();
+  ui.Image? _image;
+  List<_Item> _items = const [];
+
+  /// Was gerade läuft, solange das Foto gelesen und nachgeschlagen wird.
+  String? _status;
+  String? _failure;
+
+  bool get _askRarity => widget.lookup.db.meta('ygo_ask_version') == '1';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final photo = widget.photo;
+    if (photo != null) {
+      _read(photo);
+    } else {
+      _startCamera();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (_image == null && widget.photo == null) _startCamera();
+    } else if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      // Während der Berechtigungsabfrage ist die App kurz inaktiv.
+      if (!_starting) _closeCamera();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _camera?.dispose();
+    _image?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _startCamera() async {
+    if (_starting || _camera != null) return;
+    _starting = true;
+    setState(() => _cameraError = null);
+    CameraController? controller;
+    try {
+      final cameras = await availableCameras().timeout(const Duration(seconds: 8));
+      if (cameras.isEmpty) throw CameraException('NoCamera', 'Keine Kamera gefunden.'); // l10n-ok
+      // Die Hauptkamera, nicht Tele oder Ultraweitwinkel.
+      final backs = cameras.where((c) => c.lensDirection == CameraLensDirection.back).toList();
+      final back = backs.firstWhere(
+        (c) => c.lensType == CameraLensType.wide,
+        orElse: () => backs.isNotEmpty ? backs.first : cameras.first,
+      );
+      controller = CameraController(back, ResolutionPreset.max, enableAudio: false);
+      await controller.initialize().timeout(const Duration(seconds: 8));
+      await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      try {
+        // Ein Blitz spiegelt auf den Karten.
+        await controller.setFlashMode(FlashMode.off);
+      } catch (_) {}
+      if (!mounted || _image != null) {
+        await controller.dispose();
+        return;
+      }
+      setState(() => _camera = controller);
+    } catch (e) {
+      try {
+        await controller?.dispose();
+      } catch (_) {}
+      if (mounted) setState(() => _cameraError = e is CameraException ? e.code : '$e');
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _closeCamera() async {
+    final controller = _camera;
+    if (controller == null) return;
+    _camera = null;
+    if (mounted) setState(() {});
+    try {
+      await controller.dispose();
+    } catch (_) {}
+  }
+
+  Future<void> _shoot() async {
+    final controller = _camera;
+    if (controller == null || _shooting) return;
+    setState(() => _shooting = true);
+    try {
+      final file = await controller.takePicture();
+      HapticFeedback.mediumImpact();
+      await _closeCamera();
+      await _read(file.path);
+      try {
+        await File(file.path).delete();
+      } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(_dark)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(tr('Das Foto ist nicht gelungen.', 'The photo could not be taken.'))));
+      }
+    } finally {
+      if (mounted) setState(() => _shooting = false);
+    }
+  }
+
+  /// Liest das Foto und schlägt jede Karte nach.
+  Future<void> _read(String path) async {
+    setState(() {
+      _status = tr('Lese Karten …', 'Reading cards …');
+      _failure = null;
+    });
+    final watch = Stopwatch()..start();
+    try {
+      final image = await MultiScan.decode(path);
+      if (!mounted) {
+        image.dispose();
+        return;
+      }
+      setState(() => _image = image);
+      // Das Foto liest beide Spiele: Auf einem Tisch liegt oft beides.
+      final photo = await MultiScan(widget.ocr).readImage(image, forced: onlyGame);
+      final readMs = watch.elapsedMilliseconds;
+      if (!mounted) return;
+      final items = [for (final c in photo.cards) _Item(c)];
+      setState(() => _items = items);
+      watch
+        ..reset()
+        ..start();
+      for (final (i, item) in items.indexed) {
+        if (!mounted) return;
+        setState(() => _status = tr('Suche Karte ${i + 1} von ${items.length} …',
+            'Searching for card ${i + 1} of ${items.length} …'));
+        await _resolve(item, photo);
+      }
+      _log(photo, items, readMs, watch.elapsedMilliseconds);
+    } catch (e) {
+      if (mounted) setState(() => _failure = tr('Das Foto war nicht zu lesen. ($e)', 'The photo could not be read. ($e)'));
+    } finally {
+      if (mounted) setState(() => _status = null);
+    }
+  }
+
+  Future<void> _resolve(_Item item, MultiPhoto photo) async {
+    final s = item.card.snapshot;
+    var (result, ranking) = await ScanResolve.withArt(
+      widget.lookup,
+      _art,
+      s,
+      luma: photo.luma,
+      cardInImage: item.card.rect,
+      lines: item.card.lines,
+    );
+    if (result.candidates.isEmpty && onlyGame == null) {
+      final other = await ScanResolve.byTitleInOtherGame(widget.lookup, s, result.game);
+      if (other != null) {
+        result = other;
+        ranking = null;
+      }
+    }
+    if (!mounted) return;
+    item
+      ..result = result
+      ..preselect = ranking != null && ranking.unique ? 0 : null;
+    if (widget.auto && result.confidence == Confidence.sicher && result.best != null) {
+      _add(item, result.best!, chosen: false);
+      HapticFeedback.selectionClick();
+    }
+    setState(() {});
+  }
+
+  /// Fürs Scan-Protokoll: ein Eintrag je Foto, mit einer Zeile je Karte.
+  void _log(MultiPhoto photo, List<_Item> items, int readMs, int lookupMs) {
+    final added = items.where((i) => i.added).length;
+    ScanLog.instance.add(ScanLogEntry(
+      at: DateTime.now(),
+      readout: tr('Foto ${photo.size.width.round()}x${photo.size.height.round()}, ${photo.found} Karten im Bild',
+          'Photo ${photo.size.width.round()}x${photo.size.height.round()}, ${photo.found} cards in the picture'),
+      outcome: tr('${items.length} gelesen, $added ohne Rückfrage', '${items.length} read, $added without asking'),
+      readMs: readMs,
+      lookupMs: lookupMs,
+      frames: 1,
+      ocrMs: readMs,
+      requests: items.fold(0, (sum, i) => sum + (i.result?.requests ?? 0)),
+      steps: [
+        for (final i in items)
+          '${_readout(i.card.snapshot)}: ${i.result?.confidence.name}, ${i.result?.candidates.length ?? 0}',
+      ],
+    ));
+  }
+
+  static String _readout(ScanSnapshot s) {
+    final parts = <String>[
+      if (s.bestName != null) s.bestName!,
+      if (s.collector != null) tr('Nr. ${s.collector!.value.printed}', 'No. ${s.collector!.value.printed}'),
+      if (s.ygoSetCode != null) s.ygoSetCode!.value.printed,
+      if (s.passcode != null) tr('Code ${s.passcode!.value}', 'Passcode ${s.passcode!.value}'),
+    ];
+    return parts.isEmpty ? tr('nichts', 'nothing') : parts.join(' · ');
+  }
+
+  /// Übernimmt die Karte in die Bibliothek und, wenn eines das Ziel ist,
+  /// ins Deck: auf demselben Weg wie der Einzelscan.
+  void _add(_Item item, CardCandidate card, {required bool chosen}) {
+    final cands = item.result?.candidates ?? const <CardCandidate>[];
+    final deck = widget.trade?.scanBegin(widget.goal, card);
+    var entry = widget.session.add(
+      card,
+      alternatives: chosen || cands.length > 1 ? cands : const [],
+      folderId: widget.goal.folderId,
+    );
+    // Lag die gewählte Version schon in der Bibliothek, steht die Karte
+    // danach in jenem Eintrag.
+    if (chosen && cands.length > 1) entry = widget.session.chooseVersion(entry, card);
+    if (deck != null) widget.trade!.scanCommit(deck, entry);
+    item
+      ..entry = entry
+      ..deck = deck
+      ..rarityDone = false;
+  }
+
+  void _remove(_Item item) {
+    final entry = item.entry;
+    if (entry == null) return;
+    final deck = item.deck;
+    if (deck != null) {
+      widget.trade!.scanStep(deck, widget.session, entry, -1);
+    } else {
+      widget.session.setQuantity(entry, entry.quantity - 1);
+    }
+    setState(() {
+      item
+        ..entry = null
+        ..deck = null;
+    });
+  }
+
+  /// Fragt nach Set und Version, wie der Einzelscan.
+  Future<void> _choose(_Item item) async {
+    final result = item.result;
+    if (result == null) return;
+    final known = widget.session.remembered(result.candidates);
+    final initial = known == null ? item.preselect : result.candidates.indexOf(known);
+    var manual = false;
+    final picked = await showModalBottomSheet<CardCandidate>(
+      context: _dark,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+      builder: (context) => ResultSheet(
+        result: result,
+        readout: _readout(item.card.snapshot),
+        initialIndex: initial,
+        onOpenCardmarket: null,
+        onManualSearch: () {
+          manual = true;
+          Navigator.of(context).pop();
+        },
+      ),
+    );
+    if (!mounted) return;
+    if (picked != null) {
+      setState(() => _add(item, picked, chosen: true));
+      HapticFeedback.mediumImpact();
+    } else if (manual) {
+      await _manual(item);
+    }
+  }
+
+  Future<void> _manual(_Item item) async {
+    final game0 = item.result?.game ?? item.card.snapshot.game ?? activeGames.first;
+    final picked = await Navigator.of(context).push<(Game, String)>(
+      MaterialPageRoute(
+        builder: (_) => ManualSearchScreen(
+          search: CardSearch(widget.lookup.db, widget.lookup),
+          game: game0,
+          initial: item.card.snapshot.bestName ?? '',
+        ),
+      ),
+    );
+    final query = picked?.$2.trim() ?? '';
+    if (query.isEmpty || !mounted) return;
+    final game = picked?.$1 ?? game0;
+    ScanResult result;
+    try {
+      result = await widget.lookup.searchByName(game, query);
+    } catch (e) {
+      result = ScanResult(
+        game: game,
+        confidence: Confidence.nichtGefunden,
+        candidates: const [],
+        summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
+            'The request failed. Is there an internet connection? ($e)'),
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      item
+        ..result = result
+        ..preselect = null;
+    });
+    await _choose(item);
+  }
+
+  /// Zu einer übernommenen Karte: Seltenheit wählen (Yu-Gi-Oh) oder die
+  /// Karte wieder herausnehmen.
+  Future<void> _addedMenu(_Item item) async {
+    final entry = item.entry;
+    if (entry == null) return;
+    final action = await showModalBottomSheet<String>(
+      context: _dark,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            title: Text(entry.shown.displayName, style: Theme.of(context).textTheme.titleMedium),
+            subtitle: Text(_details(entry.card)),
+          ),
+          if (entry.card.game == Game.yugioh)
+            ListTile(
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: Text(tr('Seltenheit wählen', 'Choose rarity')),
+              onTap: () => Navigator.of(context).pop('rarity'), // l10n-ok
+            ),
+          ListTile(
+            leading: const Icon(Icons.undo),
+            title: Text(tr('Wieder herausnehmen', 'Take out again')),
+            onTap: () => Navigator.of(context).pop('remove'), // l10n-ok
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'remove') _remove(item); // l10n-ok
+    if (action == 'rarity') await _rarity(item); // l10n-ok
+  }
+
+  /// Fragt nach der Seltenheit des Exemplars (Yu-Gi-Oh): Es kommt dann in
+  /// den Eintrag dieser Seltenheit.
+  Future<void> _rarity(_Item item) async {
+    final entry = item.entry;
+    if (entry == null) return;
+    final picked = await pickRarity(
+      _dark,
+      card: entry.card,
+      texts: CardTexts(widget.lookup.db, widget.lookup.api),
+      noneLabel: tr('Überspringen', 'Skip'),
+    );
+    if (!mounted) return;
+    setState(() {
+      item.rarityDone = true;
+      if (picked != null && picked.isNotEmpty) item.entry = widget.session.splitRarity(entry, picked);
+    });
+  }
+
+  Future<void> _again() async {
+    final old = _image;
+    setState(() {
+      _image = null;
+      _items = const [];
+      _failure = null;
+    });
+    old?.dispose();
+    await _startCamera();
+  }
+
+  /// Schließt die Seite. Die Kamera ist dann schon frei: Der Scan darunter
+  /// öffnet seine gleich wieder.
+  Future<void> _leave() async {
+    await _closeCamera();
+    if (!mounted) return;
+    // Was übernommen wurde, erfährt der Scan: Die Karten liegen meist noch
+    // unter der Kamera, er soll sie nicht gleich noch einmal übernehmen.
+    Navigator.of(context).pop([
+      for (final i in _items)
+        if (i.entry != null) i.entry!.card,
+    ]);
+  }
+
+  static String _details(CardCandidate card) => [
+        card.setName,
+        if (card.setCode != null && card.collectorNumber != null)
+          '${card.setCode} ${card.collectorNumber}'
+        else if (card.setCode != null)
+          card.setCode!,
+        ?card.shownVariant,
+      ].where((p) => p.isNotEmpty).join(' · ');
+
+  String _goalName() {
+    final deck = widget.goal.deckOf(widget.trade);
+    final folder = widget.session.folder(widget.goal.folderId);
+    return deck?.name ?? folder?.name ?? tr('Bibliothek', 'Library');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.dark;
+    return Theme(
+      data: theme,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _leave();
+          },
+          child: Scaffold(
+            key: _themed,
+            backgroundColor: Colors.black,
+            appBar: AppBar(
+              backgroundColor: Colors.black,
+              title: Text(tr('Mehrere Karten', 'Several cards')),
+            ),
+            body: SafeArea(child: _image == null && _status == null ? _cameraView(theme) : _results(theme)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cameraView(ThemeData theme) {
+    final controller = _camera;
+    if (_cameraError != null || _failure != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _failure ?? tr('Die Kamera lässt sich nicht öffnen.', 'The camera cannot be opened.'),
+                style: const TextStyle(color: Colors.white),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () {
+                  setState(() => _failure = null);
+                  _startCamera();
+                },
+                child: Text(tr('Noch einmal versuchen', 'Try again')),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (controller == null || !controller.value.isInitialized) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final preview = controller.value.previewSize!;
+    // Die Kamera meldet die Größe im Querformat, die App läuft im Hochformat.
+    final upright = Size(preview.height, preview.width);
+    return Column(
+      children: [
+        Expanded(
+          child: ClipRect(
+            child: FittedBox(
+              // Das ganze Bild, nichts abgeschnitten: Was man sieht, kommt
+              // aufs Foto.
+              fit: BoxFit.contain,
+              child: SizedBox(width: upright.width, height: upright.height, child: CameraPreview(controller)),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+          child: Text(
+            tr('Bis zu 9 Karten nebeneinander legen und gerade von oben fotografieren. Kommen in: ${_goalName()}',
+                'Lay out up to 9 cards side by side and photograph them straight from above. They go to: ${_goalName()}'),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Semantics(
+            button: true,
+            label: tr('Foto aufnehmen', 'Take photo'),
+            child: InkResponse(
+              key: const ValueKey('ausloesen'), // l10n-ok
+              onTap: _shooting ? null : _shoot,
+              radius: 44,
+              child: Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 4),
+                ),
+                padding: const EdgeInsets.all(4),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: _shooting ? Colors.white38 : Colors.white),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _results(ThemeData theme) {
+    final image = _image;
+    final busy = _status != null;
+    final added = _items.where((i) => i.added).length;
+    final open = _items.where((i) => !i.added && !i.pending).length;
+    final headline = busy
+        ? _status!
+        : _failure ??
+            (_items.isEmpty
+                ? tr('Keine Karte erkannt', 'No card recognized')
+                : open == 0
+                    ? tr('$added ${added == 1 ? 'Karte' : 'Karten'} hinzugefügt',
+                        '$added ${added == 1 ? 'card' : 'cards'} added')
+                    : tr('$added hinzugefügt, $open offen', '$added added, $open open'));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (image != null)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.28),
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: image.width / image.height,
+                child: CustomPaint(
+                  key: const ValueKey('foto'), // l10n-ok
+                  painter: _PhotoPainter(image, [
+                    for (final i in _items) (i.card.rect, _color(theme, i)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(headline, key: const ValueKey('stand'), style: theme.textTheme.titleMedium), // l10n-ok
+                    if (!busy && _items.isNotEmpty)
+                      Text(
+                        tr('in: ${_goalName()}', 'to: ${_goalName()}'),
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                  ],
+                ),
+              ),
+              if (busy) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _items.isEmpty
+              ? busy
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        tr('Die Karten flach nebeneinander legen, gut ausleuchten und so nah herangehen, dass höchstens 9 im Bild sind.',
+                            'Lay the cards flat side by side, light them well and move close enough that at most 9 are in the picture.'),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                    )
+              : ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  itemCount: _items.length,
+                  itemBuilder: (context, i) => _row(theme, _items[i], image),
+                ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: Row(
+            children: [
+              if (widget.photo == null)
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: busy ? null : _again,
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: Text(tr('Neues Foto', 'New photo')),
+                  ),
+                ),
+              if (widget.photo == null) const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(onPressed: busy ? null : _leave, child: Text(tr('Fertig', 'Done'))),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Color _color(ThemeData theme, _Item item) => item.added
+      ? theme.colorScheme.primary
+      : item.pending
+          ? Colors.white54
+          : item.unknown
+              ? theme.colorScheme.error
+              : const Color(0xFFFFC857);
+
+  Widget _row(ThemeData theme, _Item item, ui.Image? image) {
+    final entry = item.entry;
+    final result = item.result;
+    final dim = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final String title;
+    final String subtitle;
+    Widget trailing;
+    if (entry != null) {
+      title = entry.shown.displayName;
+      final elsewhere = item.deck == null && widget.goal.deckOf(widget.trade) != null;
+      subtitle = elsewhere
+          ? tr('Nur in der Bibliothek: anderes Spiel als das Deck', 'Library only: different game than the deck')
+          : _details(entry.card);
+      trailing = entry.card.game == Game.yugioh && _askRarity && !item.rarityDone
+          ? TextButton(onPressed: () => _rarity(item), child: Text(tr('Seltenheit', 'Rarity')))
+          : Icon(Icons.check_circle, color: theme.colorScheme.primary);
+    } else if (result == null) {
+      title = item.card.snapshot.bestName ?? tr('Karte', 'Card');
+      subtitle = tr('wird gesucht …', 'searching …');
+      trailing = const SizedBox(width: 24);
+    } else if (result.candidates.isEmpty) {
+      title = item.card.snapshot.bestName ?? tr('Unbekannte Karte', 'Unknown card');
+      subtitle = tr('Nicht erkannt: antippen zum Suchen', 'Not recognized: tap to search');
+      trailing = Icon(Icons.search, color: theme.colorScheme.error);
+    } else {
+      final n = result.candidates.length;
+      title = (result.best ?? result.candidates.first).displayName;
+      subtitle = n > 1
+          ? tr('$n Versionen: antippen und wählen', '$n versions: tap to choose')
+          : tr('Nicht sicher: antippen und bestätigen', 'Not sure: tap to confirm');
+      trailing = const Icon(Icons.chevron_right, color: Color(0xFFFFC857));
+    }
+    return InkWell(
+      onTap: item.pending ? null : () => item.added ? _addedMenu(item) : _choose(item),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: Row(
+          children: [
+            if (image != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: SizedBox(
+                  width: 40,
+                  height: 56,
+                  child: CustomPaint(painter: _CropPainter(image, item.card.rect)),
+                ),
+              ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
+                  Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: dim),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Das Foto mit einem Rahmen um jede gefundene Karte: grün für übernommen,
+/// gelb für offen, rot für nicht erkannt.
+class _PhotoPainter extends CustomPainter {
+  _PhotoPainter(this.image, this.cards);
+
+  final ui.Image image;
+  final List<(Rect, Color)> cards;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final src = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
+    canvas.drawImageRect(image, src, Offset.zero & size, Paint()..filterQuality = FilterQuality.medium);
+    final scale = size.width / image.width;
+    for (final (rect, color) in cards) {
+      final r = Rect.fromLTRB(rect.left * scale, rect.top * scale, rect.right * scale, rect.bottom * scale);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(r, Radius.circular(r.width * 0.05)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..color = color,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PhotoPainter old) =>
+      old.image != image || old.cards.length != cards.length || !_same(old.cards, cards);
+
+  static bool _same(List<(Rect, Color)> a, List<(Rect, Color)> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+}
+
+/// Der Ausschnitt einer Karte aus dem Foto.
+class _CropPainter extends CustomPainter {
+  _CropPainter(this.image, this.rect);
+
+  final ui.Image image;
+  final Rect rect;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawImageRect(image, rect, Offset.zero & size, Paint()..filterQuality = FilterQuality.medium);
+  }
+
+  @override
+  bool shouldRepaint(_CropPainter old) => old.image != image || old.rect != rect;
+}

@@ -59,9 +59,15 @@ otherwise it is added: tick off a finished list or build a deck from a pile.
 If Yu-Gi-Oh is your only game, the switch *Ask for rarity* sits right at the
 top of the scanner.
 
+*Multiple* in the camera image takes one photo of several cards, ideally up to
+nine side by side. They then appear in a list: cards recognised for sure are
+already added, the others ask for their version. If the scanner is set to one
+game and a card of the other one is in the frame, the app offers to switch.
+
 <p align="center">
   <img src="docs/screenshots/en/ios/scan-auswahl.jpg" width="200" alt="Choosing the version after a scan">
   <img src="docs/screenshots/en/ios/scan-ziel.jpg" width="200" alt="Choosing where scanned cards go: library, folder or deck">
+  <img src="docs/screenshots/en/ios/scan-mehrere.jpg" width="200" alt="One photo of several cards: added and open cards in a list">
   <img src="docs/screenshots/en/ios/suche.jpg" width="200" alt="Manual search with suggestions">
 </p>
 

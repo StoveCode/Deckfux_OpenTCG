@@ -20,7 +20,9 @@
 // Bild (wie bis 1.0.13), "oben" nur den oberen Teil des Rahmens, weil den
 // unteren der zweite Durchgang ohnehin vergrößert liest. Mit LAGEN=true
 // liegt die Karte zusätzlich kleiner, größer und verschoben im Rahmen: Dann
-// zählt, wie oft Name und Kennung je Weg stimmen.
+// zählt, wie oft Name und Kennung je Weg stimmen. SPUR=true liest die
+// Karte dort, wo sie im Bild liegt (CardTrack, wie die App seit 1.11.0),
+// statt dort, wo der Rahmen steht; gezählt wird das zweite Bild in Folge.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -31,6 +33,7 @@ import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/scan/auto_zoom.dart';
+import 'package:tcg_collector/scan/card_finder.dart';
 import 'package:tcg_collector/scan/fine_print.dart';
 import 'package:tcg_collector/scan/frame_mapper.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
@@ -47,6 +50,7 @@ const verbose = bool.fromEnvironment('VERBOSE');
 const obenBisArg = String.fromEnvironment('OBEN_BIS', defaultValue: '0.70');
 final obenBis = double.parse(obenBisArg);
 const lagenArg = bool.fromEnvironment('LAGEN');
+const spurArg = bool.fromEnvironment('SPUR');
 
 /// Mit PLUGIN=true liest der Test über das ML-Kit-Plugin statt über den
 /// direkten Weg der App: der Stand bis 1.0.13 (Android) und 1.0.14 (iOS).
@@ -104,26 +108,33 @@ void main() {
             // ersten Lage, dort mit mehreren Läufen.
             final repeats = li == 0 ? runs : 0;
             var boost = Boost.none;
-            for (var run = 0; run <= repeats; run++) {
+            final spur = CardTrack();
+            for (var run = 0; run <= (spurArg && repeats == 0 ? 1 : repeats); run++) {
               final cam = ocr.prepare(img, camera, DeviceOrientation.portraitUp)!;
+              var card = spurArg ? spur.expected(frameInImage) : frameInImage;
               final a = Stopwatch()..start();
-              final frame = await ocr.read(cam, within: upper ? FinePrint.above(frameInImage, end: obenBis) : null);
+              final frame = await ocr.read(cam, within: upper ? FinePrint.above(card, end: obenBis) : null);
               final ms1 = a.elapsedMicroseconds;
-              final inFrame = FrameMapper.linesInFrame(frame, frameInImage);
+              if (spurArg) card = spur.update(frame.lines, frameInImage);
+              var inFrame = FrameMapper.linesInFrame(frame, card);
               var reading = SignalParser.parse(inFrame);
               // Auf dem Weg "oben" kennt der erste Durchgang das Spiel oft
               // noch nicht: Die Aufbereitung richtet sich wie in der App nach
               // dem vorigen Bild.
               if (!upper || run == 0) boost = reading.game == Game.yugioh ? Boost.sharpen : Boost.none;
               final p = Stopwatch()..start();
-              final (gray, region) = PrintCodeBoost.prepare(cam.luma, frameInImage, cam.imageSize, boost);
+              final (gray, region) = PrintCodeBoost.prepare(cam.luma, card, cam.imageSize, boost);
               final prep = p.elapsedMicroseconds;
               final c = Stopwatch()..start();
               final fine = await ocr.readGray(gray, region);
               final ms2 = c.elapsedMicroseconds;
+              if (spurArg) {
+                card = spur.update([...frame.lines, ...fine], frameInImage);
+                inFrame = FrameMapper.linesInFrame(frame, card);
+              }
               reading = FinePrint.read(
                 inFrame,
-                FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), frameInImage, margin: 0.06),
+                FrameMapper.linesInFrame(OcrFrame(fine, frame.imageSize), card, margin: 0.06),
               );
               if (upper) boost = reading.game == Game.yugioh ? Boost.sharpen : Boost.none;
               AutoZoom.measure([...frame.lines, ...fine], frameInImage);
@@ -133,7 +144,7 @@ void main() {
                 if (reading.ygoSetCode != null) reading.ygoSetCode!.printed,
                 if (reading.passcode != null) reading.passcode!,
               ].join(' ');
-              if (run == 0) continue;
+              if (run == 0 || repeats == 0) continue;
               t1.add(ms1);
               tPrep.add(prep);
               t2.add(ms2);
