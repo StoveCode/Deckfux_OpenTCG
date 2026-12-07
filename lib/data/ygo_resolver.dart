@@ -390,6 +390,15 @@ class YgoResolver {
     return card == null ? null : (card, false);
   }
 
+  /// Der Titel ohne ein letztes Wort aus höchstens zwei Zeichen, wie es das
+  /// Attributsymbol rechts neben dem Titel ergibt. Null, wenn es keines gibt.
+  static String? withoutTrailingMark(String name) {
+    final m = RegExp(r'^(.*\S)\s+\S{1,2}$').firstMatch(name.trim());
+    if (m == null) return null;
+    final rest = m.group(1)!;
+    return normYgoName(rest).length < 6 ? null : rest;
+  }
+
   /// Karte über den Titel, deutsch oder englisch. Rückgabe: (Karte, exakt).
   Future<(Map<String, dynamic>, bool)?> _byName(String name, List<String> steps) async {
     if (_local) {
@@ -405,6 +414,18 @@ class YgoResolver {
         steps.add(tr('Titel lokal ähnlich gefunden: ${similar.$1['name']}',
             'Similar title found locally: ${similar.$1['name']}'));
         return (similar.$1, false);
+      }
+      // Das Attribut rechts neben dem Titel, mit in die Zeile gelesen
+      // („… SHAULAS GE“): ohne das letzte kurze Wort noch einmal, und nie
+      // als genauer Treffer.
+      final shorter = withoutTrailingMark(name);
+      if (shorter != null) {
+        final hit = _localByName(shorter, fuzzy: false) ?? _localByName(shorter, fuzzy: true);
+        if (hit != null) {
+          steps.add(tr('Titel ohne „${name.substring(shorter.length).trim()}“ lokal gefunden: ${hit.$1['name']}',
+              'Title without "${name.substring(shorter.length).trim()}" found locally: ${hit.$1['name']}'));
+          return (hit.$1, false);
+        }
       }
     }
     for (final q in [

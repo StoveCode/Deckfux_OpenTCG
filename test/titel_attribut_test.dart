@@ -1,0 +1,21 @@
+// Das Attributsymbol rechts neben dem Titel einer Yu-Gi-Oh-Karte wird im
+// Foto oft mit in die Titelzeile gelesen („… SHAULAS GE“). Der Abgleich
+// versucht den Titel dann noch einmal ohne dieses letzte kurze Wort.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tcg_collector/data/ygo_resolver.dart';
+
+void main() {
+  test('letztes kurzes Wort fällt weg', () { // l10n-ok
+    expect(YgoResolver.withoutTrailingMark('DRACHOSCHWANZ SLAULAS GE'), 'DRACHOSCHWANZ SLAULAS');
+    expect(YgoResolver.withoutTrailingMark('DESPIANISCHER QUAERINE Ge'), 'DESPIANISCHER QUAERINE');
+    expect(YgoResolver.withoutTrailingMark('Himmelsjäger-Ass-Spielmarke FA '), 'Himmelsjäger-Ass-Spielmarke'); // l10n-ok
+  });
+
+  test('sonst nichts', () {
+    // Drei Zeichen sind schon Teil des Namens.
+    expect(YgoResolver.withoutTrailingMark('KEWL-EMPFANG B2B'), isNull);
+    expect(YgoResolver.withoutTrailingMark('CHAOSENGEL'), isNull);
+    // Was übrig bliebe, ist zu kurz für einen Abgleich.
+    expect(YgoResolver.withoutTrailingMark('Gem X'), isNull);
+  });
+}
