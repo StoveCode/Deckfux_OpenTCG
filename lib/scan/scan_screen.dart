@@ -1730,39 +1730,51 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Wohin gescannte Karten kommen. Steht über dem Kamerabild, bei nur einem
+  /// Spiel oben in der Leiste.
+  Widget _targetPill() => Tooltip(
+        message: tr('Wohin gescannte Karten kommen', 'Where scanned cards go'),
+        child: TargetPill(
+          key: const ValueKey('scan-ziel'), // l10n-ok
+          target: _goal,
+          library: widget.session,
+          trade: widget.trade,
+          onTap: _chooseTarget,
+        ),
+      );
+
+  /// Nur Yu-Gi-Oh: die Frage nach der Seltenheit an- und abschalten, über
+  /// dem Kamerabild (Stove, 07.12.2026). Derselbe Schalter wie in den
+  /// Einstellungen.
+  Widget _askRarityToggle(ThemeData theme) => SegmentedButton<bool>(
+        key: const ValueKey('seltenheit-abfragen'), // l10n-ok
+        emptySelectionAllowed: true,
+        style: SegmentedButton.styleFrom(
+          foregroundColor: Colors.white,
+          backgroundColor: Colors.black38,
+          selectedForegroundColor: theme.colorScheme.onPrimaryContainer,
+          selectedBackgroundColor: theme.colorScheme.primaryContainer,
+          side: const BorderSide(color: Colors.white24),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          visualDensity: VisualDensity.compact,
+        ),
+        segments: [
+          ButtonSegment(value: true, label: SegmentLabel(tr('Seltenheit abfragen', 'Ask for rarity'))),
+        ],
+        selected: {if (_askRarity) true},
+        onSelectionChanged: (s) => _setAskRarity(s.isNotEmpty),
+      );
+
   Widget _toolbar(ThemeData theme) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
         children: [
-          if (onlyGame == Game.yugioh)
-            // Nur Yu-Gi-Oh: Wo sonst der Umschalter der Spiele steht, lässt
-            // sich die Frage nach der Seltenheit an- und abschalten (Stove,
-            // 07.12.2026).
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: SegmentedButton<bool>(
-                  key: const ValueKey('seltenheit-abfragen'), // l10n-ok
-                  emptySelectionAllowed: true,
-                  style: SegmentedButton.styleFrom(
-                    foregroundColor: Colors.white70,
-                    selectedForegroundColor: theme.colorScheme.onPrimaryContainer,
-                    selectedBackgroundColor: theme.colorScheme.primaryContainer,
-                    side: const BorderSide(color: Colors.white24),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  segments: [
-                    ButtonSegment(value: true, label: SegmentLabel(tr('Seltenheit abfragen', 'Ask for rarity'))),
-                  ],
-                  selected: {if (_askRarity) true},
-                  onSelectionChanged: (s) => _setAskRarity(s.isNotEmpty),
-                ),
-              ),
-            )
-          else if (onlyGame != null)
-            const Spacer()
+          if (onlyGame != null)
+            // Nur ein Spiel: Wo sonst der Umschalter der Spiele steht, steht
+            // das Ziel. Darunter im Kamerabild bleibt so Platz (Stove,
+            // 07.12.2026: „oben die Seite recht leer“).
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: _targetPill()))
           else
           Expanded(
             child: SegmentedButton<Game?>(
@@ -1877,19 +1889,16 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           top: 8,
           child: Row(
             children: [
-              Flexible(
+              // Links das Ziel; ist nur ein Spiel gewählt, steht es oben in der
+              // Leiste und hier bei nur Yu-Gi-Oh die Frage nach der Seltenheit.
+              Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Tooltip(
-                    message: tr('Wohin gescannte Karten kommen', 'Where scanned cards go'),
-                    child: TargetPill(
-                      key: const ValueKey('scan-ziel'), // l10n-ok
-                      target: _goal,
-                      library: widget.session,
-                      trade: widget.trade,
-                      onTap: _chooseTarget,
-                    ),
-                  ),
+                  child: onlyGame == null
+                      ? _targetPill()
+                      : onlyGame == Game.yugioh
+                          ? _askRarityToggle(AppTheme.dark)
+                          : const SizedBox.shrink(),
                 ),
               ),
               // Rechts nur eine kleine Anzeige, was gerade gilt. Antippen
@@ -1904,6 +1913,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   message: tr('Kamera und Lesbarkeit einstellen', 'Adjust camera and readability'),
                   child: CameraStatus(
                     key: const ValueKey('kamera'),
+                    // Nur ein Symbol: Die Werte stehen im Feld (Stove,
+                    // 07.12.2026: Das Ziel daneben war abgeschnitten).
+                    compact: true,
                     zoom: _zoom,
                     canZoom: _maxZoom >= 1.4,
                     autoZoom: _autoZoom,

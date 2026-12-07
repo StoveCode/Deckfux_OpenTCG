@@ -359,8 +359,13 @@ class CameraStatus extends StatelessWidget {
     this.exposure = 0,
     this.autoExposure = false,
     this.open = false,
+    this.compact = false,
     this.onTap,
   });
+
+  /// Nur das Symbol zum Einstellen, ohne die Werte: Im Scan braucht das Ziel
+  /// daneben den Platz (Stove, 07.12.2026). Die Werte stehen im Feld.
+  final bool compact;
 
   /// Die Helligkeit regelt sich selbst.
   final bool autoExposure;
@@ -408,6 +413,9 @@ class CameraStatus extends StatelessWidget {
         );
     final t = tuning;
     final items = <Widget>[
+      if (compact)
+        Icon(open ? Icons.expand_less : Icons.tune, size: 20, color: fg)
+      else ...[
       if (canZoom) item(Icons.zoom_in, '${zoomLabel(zoom)}${autoZoom ? ' A' : ''}'),
       item(autoFocus ? Icons.center_focus_strong : Icons.center_focus_weak, autoFocus ? 'AF' : 'MF'),
       if (t == null)
@@ -428,6 +436,7 @@ class CameraStatus extends StatelessWidget {
         padding: const EdgeInsets.only(left: 4),
         child: Icon(open ? Icons.expand_less : Icons.tune, size: 16, color: dim),
       ),
+      ],
     ];
     return Semantics(
       label: summary,
@@ -440,7 +449,7 @@ class CameraStatus extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+            padding: compact ? const EdgeInsets.all(8) : const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
             child: Row(mainAxisSize: MainAxisSize.min, children: items),
           ),
         ),

@@ -8,14 +8,11 @@
 //       --dart-define=BILD_URL=<Adresse eines Fotos mit Karten>
 //       --dart-define=DB_URL=<Adresse einer Datenbank mit Kartendaten>
 //       [--dart-define=KARTEN=2] [--dart-define=SPRACHE=en]
-import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
@@ -30,89 +27,12 @@ import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/scan/scan_target.dart';
 import 'package:tcg_collector/scan/text_recognition_service.dart';
 
+import 'support/fake_camera.dart';
+
 const bildUrl = String.fromEnvironment('BILD_URL');
 const dbUrl = String.fromEnvironment('DB_URL');
 const karten = int.fromEnvironment('KARTEN', defaultValue: 2);
 const sprache = String.fromEnvironment('SPRACHE', defaultValue: 'de');
-
-/// Eine Kamera, die eine Bilddatei zeigt und fotografiert, und sich merkt,
-/// was die Seite bei ihr eingestellt hat.
-class FakeCamera extends CameraPlatform {
-  FakeCamera(this.photo);
-
-  final String photo;
-  final List<FlashMode> flash = [];
-  final List<double> zoom = [];
-  final List<math.Point<double>?> focus = [];
-  int pictures = 0;
-
-  @override
-  Future<List<CameraDescription>> availableCameras() async => const [
-        CameraDescription(
-          name: 'nachgebaut', // l10n-ok
-          lensDirection: CameraLensDirection.back,
-          sensorOrientation: 90,
-          lensType: CameraLensType.wide,
-        ),
-      ];
-
-  @override
-  Future<int> createCameraWithSettings(CameraDescription d, MediaSettings s) async => 1;
-
-  @override
-  Future<void> initializeCamera(int cameraId, {ImageFormatGroup imageFormatGroup = ImageFormatGroup.unknown}) async {}
-
-  @override
-  Stream<CameraInitializedEvent> onCameraInitialized(int cameraId) => Stream.value(const CameraInitializedEvent(
-        1, 1920, 1440, ExposureMode.auto, true, FocusMode.auto, true));
-
-  // Ereignisse, die nie kommen: Die Kamera schließt und irrt nicht.
-  @override
-  Stream<CameraErrorEvent> onCameraError(int cameraId) => StreamController<CameraErrorEvent>().stream;
-
-  @override
-  Stream<DeviceOrientationChangedEvent> onDeviceOrientationChanged() =>
-      StreamController<DeviceOrientationChangedEvent>().stream;
-
-  @override
-  Future<void> lockCaptureOrientation(int cameraId, DeviceOrientation orientation) async {}
-
-  @override
-  Future<void> setFlashMode(int cameraId, FlashMode mode) async => flash.add(mode);
-
-  @override
-  Future<double> getMinZoomLevel(int cameraId) async => 1;
-
-  @override
-  Future<double> getMaxZoomLevel(int cameraId) async => 10;
-
-  @override
-  Future<void> setZoomLevel(int cameraId, double z) async => zoom.add(z);
-
-  @override
-  Future<void> setFocusPoint(int cameraId, math.Point<double>? point) async => focus.add(point);
-
-  @override
-  Future<void> setExposurePoint(int cameraId, math.Point<double>? point) async {}
-
-  @override
-  Future<void> setFocusMode(int cameraId, FocusMode mode) async {}
-
-  @override
-  Widget buildPreview(int cameraId) => Image.file(File(photo), fit: BoxFit.fill);
-
-  @override
-  Future<XFile> takePicture(int cameraId) async {
-    pictures++;
-    // Die Seite löscht das Foto nach dem Lesen.
-    final copy = '${photo}_$pictures.jpg';
-    await File(photo).copy(copy);
-    return XFile(copy);
-  }
-
-  @override
-  Future<void> dispose(int cameraId) async {}
-}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
