@@ -349,7 +349,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// zurück, weil Ordner und Decks danach andere Nummern tragen.
   void _syncTarget() {
     final stored = ScanTarget.parse(widget.lookup.db.meta(ScanTarget.metaKey));
-    if (stored != _target) _target = stored;
+    // Auch auf der Seite „Mehrere Karten“ lässt sich das Ziel ändern: dann
+    // mit allem, was dazugehört (ein Deck liest nur sein Spiel).
+    if (stored != _target) _applyTarget(stored);
   }
 
   /// „Seltenheit abfragen“ (Yu-Gi-Oh), derselbe Schalter wie in den
@@ -1106,9 +1108,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _deckLine = null;
-          // Auf der Seite „Mehrere Karten“ lässt sich das Ziel ändern.
-          final stored = ScanTarget.parse(widget.lookup.db.meta(ScanTarget.metaKey));
-          if (stored != _target) _applyTarget(stored);
+          _syncTarget();
         });
         if (widget.active) _start();
       }

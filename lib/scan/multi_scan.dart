@@ -25,6 +25,7 @@ class PhotoCard {
     this.corners,
     this.art,
     this.artRect,
+    this.measured = false,
   });
 
   /// Wo die Karte im Foto liegt, in Bildpunkten. Bei einer über ihren
@@ -50,6 +51,11 @@ class PhotoCard {
   /// gelesen wurde: Dann vergleicht der Bildvergleich im Foto bei [rect].
   final FrameLuma? art;
   final ui.Rect? artRect;
+
+  /// Die Lage der Karte wurde am Text gemessen: Titel oben und eine zweite
+  /// Zeile am erwarteten Platz. Das gelingt nur bei richtig herum gelesener
+  /// Karte.
+  final bool measured;
 }
 
 /// Ein ausgewertetes Foto: seine Helligkeit für den Bildvergleich und die
@@ -219,31 +225,51 @@ class MultiScan {
   static List<_Job> _plan(Uint8List gray, int w, int h, List<FoundCard> texts, List<CardQuad> quads) {
     final matched = List<int?>.filled(texts.length, null);
     final hits = List<int>.filled(quads.length, 0);
-    // Eine Textkarte, viel kleiner als der Umriss, in dem sie liegt, ist Text
-    // auf der Karte (etwa der Kartentext einer gedrehten Karte), keine eigene
-    // Karte. Eine kleine Karte auf einem größeren Gegenstand (Buch, Deckbox)
-    // findet der Umriss selbst.
-    final fragment = List<bool>.filled(texts.length, false);
+    final best = List<int>.filled(texts.length, -1);
     for (var t = 0; t < texts.length; t++) {
-      final rect = texts[t].rect;
-      var best = -1;
       var bestShare = 0.0;
       for (var q = 0; q < quads.length; q++) {
-        final share = _overlap(rect, quads[q].bounds);
+        final share = _overlap(texts[t].rect, quads[q].bounds);
         if (share > bestShare) {
-          best = q;
+          best[t] = q;
           bestShare = share;
         }
       }
-      if (bestShare < 0.5) continue;
-      if (rect.width * rect.height < 0.4 * quads[best].area) {
+      if (bestShare < 0.5) best[t] = -1;
+    }
+    double area(ui.Rect r) => r.width * r.height;
+    // Gemessene Textkarten (Titel und eine zweite Zeile am erwarteten Platz)
+    // in der üblichen Größe der Karten im Foto sind echte Karten.
+    final measured = [
+      for (final t in texts)
+        if (t.anchored) area(t.rect),
+    ]..sort();
+    final usual = measured.isEmpty ? 0.0 : measured[measured.length ~/ 2];
+    bool real(FoundCard t) => t.anchored && area(t.rect) >= 0.5 * usual;
+    // Liegt eine echte Karte, viel kleiner als der Umriss, darin, ist der
+    // Umriss ein Gegenstand unter ihr (Buch, Deckbox, schwarzer Grund unter
+    // schwarzem Rand) oder eine ganze Seite: Er wird nicht gelesen, die
+    // Textkarten darin auf eigenem Weg.
+    final container = List<bool>.filled(quads.length, false);
+    for (var t = 0; t < texts.length; t++) {
+      final q = best[t];
+      if (q >= 0 && real(texts[t]) && area(texts[t].rect) < 0.4 * quads[q].area) container[q] = true;
+    }
+    // Eine andere Textkarte, viel kleiner als der Umriss, in dem sie liegt,
+    // ist Text auf der Karte (etwa der Kartentext einer gedrehten Karte),
+    // keine eigene Karte.
+    final fragment = List<bool>.filled(texts.length, false);
+    for (var t = 0; t < texts.length; t++) {
+      final q = best[t];
+      if (q < 0 || container[q]) continue;
+      if (area(texts[t].rect) < 0.4 * quads[q].area) {
         fragment[t] = true;
         continue;
       }
-      matched[t] = best;
-      hits[best]++;
+      matched[t] = q;
+      hits[q]++;
     }
-    final used = List<bool>.filled(quads.length, false);
+    final used = [...container];
     final jobs = <_Job>[];
     for (var t = 0; t < texts.length; t++) {
       if (fragment[t]) continue;
@@ -305,12 +331,26 @@ class MultiScan {
   /// ergiebigere Lesung zählt.
   Future<PhotoCard?> _readQuad(Uint8List gray, int w, int h, _Job job, Game? forced, int slot) async {
     final c = job.quad!.corners;
-    var best = await _readView(gray, w, h, c, forced, slot);
-    // Name und Spiel oder eine Nummer gelesen: Das war richtig herum.
-    if (job.upright || _strength(best, forced) >= 3) return best;
+    final first = await _readView(gray, w, h, c, forced, slot);
+    // Am Text gemessen oder eine Nummer gelesen: Das war richtig herum.
+    if (job.upright || _sure(first)) return first;
     final turned = await _readView(gray, w, h, [c[2], c[3], c[0], c[1]], forced, slot);
-    if (_strength(turned, forced) > _strength(best, forced)) best = turned;
-    return best;
+    return _better(turned, first, forced) ? turned : first;
+  }
+
+  static bool _sure(PhotoCard? card) {
+    final s = card?.snapshot;
+    return card != null && (card.measured || s!.collector != null || s.ygoSetCode != null || s.passcode != null);
+  }
+
+  /// Ist [a] die ergiebigere Lesung als [b]? Zuerst zählt die am Text
+  /// gemessene Lage (sie gelingt nur richtig herum), dann, was gelesen wurde.
+  /// Bei Gleichstand bleibt [b].
+  static bool _better(PhotoCard? a, PhotoCard? b, Game? forced) {
+    if (a == null) return false;
+    if (b == null) return true;
+    if (a.measured != b.measured) return a.measured;
+    return _strength(a, forced) > _strength(b, forced);
   }
 
   /// Wie viel von der Karte gelesen wurde: der Name zählt, das erkannte
@@ -378,6 +418,7 @@ class MultiScan {
       art: FrameLuma(
           bytes: small.bytes, width: small.width, height: small.height, rowStride: small.width, layout: PixelLayout.gray),
       artRect: scale(card.rect),
+      measured: card.measured,
     );
   }
 
@@ -417,7 +458,8 @@ class MultiScan {
     // Am eigenen Ausschnitt ist die Lage genauer zu messen. Eine Karte, die
     // woanders liegt, ist eine andere.
     final exact = CardFinder.at(own, rect);
-    if (exact != null && _iou(exact.rect, rect) > 0.6) rect = exact.rect;
+    final measured = exact != null && _iou(exact.rect, rect) > 0.6;
+    if (measured) rect = exact.rect;
     final frame = OcrFrame(own, size);
     final inFrame = FrameMapper.linesInFrame(frame, rect);
     final first = SignalParser.parse(inFrame, forced: forced);
@@ -442,7 +484,8 @@ class MultiScan {
     // nichts Falsches ohne Rückfrage übernommen wird, sichert wie im
     // Einzelscan die Zuordnung, die zwei unabhängige Belege verlangt.
     final votes = ScanAggregator(minVotes: 1)..add(reading);
-    return PhotoCard(rect: rect, snapshot: votes.snapshot(forced: forced), lines: [...own, ...fine]);
+    return PhotoCard(
+        rect: rect, snapshot: votes.snapshot(forced: forced), lines: [...own, ...fine], measured: measured);
   }
 
   /// Auf diese Breite in Bildpunkten wird der Ausschnitt einer Karte
