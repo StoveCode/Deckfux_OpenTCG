@@ -1104,7 +1104,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _aggregator.reset();
       _unpause();
       if (mounted) {
-        setState(() => _deckLine = null);
+        setState(() {
+          _deckLine = null;
+          // Auf der Seite „Mehrere Karten“ lässt sich das Ziel ändern.
+          final stored = ScanTarget.parse(widget.lookup.db.meta(ScanTarget.metaKey));
+          if (stored != _target) _applyTarget(stored);
+        });
         if (widget.active) _start();
       }
     }
@@ -1265,30 +1270,33 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       final picked = await pickScanTarget(_dark, library: widget.session, trade: widget.trade, current: _goal);
       if (picked == null || !mounted) return;
       widget.lookup.db.setMeta(ScanTarget.metaKey, picked.stored);
-      final deck = picked.deckOf(widget.trade);
-      setState(() {
-        _target = picked;
-        _deckLine = null;
-        // In ein Deck gehören nur Karten seines Spiels: Der Scan liest dann
-        // nur dieses.
-        if (deck != null && onlyGame == null && _picked != deck.game) {
-          _picked = deck.game;
-          _pickedByDeck = true;
-          _aggregator.reset();
-          _suppressed = null;
-        } else if (deck == null && _pickedByDeck) {
-          // Das Deck ist nicht mehr das Ziel: Der Scan liest wieder alles.
-          _picked = null;
-          _pickedByDeck = false;
-          _aggregator.reset();
-          _suppressed = null;
-        }
-        _otherAgg.reset();
-        _otherAsked = false;
-      });
+      setState(() => _applyTarget(picked));
     } finally {
       _unpause();
     }
+  }
+
+  /// Setzt das Ziel. Ein Deck als Ziel lässt den Scan nur sein Spiel lesen.
+  void _applyTarget(ScanTarget picked) {
+    final deck = picked.deckOf(widget.trade);
+    _target = picked;
+    _deckLine = null;
+    // In ein Deck gehören nur Karten seines Spiels: Der Scan liest dann
+    // nur dieses.
+    if (deck != null && onlyGame == null && _picked != deck.game) {
+      _picked = deck.game;
+      _pickedByDeck = true;
+      _aggregator.reset();
+      _suppressed = null;
+    } else if (deck == null && _pickedByDeck) {
+      // Das Deck ist nicht mehr das Ziel: Der Scan liest wieder alles.
+      _picked = null;
+      _pickedByDeck = false;
+      _aggregator.reset();
+      _suppressed = null;
+    }
+    _otherAgg.reset();
+    _otherAsked = false;
   }
 
   Future<void> _present(ScanResult result, String readout, {bool ask = false, int? preselect}) async {

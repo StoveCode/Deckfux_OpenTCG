@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
@@ -124,7 +125,8 @@ class MultiScanScreen extends StatefulWidget {
   final ScanSession session;
   final TextRecognitionService ocr;
 
-  /// Wohin die Karten kommen, wie im Scan gewählt.
+  /// Wohin die Karten kommen, wie im Scan gewählt. Auf der Seite lässt es
+  /// sich ändern; die Wahl gilt dann auch wieder im Scan.
   final ScanTarget goal;
   final TradeStore? trade;
 
@@ -139,6 +141,10 @@ class MultiScanScreen extends StatefulWidget {
 class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingObserver {
   final GlobalKey _themed = GlobalKey();
   BuildContext get _dark => _themed.currentContext ?? context;
+
+  /// Wohin die Karten kommen: zu Beginn das Ziel des Scans, oben auf der
+  /// Seite änderbar, etwa für eine Binderseite in einen Ordner.
+  late ScanTarget _goal = widget.goal;
 
   CameraController? _camera;
   bool _starting = false;
@@ -316,6 +322,22 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     }
   }
 
+  /// Das letzte Foto bleibt im Zwischenspeicher der App, bis das nächste
+  /// kommt: Wurde etwas nicht erkannt, lässt es sich am Mac vom Gerät holen
+  /// und nachstellen (Stoves Fotos vom 07.12.2026 gab es nur als
+  /// Bildschirmfoto). Mehr als dieses eine Foto bleibt nicht liegen.
+  static Future<void> _keepLast(String path) async {
+    try {
+      final dir = await getApplicationCacheDirectory();
+      await dir.create(recursive: true);
+      await File(path).rename('${dir.path}/letztes_foto.jpg'); // l10n-ok
+    } catch (_) {
+      try {
+        await File(path).delete();
+      } catch (_) {}
+    }
+  }
+
   Future<void> _closeCamera() async {
     final controller = _camera;
     if (controller == null) return;
@@ -336,9 +358,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       HapticFeedback.mediumImpact();
       await _closeCamera();
       await _read(file.path);
-      try {
-        await File(file.path).delete();
-      } catch (_) {}
+      await _keepLast(file.path);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(_dark)
@@ -449,11 +469,11 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// ins Deck: auf demselben Weg wie der Einzelscan.
   void _add(_Item item, CardCandidate card, {required bool chosen}) {
     final cands = item.result?.candidates ?? const <CardCandidate>[];
-    final deck = widget.trade?.scanBegin(widget.goal, card);
+    final deck = widget.trade?.scanBegin(_goal, card);
     var entry = widget.session.add(
       card,
       alternatives: chosen || cands.length > 1 ? cands : const [],
-      folderId: widget.goal.folderId,
+      folderId: _goal.folderId,
     );
     // Lag die gewählte Version schon in der Bibliothek, steht die Karte
     // danach in jenem Eintrag.
@@ -648,9 +668,18 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         ?card.shownVariant,
       ].where((p) => p.isNotEmpty).join(' · ');
 
+  /// Lässt das Ziel wählen, wie oben im Scan, und merkt es sich für den
+  /// Scan.
+  Future<void> _chooseGoal() async {
+    final picked = await pickScanTarget(_dark, library: widget.session, trade: widget.trade, current: _goal);
+    if (picked == null || !mounted) return;
+    widget.lookup.db.setMeta(ScanTarget.metaKey, picked.stored);
+    setState(() => _goal = picked);
+  }
+
   String _goalName() {
-    final deck = widget.goal.deckOf(widget.trade);
-    final folder = widget.session.folder(widget.goal.folderId);
+    final deck = _goal.deckOf(widget.trade);
+    final folder = widget.session.folder(_goal.folderId);
     return deck?.name ?? folder?.name ?? tr('Bibliothek', 'Library');
   }
 
@@ -672,6 +701,24 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
             appBar: AppBar(
               backgroundColor: Colors.black,
               title: Text(tr('Mehrere Karten', 'Several cards')),
+              actions: [
+                // Das Ziel steht oben, solange fotografiert wird; in der
+                // Liste danach steht es unter dem Stand.
+                if (_image == null && _status == null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.5),
+                      child: TargetPill(
+                        key: const ValueKey('ziel'), // l10n-ok
+                        target: _goal,
+                        library: widget.session,
+                        trade: widget.trade,
+                        onTap: _chooseGoal,
+                      ),
+                    ),
+                  ),
+              ],
             ),
             body: SafeArea(child: _image == null && _status == null ? _cameraView(theme) : _results(theme)),
           ),
@@ -751,8 +798,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
           child: Text(
-            tr('Bis zu 9 Karten nebeneinander legen und gerade von oben fotografieren, aus mindestens 25 cm. Kommen in: ${_goalName()}',
-                'Lay out up to 9 cards side by side and photograph them straight from above, from at least 25 cm. They go to: ${_goalName()}'),
+            tr('Bis zu 9 Karten nebeneinander legen und gerade von oben fotografieren, aus mindestens 25 cm.',
+                'Lay out up to 9 cards side by side and photograph them straight from above, from at least 25 cm.'),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
           ),
@@ -941,7 +988,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     Widget trailing;
     if (entry != null) {
       title = entry.shown.displayName;
-      final elsewhere = item.deck == null && widget.goal.deckOf(widget.trade) != null;
+      final elsewhere = item.deck == null && _goal.deckOf(widget.trade) != null;
       subtitle = elsewhere
           ? tr('Nur in der Bibliothek: anderes Spiel als das Deck', 'Library only: different game than the deck')
           : _details(entry.card);

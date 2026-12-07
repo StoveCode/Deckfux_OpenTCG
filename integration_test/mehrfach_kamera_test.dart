@@ -1,7 +1,7 @@
 // Die Seite „Mehrere Karten“ mit Kamera: Der Simulator hat keine, darum
 // liefert eine nachgebaute Kamera eine Bilddatei als Vorschau und als Foto.
-// Geprüft werden Zoom, Licht und Scharfstellen per Tipp und der ganze Weg
-// vom Auslöser bis zur Liste. An jeder Station wartet der Test für ein
+// Geprüft werden das Ziel oben (ein Ordner wird gewählt), Zoom, Licht und
+// Scharfstellen per Tipp und der ganze Weg vom Auslöser bis zur Liste. An jeder Station wartet der Test für ein
 // Bildschirmfoto von außen.
 //
 //   flutter test integration_test/mehrfach_kamera_test.dart -d <gerät>
@@ -84,6 +84,21 @@ void main() {
     ));
     await settle(12);
 
+    // Das Ziel steht oben und lässt sich hier wählen, etwa ein Ordner für
+    // eine Binderseite.
+    final ziel = find.byKey(const ValueKey('ziel'));
+    expect(ziel, findsOneWidget);
+    expect(find.descendant(of: ziel, matching: find.text(tr('Bibliothek', 'Library'))), findsOneWidget);
+    expect(tester.getRect(ziel).bottom, lessThan(tester.getRect(find.byType(CameraPreview)).top + 1));
+    final binder = session.addFolder('Binder ${DateTime.now().millisecondsSinceEpoch % 100000}')!;
+    await tester.tap(ziel);
+    await settle();
+    await station('ziel-wahl', seconds: 2);
+    await tester.tap(find.byKey(ValueKey('ziel-ordner-${binder.id}')));
+    await settle();
+    expect(find.descendant(of: ziel, matching: find.text(binder.name)), findsOneWidget);
+    expect(ScanTarget.parse(db.meta(ScanTarget.metaKey)).folderId, binder.id, reason: 'gilt auch im Scan');
+
     // Am iPhone beginnt die Seite mit 1,5-fach, das Licht ist aus.
     expect(find.byKey(const ValueKey('zoom')), findsOneWidget);
     expect(camera.zoom.last, Platform.isIOS ? 1.5 : 1.0);
@@ -126,7 +141,13 @@ void main() {
         find.byIcon(Icons.chevron_right).evaluate().length +
         find.byIcon(Icons.search).evaluate().length;
     expect(rows, karten);
+    // Was übernommen wurde, liegt im gewählten Ordner, und die Liste sagt es.
+    expect(find.text(tr('in: ${binder.name}', 'to: ${binder.name}')), findsOneWidget);
+    if (session.count > before) expect(session.entries.where((e) => e.folderId == binder.id), isNotEmpty);
+    expect(find.byKey(const ValueKey('ziel')), findsNothing);
     await station('liste');
+    // Zurück auf das Ziel der Bibliothek, damit der nächste Lauf gleich beginnt.
+    db.setMeta(ScanTarget.metaKey, const ScanTarget.library().stored);
     // ignore: avoid_print
     print('fertig');
   }, timeout: const Timeout(Duration(minutes: 10)));
