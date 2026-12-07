@@ -153,9 +153,9 @@ class PriceAlerts extends ChangeNotifier {
   /// Cardmarket, bei einem Foil-Exemplar (nur Magic) der Foil-Trend. Null
   /// oder 0 heißt „kein Preis“. Dieselbe Regel wie der Wert in der Bibliothek.
   static double? pick(Game game, double? trend, double? trendFoil, {required bool foil}) {
-    final normal = (trend ?? 0) > 0 ? trend : null;
-    if (!foil || game != Game.magic) return normal;
-    return (trendFoil ?? 0) > 0 ? trendFoil : normal;
+    // Bei Yu-Gi-Oh haben die Foil-Spalten keine Aussage.
+    final price = PriceInfo(trend: trend, trendFoil: game == Game.magic ? trendFoil : null);
+    return foil ? (price.foilValue ?? price.value) : price.value;
   }
 
   /// Der Preis von heute aus der Datenbank.

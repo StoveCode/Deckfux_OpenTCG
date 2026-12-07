@@ -322,7 +322,7 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
       ?e.rarity,
       e.condition,
       e.language,
-      if (e.foil) 'Foil',
+      if (e.isFoil) 'Foil',
     ].where((t) => t.isNotEmpty).join(' · ');
     return Semantics(
       button: true,

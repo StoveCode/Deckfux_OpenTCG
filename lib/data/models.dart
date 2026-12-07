@@ -24,9 +24,18 @@ class PriceInfo {
   /// Erstelldatum der Preisdatei.
   final String? asOf;
 
-  /// Als Preis gilt das Feld trend. Null oder 0 bedeutet "kein Preis".
-  double? get value => (trend ?? 0) > 0 ? trend : null;
+  /// Der Preis der Karte: das Feld trend. Null oder 0 bedeutet "kein Preis".
+  /// Drucke, die es nur als Foil gibt (viele Secret-Lair-Karten, Promos,
+  /// Karten aus Sammler-Boostern), führt Cardmarket mit trend 0 und dem Preis
+  /// allein im Foil-Feld: Dann gilt der Foil-Preis.
+  double? get value => normalValue ?? foilValue;
+
+  /// Der Preis der normalen Ausführung, ohne Ersatz durch den Foil-Preis.
+  double? get normalValue => (trend ?? 0) > 0 ? trend : null;
   double? get foilValue => (trendFoil ?? 0) > 0 ? trendFoil : null;
+
+  /// Cardmarket führt nur einen Foil-Preis: Den Druck gibt es nur als Foil.
+  bool get foilOnly => normalValue == null && foilValue != null;
 }
 
 /// Betrag in Euro: „12,50 €“ auf Deutsch, „€12.50“ auf Englisch.

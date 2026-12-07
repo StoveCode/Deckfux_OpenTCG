@@ -409,7 +409,7 @@ class _SharedTile extends StatelessWidget {
                     tr('${entry.quantity}× vorhanden', '${entry.quantity}× available'),
                     entry.condition,
                     entry.language,
-                    if (entry.foil) 'Foil',
+                    if (entry.isFoil) 'Foil',
                     if (entry.unitValue != null) formatEuro(entry.unitValue),
                   ].join(' · '),
                   style: small,

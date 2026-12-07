@@ -154,15 +154,18 @@ class GroupSwitch extends StatelessWidget {
   final String title;
   final String? subtitle;
   final bool value;
-  final ValueChanged<bool> onChanged;
+
+  /// Null sperrt den Schalter: Er zeigt den Stand, lässt sich aber nicht umlegen.
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final change = onChanged;
     return MergeSemantics(
       child: GroupRow(
         title: title,
         subtitle: subtitle,
-        onTap: () => onChanged(!value),
+        onTap: change == null ? null : () => change(!value),
         chevron: false,
         trailing: Switch.adaptive(value: value, onChanged: onChanged),
       ),

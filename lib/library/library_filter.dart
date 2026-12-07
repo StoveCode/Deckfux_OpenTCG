@@ -108,7 +108,7 @@ class LibraryFilter extends ChangeNotifier {
     if (conditions.isNotEmpty && !conditions.contains(e.condition)) return false;
     if (languages.isNotEmpty && !languages.contains(e.language)) return false;
     if (rarities.isNotEmpty && !rarities.contains(rarityOf(e) ?? noRarity)) return false;
-    if (foil != null && e.foil != foil) return false;
+    if (foil != null && e.isFoil != foil) return false;
     if (colors.isNotEmpty) {
       if (e.card.game != Game.magic) return false;
       final own = colorsOf?.call(e.card.name);

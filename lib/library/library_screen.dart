@@ -752,12 +752,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     title: 'Foil',
                     subtitle: e.card.price?.foilValue == null
                         ? null
-                        : tr('Wert als Foil ${formatEuro(e.card.price?.foilValue)}', 'Foil value ${formatEuro(e.card.price?.foilValue)}'),
-                    value: e.foil,
-                    onChanged: (v) {
-                      e.foil = v;
-                      save();
-                    },
+                        : e.card.price!.foilOnly
+                            ? tr('Diese Version gibt es nur als Foil', 'This version only exists in foil')
+                            : tr('Wert als Foil ${formatEuro(e.card.price?.foilValue)}', 'Foil value ${formatEuro(e.card.price?.foilValue)}'),
+                    value: e.isFoil,
+                    // Ein Druck, den es nur als Foil gibt, lässt keine Wahl.
+                    onChanged: e.card.price?.foilOnly ?? false
+                        ? null
+                        : (v) {
+                            e.foil = v;
+                            save();
+                          },
                   ),
                 GroupField(
                   label: tr('Einkaufspreis', 'Purchase price'),
@@ -871,7 +876,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       if (e.rarity != null) e.rarity!,
                       e.condition,
                       e.language,
-                      if (e.foil) 'Foil',
+                      if (e.isFoil) 'Foil',
                       if (e.versionOpen) tr('ungeprüft', 'unverified'),
                       ?_lib.folderName(e),
                     ].join(' · '),
@@ -1373,12 +1378,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               if (e.rarity != null) e.rarity!,
                               e.condition,
                               e.language,
-                              if (e.foil) 'Foil',
+                              if (e.isFoil) 'Foil',
                               if (e.versionOpen) tr('Version ungeprüft', 'Version unverified'),
                               if (e.buyPrice != null) tr('gekauft für ${formatEuro(e.buyPrice)}', 'bought for ${formatEuro(e.buyPrice)}'),
                               ?_lib.folderName(e),
                             ].join(' · '),
-                            foil: e.foil,
+                            foil: e.isFoil,
                             // Die Stückzahl ändert sich im Blatt beim Antippen;
                             // die Zeile zeigt sie nur.
                             trailing: e.quantity > 1
@@ -1453,7 +1458,7 @@ class _Album extends StatelessWidget {
                           child: Tag('$quantity×'),
                         ),
                       // Mehrere Versionen zeigt die Liste; die Kachel bleibt ruhig.
-                      if (group.length == 1 && e.foil) const Positioned(left: 5, bottom: 5, child: FoilTag()),
+                      if (group.length == 1 && e.isFoil) const Positioned(left: 5, bottom: 5, child: FoilTag()),
                       if (group.any((x) => x.versionOpen))
                         Positioned(
                           right: 5,

@@ -129,12 +129,14 @@ void main() {
           reason: 'der gezeigte Preis gilt, nicht der mitgeschriebene von heute früh');
     });
 
-    test('Foil nimmt den Foil-Preis und sonst den normalen; Tage ohne Preis fehlen', () {
+    test('Foil nimmt den Foil-Preis und sonst den normalen, und umgekehrt; Tage ohne Preis fehlen', () {
       history.notePrices({5: (2.0, 6.0)}, now: day(1));
       history.notePrices({5: (2.1, null)}, now: day(2));
       history.notePrices({5: (0, 0)}, now: day(3));
       history.notePrices({5: (null, 6.5)}, now: day(4));
-      expect(flat(history.priceSeries(5, now: day(5))), [('2026-12-01', 2.0), ('2026-12-02', 2.1)]);
+      // Tag 4 hat nur einen Foil-Preis: Er gilt auch für das normale Exemplar.
+      expect(flat(history.priceSeries(5, now: day(5))),
+          [('2026-12-01', 2.0), ('2026-12-02', 2.1), ('2026-12-04', 6.5)]);
       expect(flat(history.priceSeries(5, foil: true, now: day(5))),
           [('2026-12-01', 6.0), ('2026-12-02', 2.1), ('2026-12-04', 6.5)]);
     });

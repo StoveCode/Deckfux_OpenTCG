@@ -123,7 +123,7 @@ class _ValueScreenState extends State<ValueScreen> {
   String _detail(SessionEntry e, int quantity, double before, double now) => [
         if (quantity > 1) '$quantity×',
         '${formatEuro(before)} → ${formatEuro(now)}',
-        if (e.foil) 'Foil',
+        if (e.isFoil) 'Foil',
         ?(e.card.setCode ?? (e.card.setName.isEmpty ? null : e.card.setName)),
       ].join(' · ');
 

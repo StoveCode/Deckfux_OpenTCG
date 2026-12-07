@@ -37,6 +37,10 @@ class CandidateTile extends StatelessWidget {
     final theme = Theme.of(context);
     final price = card.price;
     final magicFoil = card.game == Game.magic;
+    // Der Foil-Trend ist der Hauptpreis beim Foil-Exemplar und bei Drucken,
+    // die es nur als Foil gibt. Daneben steht er nur, wenn er es nicht ist.
+    final foilShown = price?.foilValue != null && (foil || price!.foilOnly);
+    final foilBeside = magicFoil && price?.foilValue != null && !foilShown;
     final details = [
       card.setName,
       if (card.setCode != null && card.collectorNumber != null)
@@ -98,22 +102,22 @@ class CandidateTile extends StatelessWidget {
                               ? (card.setName.isEmpty
                                   ? tr('beliebige Version', 'any version')
                                   : tr('kein Cardmarket-Produkt', 'no Cardmarket product'))
-                              : foil && price?.foilValue != null
+                              : foilShown
                                   ? tr('Foil-Trend ${formatEuro(price!.foilValue)}', 'Foil trend ${formatEuro(price.foilValue)}')
                                   : price?.value == null
                                       ? tr('kein Preis', 'no price')
                                       : 'Trend ${formatEuro(price!.value)}',
-                          style: card.cardmarketId != null && (price?.value != null || (foil && price?.foilValue != null))
+                          style: card.cardmarketId != null && price?.value != null
                               ? theme.textTheme.titleSmall
                               : theme.textTheme.bodySmall,
                         ),
                         // Foil gibt es nur bei Magic. Bei Yu-Gi-Oh ist die
                         // Seltenheit die Version, ein Foil-Preis ergibt keinen Sinn.
-                        if (card.cardmarketId != null && (price?.low != null || (magicFoil && price?.foilValue != null)))
+                        if (card.cardmarketId != null && (price?.low != null || foilBeside))
                           Text(
                             [
                               if (price?.low != null) tr('ab ${formatEuro(price!.low)}', 'from ${formatEuro(price.low)}'),
-                              if (magicFoil && price?.foilValue != null) 'Foil ${formatEuro(price!.foilValue)}',
+                              if (foilBeside) 'Foil ${formatEuro(price!.foilValue)}',
                             ].join(' · '),
                             style: theme.textTheme.bodySmall,
                           ),

@@ -99,8 +99,8 @@ class ValueHistory {
       totals[e.card.game] = (value + (e.unitValue ?? 0) * e.quantity, cards + e.quantity);
       final id = e.card.cardmarketId;
       final price = e.card.price;
-      if (id != null && price != null && (price.value != null || price.foilValue != null)) {
-        prices[id] = (price.value, price.foilValue);
+      if (id != null && price != null && price.value != null) {
+        prices[id] = (price.normalValue, price.foilValue);
       }
     }
     // Karten mit Preisalarm gehören dazu, auch wenn man sie nicht besitzt:
@@ -110,7 +110,7 @@ class ValueHistory {
       final id = r['id_product'] as int;
       if (prices.containsKey(id)) continue;
       final price = PriceInfo(trend: (r['trend'] as num?)?.toDouble(), trendFoil: (r['trend_foil'] as num?)?.toDouble());
-      if (price.value != null || price.foilValue != null) prices[id] = (price.value, price.foilValue);
+      if (price.value != null) prices[id] = (price.normalValue, price.foilValue);
     }
     // Ohne geladene Preisdatei stünde der Wert eines Spiels fälschlich bei null.
     final games = [
@@ -211,9 +211,9 @@ class ValueHistory {
     try {
       for (final p in prices.entries) {
         final price = PriceInfo(trend: p.value.$1, trendFoil: p.value.$2);
-        if (price.value == null && price.foilValue == null) continue;
+        if (price.value == null) continue;
         _db.db.execute('INSERT OR REPLACE INTO price_history (id_product, day, trend, trend_foil) VALUES (?,?,?,?)',
-            [p.key, today, price.value, price.foilValue]);
+            [p.key, today, price.normalValue, price.foilValue]);
       }
     } catch (_) {
       // Beiwerk wie in [record]: Der nächste Lauf schreibt wieder.
@@ -240,8 +240,10 @@ class ValueHistory {
         .select('SELECT day, trend, trend_foil FROM price_history WHERE id_product = ? ORDER BY day', [idProduct])) {
       final day = r['day'] as String;
       if (today != null && day.compareTo(todayKey) >= 0) continue;
-      final trend = (r['trend'] as num?)?.toDouble();
-      final price = foil ? ((r['trend_foil'] as num?)?.toDouble() ?? trend) : trend;
+      // Wie der Wert eines Exemplars: Fehlt der gefragte Preis, gilt der andere
+      // (Drucke, die es nur als Foil gibt, haben nur den Foil-Preis).
+      final stand = PriceInfo(trend: (r['trend'] as num?)?.toDouble(), trendFoil: (r['trend_foil'] as num?)?.toDouble());
+      final price = foil ? (stand.foilValue ?? stand.value) : stand.value;
       if (price == null || price <= 0) continue;
       final point = ValuePoint(_day(day), price, 0);
       if (start != null && day.compareTo(start) < 0) {
@@ -294,7 +296,8 @@ class ValueHistory {
       final old = then[id];
       if (id == null || value == null || old == null) continue;
       // Wie der Wert eines Exemplars: bei Foil der Foil-Preis, sonst der normale.
-      final before = e.foil ? (old.$3 ?? old.$2) : old.$2;
+      final stand = PriceInfo(trend: old.$2, trendFoil: old.$3);
+      final before = e.foil ? (stand.foilValue ?? stand.value) : stand.value;
       if (before == null || before <= 0 || (value - before).abs() < 0.005) continue;
       final known = out[(id, e.foil)];
       if (known != null) {

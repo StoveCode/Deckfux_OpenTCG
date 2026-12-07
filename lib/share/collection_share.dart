@@ -25,6 +25,9 @@ class SharedEntry {
   /// Die Karte, benannt in der Sprache des Exemplars.
   CardCandidate get shown => card.named(language);
 
+  /// Wie in der Bibliothek: Ein Druck, den es nur als Foil gibt, ist Foil.
+  bool get isFoil => foil || (card.price?.foilOnly ?? false);
+
   double? get unitValue => foil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
 
   Map<String, dynamic> toJson() => {
@@ -34,7 +37,7 @@ class SharedEntry {
           if (card.germanName != null) 'germanName': card.germanName,
           if (card.price?.value != null || card.price?.trendFoil != null)
             'price': {
-              if (card.price?.value != null) 'trend': card.price!.value,
+              if (card.price?.normalValue != null) 'trend': card.price!.normalValue,
               if (card.price?.low != null) 'low': card.price!.low,
               if (card.price?.trendFoil != null) 'trendFoil': card.price!.trendFoil,
             },
@@ -42,7 +45,7 @@ class SharedEntry {
         'quantity': quantity,
         'condition': condition,
         'language': language,
-        if (foil) 'foil': true,
+        if (isFoil) 'foil': true,
       };
 
   static SharedEntry? fromJson(Object? j) {
@@ -206,7 +209,7 @@ class SharedCollection {
         tr('${e.quantity}× vorhanden', '${e.quantity}× available'),
         e.condition,
         e.language,
-        if (e.foil) 'Foil',
+        if (e.isFoil) 'Foil',
         if (e.unitValue != null) formatEuro(e.unitValue),
       ].join(' · ');
       out.write('<div class="karte">$img<div class="info"><div class="name">${_escape(c.displayName)}</div>');

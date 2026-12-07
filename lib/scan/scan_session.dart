@@ -96,6 +96,10 @@ class SessionEntry {
   /// Exemplar zeigt den deutschen Namen zuerst, ein englisches den englischen.
   CardCandidate get shown => card.named(language);
 
+  /// Foil-Exemplar: vom Nutzer so gekennzeichnet, oder den Druck gibt es bei
+  /// Cardmarket nur als Foil.
+  bool get isFoil => foil || (card.price?.foilOnly ?? false);
+
   /// Aktueller Wert eines Exemplars: Trend, bei Foil der Foil-Trend.
   double? get unitValue => foil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
 
@@ -308,7 +312,7 @@ class ScanSession extends ChangeNotifier {
   static bool _sameCopy(SessionEntry a, SessionEntry b) =>
       a.condition == b.condition &&
       a.language == b.language &&
-      a.foil == b.foil &&
+      a.isFoil == b.isFoil &&
       a.rarity == b.rarity &&
       a.folderId == b.folderId;
 
@@ -360,7 +364,8 @@ class ScanSession extends ChangeNotifier {
       if (sameCard(e.card, card) &&
           e.condition == condition &&
           e.language == lang &&
-          e.foil == foil &&
+          // Ein Druck, den es nur als Foil gibt, ist immer dasselbe Exemplar.
+          ((e.card.price?.foilOnly ?? false) || e.foil == foil) &&
           e.rarity == null &&
           e.folderId == folderId) {
         // Ein älterer Eintrag ohne deutschen Namen übernimmt ihn von der
