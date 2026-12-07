@@ -150,7 +150,7 @@ CREATE TABLE library (
     lib.moveToFolder([lib.add(magic('Adler', 1), quantity: 2)], box.id);
     lib.add(magic('Biber', 2));
     final backup = lib.exportBackup();
-    expect(jsonDecode(backup)['version'], 5);
+    expect(jsonDecode(backup)['version'], 6);
 
     final other = ScanSession();
     other.addFolder('Fremd');

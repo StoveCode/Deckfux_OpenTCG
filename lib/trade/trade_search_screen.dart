@@ -14,6 +14,26 @@ import '../scan/scan_session.dart';
 import 'deck_search_screen.dart';
 import 'trade_store.dart';
 
+/// Die Suche wählt eine Karte nur aus, statt sie im Handel vorzumerken, etwa
+/// für einen Preisalarm.
+class CardPick {
+  const CardPick({required this.hint, required this.label, required this.icon, required this.onPick, this.note});
+
+  /// Text im leeren Suchfeld.
+  final String hint;
+
+  /// Beschriftung des Knopfs an jeder Version und Untertitel der Seite.
+  final String label;
+  final IconData icon;
+
+  /// Zusatz an einer Version, etwa ein schon gestellter Alarm.
+  final String? Function(CardCandidate card)? note;
+
+  /// Was mit der gewählten Version geschieht. Gibt es true zurück, schließt
+  /// sich die Suche.
+  final Future<bool> Function(BuildContext context, CardCandidate card) onPick;
+}
+
 /// Karte suchen und zum Kauf oder Verkauf vormerken, aus dem Tab Handel.
 /// Aufgebaut wie die Suche der Decks: erst der Name, dann die Version.
 class TradeSearchScreen extends StatefulWidget {
@@ -26,7 +46,11 @@ class TradeSearchScreen extends StatefulWidget {
     this.session,
     this.game,
     this.initialQuery,
+    this.pick,
   });
+
+  /// Mit Angabe merkt die Suche nichts vor, sie übergibt die gewählte Version.
+  final CardPick? pick;
 
   /// Text, mit dem die Suche beginnt (aus der Suchleiste im Handel).
   final String? initialQuery;
@@ -145,7 +169,7 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
   }
 
   Future<void> _open(String name, {String? imageUrl, List<CardCandidate>? versions}) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
+    final done = await Navigator.of(context).push(MaterialPageRoute<bool>(
       builder: (_) => TradeVersionPicker(
         store: widget.store,
         search: widget.search,
@@ -156,9 +180,12 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
         name: name,
         imageUrl: imageUrl,
         versions: versions,
+        pick: widget.pick,
       ),
     ));
     if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    // Die Karte ist gewählt: zurück zu der Seite, die die Suche geöffnet hat.
+    if (done == true) return Navigator.of(context).pop();
     // Bereit für die nächste Karte: Tippen ersetzt den alten Text.
     _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length);
     _focus.requestFocus();
@@ -175,9 +202,10 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
           autofocus: true,
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
-            hintText: widget.purchase
-                ? tr('Karte zum Kauf, deutsch oder englisch', 'Card to buy, German or English')
-                : tr('Karte zum Verkauf, deutsch oder englisch', 'Card to sell, German or English'),
+            hintText: widget.pick?.hint ??
+                (widget.purchase
+                    ? tr('Karte zum Kauf, deutsch oder englisch', 'Card to buy, German or English')
+                    : tr('Karte zum Verkauf, deutsch oder englisch', 'Card to sell, German or English')),
             border: InputBorder.none,
           ),
           onChanged: _onChanged,
@@ -291,8 +319,10 @@ class TradeVersionPicker extends StatefulWidget {
     this.session,
     this.imageUrl,
     this.versions,
+    this.pick,
   });
 
+  final CardPick? pick;
   final TradeStore store;
   final CardSearch search;
   final CardmarketNavigator cardmarket;
@@ -345,15 +375,28 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
       ));
   }
 
+  Future<void> _pick(CardPick pick, CardCandidate card) async {
+    final done = await pick.onPick(context, card);
+    if (done && mounted) Navigator.of(context).pop(true);
+  }
+
   Widget _trailing(CardCandidate card) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          IconButton.filledTonal(
-            tooltip: widget.purchase ? tr('Zum Kauf vormerken', 'Plan to buy') : tr('Zum Verkauf vormerken', 'Plan to sell'),
-            icon: const Icon(Icons.add),
-            onPressed: () => _add(card),
-          ),
+          if (widget.pick case final pick?)
+            IconButton.filledTonal(
+              tooltip: pick.label,
+              icon: Icon(pick.icon),
+              // Ohne Produkt bei Cardmarket gibt es nichts zu wählen.
+              onPressed: card.cardmarketId == null ? null : () => _pick(pick, card),
+            )
+          else
+            IconButton.filledTonal(
+              tooltip: widget.purchase ? tr('Zum Kauf vormerken', 'Plan to buy') : tr('Zum Verkauf vormerken', 'Plan to sell'),
+              icon: const Icon(Icons.add),
+              onPressed: () => _add(card),
+            ),
           IconButton(
             tooltip: tr('Auf Cardmarket ansehen', 'View on Cardmarket'),
             visualDensity: VisualDensity.compact,
@@ -370,8 +413,9 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
       );
 
   String? _note(CardCandidate card, int owned) {
-    final planned = widget.store.planned(card, purchase: widget.purchase);
+    final planned = widget.pick == null ? widget.store.planned(card, purchase: widget.purchase) : 0;
     return [
+      ?widget.pick?.note?.call(card),
       if (planned > 0) tr('vorgemerkt $planned', 'planned $planned'),
       if (owned > 0) tr('besitzt $owned', 'owned $owned'),
     ].join(' · ').nullIfEmpty;
@@ -398,7 +442,8 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
               children: [
                 Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text(
-                  widget.purchase ? tr('Zum Kauf vormerken', 'Plan to buy') : tr('Zum Verkauf vormerken', 'Plan to sell'),
+                  widget.pick?.label ??
+                      (widget.purchase ? tr('Zum Kauf vormerken', 'Plan to buy') : tr('Zum Verkauf vormerken', 'Plan to sell')),
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -409,7 +454,7 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
             children: [
               // Kaufen geht auch ohne festgelegte Version; verkauft wird eine
               // bestimmte Karte.
-              if (widget.purchase)
+              if (widget.purchase && widget.pick == null)
                 CandidateTile(
                   card: any,
                   subtitle: _note(any, owned.fold(0, (s, e) => s + e.quantity)),

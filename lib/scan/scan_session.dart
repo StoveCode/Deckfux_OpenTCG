@@ -690,8 +690,8 @@ class ScanSession extends ChangeNotifier {
         'format': 'tcg-collector-bibliothek',
         // Ab Version 2 stammen die Namen in der Sicherung aus den Daten, ab
         // Version 3 gehören Decks und Handel dazu, ab Version 4 die Ordner,
-        // ab Version 5 der Wertverlauf.
-        'version': 5,
+        // ab Version 5 der Wertverlauf, ab Version 6 die Preisalarme.
+        'version': 6,
         'exportedAt': DateTime.now().toIso8601String(),
         'folders': [for (final f in _folders) f.name],
         'entries': [for (final e in _entries.reversed) e.toJson(folder: folderName(e))],

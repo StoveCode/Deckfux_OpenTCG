@@ -3,6 +3,8 @@ import Flutter
 import MLKitTextRecognition
 import MLKitVision
 import UIKit
+import UserNotifications
+import workmanager_apple
 
 // Texterkennung für den Scan: zwei Erkenner mit je eigener Warteschlange. So
 // laufen die beiden Lesedurchgänge eines Kamerabilds (ganzes Bild und
@@ -113,6 +115,20 @@ final class ScanReader {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // Preisalarme: Angetippte Mitteilungen gehen über Flutter an das Paket
+    // für Mitteilungen.
+    UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
+    // Die Prüfung im Hintergrund läuft in einer eigenen Flutter-Instanz ohne
+    // Oberfläche. Sie bekommt dieselben Plugins (Pfad der Datenbank,
+    // Mitteilungen). iOS liefert einen Hintergrundlauf nur aus, wenn er vor
+    // dem Ende des Starts angemeldet ist; der Name steht auch in Info.plist
+    // und in lib/alerts/alert_service.dart.
+    WorkmanagerPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+    }
+    WorkmanagerPlugin.registerPeriodicTask(
+      withIdentifier: "com.stovecode.tcgCollector.preisalarm",
+      earliestBeginInSeconds: NSNumber(value: 2 * 60 * 60))
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

@@ -117,6 +117,10 @@ hand shuffles the deck and draws the opening hand, with mulligans for Magic.
 - **Trade:** sales (planned, sold, to ship, shipped, arrived) and purchases
   with status, multi-select and a wants list. Deckfux does not buy or sell by
   itself.
+- **Price alert:** set a target price for a card. Deckfux tells you once the
+  Cardmarket price reaches it, with a notification while the app is closed
+  whenever the phone allows the background check (no server involved, so
+  there is no guarantee; at the latest you see it when you open the app).
 - **Cardmarket:** the website embedded in the app, with your own account.
 - **Light and dark mode**, or as the device.
 - **Backup** of library, decks, trades and value history as a file.
@@ -125,6 +129,7 @@ hand shuffles the deck and draws the opening hand, with mulligans for Magic.
 
 <p align="center">
   <img src="docs/screenshots/en/ios/handel.jpg" width="200" alt="Sales with status">
+  <img src="docs/screenshots/en/ios/preisalarm.jpg" width="200" alt="Price alerts: reached and waiting">
   <img src="docs/screenshots/en/ios/ueber.jpg" width="200" alt="About page">
   <img src="docs/screenshots/en/ios/scanhalter.jpg" width="200" alt="Scan tower in the settings">
 </p>

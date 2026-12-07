@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Das Symbol der Mitteilungen wird nur über seinen Namen angesprochen
+     (lib/alerts/alert_service.dart). Ohne diesen Eintrag entfernt der Bau
+     der Release-Fassung es als unbenutzt, und Mitteilungen blieben aus. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_deckfux" />

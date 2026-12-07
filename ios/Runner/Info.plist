@@ -11,6 +11,17 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Die Kamera liest Kartennamen und Kartennummern, um Karten zu erkennen.</string>
+	<!-- Preisalarme: Das iPhone darf die App kurz im Hintergrund starten,
+	     damit sie die Preise prüft. Der Name des Laufs steht auch in
+	     AppDelegate.swift und in lib/alerts/alert_service.dart. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.stovecode.tcgCollector.preisalarm</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Deckfux</string>
 	<key>CFBundleExecutable</key>

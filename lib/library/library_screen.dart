@@ -10,6 +10,9 @@ import '../core/text_norm.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../alerts/alert_service.dart';
+import '../alerts/alert_sheet.dart';
+import '../alerts/price_alerts.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/app_settings.dart';
 import '../core/cached_image.dart';
@@ -158,7 +161,13 @@ class LibraryScreen extends StatefulWidget {
     this.settings,
     this.onOpenSettings,
     this.history,
+    this.alerts,
+    this.alertDevice,
   });
+
+  /// Die Preisalarme. Mit ihnen hat jede Karte die Zeile „Preisalarm“.
+  final PriceAlerts? alerts;
+  final AlertDevice? alertDevice;
 
   final ScanSession session;
   final CardmarketNavigator cardmarket;
@@ -781,6 +790,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     _lib.update(e);
                   },
                 ),
+                // Der Alarm gilt dieser Version (bei Magic auch Foil oder nicht).
+                if (widget.alerts case final alerts? when e.card.cardmarketId != null)
+                  GroupRow(
+                    key: ValueKey('alarm-zeile-${e.id ?? identityHashCode(e)}'),
+                    title: tr('Preisalarm', 'Price alert'),
+                    value: switch (alerts.forCard(e.card, foil: e.foil)) {
+                      final a? when gameShown(a.card.game) => alertLabel(a),
+                      _ => tr('Aus', 'Off'),
+                    },
+                    onTap: () async {
+                      await showAlertSheet(context, alerts: alerts, card: e.shown, foil: e.foil, device: widget.alertDevice);
+                      setLocal(() {});
+                    },
+                  ),
                 GroupRow(
                   title: tr('Zum Verkauf vormerken', 'Plan to sell'),
                   action: true,

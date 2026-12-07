@@ -147,6 +147,12 @@ CREATE TABLE IF NOT EXISTS value_history (
 CREATE TABLE IF NOT EXISTS price_history (
   id_product INTEGER NOT NULL, day TEXT NOT NULL, trend REAL, trend_foil REAL,
   PRIMARY KEY (id_product, day)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS price_alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, id_product INTEGER NOT NULL, game TEXT NOT NULL,
+  foil INTEGER NOT NULL DEFAULT 0, card_json TEXT NOT NULL, target REAL NOT NULL, above INTEGER NOT NULL,
+  start_price REAL, created_at TEXT NOT NULL, reached_at TEXT, reached_price REAL,
+  told INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS price_alerts_card ON price_alerts (id_product, foil);
 CREATE TABLE IF NOT EXISTS mtg_prints (
   id TEXT PRIMARY KEY, oracle_id TEXT, name TEXT, name_norm TEXT, lang TEXT, set_code TEXT, set_name TEXT,
   collector_number TEXT, released_at TEXT, cardmarket_id INTEGER, full_art INTEGER, paper INTEGER,

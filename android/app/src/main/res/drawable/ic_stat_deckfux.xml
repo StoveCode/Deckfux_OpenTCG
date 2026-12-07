@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Symbol der Mitteilungen (Preisalarm): der Umriss des Fuchskopfs aus
+     assets_src/fuchs.py, einfarbig, wie Android es für die Statusleiste
+     verlangt. Die Augen bleiben frei. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="660"
+    android:viewportHeight="660">
+    <group android:translateX="-182" android:translateY="-212">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M286,232 L446,412 L578,412 L738,232 L774,440 L810,600 L512,852 L214,600 L250,440 Z M364,566 L398,528 L432,566 L418,576 L398,552 L378,576 Z M592,566 L626,528 L660,566 L646,576 L626,552 L606,576 Z" />
+    </group>
+</vector>

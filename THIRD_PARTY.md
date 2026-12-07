@@ -46,6 +46,11 @@ YGOPRODeck oder Commander Spellbook genehmigt oder unterstützt.
 - **Google ML Kit** Texterkennung (über das Flutter-Paket
   `google_mlkit_text_recognition`), es gelten die ML-Kit-Bedingungen von Google.
 - Flutter-Pakete laut `pubspec.yaml`, jeweils unter ihrer eigenen Lizenz.
+  Für den Preisalarm: `workmanager` (MIT) für die Prüfung im Hintergrund,
+  `flutter_local_notifications` (BSD-3-Clause) für die Mitteilung, darüber
+  `timezone` (BSD-2-Clause). Unter Android dazu `desugar_jdk_libs` von Google
+  (GPL-2.0 mit Classpath Exception), das neuere Java-Bibliotheken auf älteren
+  Android-Fassungen bereitstellt.
 
 ## Scan-Turm / Scan tower
 

@@ -5,6 +5,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'alerts/alert_service.dart';
+import 'alerts/alerts_screen.dart';
+import 'alerts/price_alerts.dart';
 import 'cardmarket/cardmarket_tab.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
@@ -14,6 +17,8 @@ import 'core/tab_switch_log.dart';
 import 'core/update_check.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
+import 'data/card_search.dart';
+import 'data/models.dart';
 import 'scan/scan_screen.dart';
 import 'trade/decks_screen.dart';
 import 'trade/sales_screen.dart';
@@ -35,9 +40,13 @@ Future<void> main() async {
 }
 
 class TcgCollectorApp extends StatefulWidget {
-  const TcgCollectorApp({super.key, required this.db});
+  const TcgCollectorApp({super.key, required this.db, this.alertDevice});
 
   final AppDb db;
+
+  /// Mitteilungen und Hintergrundlauf für die Preisalarme. Ohne Angabe die
+  /// des Geräts; Tests geben ihre eigene mit.
+  final AlertDevice? alertDevice;
 
   @override
   State<TcgCollectorApp> createState() => _TcgCollectorAppState();
@@ -68,7 +77,7 @@ class _TcgCollectorAppState extends State<TcgCollectorApp> {
             ? LanguageScreen(onChosen: (l) => _settings.language = l)
             : !_settings.gamesChosen
                 ? GamesScreen(onChosen: (g) => _settings.games = g)
-                : HomeShell(db: widget.db, settings: _settings),
+                : HomeShell(db: widget.db, settings: _settings, alertDevice: widget.alertDevice),
       ),
     );
   }
@@ -101,10 +110,11 @@ class _SnackBarOnPageChange extends NavigatorObserver {
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.db, required this.settings});
+  const HomeShell({super.key, required this.db, required this.settings, this.alertDevice});
 
   final AppDb db;
   final AppSettings settings;
+  final AlertDevice? alertDevice;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -118,6 +128,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final TextRecognitionService _ocr = TextRecognitionService();
   late final UpdateCheck _updates = UpdateCheck(widget.db);
   late final ValueHistory _history = ValueHistory(widget.db, _lookup.cardmarket);
+  late final PriceAlerts _alerts = PriceAlerts(widget.db);
+  late final AlertDevice _device = widget.alertDevice ?? SystemAlertDevice();
   int _tab = 0;
 
   /// Wie viele Einstellungs-Seiten gerade über den Reitern liegen.
@@ -171,6 +183,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // (neue Karten, neue Preise) kommt der Stand von heute dazu.
     _session.addListener(_noteValue);
     _noteValue();
+    // Preisalarme: Eine angetippte Mitteilung führt zur Seite der Alarme,
+    // und solange einer wartet, prüft das Handy auch bei geschlossener App.
+    _alerts.addListener(_alertsChanged);
+    _device.onOpen = _openAlerts;
+    _device.launchedFromNotification().then((yes) {
+      if (yes) _openAlerts();
+    });
+    _syncBackgroundCheck();
     _timer = Timer.periodic(const Duration(hours: 1), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) _refresh();
     });
@@ -190,8 +210,76 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Lädt, was fällig ist (Preise, Katalog, Kartendaten), und rechnet danach
   /// die Werte der Bibliothek mit den neuen Preisen.
   void _refresh() {
-    _refreshing ??= _lookup.warmUp().then((_) => _session.reload()).whenComplete(() => _refreshing = null);
+    _refreshing ??= _lookup
+        .warmUp()
+        .then((_) => _session.reload())
+        .then((_) => _checkAlerts())
+        .whenComplete(() => _refreshing = null);
     _lookForUpdate();
+  }
+
+  void _alertsChanged() {
+    // Der Punkt am Reiter Handel folgt den erreichten Alarmen.
+    if (mounted) setState(() {});
+    _syncBackgroundCheck();
+  }
+
+  /// Der Lauf im Hintergrund ist nur an, solange ein Alarm wartet.
+  void _syncBackgroundCheck() {
+    final wanted = _alerts.waiting.isNotEmpty;
+    if (!wanted && !_alerts.backgroundCheck) return;
+    _alerts.backgroundCheck = wanted;
+    _device.schedule(wanted);
+  }
+
+  /// Prüft die Alarme gegen die eben geladenen Preise.
+  void _checkAlerts() {
+    _alerts.check();
+    _announce();
+  }
+
+  /// Sagt erreichte Alarme an, von denen noch niemand erfahren hat: in der
+  /// offenen App mit einer Zeile unten, sonst mit einer Mitteilung. Leise
+  /// genug, um nicht zu stören; wer sie verpasst, sieht den Punkt am Handel.
+  Future<void> _announce() async {
+    final news = _alerts.untold;
+    if (news.isEmpty || !mounted) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) {
+      if (await _device.allowed()) {
+        await _device.show(news);
+        _alerts.markTold(news, 1);
+      }
+      return;
+    }
+    _alerts.markTold(news, 2);
+    final first = news.first;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(news.length == 1
+          ? tr('Preisalarm: ${first.card.displayName} liegt bei ${formatEuro(first.reachedPrice)}.',
+              'Price alert: ${first.card.displayName} is at ${formatEuro(first.reachedPrice)}.')
+          : tr('${news.length} Preisalarme sind erreicht.', '${news.length} price alerts reached.')),
+      duration: const Duration(seconds: 8),
+      action: SnackBarAction(label: tr('Ansehen', 'View'), onPressed: _openAlerts),
+    ));
+  }
+
+  /// Öffnet die Seite „Preisalarme“ über dem Reiter Handel.
+  void _openAlerts() {
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((route) => route.isFirst);
+    setState(() => _tab = 3);
+    navigator.push(MaterialPageRoute<void>(
+      builder: (_) => AlertsScreen(
+        alerts: _alerts,
+        cardmarket: _cardmarket,
+        device: _device,
+        search: CardSearch(widget.db, _lookup),
+        store: _trade,
+        session: _session,
+      ),
+    ));
   }
 
   /// Höchstens einmal am Tag bei GitHub nachsehen. Eine neue Version meldet
@@ -206,9 +294,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     ));
   }
 
+  /// War die App wirklich im Hintergrund? Eine Rückfrage des Systems (etwa
+  /// nach den Mitteilungen) oder die Mitteilungszentrale legen sie nur kurz
+  /// still. Das ist keine Rückkehr: Neu zu laden würde ein offenes Blatt
+  /// unter den Fingern zuklappen.
+  bool _wasAway = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) _wasAway = true;
+    if (state != AppLifecycleState.resumed) return;
+    if (_wasAway) {
+      _wasAway = false;
+      // Die Prüfung im Hintergrund kann inzwischen einen Alarm erreicht haben.
+      _alerts.reload();
+      _refresh();
+    }
+    // Auch nach einer Rückfrage des Systems: Was währenddessen erreicht
+    // wurde, ist noch nicht angesagt.
+    _announce();
   }
 
   @override
@@ -217,6 +321,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _timer?.cancel();
     _valueTimer?.cancel();
     _session.removeListener(_noteValue);
+    _alerts.removeListener(_alertsChanged);
+    _device.onOpen = null;
+    _alerts.dispose();
     _ocr.dispose();
     _updates.dispose();
     super.dispose();
@@ -233,6 +340,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               trade: _trade,
               settings: widget.settings,
               updates: _updates,
+              alerts: _alerts,
             ),
           ),
         )
@@ -246,6 +354,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _settingsOpen += by;
     if (_tab == 0 && mounted) setState(() {});
   }
+
+  Widget _alertDot(Widget icon) => Badge(
+        isLabelVisible: _alerts.unseen > 0,
+        backgroundColor: Theme.of(context).colorScheme.tertiary,
+        child: icon,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -294,6 +408,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               settings: widget.settings,
               onOpenSettings: _openSettings,
               history: _history,
+              alerts: _alerts,
+              alertDevice: _device,
             ),
           ),
           _screen(
@@ -314,6 +430,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               onOpenSettings: _openSettings,
               lookup: _lookup,
               session: _session,
+              alerts: _alerts,
+              onOpenAlerts: _openAlerts,
             ),
           ),
           _screen(4, depends: _tab == 4, () => CardmarketTab(navigator: _cardmarket, active: _tab == 4)),
@@ -352,9 +470,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   selectedIcon: Icon(Icons.layers),
                   label: 'Decks',
                 ),
+                // Ein Punkt, solange ein erreichter Preisalarm ungesehen ist.
                 NavigationDestination(
-                  icon: const Icon(Icons.sell_outlined),
-                  selectedIcon: const Icon(Icons.sell),
+                  icon: _alertDot(const Icon(Icons.sell_outlined)),
+                  selectedIcon: _alertDot(const Icon(Icons.sell)),
                   label: tr('Handel', 'Trade'),
                 ),
                 const NavigationDestination(

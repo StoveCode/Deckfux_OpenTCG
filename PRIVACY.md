@@ -20,6 +20,10 @@ wie bei jedem Abruf, die IP-Adresse des Geräts.
 Version gibt. Dabei wird nur die laufende Versionsnummer mitgeschickt. Das
 lässt sich unter Einstellungen, Über Deckfux, abschalten.
 
+**Preisalarm:** Wartet ein Preisalarm, lädt die App die Preisdatei von
+Cardmarket auch im Hintergrund, um den Preis zu prüfen. Die Mitteilung entsteht
+auf dem Gerät. Welche Karten du beobachtest, verlässt das Gerät nicht.
+
 **Cardmarket:** Der Tab Cardmarket zeigt die Webseite von Cardmarket. Wenn du
 dich dort anmeldest, gilt die Datenschutzerklärung von Cardmarket.
 
@@ -45,6 +49,10 @@ address.
 **Updates (Android only):** once a day the app asks GitHub whether a new version exists. Only
 the running version number is sent. You can turn this off under Settings,
 Über Deckfux.
+
+**Price alert:** while a price alert is waiting, the app also downloads
+Cardmarket's price file in the background to check the price. The notification
+is created on the device. Which cards you watch never leaves the device.
 
 **Cardmarket:** the Cardmarket tab shows Cardmarket's website. If you sign in
 there, Cardmarket's privacy policy applies.

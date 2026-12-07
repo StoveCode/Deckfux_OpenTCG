@@ -21,6 +21,9 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // Das Paket für Mitteilungen (flutter_local_notifications) braucht
+        // neuere Java-Bibliotheken auch auf älteren Android-Fassungen.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -68,4 +71,5 @@ dependencies {
     // (MainActivity, Kanal tcg_collector/lesen). Dieselbe Bibliothek und
     // Version wie im Plugin google_mlkit_text_recognition.
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

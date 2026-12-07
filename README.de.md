@@ -118,6 +118,9 @@ Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
 - **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
   angekommen) und Einkauf mit Status, Mehrfachauswahl und Wants-Liste.
   Deckfux kauft und verkauft nicht selbst.
+- **Preisalarm:** Wunschpreis für eine Karte setzen. Deckfux meldet sich,
+  sobald der Cardmarket-Preis ihn erreicht, wenn das Handy es zulässt auch
+  als Mitteilung bei geschlossener App.
 - **Cardmarket:** die Webseite in der App, mit deinem eigenen Konto.
 - **Hell und dunkel**, oder wie das Gerät.
 - **Sicherung** von Bibliothek, Decks, Handel und Wertverlauf als Datei.
@@ -126,6 +129,7 @@ Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
 
 <p align="center">
   <img src="docs/screenshots/ios/handel.jpg" width="200" alt="Verkauf mit Status">
+  <img src="docs/screenshots/ios/preisalarm.jpg" width="200" alt="Preisalarme: erreicht und wartend">
   <img src="docs/screenshots/ios/ueber.jpg" width="200" alt="Über Deckfux">
   <img src="docs/screenshots/ios/scanhalter.jpg" width="200" alt="Scan-Halter in den Einstellungen">
 </p>
@@ -225,6 +229,22 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   App kauft und verkauft nicht selbst, der Status wird von Hand gepflegt.
   Die Einkaufsliste lässt sich für die Wants bei Cardmarket kopieren (je
   Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen).
+- **Preisalarm** (Glocke oben im Handel, oder die Zeile „Preisalarm“ im Blatt
+  einer Karte der Bibliothek): ein Wunschpreis je Karte, auch für Karten, die
+  man nicht besitzt (über die Suche). Liegt der Wunschpreis über dem Preis
+  von heute, meldet sich Deckfux, wenn der Preis so weit steigt, sonst wenn
+  er so weit fällt. Maßgeblich ist der Trendpreis von Cardmarket (bei Magic
+  in Foil der Foil-Trend), den Cardmarket einmal am Tag erneuert. Ein
+  erreichter Alarm steht unter „Erreicht“, bis man ihn neu stellt oder
+  löscht; ein Punkt am Tab Handel und an der Glocke zeigt, was noch
+  ungesehen ist. Nach Mitteilungen fragt die App erst, wenn man den ersten
+  Alarm stellt. Ist die App zu, prüft das Handy im Hintergrund und schickt
+  eine Mitteilung: unter Android etwa alle vier Stunden, am iPhone dann,
+  wenn iOS es zulässt (nicht, wenn die App im App-Umschalter beendet wurde
+  oder die Hintergrundaktualisierung aus ist). Ohne eigenen Server gibt es
+  dafür keine Garantie; spätestens beim nächsten Öffnen meldet sich Deckfux.
+  Die Prüfung läuft nur, solange ein Alarm wartet. Alarme eines
+  ausgeblendeten Spiels bleiben still. Alarme sind Teil der Sicherung.
 - **Sammlung teilen** (Bibliothek, Menü): eine HTML-Datei über WhatsApp, Mail
   und Co. Jeder öffnet sie im Browser, sucht darin, wählt Karten aus und
   kopiert sie als Liste; ohne Skript (etwa in einer Dateivorschau) steht dort
@@ -243,8 +263,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   das Gerät, Kartendaten und Preise laden und aktuell halten, entweder alles
   in einem Zug („Alle Kartendaten laden“, danach „Alle Kartendaten
   aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens
-  bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks, Handel
-  und Wertverlauf), Scan-Protokoll.
+  bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks, Handel,
+  Preisalarme und Wertverlauf), Scan-Protokoll.
 
 ## Aufbau
 
@@ -256,6 +276,10 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Seite „Wert“ (`value_screen.dart`, `value_chart.dart`)
 - `lib/trade/` Decks, Formate (`deck_formats.dart`), EDH-Brackets
   (`edh_brackets.dart`), Commander (`commander_picker.dart`), Verkauf und Einkauf
+- `lib/alerts/` Preisalarm: Alarme (`price_alerts.dart`), Prüfung der Preise
+  ohne die App (`alert_check.dart`), Mitteilungen und Hintergrundlauf
+  (`alert_service.dart`), Seite und Blatt (`alerts_screen.dart`,
+  `alert_sheet.dart`)
 - `lib/share/` Sammlung teilen
 - `lib/cardmarket/` eingebettete Cardmarket-Seite
 - `lib/settings/` Einstellungen
@@ -505,6 +529,12 @@ Die Bilder in dieser README entstehen mit echten Beispielkarten und Preisen
 
 Mit `--dart-define=SPRACHE=en` entstehen die englischen Bilder für die
 README.md (`docs/screenshots/en/`).
+
+Preisalarm zum Ansehen, mit Beispielkarten und Stationen wie beim Rundgang.
+Mit `--dart-define=GERAET=echt` kommen die echte Frage nach Mitteilungen und
+eine echte Mitteilung; beides beantwortet und tippt man von außen:
+
+    flutter test integration_test/preisalarm_test.dart -d <gerät>
 
 Stresstest: alles schnell und durcheinander, wie es ein Mensch tun könnte
 (Tabs im Takt, Kamera an und aus, Blätter und Menüs, App in den Hintergrund,

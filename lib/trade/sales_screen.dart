@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../alerts/price_alerts.dart';
 import '../core/app_theme.dart';
 import '../core/cached_image.dart';
 import '../core/foil.dart';
@@ -32,7 +33,14 @@ class SalesScreen extends StatefulWidget {
     this.onOpenSettings,
     this.lookup,
     this.session,
+    this.alerts,
+    this.onOpenAlerts,
   });
+
+  /// Die Preisalarme: Die Glocke oben führt zu ihrer Seite und zeigt, wie
+  /// viele erreicht und noch ungesehen sind.
+  final PriceAlerts? alerts;
+  final VoidCallback? onOpenAlerts;
 
   final TradeStore store;
   final CardmarketNavigator cardmarket;
@@ -448,6 +456,28 @@ class _SalesScreenState extends State<SalesScreen> {
                 : AppBar(
                     title: Text(tr('Handel', 'Trade')),
                     actions: [
+                      if (widget.alerts case final alerts? when widget.onOpenAlerts != null)
+                        ListenableBuilder(
+                          listenable: alerts,
+                          builder: (context, _) {
+                            final news = alerts.unseen;
+                            return IconButton(
+                              key: const ValueKey('alarme-oeffnen'), // l10n-ok
+                              tooltip: news > 0
+                                  ? tr('Preisalarme, $news erreicht', 'Price alerts, $news reached')
+                                  : tr('Preisalarme', 'Price alerts'),
+                              onPressed: widget.onOpenAlerts,
+                              // Bernstein wie alles, was Aufmerksamkeit braucht.
+                              icon: Badge(
+                                isLabelVisible: news > 0,
+                                backgroundColor: s.tertiary,
+                                textColor: s.onTertiary,
+                                label: Text('$news'),
+                                child: Icon(news > 0 ? Icons.notifications_active_outlined : Icons.notifications_outlined),
+                              ),
+                            );
+                          },
+                        ),
                       if (widget.onOpenSettings != null)
                         IconButton(
                           tooltip: tr('Einstellungen', 'Settings'),

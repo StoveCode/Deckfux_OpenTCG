@@ -195,8 +195,9 @@ class GroupCheck extends StatelessWidget {
 
 /// Eingabe in einer Zeile: Beschriftung links, das Feld rechtsbündig daneben.
 /// So stehen alle Beschriftungen an derselben Stelle, wie in den Formularen
-/// von iOS und Android.
-class GroupField extends StatelessWidget {
+/// von iOS und Android. Ein Tippen irgendwo in die Zeile setzt die
+/// Schreibmarke ins Feld, nicht nur ein Tippen auf das schmale Feld selbst.
+class GroupField extends StatefulWidget {
   const GroupField({
     super.key,
     required this.label,
@@ -221,10 +222,25 @@ class GroupField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
 
   @override
+  State<GroupField> createState() => _GroupFieldState();
+}
+
+class _GroupFieldState extends State<GroupField> {
+  final FocusNode _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final GroupField(:label, :controller, :hint, :suffix, :prefix, :subtitle, :number, :onChanged) = widget;
     final field = TextField(
       controller: controller,
+      focusNode: _focus,
       textAlign: TextAlign.end,
       keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
       textCapitalization: number ? TextCapitalization.none : TextCapitalization.sentences,
@@ -239,6 +255,7 @@ class GroupField extends StatelessWidget {
       title: label,
       subtitle: subtitle,
       chevron: false,
+      onTap: _focus.requestFocus,
       trailing: SizedBox(
         width: number ? 110 : 180,
         child: prefix == null

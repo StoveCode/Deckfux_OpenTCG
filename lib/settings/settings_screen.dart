@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../alerts/price_alerts.dart';
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
@@ -34,7 +35,11 @@ class SettingsScreen extends StatefulWidget {
     required this.trade,
     required this.settings,
     required this.updates,
+    this.alerts,
   });
+
+  /// Die Preisalarme, für die Sicherung.
+  final PriceAlerts? alerts;
 
   final CardLookup lookup;
   final ScanSession session;
@@ -131,10 +136,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final dir = await getTemporaryDirectory();
       final day = DateTime.now().toIso8601String().substring(0, 10);
       final file = File(p.join(dir.path, tr('deckfux-sicherung-$day.json', 'deckfux-backup-$day.json')));
-      // Die Sicherung enthält die Bibliothek, die Decks, den Handel und den
-      // Wertverlauf.
+      // Die Sicherung enthält die Bibliothek, die Decks, den Handel, den
+      // Wertverlauf und die Preisalarme.
       await file.writeAsString(
-        widget.session.exportBackup(extra: {...widget.trade.exportBackup(), ...ValueHistory(widget.lookup.db).exportBackup()}),
+        widget.session.exportBackup(extra: {
+          ...widget.trade.exportBackup(),
+          ...ValueHistory(widget.lookup.db).exportBackup(),
+          ...(widget.alerts ?? PriceAlerts(widget.lookup.db)).exportBackup(),
+        }),
         flush: true,
       );
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')]));
@@ -170,6 +179,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final (decks, trades) = widget.trade.importBackup(text, replace: replace);
       // Ersetzt die Sicherung die Bibliothek, gilt auch ihr Wertverlauf.
       ValueHistory(widget.lookup.db).importBackup(text, replace: replace);
+      (widget.alerts ?? PriceAlerts(widget.lookup.db)).importBackup(text, replace: replace);
       final parts = [
         tr('$n ${n == 1 ? 'Eintrag' : 'Einträge'} der Bibliothek', n == 1 ? '1 library entry' : '$n library entries'),
         if (decks > 0) tr('$decks ${decks == 1 ? 'Deck' : 'Decks'}', decks == 1 ? '1 deck' : '$decks decks'),
