@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
@@ -13,6 +14,7 @@ import '../data/card_search.dart';
 import '../data/card_texts.dart';
 import '../data/models.dart';
 import '../library/rarity_picker.dart';
+import 'camera_controls.dart';
 import '../trade/trade_store.dart';
 import 'art_matcher.dart';
 import 'frame_reading.dart';
@@ -138,6 +140,27 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   String? _cameraError;
   bool _shooting = false;
 
+  /// Zoom, Licht und Scharfstellen wie im Scan.
+  double _zoom = 1, _minZoom = 1, _maxZoom = 1;
+  double? _pinchBase;
+  bool _torch = false;
+  Offset? _focusMark;
+  int _focusMarkCount = 0;
+  Timer? _focusMarkTimer;
+
+  /// Der Zoom der Seite, wie zuletzt eingestellt.
+  static const String _zoomKey = 'multi_zoom';
+
+  /// Zoom beim ersten Öffnen. Die Hauptkamera des iPhones stellt erst ab
+  /// etwa 20 cm scharf: Mit 1,0-fach füllen zwei Karten das Bild schon aus
+  /// rund 17 cm, das Foto wird unscharf (Stoves Foto vom 07.12.2026). Mit
+  /// 1,5-fach braucht es dafür rund 25 cm. Android-Kameras stellen näher
+  /// scharf.
+  static double get _startZoom => Platform.isIOS ? 1.5 : 1.0;
+
+  /// Stufen für den Zoom-Knopf neben dem Auslöser.
+  static const List<double> _zoomSteps = [1, 1.5, 2, 3];
+
   final ArtMatcher _art = ArtMatcher();
   ui.Image? _image;
   List<_Item> _items = const [];
@@ -173,6 +196,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _focusMarkTimer?.cancel();
     _camera?.dispose();
     _image?.dispose();
     super.dispose();
@@ -199,11 +223,27 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         // Ein Blitz spiegelt auf den Karten.
         await controller.setFlashMode(FlashMode.off);
       } catch (_) {}
+      var zoom = 1.0, minZoom = 1.0, maxZoom = 1.0;
+      try {
+        minZoom = await controller.getMinZoomLevel();
+        maxZoom = await controller.getMaxZoomLevel();
+        final saved = double.tryParse(widget.lookup.db.meta(_zoomKey) ?? '');
+        zoom = (saved ?? _startZoom).clamp(math.max(1.0, minZoom), math.max(1.0, maxZoom));
+        if (zoom != 1) await controller.setZoomLevel(zoom);
+      } catch (_) {
+        zoom = 1;
+      }
       if (!mounted || _image != null) {
         await controller.dispose();
         return;
       }
-      setState(() => _camera = controller);
+      setState(() {
+        _camera = controller;
+        _torch = false;
+        _zoom = zoom;
+        _minZoom = minZoom;
+        _maxZoom = maxZoom;
+      });
     } catch (e) {
       try {
         await controller?.dispose();
@@ -214,10 +254,67 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     }
   }
 
+  bool get _canZoom => _maxZoom >= 1.4;
+
+  Future<void> _zoomTo(double z, {bool save = false}) async {
+    final controller = _camera;
+    if (controller == null || !_canZoom) return;
+    final double next = z.clamp(math.max(1.0, _minZoom), math.min(_maxZoom, 5.0)).toDouble();
+    setState(() => _zoom = next);
+    try {
+      await controller.setZoomLevel(next);
+    } catch (_) {}
+    if (save) widget.lookup.db.setMeta(_zoomKey, '$next');
+  }
+
+  /// Der Knopf neben dem Auslöser: die nächste Stufe, nach der größten
+  /// wieder die kleinste.
+  void _nextZoom() {
+    final steps = [for (final z in _zoomSteps) if (z <= _maxZoom + 0.01) z];
+    final next = steps.firstWhere((z) => z > _zoom + 0.05, orElse: () => steps.first);
+    _zoomTo(next, save: true);
+  }
+
+  Future<void> _toggleTorch() async {
+    final controller = _camera;
+    if (controller == null) return;
+    try {
+      await controller.setFlashMode(_torch ? FlashMode.off : FlashMode.torch);
+      setState(() => _torch = !_torch);
+    } on CameraException {
+      // Gerät ohne Licht.
+    }
+  }
+
+  /// Scharfstellen auf die getippte Stelle [inView] der Vorschau [shown].
+  Future<void> _focusAt(Offset inView, Rect shown) async {
+    final controller = _camera;
+    if (controller == null || !shown.contains(inView)) return;
+    _focusMarkTimer?.cancel();
+    setState(() {
+      _focusMark = inView;
+      _focusMarkCount++;
+    });
+    _focusMarkTimer = Timer(const Duration(milliseconds: 1300), () {
+      if (mounted) setState(() => _focusMark = null);
+    });
+    final point = Offset(
+      ((inView.dx - shown.left) / shown.width).clamp(0.0, 1.0),
+      ((inView.dy - shown.top) / shown.height).clamp(0.0, 1.0),
+    );
+    try {
+      await controller.setFocusPoint(point);
+      if (!Platform.isAndroid) await controller.setExposurePoint(point);
+    } catch (_) {
+      // Nicht jede Kamera erlaubt einen Fokuspunkt.
+    }
+  }
+
   Future<void> _closeCamera() async {
     final controller = _camera;
     if (controller == null) return;
     _camera = null;
+    _torch = false;
     if (mounted) setState(() {});
     try {
       await controller.dispose();
@@ -601,46 +698,113 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     return Column(
       children: [
         Expanded(
-          child: ClipRect(
-            child: FittedBox(
-              // Das ganze Bild, nichts abgeschnitten: Was man sieht, kommt
-              // aufs Foto.
-              fit: BoxFit.contain,
-              child: SizedBox(width: upright.width, height: upright.height, child: CameraPreview(controller)),
-            ),
-          ),
+          child: LayoutBuilder(builder: (context, box) {
+            final view = box.biggest;
+            // Das ganze Bild, nichts abgeschnitten: Was man sieht, kommt
+            // aufs Foto.
+            final fitted = applyBoxFit(BoxFit.contain, upright, view).destination;
+            final shown = Alignment.center.inscribe(fitted, Offset.zero & view);
+            return Stack(
+              children: [
+                Positioned.fromRect(rect: shown, child: CameraPreview(controller)),
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (d) => _focusAt(d.localPosition, shown),
+                    // Zwei Finger zoomen, wie in der Kamera-App.
+                    onScaleStart: (d) => _pinchBase = d.pointerCount >= 2 ? _zoom : null,
+                    onScaleUpdate: (d) {
+                      if (d.pointerCount < 2 || !_canZoom) return;
+                      _pinchBase ??= _zoom;
+                      _zoomTo(_pinchBase! * d.scale);
+                    },
+                    onScaleEnd: (_) {
+                      if (_pinchBase != null) widget.lookup.db.setMeta(_zoomKey, '$_zoom');
+                      _pinchBase = null;
+                    },
+                  ),
+                ),
+                if (_focusMark != null)
+                  FocusMarker(key: ValueKey('fokus$_focusMarkCount'), at: _focusMark!, bounds: view),
+              ],
+            );
+          }),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
           child: Text(
-            tr('Bis zu 9 Karten nebeneinander legen und gerade von oben fotografieren. Kommen in: ${_goalName()}',
-                'Lay out up to 9 cards side by side and photograph them straight from above. They go to: ${_goalName()}'),
+            tr('Bis zu 9 Karten nebeneinander legen und gerade von oben fotografieren, aus mindestens 25 cm. Kommen in: ${_goalName()}',
+                'Lay out up to 9 cards side by side and photograph them straight from above, from at least 25 cm. They go to: ${_goalName()}'),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Semantics(
-            button: true,
-            label: tr('Foto aufnehmen', 'Take photo'),
-            child: InkResponse(
-              key: const ValueKey('ausloesen'), // l10n-ok
-              onTap: _shooting ? null : _shoot,
-              radius: 44,
-              child: Container(
-                width: 68,
-                height: 68,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 4),
-                ),
-                padding: const EdgeInsets.all(4),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: _shooting ? Colors.white38 : Colors.white),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 24),
+          child: Row(
+            children: [
+              // Links der Zoom, rechts das Licht, wie in der Kamera-App.
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _canZoom
+                      ? Semantics(
+                          button: true,
+                          label: tr('Zoom ${zoomLabel(_zoom)}', 'Zoom ${zoomLabel(_zoom)}'),
+                          child: InkResponse(
+                            key: const ValueKey('zoom'), // l10n-ok
+                            onTap: _nextZoom,
+                            radius: 28,
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white12),
+                              child: Text(
+                                zoomLabel(_zoom),
+                                style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 ),
               ),
-            ),
+              Semantics(
+                button: true,
+                label: tr('Foto aufnehmen', 'Take photo'),
+                child: InkResponse(
+                  key: const ValueKey('ausloesen'), // l10n-ok
+                  onTap: _shooting ? null : _shoot,
+                  radius: 44,
+                  child: Container(
+                    width: 68,
+                    height: 68,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 4),
+                    ),
+                    padding: const EdgeInsets.all(4),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: _shooting ? Colors.white38 : Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: IconButton(
+                    key: const ValueKey('licht'), // l10n-ok
+                    tooltip: tr('Licht', 'Flashlight'),
+                    color: _torch ? theme.colorScheme.primary : Colors.white,
+                    style: IconButton.styleFrom(backgroundColor: Colors.white12, fixedSize: const Size(48, 48)),
+                    icon: Icon(_torch ? Icons.flashlight_on : Icons.flashlight_off_outlined),
+                    onPressed: _toggleTorch,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],

@@ -79,6 +79,35 @@ void main() {
       }
     });
 
+    test('Zauberkarten ohne lesbare Fußzeile: Titel und Klammerzeile reichen', () {
+      // Die Zeilen aus Stoves Foto vom 07.12.2026 (zwei Zauberkarten, aus
+      // der Nähe und unscharf): Außer Titel und Klammerzeile war fast nichts
+      // zu lesen, auch die Klammerzeile nur verstümmelt.
+      const lines = [
+        RawLine('ANGELECHY PROBLEM', Rect.fromLTWH(88, 1023, 978, 164)),
+        RawLine('ISPELLCARD', Rect.fromLTWH(642, 1171, 493, 102)),
+        RawLine('KEN OUNCLER HRSONER NEN', Rect.fromLTWH(1526, 1079, 1011, 159)),
+        RawLine('ZAUERKIRIE', Rect.fromLTWH(2049, 1271, 652, 99)),
+        RawLine('1ievl', Rect.fromLTWH(93, 2522, 103, 56)),
+      ];
+      final found = CardFinder.find(lines);
+      expect(found, hasLength(2));
+      // Gemessen am Bildschirmfoto: links rund 1300 x 2000, rechts rund
+      // 1450 x 2140 Bildpunkte.
+      expect(found[0].rect.center.dx, lessThan(1000));
+      expect(found[1].rect.center.dx, greaterThan(1700));
+      expect(found[1].rect.height, closeTo(2140, 250));
+      expect(found[0].rect.height, closeTo(2000, 350));
+    });
+
+    test('Eine Zeile wie „Zauberkarte“ ohne Titel darüber ist keine Karte', () {
+      const lines = [
+        RawLine('ZAUBERKARTE', Rect.fromLTWH(600, 400, 500, 90)),
+        RawLine('Irgendein Text', Rect.fromLTWH(100, 1500, 700, 80)),
+      ];
+      expect(CardFinder.find(lines), isEmpty);
+    });
+
     test('Text ohne Karte: nichts gefunden', () {
       final lines = [
         const RawLine('Einkaufszettel', Rect.fromLTWH(100, 100, 400, 40)),

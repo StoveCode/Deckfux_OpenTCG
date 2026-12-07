@@ -60,7 +60,8 @@ baut ein Deck aus dem Stapel. Wer nur Yu-Gi-Oh nutzt, findet den Schalter
 „Seltenheit abfragen“ direkt oben im Scan.
 
 „Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis
-zu neun nebeneinander. Danach stehen sie in einer Liste: Sicher erkannte sind
+zu neun nebeneinander, aus mindestens 25 cm. Zoom, Licht und Scharfstellen per
+Tipp gibt es dort wie im Scan. Danach stehen sie in einer Liste: Sicher erkannte sind
 übernommen, bei den übrigen fragt die Zeile nach der Version. Steht der Scan
 auf einem Spiel und liegt eine Karte des anderen im Rahmen, bietet die App an
 umzuschalten.
@@ -208,8 +209,9 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   an; in anderen Reitern und in den Einstellungen gilt die Sperre des Geräts.
   Die Karte muss den Rahmen nicht genau füllen: Der Scan findet sie an ihrem
   Text und liest sie dort, wo sie liegt. „Mehrere“ oben im Kamerabild öffnet
-  das Foto mit mehreren Karten (eigene Kamera in voller Auflösung, Auslöser,
-  danach die Liste: Haken für übernommen, Pfeil für „bitte wählen“, Lupe für
+  das Foto mit mehreren Karten (eigene Kamera in voller Auflösung, Zoom mit
+  1,5-fach zu Beginn, weil die Hauptkamera des iPhones erst ab etwa 20 cm
+  scharf stellt, Licht, Scharfstellen per Tipp, Auslöser, danach die Liste: Haken für übernommen, Pfeil für „bitte wählen“, Lupe für
   nicht erkannt; Antippen einer übernommenen Karte nimmt sie wieder heraus
   oder fragt bei Yu-Gi-Oh nach der Seltenheit). Steht der Umschalter auf
   Magic oder Yu-Gi-Oh und liegt eine Karte des anderen Spiels im Rahmen,

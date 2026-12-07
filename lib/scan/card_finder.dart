@@ -57,7 +57,7 @@ class CardFinder {
   );
   /// Zauber- und Fallenkarten bei Yu-Gi-Oh: die Zeile unter dem Titel.
   static final RegExp _spellTrap = RegExp(
-    r'^\W*\w?(AUBERKARTE|ALLENKARTE|PELL ?CARD|RAP ?CARD)\b.{0,4}$', // l10n-ok
+    r'^\W*\w{0,2}(AUBERKARTE|ALLENKARTE|PELL ?CARD|RAP ?CARD)\b.{0,4}$', // l10n-ok
     caseSensitive: false,
   );
   static final RegExp _letter = RegExp('[A-Za-zÀ-ɏ]');
@@ -93,6 +93,22 @@ class CardFinder {
         final textLeft = t.textLeft(width);
         if (a.cx < textLeft - width * 0.14 || a.cx > textLeft + width * 0.97) continue;
         final guess = _Guess(t, a, _rect(t, height, lines), a.quality);
+        if (_plausible(guess, lines)) found.add(guess);
+      }
+      // Zauber- und Fallenkarten haben weder Angriffswerte noch Typzeile,
+      // und ihre Fußzeile ist auf einem Foto oft zu klein zum Lesen. Ihre
+      // Größe folgt aus Titel und der Zeile „[ZAUBERKARTE]“ darunter.
+      if (t.bracket) continue;
+      for (var j = i + 1; j < lines.length; j++) {
+        final b = lines[j];
+        final gap = b.cy - t.cy;
+        if (gap > t.h * 5) break;
+        if (!b.spellLine || gap < t.h * 0.5) continue;
+        final height = _spellHeight(t, b, lines);
+        if (height == null || height < t.h * 6 || height > t.h * 60) continue;
+        if (hint != null && (height < hint * 0.45 || height > hint * 1.5)) continue;
+        if (t.raw.box.width > height * FrameMapper.cardAspect * 0.92) continue;
+        final guess = _Guess(t, b, _rect(t, height, lines), 2);
         if (_plausible(guess, lines)) found.add(guess);
       }
     }
@@ -196,6 +212,36 @@ class CardFinder {
     return bestShare >= 0.5 ? best : null;
   }
 
+  /// Höhe einer Zauber- oder Fallenkarte aus ihrem Titel [t] und der Zeile
+  /// „[ZAUBERKARTE]“ [b] darunter. Drei Maße, jedes für sich ungenau: der
+  /// Abstand der beiden Zeilen, die Breite vom Anfang des Titels bis zum
+  /// Ende der Klammerzeile und die Breite des Kartentexts. Es gilt das
+  /// mittlere. Null, wenn die beiden Zeilen nicht zu einer Karte passen.
+  static double? _spellHeight(_Line t, _Line b, List<_Line> lines) {
+    final span = b.raw.box.right - t.left;
+    if (span <= t.h * 4) return null;
+    final byGap = (b.cy - t.cy) / (0.145 - titleAt);
+    // Hinter dem Wort steht oft ein Symbol, dann erst die Klammer: Fehlt
+    // die Klammer am Ende, endet die Zeile früher.
+    final closed = b.text.endsWith(']');
+    final bySpan = span / (closed ? 0.83 : 0.76) / FrameMapper.cardAspect;
+    if (byGap < bySpan * 0.6 || byGap > bySpan * 1.6) return null;
+    final rough = (byGap + bySpan) / 2, width = rough * FrameMapper.cardAspect;
+    // Der Kartentext beginnt unter dem Titel und reicht in vollen Zeilen
+    // bis zum rechten Rand des Textfelds.
+    var right = 0.0, full = 0;
+    for (final l in lines) {
+      if (l.text.length < 12 || (l.left - t.left).abs() > width * 0.07) continue;
+      final y = (l.cy - t.cy) / rough;
+      if (y < 0.55 || y > 0.9) continue;
+      if (l.raw.box.right > right) right = l.raw.box.right;
+      full++;
+    }
+    final byText = full >= 3 ? (right - t.left) / 0.83 / FrameMapper.cardAspect : null;
+    final all = [byGap, bySpan, if (byText != null && byText > rough * 0.7 && byText < rough * 1.3) byText]..sort();
+    return all.length == 3 ? all[1] : rough;
+  }
+
   /// Die Karte zu einem Titel: Höhe [height], oben aus der Titelzeile, links
   /// aus der Linie, auf der Titel und Kartentext beginnen.
   static Rect _rect(_Line title, double height, List<_Line> lines) {
@@ -283,6 +329,7 @@ class _Line {
         h = raw.box.height {
     letters = CardFinder._letter.allMatches(text).length;
     bracket = CardFinder._spellTrap.hasMatch(text);
+    spellLine = bracket || _nearSpellWord(text);
     if (CardFinder.foot.hasMatch(text)) {
       at = CardFinder.footAt;
       quality = 3;
@@ -304,6 +351,45 @@ class _Line {
   /// Yu-Gi-Oh-Karte. Sie steht rechts; ist der Titel nicht lesbar (Folie),
   /// zeigt sie, wo die Karte oben beginnt.
   late final bool bracket;
+
+  /// Wie [bracket], aber auch unscharf gelesen („ZAUERKIRTE“). Gilt nur
+  /// zusammen mit einem Titel direkt darüber: Für sich allein könnte so
+  /// eine Zeile auch ein Kartentitel sein.
+  late final bool spellLine;
+
+  static const List<(String, int)> _spellWords = [
+    ('ZAUBERKARTE', 3), ('FALLENKARTE', 3), ('SPELLCARD', 2), ('TRAPCARD', 2), // l10n-ok
+  ];
+  static final RegExp _noLetter = RegExp('[^A-Z]');
+
+  static bool _nearSpellWord(String text) {
+    final word = text.toUpperCase().replaceAll(_noLetter, '');
+    if (word.length < 7 || word.length > 13) return false;
+    for (final (want, most) in _spellWords) {
+      if (_distance(word, want) <= most) return true;
+      // Die Klammer davor kommt oft als Buchstabe an („ISPELLCARD“).
+      if (_distance(word.substring(1), want) <= most - 1) return true;
+    }
+    return false;
+  }
+
+  /// Wie viele Buchstaben sich zwischen [a] und [b] unterscheiden
+  /// (ersetzt, eingefügt oder ausgelassen).
+  static int _distance(String a, String b) {
+    var row = [for (var j = 0; j <= b.length; j++) j];
+    for (var i = 1; i <= a.length; i++) {
+      final next = [i];
+      for (var j = 1; j <= b.length; j++) {
+        final same = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1);
+        var v = row[j - 1] + (same ? 0 : 1);
+        if (row[j] + 1 < v) v = row[j] + 1;
+        if (next[j - 1] + 1 < v) v = next[j - 1] + 1;
+        next.add(v);
+      }
+      row = next;
+    }
+    return row[b.length];
+  }
 
   /// Bei welchem Anteil der Kartenhöhe diese Zeile als oberste der Karte
   /// steht: als Titel oder als Zeile darunter.

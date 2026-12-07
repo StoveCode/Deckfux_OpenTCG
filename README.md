@@ -60,7 +60,8 @@ If Yu-Gi-Oh is your only game, the switch *Ask for rarity* sits right at the
 top of the scanner.
 
 *Multiple* in the camera image takes one photo of several cards, ideally up to
-nine side by side. They then appear in a list: cards recognised for sure are
+nine side by side, from at least 25 cm. Zoom, flashlight and tap to focus work
+there as in the scanner. They then appear in a list: cards recognised for sure are
 already added, the others ask for their version. If the scanner is set to one
 game and a card of the other one is in the frame, the app offers to switch.
 
