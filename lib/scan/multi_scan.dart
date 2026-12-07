@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'art_match.dart';
 import 'card_finder.dart';
 import 'card_outline.dart';
@@ -308,6 +310,13 @@ class MultiScan {
     }
     return CardFinder.inReadingOrder(jobs, (j) => j.rect).take(maxCards).toList();
   }
+
+  /// [_plan] für Tests: je Karte der Umriss (null: im Foto lesen), das
+  /// Rechteck und ob sie sicher aufrecht liegt.
+  @visibleForTesting
+  static List<(CardQuad?, ui.Rect, bool)> planForTest(
+          Uint8List gray, int w, int h, List<FoundCard> texts, List<CardQuad> quads) =>
+      [for (final j in _plan(gray, w, h, texts, quads)) (j.quad, j.rect, j.upright)];
 
   /// Passen Textkarte und Umriss zueinander: ähnlich groß, Mitten nah
   /// beieinander?
