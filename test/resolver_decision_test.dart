@@ -111,6 +111,8 @@ void main() {
     ygo(11111111, 'Mind Wipe', 'RDS-EN042', 9003, german: 'Gedankenlöschung');
     ygo(80565021, 'Angelechy Opening to e4', 'RDS-EN050', 9006, german: 'Engelechy-Eröffnung auf e4');
     ygo(65961304, 'Kewl Tune B2B', 'RDS-EN060', 9007, german: 'Kewl-Empfang B2B');
+    ygo(74644400, 'Psi-Reflector', 'RDS-EN013', 9008, german: 'Psi-Reflektor');
+    ygo(66975205, 'Yummyusment☆Mignon', 'RDS-EN073', 9009, german: 'Leckernügen☆Mignon');
     // Zwei Seltenheiten, zwei Produkte: Es gilt das günstigste, eine Seltenheit zeigt die App nicht.
     ygo(22222222, 'Silent Swordsman LV7', 'RDS-EN010', 9004, rarities: ['Ultra Rare', 'Ultimate Rare']);
     db.db.execute("INSERT INTO products VALUES (9005,3,'Silent Swordsman LV7','silent swordsman lv7',22222222,500,'2005-01-01')");
@@ -579,6 +581,22 @@ void main() {
       final r = await lookup.resolve(ygo('HARPIE LADY 1', code: lady2));
       expect(r.best!.cardmarketId, 9002);
       expect(r.confidence, isNot(Confidence.sicher));
+    });
+
+    // Stoves Binderseite vom 08.12.2026: „PST REFLEKTOR“ mit dem verlesenen
+    // Code „RAOS-DE073“ wurde zu Leckernügen☆Mignon.
+    test('Druckcode führt zu einer Karte, der Titel klar zu einer anderen: Der Titel gilt, mit Rückfrage', () async {
+      final r = await lookup.resolve(ygo('PST REFLEKTOR', code: const YgoSetCode('RDS', 'DE', '073')));
+      expect(r.best!.cardmarketId, 9008);
+      expect(r.confidence, Confidence.unsicher);
+      lookup.clearCache();
+      final exact = await lookup.resolve(ygo('PSI-REFLEKTOR', code: const YgoSetCode('RD5', 'DE', '073')));
+      expect(exact.best!.cardmarketId, 9008);
+      expect(exact.confidence, Confidence.unsicher);
+      lookup.clearCache();
+      // Ein abgeschnittener Titel der Code-Karte lässt den Code gelten.
+      final cut = await lookup.resolve(ygo('LECKERNÜGEN', code: const YgoSetCode('RDS', 'DE', '073')));
+      expect(cut.best!.cardmarketId, 9009);
     });
 
     test('Titel mit Lesefehler: sicher nur, wenn keine andere Karte des Sets ähnlich heißt', () async {

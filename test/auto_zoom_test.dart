@@ -42,6 +42,32 @@ void main() {
     expect(fill.fill, lessThan(0.9), reason: 'der Text endet weit über dem Kartenrand');
   });
 
+  // Stoves Einzelscan vom 08.12.2026: Karte in einer Hülle auf einer
+  // Binderseite. Über dem Rahmen stand die Fußzeile der Karte darüber, und
+  // die App meldete „zu nah“, obwohl die Karte den Rahmen nicht füllte.
+  test('Text der Nachbarkarten im Binder zählt nicht mit', () {
+    final h = frame.height * 0.87, w = frame.width * 0.87;
+    final top = frame.center.dy - h / 2, left = frame.center.dx - w / 2;
+    RawLine at(String text, double y) => RawLine(text, Rect.fromLTWH(left + w * 0.08, y - 8, w * 0.6, 16));
+    List<RawLine> eldlich({bool title = true}) => [
+          if (title) at('Eldlich der goldene Lord', top + h * 0.07),
+          at('[Zombie/Effekt]', top + h * 0.75),
+          at('Du kannst diese Karte vom Friedhof auf die Hand nehmen.', top + h * 0.80),
+          at('ATK/2500 DEF/2800', top + h * 0.89),
+          at('95440946 1. Auflage', top + h * 0.95),
+        ];
+    final neighbors = [
+      at('ATK/ 400 DEF/ 300', frame.top - frame.height * 0.06),
+      at('Psi-Reflektor', frame.bottom + frame.height * 0.08),
+    ];
+    final fill = AutoZoom.measure([...neighbors, ...eldlich()], frame)!;
+    expect(fill.fill, closeTo(0.87, 0.01));
+    expect(fill.anchored, isTrue);
+    // Der Titel geht in der Spiegelung der Hülle unter: keine Meldung „zu nah“.
+    final glare = AutoZoom.measure([...neighbors, ...eldlich(title: false)], frame);
+    expect(glare == null || glare.fill < 1.10, isTrue, reason: '$glare');
+  });
+
   test('Keine Messung bei zu wenig Text oder wenn die Karte nicht mittig liegt', () {
     expect(AutoZoom.measure(const [], frame), isNull);
     expect(AutoZoom.measure(card(frame, 1).take(2), frame), isNull);

@@ -31,14 +31,29 @@ void main() {
     expect(PrintCodeScreen.match(cands, ['RA0']), isNull);
   });
 
-  test('der Knopf nur bei Yu-Gi-Oh mit mehr als einem Druck', () {
-    expect(PrintCodeScreen.helps(cands), isTrue);
-    expect(PrintCodeScreen.helps([ruf('RA05-DE076'), ruf('RA05-DE076')]), isFalse);
-    expect(PrintCodeScreen.helps(const []), isFalse);
+  ScanResult result(List<CardCandidate> c, Confidence confidence, {Game game = Game.yugioh}) =>
+      ScanResult(game: game, confidence: confidence, candidates: c, summary: '');
+
+  test('der Knopf bei Yu-Gi-Oh mit mehr als einem Druck oder ohne sichere Erkennung', () {
+    expect(PrintCodeScreen.helps(result(cands, Confidence.auswahl)), isTrue);
+    expect(PrintCodeScreen.helps(result([ruf('RA05-DE076'), ruf('RA05-DE076')], Confidence.auswahl)), isFalse);
+    // Ein Vorschlag aus einem verlesenen Code, oder gar nichts erkannt
+    // (Stoves Binderseite vom 08.12.2026): Das Nahfoto hilft.
+    expect(PrintCodeScreen.helps(result([ruf('RA05-DE097')], Confidence.unsicher)), isTrue);
+    expect(PrintCodeScreen.helps(result(const [], Confidence.nichtGefunden)), isTrue);
+    expect(PrintCodeScreen.helps(result([ruf('RA05-DE097')], Confidence.sicher)), isFalse);
     final magic = [
       const CardCandidate(game: Game.magic, name: 'Karn', setName: 'A', setCode: 'DMU'),
       const CardCandidate(game: Game.magic, name: 'Karn', setName: 'B', setCode: 'BRO'),
     ];
-    expect(PrintCodeScreen.helps(magic), isFalse);
+    expect(PrintCodeScreen.helps(result(magic, Confidence.unsicher, game: Game.magic)), isFalse);
+  });
+
+  test('neu nachgeschlagen: zählt, wenn ein Treffer den gelesenen Code trägt', () {
+    const read = YgoSetCode('RAOS', 'DE', '013');
+    expect(PrintCodeScreen.confirms(result([ruf('RA05-DE013')], Confidence.unsicher), read), isTrue);
+    expect(PrintCodeScreen.confirms(result([ruf('RA05-DE073')], Confidence.unsicher), read), isFalse);
+    expect(PrintCodeScreen.confirms(result([ruf('RA05-DE073')], Confidence.sicher), null), isTrue);
+    expect(PrintCodeScreen.confirms(result(const [], Confidence.nichtGefunden), read), isFalse);
   });
 }

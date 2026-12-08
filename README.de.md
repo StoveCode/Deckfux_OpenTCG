@@ -69,9 +69,11 @@ Licht auf die volle Auflösung von 48 MP (auch unter Einstellungen, Scan): Der
 kleine Druckcode ist im Foto dann doppelt so groß, die Version wird öfter
 erkannt. Danach stehen sie in einer Liste: Sicher erkannte sind
 abgehakt, bei den übrigen fragt die Zeile nach der Version. Drucke aus Sets,
-die auf der Seite schon feststehen, stehen dabei vorn. Bei Yu-Gi-Oh lässt sich
-dort auch „Druckcode nah fotografieren“: Der Code wird mit den Drucken der
-Karte verglichen und wählt die Version. In die Bibliothek
+die auf der Seite schon feststehen, stehen dabei vorn. Bei Yu-Gi-Oh steht im
+Blatt einer offenen Karte „Druckcode nah fotografieren“: Der Code wird mit den
+Drucken der Karte verglichen und wählt die Version; passt er zu keinem, wird
+die Karte mit dem Code neu gesucht (auch bei „Nicht sicher“ und „Nicht
+erkannt“). In die Bibliothek
 kommen die abgehakten Karten erst mit „Speichern & weiter“ oder „Fertig“; mit
 „Speichern & weiter“ bleibt die Seite offen, so geht ein Binder Seite für
 Seite durch. „Nochmal“ macht das Foto neu, ohne zu speichern, Zurück bricht
@@ -471,6 +473,10 @@ einer Version führen:
   nur einen Druck hat.
 - Bei Magic wird ein sicheres Ergebnis mit dem Bild gegengeprüft: Zeigt das
   Bild ein anderes Motiv, fragt die App nach.
+- Yu-Gi-Oh, seit 1.16.1: Führt der Druckcode zu einer Karte, der Titel aber
+  klar zu einer anderen (kein ähnlicher Name, kein Anfang davon), ist der
+  Code verlesen. Der Titel gilt, der Code zählt nur noch als verlesene Zeile,
+  und die App fragt nach.
 
 Immer eine Auswahl bleiben:
 

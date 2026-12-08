@@ -658,7 +658,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           manual = true;
           Navigator.of(context).pop();
         },
-        onScanCode: PrintCodeScreen.helps(result.candidates)
+        onScanCode: PrintCodeScreen.helps(result)
             ? () {
                 scanCode = true;
                 Navigator.of(context).pop();
@@ -688,20 +688,50 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
 
   /// Den Druckcode einer Karte nah fotografieren: Passt er zu genau einem
   /// Treffer, ist die Karte gewählt; führt Cardmarket den Druck in mehreren
-  /// Versionen, stehen nur noch die zur Wahl.
+  /// Versionen, stehen nur noch die zur Wahl. Passt er zu keinem, wird die
+  /// Karte mit dem gelesenen Code neu nachgeschlagen.
   Future<void> _scanCode(_Item item) async {
     final result = item.result;
-    if (result == null || result.candidates.isEmpty) return;
-    final key = await Navigator.of(context).push<String>(
+    if (result == null) return;
+    final read = await Navigator.of(context).push<PrintCodeRead>(
       MaterialPageRoute(
         builder: (_) => PrintCodeScreen(
           candidates: result.candidates,
           ocr: widget.ocr,
-          title: result.candidates.first.displayName,
+          title: result.candidates.firstOrNull?.displayName ?? item.card.snapshot.bestName ?? tr('Karte', 'Card'),
+          lookup: (reading) => _lookupWithCode(item.card.snapshot, reading),
         ),
       ),
     );
-    if (key == null || !mounted) return;
+    if (read == null || !mounted) return;
+    final fresh = read.result;
+    if (fresh != null) {
+      final best = fresh.best;
+      if (fresh.confidence == Confidence.sicher && best != null) {
+        _noteSet([best]);
+        setState(() {
+          item
+            ..result = fresh
+            ..picked = best
+            ..chosen = true
+            ..rarity = null
+            ..foil = false
+            ..rarityDone = false
+            ..foilDone = false;
+        });
+        HapticFeedback.mediumImpact();
+        return;
+      }
+      setState(() {
+        item
+          ..result = fresh
+          ..preselect = null;
+      });
+      await _choose(item);
+      return;
+    }
+    final key = read.key;
+    if (key == null) return;
     final fitting = [for (final c in result.candidates) if (PrintCodeScreen.printKey(c) == key) c];
     if (fitting.isEmpty) return;
     _noteSet(fitting);
@@ -735,6 +765,32 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         ..preselect = null;
     });
     await _choose(item);
+  }
+
+  /// Schlägt eine Karte neu nach, mit dem Druckcode aus dem Nahfoto statt
+  /// dem aus dem Foto der Seite. Titel und Kartencode bleiben.
+  Future<ScanResult?> _lookupWithCode(ScanSnapshot s, FrameReading reading) async {
+    final code = reading.ygoSetCode;
+    final snapshot = ScanSnapshot(
+      frames: s.frames,
+      game: Game.yugioh,
+      names: s.names,
+      passcode: s.passcode,
+      ygoSetCode: code == null ? s.ygoSetCode : Voted(code, 3),
+      ygoSetCodesSeen: [if (code != null) Voted(code, 3), ...s.ygoSetCodesSeen],
+      ygoCodeLines: [for (final l in reading.ygoCodeLines) Voted(l, 1), ...s.ygoCodeLines],
+      textLang: s.textLang ?? reading.textLang,
+      framesWithIdentifier: s.framesWithIdentifier,
+      framesWithName: s.framesWithName,
+      sinceFirstName: s.sinceFirstName,
+      sinceFirstIdentifier: s.sinceFirstIdentifier,
+      identifierSeen: s.identifierSeen,
+    );
+    try {
+      return await widget.lookup.resolve(snapshot);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _manual(_Item item) async {

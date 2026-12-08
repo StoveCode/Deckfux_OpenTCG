@@ -235,6 +235,34 @@ class YgoResolver {
         steps.add(tr('Druckcode ${code.english}: ${card?['name']}', 'Set code ${code.english}: ${card?['name']}'));
       }
     }
+    // Der Druckcode führt zu einer Karte, der gelesene Titel aber eindeutig
+    // zu einer anderen: Dann ist der Druckcode verlesen. Stoves Binderseite
+    // vom 08.12.2026: „PST REFLEKTOR“ mit „RAOS-DE073“ wurde zu
+    // Leckernügen☆Mignon (RA05-DE073) statt Psi-Reflektor (RA05-DE013). Der
+    // Titel gilt, der Code zählt nur noch als verlesene Zeile. Ähnliche Namen
+    // (Harpie Lady 1 und 2) oder ein abgeschnittener Titel lassen den Code
+    // gelten.
+    var titleOverCode = false;
+    String? misreadCode;
+    final codeCard = card, readCode = code;
+    if (codeCard != null && !viaPasscode && readCode != null && _local) {
+      final titles = s.names.take(2).map((n) => n.value).where((n) => normYgoName(n).length >= 5).toList();
+      final fits = titles.any((t) => _sameName(t, codeCard, similar: true) || _beginsName(t, codeCard));
+      if (!fits) {
+        for (final t in titles) {
+          final hit = _localByName(t, fuzzy: false) ?? _localByName(t, fuzzy: true);
+          if (hit == null || hit.$1['id'] == codeCard['id']) continue;
+          steps.add(tr('Druckcode ${readCode.printed} passt zu ${codeCard['name']}, der Titel zu ${hit.$1['name']}: Der Titel gilt',
+              'Set code ${readCode.printed} matches ${codeCard['name']}, the title ${hit.$1['name']}: the title wins'));
+          card = hit.$1;
+          misreadCode = readCode.printed;
+          code = null;
+          guessedCode = false;
+          titleOverCode = true;
+          break;
+        }
+      }
+    }
     var similarName = false;
     if (card == null) {
       // Dazu längere Lesungen, die mit dem besten Titel beginnen: Er ist
@@ -274,7 +302,7 @@ class YgoResolver {
     // wie eine verlesene Zeile.
     final own = _printsOf(card);
     final offCode = code != null && own.length > 1 && !own.containsKey(code.key);
-    final lines = [...codeLines, if (offCode) code.printed];
+    final lines = [...codeLines, if (offCode) code.printed, ?misreadCode];
     final prints = (code == null || offCode) && lines.isNotEmpty ? own : const <String, (String, String, String)>{};
     final distances = prints.isEmpty ? const <String, int>{} : printDistances(prints, lines);
     var nearCode = false;
@@ -325,13 +353,13 @@ class YgoResolver {
         needsSecondProof: result.needsSecondProof,
       );
     }
-    if ((guessedCode || similarName || nearCode) && result.candidates.isNotEmpty) {
+    if ((guessedCode || similarName || nearCode || titleOverCode) && result.candidates.isNotEmpty) {
       // Nur ein gedeuteter Druckcode oder ein ähnlicher Titel trägt diesen
       // Treffer: immer nachfragen.
       return done(
         Confidence.unsicher,
         result.candidates,
-        guessedCode || nearCode
+        guessedCode || nearCode || titleOverCode
             ? tr('Der Druckcode war nicht sauber lesbar. Ist das die Karte?',
                 'The set code was not clearly readable. Is this the card?')
             : tr('Der Titel wurde nur ähnlich gelesen. Ist das die Karte?',

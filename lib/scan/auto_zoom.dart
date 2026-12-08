@@ -175,6 +175,10 @@ class AutoZoom {
   );
   static final RegExp _letters = RegExp('[A-Za-zÀ-ɏ]{3,}');
 
+  /// Angriff und Verteidigung einer Yu-Gi-Oh-Karte („ATK/ 400“), knapp über
+  /// der Fußzeile.
+  static final RegExp _stats = RegExp(r'\b(ATK|DEF) ?/ ?[0-9?X]', caseSensitive: false);
+
   /// Misst die Karte an den Zeilen eines Bildes (Bildpunkte des aufrechten
   /// Bildes). Null, wenn zu wenig Text da ist oder die Karte nicht mittig
   /// im Rahmen liegt: Dann hülfe ein anderer Zoom nicht.
@@ -246,9 +250,16 @@ class AutoZoom {
   /// entspricht dem, was die Vorschau um den Rahmen herum zeigt: Eine zu nah
   /// gehaltene Karte ragt so weit über den Rahmen hinaus, mehr ist nicht im
   /// Bild.
+  ///
+  /// Text einer Nachbarkarte fällt weg (Binderseite, Stove am 08.12.2026:
+  /// Die Fußzeile der Karte darüber galt als Titel, und die App meldete
+  /// „zu nah“ bei einer Karte, die den Rahmen nicht einmal füllte). Eine
+  /// Fußzeile oder ATK/DEF-Zeile im oberen Viertel des Rahmens oder darüber
+  /// ist das Ende der Karte darüber; was unter der Fußzeile dieser Karte
+  /// kommt, gehört zur Karte darunter.
   static List<RawLine> _near(Iterable<RawLine> lines, Rect frame) {
     final fh = frame.height, fw = frame.width;
-    return [
+    final near = [
       for (final l in lines)
         if (l.box.center.dx > frame.left - fw * _sideReach &&
             l.box.center.dx < frame.right + fw * _sideReach &&
@@ -256,6 +267,23 @@ class AutoZoom {
             l.box.center.dy < frame.bottom + fh * _endReach)
           l,
     ]..sort((a, b) => a.box.center.dy.compareTo(b.box.center.dy));
+    bool ends(RawLine l) => _foot.hasMatch(l.text) || _stats.hasMatch(l.text);
+    var start = 0;
+    for (var i = 0; i < near.length; i++) {
+      if (near[i].box.center.dy > frame.top + fh * 0.25) break;
+      if (ends(near[i])) start = i + 1;
+    }
+    var end = near.length;
+    for (var i = near.length - 1; i >= start; i--) {
+      final y = near[i].box.center.dy;
+      if (y <= frame.bottom && _foot.hasMatch(near[i].text)) {
+        while (end > i + 1 && near[end - 1].box.center.dy - y > fh * 0.05) {
+          end--;
+        }
+        break;
+      }
+    }
+    return near.sublist(start, end);
   }
 
   /// Die Titelzeile beginnt bei diesem Anteil der Kartenbreite.
