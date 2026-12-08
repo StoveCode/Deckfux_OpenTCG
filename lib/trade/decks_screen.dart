@@ -1438,7 +1438,7 @@ class _DeckScreenState extends State<DeckScreen> {
     if (ok != true) return;
     _store.addList(_deck, DeckList.parse(list.text, _deck.game));
     // EDH: Commander aus der Liste übernehmen, wenn noch keiner gewählt ist.
-    final leaders = ScanSession.commandersIn(list.text);
+    final leaders = DeckList.commanders(list.text, _deck.game);
     if ((DeckFormat.byKey(_deck.format)?.hasBrackets ?? false) &&
         leaders.isNotEmpty &&
         !_store.lines(_deck).any((l) => l.commander)) {

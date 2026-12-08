@@ -1,0 +1,417 @@
+[
+{
+"id": 4731783,
+"name": "A Bao A Qu, the Lightless Shadow",
+"frameType": "link"
+},
+{
+"id": 72921536,
+"name": "Animimicat",
+"frameType": "effect"
+},
+{
+"id": 37279096,
+"name": "Ars Magna \"Citrinitas\"",
+"frameType": "spell"
+},
+{
+"id": 90728287,
+"name": "Ars Magna \"Philosophorum\"",
+"frameType": "trap"
+},
+{
+"id": 62368221,
+"name": "Ars Magna the Corruption and the Purification",
+"frameType": "effect"
+},
+{
+"id": 99753860,
+"name": "Ars Magna the Division and the Union",
+"frameType": "effect"
+},
+{
+"id": 36270527,
+"name": "Ars Magna the Finite and the Infinite",
+"frameType": "effect"
+},
+{
+"id": 74733322,
+"name": "Artmage Academic Arcane Arts Acropolis",
+"frameType": "spell"
+},
+{
+"id": 27184601,
+"name": "Artmage Diactorus",
+"frameType": "fusion"
+},
+{
+"id": 34541940,
+"name": "Artmage Finmel",
+"frameType": "effect"
+},
+{
+"id": 60946049,
+"name": "Artmage Graflare",
+"frameType": "effect"
+},
+{
+"id": 44654994,
+"name": "Artmage Impasto -Recapture-",
+"frameType": "trap"
+},
+{
+"id": 97434754,
+"name": "Artmage Litera",
+"frameType": "effect"
+},
+{
+"id": 74631897,
+"name": "Artmage Non-Finito",
+"frameType": "fusion"
+},
+{
+"id": 23599634,
+"name": "Artmage Pact -Awakening-",
+"frameType": "trap"
+},
+{
+"id": 23829452,
+"name": "Artmage Power Patron",
+"frameType": "effect"
+},
+{
+"id": 1122030,
+"name": "Artmage Vandalism -Assault-",
+"frameType": "spell"
+},
+{
+"id": 74011784,
+"name": "Artmage Varnish -Alteration-",
+"frameType": "spell"
+},
+{
+"id": 14558128,
+"name": "Ash Blossom & Joyous Spring",
+"frameType": "effect"
+},
+{
+"id": 69601012,
+"name": "Berfomet the Mythical King of Phantom Beasts",
+"frameType": "fusion"
+},
+{
+"id": 53183600,
+"name": "Blue-Eyes Toon Dragon",
+"frameType": "effect"
+},
+{
+"id": 71808988,
+"name": "Blue-Eyes Toon Ultimate Dragon",
+"frameType": "fusion"
+},
+{
+"id": 22850702,
+"name": "Chaos Angel",
+"frameType": "synchro"
+},
+{
+"id": 90091224,
+"name": "Dark Rebellion Xyz Dragon, Four Heavenly Dragons",
+"frameType": "xyz"
+},
+{
+"id": 34314989,
+"name": "Dark-Eyes Illusionist Faceless Mage",
+"frameType": "effect"
+},
+{
+"id": 8264361,
+"name": "Dharc the Dark Charmer, Gloomy",
+"frameType": "link"
+},
+{
+"id": 53765052,
+"name": "Diabellze the Original Sinkeeper",
+"frameType": "effect"
+},
+{
+"id": 40366667,
+"name": "Dominus Impulse",
+"frameType": "trap"
+},
+{
+"id": 94145021,
+"name": "Droll & Lock Bird",
+"frameType": "effect"
+},
+{
+"id": 97268402,
+"name": "Effect Veiler",
+"frameType": "effect"
+},
+{
+"id": 8915275,
+"name": "Evil Box",
+"frameType": "effect"
+},
+{
+"id": 46772449,
+"name": "Evilswarm Exciton Knight",
+"frameType": "xyz"
+},
+{
+"id": 91279700,
+"name": "Evilswarm Ophion",
+"frameType": "xyz"
+},
+{
+"id": 97651498,
+"name": "Fabled Lurrie",
+"frameType": "effect"
+},
+{
+"id": 60764609,
+"name": "Fiendsmith Engraver",
+"frameType": "effect"
+},
+{
+"id": 82135803,
+"name": "Fiendsmith's Desirae",
+"frameType": "fusion"
+},
+{
+"id": 2463794,
+"name": "Fiendsmith's Requiem",
+"frameType": "link"
+},
+{
+"id": 49867899,
+"name": "Fiendsmith's Sequence",
+"frameType": "link"
+},
+{
+"id": 98567237,
+"name": "Fiendsmith's Tract",
+"frameType": "spell"
+},
+{
+"id": 45536531,
+"name": "Funny Dark Rabbit",
+"frameType": "effect"
+},
+{
+"id": 59438930,
+"name": "Ghost Ogre & Snow Rabbit",
+"frameType": "effect"
+},
+{
+"id": 66236707,
+"name": "Gordian Slicer",
+"frameType": "spell"
+},
+{
+"id": 2729965,
+"name": "Hey, Space Trunade!",
+"frameType": "spell"
+},
+{
+"id": 33166263,
+"name": "Hyperinvoked Aeon",
+"frameType": "fusion"
+},
+{
+"id": 10045474,
+"name": "Infinite Impermanence",
+"frameType": "trap"
+},
+{
+"id": 43871165,
+"name": "Jupredo the Shademachine Power Patron",
+"frameType": "effect_pendulum"
+},
+{
+"id": 4063756,
+"name": "Mediclius the Extraordinary Power Patron",
+"frameType": "link"
+},
+{
+"id": 97556336,
+"name": "Medius the Pure",
+"frameType": "effect"
+},
+{
+"id": 34298391,
+"name": "Mind Scan",
+"frameType": "trap"
+},
+{
+"id": 80843006,
+"name": "Mixousia the Confounder",
+"frameType": "fusion"
+},
+{
+"id": 54757758,
+"name": "Mudragon of the Swamp",
+"frameType": "fusion"
+},
+{
+"id": 42141493,
+"name": "Mulcharmy Fuwalos",
+"frameType": "effect"
+},
+{
+"id": 84192580,
+"name": "Mulcharmy Purulia",
+"frameType": "effect"
+},
+{
+"id": 93860227,
+"name": "Necroquip Princess",
+"frameType": "fusion"
+},
+{
+"id": 53589300,
+"name": "Nerva the Power Patron of Creation",
+"frameType": "fusion"
+},
+{
+"id": 17473466,
+"name": "Nervedo the Shadebeast Power Patron",
+"frameType": "effect_pendulum"
+},
+{
+"id": 8165596,
+"name": "Number 90: Galaxy-Eyes Photon Lord",
+"frameType": "xyz"
+},
+{
+"id": 93483212,
+"name": "Odin, Father of the Aesir",
+"frameType": "synchro"
+},
+{
+"id": 26237713,
+"name": "Pendulum Treasure",
+"frameType": "spell"
+},
+{
+"id": 7293697,
+"name": "Perfect Toon World",
+"frameType": "spell"
+},
+{
+"id": 84211599,
+"name": "Pot of Prosperity",
+"frameType": "spell"
+},
+{
+"id": 69946549,
+"name": "Predaplant Dragostapelia",
+"frameType": "fusion"
+},
+{
+"id": 25661743,
+"name": "Prohibited Power Patron Portal - Terminus",
+"frameType": "spell"
+},
+{
+"id": 60465049,
+"name": "Psychic End Punisher",
+"frameType": "synchro"
+},
+{
+"id": 31822037,
+"name": "Purification Power Patron",
+"frameType": "link"
+},
+{
+"id": 32236916,
+"name": "Rainbow Bridge Bifrost",
+"frameType": "spell"
+},
+{
+"id": 29301450,
+"name": "S:P Little Knight",
+"frameType": "link"
+},
+{
+"id": 67750322,
+"name": "Skull Meister",
+"frameType": "effect"
+},
+{
+"id": 98462037,
+"name": "Sky Striker Ace - Azalea",
+"frameType": "link"
+},
+{
+"id": 27118421,
+"name": "Starving Venom Fusion Dragon, Four Heavenly Dragons",
+"frameType": "fusion"
+},
+{
+"id": 48130397,
+"name": "Super Polymerization",
+"frameType": "spell"
+},
+{
+"id": 73628505,
+"name": "Terraforming",
+"frameType": "spell"
+},
+{
+"id": 24203749,
+"name": "The Great Gallant Bandit",
+"frameType": "effect"
+},
+{
+"id": 27285068,
+"name": "Theorealize Liberation",
+"frameType": "spell"
+},
+{
+"id": 36709484,
+"name": "Theorealize Past Lull",
+"frameType": "spell"
+},
+{
+"id": 90875418,
+"name": "Theorealized Medius",
+"frameType": "effect"
+},
+{
+"id": 91500017,
+"name": "Toon Bookmark",
+"frameType": "spell"
+},
+{
+"id": 89997728,
+"name": "Toon Table of Contents",
+"frameType": "spell"
+},
+{
+"id": 53094821,
+"name": "Toon Terror",
+"frameType": "trap"
+},
+{
+"id": 6983839,
+"name": "Tornado Dragon",
+"frameType": "xyz"
+},
+{
+"id": 14883228,
+"name": "Typhoon",
+"frameType": "trap"
+},
+{
+"id": 78783557,
+"name": "Veidos the Eruption Dragon of Extinction",
+"frameType": "effect"
+},
+{
+"id": 70488851,
+"name": "Vidolium the Unstable Power Patron of Unity",
+"frameType": "effect_pendulum"
+}
+]

@@ -5,7 +5,6 @@ import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../core/language.dart';
 import '../scan/frame_reading.dart';
-import '../scan/scan_session.dart';
 import 'deck_formats.dart';
 import 'deck_list.dart';
 import 'edh_brackets.dart';
@@ -42,7 +41,7 @@ Future<(Deck, bool)?> createDeckFromPage(BuildContext context, TradeStore store)
   // er gleich; sonst fragt das Deck nach ihm.
   var askCommander = false;
   if (DeckFormat.byKey(format)?.hasBrackets ?? false) {
-    final leaders = ScanSession.commandersIn(spec.list);
+    final leaders = DeckList.commanders(spec.list, spec.game);
     if (leaders.isNotEmpty) store.setCommanders(deck, leaders);
     askCommander = leaders.isEmpty;
   }
