@@ -292,8 +292,14 @@ void main() {
 
     await tap(find.byTooltip(tr('Einstellungen', 'Settings')));
     await station('einstellungen', seconds: 4);
+    // Der Halter steht seit 1.14.0 unter „Scan“.
+    await tap(find.text('Scan'));
+    await tester.scrollUntilVisible(find.text(tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)')), 250,
+        scrollable: find.byType(Scrollable).last);
+    await settle(400);
     await tap(find.text(tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)')));
     await station('scanhalter', seconds: 4);
+    await back();
     await back();
     await tap(find.text(tr('Über Deckfux', 'About Deckfux')));
     await station('ueber', seconds: 4);

@@ -522,7 +522,7 @@ void main() {
       for (var round = 0; round < 2; round++) {
         await goTab(1, wait: 100);
         if (!await tapIf(find.byTooltip('Einstellungen'), wait: 300)) break;
-        for (final page in ['Darstellung', 'Scan', 'Kartendaten', 'Cardmarket-Preise', 'Sicherung', 'Scan-Protokoll',
+        for (final page in ['Darstellung', 'Scan', 'Kartendaten', 'Kartenbilder', 'Cardmarket-Preise', 'Sicherung',
             'Über Deckfux']) {
           if (await tapIf(find.text(page), wait: 80 + rnd.nextInt(150))) await back();
         }

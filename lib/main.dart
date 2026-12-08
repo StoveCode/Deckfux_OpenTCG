@@ -17,6 +17,7 @@ import 'core/tab_switch_log.dart';
 import 'core/update_check.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
+import 'data/image_download.dart';
 import 'data/card_search.dart';
 import 'data/models.dart';
 import 'scan/scan_screen.dart';
@@ -127,6 +128,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final TradeStore _trade = TradeStore(widget.db, _lookup.cardmarket, _session);
   final TextRecognitionService _ocr = TextRecognitionService();
   late final UpdateCheck _updates = UpdateCheck(widget.db);
+  late final CardImageDownload _images = CardImageDownload(widget.db);
   late final ValueHistory _history = ValueHistory(widget.db, _lookup.cardmarket);
   late final PriceAlerts _alerts = PriceAlerts(widget.db);
   late final AlertDevice _device = widget.alertDevice ?? SystemAlertDevice();
@@ -214,7 +216,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         .warmUp()
         .then((_) => _session.reload())
         .then((_) => _checkAlerts())
-        .whenComplete(() => _refreshing = null);
+        .whenComplete(() {
+      _refreshing = null;
+      // Mit neuen Kartendaten können Bilder dazugekommen sein.
+      _images.ensure();
+    });
+    // Wer Bilder vorab lädt: weiter, wo der Download stand.
+    _images.ensure();
     _lookForUpdate();
   }
 
@@ -329,6 +337,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _alerts.dispose();
     _ocr.dispose();
     _updates.dispose();
+    _images.dispose();
     super.dispose();
   }
 
@@ -344,6 +353,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               settings: widget.settings,
               updates: _updates,
               alerts: _alerts,
+              images: _images,
             ),
           ),
         )

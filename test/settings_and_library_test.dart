@@ -18,6 +18,7 @@ import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/library/library_screen.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/scan_prefs.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/settings/settings_screen.dart';
 import 'package:tcg_collector/trade/trade_store.dart';
@@ -79,9 +80,12 @@ void main() {
     await tester.pump();
     expect(find.text('Einstellungen'), findsOneWidget);
     // Die erste Seite zeigt nur die Kategorien, jede führt zu einer eigenen Seite.
-    for (final title in ['Darstellung', 'Scan', 'Kartendaten', 'Cardmarket-Preise', 'Sicherung', 'Scan-Protokoll', 'Über $appName']) {
+    for (final title in ['Darstellung', 'Scan', 'Kartendaten', 'Cardmarket-Preise', 'Sicherung', 'Über $appName']) {
       expect(find.text(title), findsOneWidget, reason: title);
     }
+    // Protokoll und Halter gehören zum Scan und stehen seit 1.14.0 dort.
+    expect(find.text('Scan-Protokoll'), findsNothing);
+    expect(find.text('Scan-Halter (3D-Druck)'), findsNothing);
     // Ganz unten die leise Bitte um einen Kaffee.
     await tester.scrollUntilVisible(find.text('Ko-fi'), 100);
     expect(find.textContaining('ohne Werbung und ohne Abo'), findsOneWidget);
@@ -104,27 +108,68 @@ void main() {
     expect(find.text('Dunkel'), findsOneWidget, reason: 'die Übersicht nennt die Wahl');
     // Scan: Die hohe Auflösung der Kamera lässt sich abschalten.
     await open('Scan');
-    expect(find.text('Kamera in 4K'), findsOneWidget);
+    Future<void> show(Finder f, [double step = 150]) async {
+      await tester.scrollUntilVisible(f, step, scrollable: find.byType(Scrollable).last);
+      await tester.pump();
+    }
     // Yu-Gi-Oh: Die Frage nach der Version ist eine Wahl und beginnt bei aus.
     expect(settings.ygoAskVersion, isFalse);
+    await show(find.text('Seltenheit abfragen'));
     await tester.tap(find.text('Seltenheit abfragen'));
     await tester.pump();
     expect(db.meta('ygo_ask_version'), '1', reason: 'der Scan liest genau diesen Eintrag');
     final before = settings.scanHighRes;
     expect(before, isFalse, reason: '4K ist eine Wahl und beginnt bei aus');
+    await show(find.text('Kamera in 4K'));
     await tester.tap(find.text('Kamera in 4K'));
     await tester.pump();
     expect(settings.scanHighRes, !before);
     expect(AppSettings(db).scanHighRes, !before, reason: 'die Wahl bleibt erhalten');
+    // Was der Scan selbst an Schaltern hat, steht auch hier und schreibt
+    // dieselben Einträge, die der Scan liest.
+    expect(settings.scanAuto, isTrue, reason: 'Automatik ist die Vorgabe');
+    await show(find.byKey(const ValueKey('scan-automatik')), -200);
+    await tester.tap(find.byKey(const ValueKey('scan-automatik')));
+    await tester.pump();
+    expect(settings.scanAuto, isFalse);
+    expect(AppSettings(db).scanAuto, isFalse, reason: 'bleibt über einen Neustart');
+    final prefs = ScanPrefs(db);
+    expect([prefs.autoZoom, prefs.autoFocus, prefs.autoExposure, prefs.tuningAuto], everyElement(isTrue));
+    for (final key in ['scan-autozoom', 'scan-autofokus', 'scan-helligkeit', 'scan-lesbarkeit']) {
+      await show(find.byKey(ValueKey(key)), 100);
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pump();
+    }
+    expect(db.meta(ScanPrefs.autoZoomKey), '0');
+    expect(db.meta(ScanPrefs.autoFocusKey), '0');
+    expect(db.meta(ScanPrefs.autoExposureKey), '0');
+    expect(prefs.tuningAuto, isFalse);
+    expect(find.textContaining('Von Hand:'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('scan-lesbarkeit')));
+    await tester.pump();
+    expect(db.meta(ScanPrefs.tuningKey), isNull, reason: 'automatisch heißt: kein Eintrag');
+    // Protokoll und Halter stehen am Ende der Seite.
+    await show(find.text('Scan-Halter (3D-Druck)'), 200);
+    expect(find.text('Scan-Protokoll'), findsOneWidget);
+    await tester.tap(find.text('Scan-Protokoll'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scan-Protokoll'), findsOneWidget);
+    await back();
     await back();
     await open('Sicherung');
     expect(find.text('Sicherung exportieren'), findsOneWidget);
     await back();
     await open('Über $appName');
     expect(find.text(appName), findsOneWidget);
-    expect(find.text('Scryfall'), findsOneWidget);
-    expect(find.text('Deckfux unterstützen'), findsOneWidget);
+    // Gleich unter dem Namen: was die App wann wohin sendet.
+    await tester.tap(find.byKey(const ValueKey('datenverkehr')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('hat keinen eigenen Server'), findsOneWidget);
+    await show(find.text('downloads.s3.cardmarket.com'), 300);
+    await back();
+    await show(find.text('Deckfux unterstützen'), 200);
     expect(find.text('ko-fi.com/stovecode'), findsOneWidget);
+    await show(find.text('Scryfall'), 200);
     await back();
     expect(tester.takeException(), isNull);
   });
@@ -335,7 +380,9 @@ void main() {
       home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings, updates: UpdateCheck(db)),
     ));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Scan-Halter (3D-Druck)'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Scan'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Scan-Halter (3D-Druck)'), 200, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('Scan-Halter (3D-Druck)'));
     await tester.pumpAndSettle();
     expect(find.text('Scan-Turm V3'), findsOneWidget);
