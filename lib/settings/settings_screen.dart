@@ -518,24 +518,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
-        if (FullPhoto.supported)
-          Group(
-            title: tr('Mehrere Karten', 'Several cards'),
-            footer: tr(
-                'Fotos mit der vollen Auflösung der Kamera (48 MP ab iPhone 14 Pro): Druckcode und Sammlernummer sind im Foto '
-                    'doppelt so groß und werden öfter gelesen, das Lesen dauert etwas länger. Kann die Kamera nicht mehr '
-                    'als 12 MP, bleibt es dabei. Auch auf der Seite selbst neben dem Licht.',
-                'Photos at the full resolution of the camera (48 MP from iPhone 14 Pro): set code and collector number are twice as '
-                    'large in the photo and are read more often; reading takes a little longer. If the camera cannot do '
-                    'more than 12 MP, nothing changes. Also on the page itself next to the flashlight.'),
-            children: [
-              GroupSwitch(
-                title: tr('Volle Auflösung', 'Full resolution'),
-                value: prefs.fullResolution,
-                onChanged: (v) => setState(() => prefs.fullResolution = v),
-              ),
-            ],
-          ),
         if (activeGames.contains(Game.magic))
         Group(
           title: 'Magic',
@@ -574,12 +556,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         Group(
+          title: tr('Mehrere Karten', 'Several cards'),
+          footer: tr(
+              'Selbst auslösen: Foto, sobald das Bild ruhig ist, danach erst wieder bei einer anderen Seite. '
+                  'Fokusreihe: zwei Fotos mehr, oben und unten scharf, für Karten, die im ersten unscharf waren. '
+                  'Volle Auflösung (48 MP ab iPhone 14 Pro): Codes doppelt so groß, Lesen etwas langsamer.',
+              'Shoot by itself: photo as soon as the image is steady, then only again for a different page. '
+                  'Focus series: two more photos, sharp at the top and the bottom, for cards that were blurry in the first. '
+                  'Full resolution (48 MP from iPhone 14 Pro): codes twice as large, reading a little slower.'),
+          children: [
+            GroupSwitch(
+              key: const ValueKey('mehrfach-selbst'), // l10n-ok
+              title: tr('Selbst auslösen', 'Shoot by itself'),
+              value: prefs.autoShoot,
+              onChanged: (v) => setState(() => prefs.autoShoot = v),
+            ),
+            GroupSwitch(
+              key: const ValueKey('mehrfach-fokusreihe'), // l10n-ok
+              title: tr('Fokusreihe', 'Focus series'),
+              value: prefs.focusSeries,
+              onChanged: (v) => setState(() => prefs.focusSeries = v),
+            ),
+            if (FullPhoto.supported)
+              GroupSwitch(
+                title: tr('Volle Auflösung', 'Full resolution'),
+                value: prefs.fullResolution,
+                onChanged: (v) => setState(() => prefs.fullResolution = v),
+              ),
+          ],
+        ),
+        Group(
           title: tr('Kamera', 'Camera'),
           footer: tr(
               'Die Regler für Zoom, Fokus, Helligkeit und Lesbarkeit stehen im Scan unter dem Kamera-Symbol. '
+                  'Autofokus und Helligkeit gelten auch für „Mehrere Karten“ und den Schwenk. '
                   '4K liest sehr kleine Schrift besser, macht das Handy aber warm; wird es zu warm, schaltet die '
                   'App selbst zurück.',
               'The sliders for zoom, focus, brightness and readability are in the scan under the camera icon. '
+                  'Autofocus and brightness also apply to "Several cards" and panning. '
                   '4K reads very small print better but makes the phone warm; if it gets too warm, the app '
                   'switches back by itself.'),
           children: [

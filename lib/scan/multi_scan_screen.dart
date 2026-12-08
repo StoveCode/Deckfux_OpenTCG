@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
+import '../core/keep_awake.dart';
 import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
@@ -22,6 +23,8 @@ import 'camera_controls.dart';
 import '../trade/trade_store.dart';
 import 'art_match.dart';
 import 'art_matcher.dart';
+import 'auto_exposure.dart';
+import 'auto_zoom.dart';
 import 'foil_picker.dart';
 import 'frame_reading.dart';
 import 'full_photo.dart';
@@ -35,6 +38,7 @@ import 'scan_prefs.dart';
 import 'scan_resolve.dart';
 import 'scan_session.dart';
 import 'scan_target.dart';
+import 'steady_shot.dart';
 import 'sweep.dart';
 import 'text_recognition_service.dart';
 
@@ -147,6 +151,8 @@ class MultiScanScreen extends StatefulWidget {
     this.auto = true,
     this.photo,
     this.sweepPhotos,
+    this.focusPhotos,
+    this.steadyHold,
   });
 
   final CardLookup lookup;
@@ -165,6 +171,14 @@ class MultiScanScreen extends StatefulWidget {
   /// Nur für Tests: Bilddateien, die nach [photo] als Bilder des Schwenks
   /// gelesen werden (der Simulator hat keine Kamera).
   final List<String>? sweepPhotos;
+
+  /// Nur für Tests: Bilddateien, die nach [photo] als weitere Fotos der
+  /// Fokusreihe gelesen werden.
+  final List<String>? focusPhotos;
+
+  /// Nur für Tests: so lange muss das Bild ruhig sein, bis die Seite selbst
+  /// auslöst (sonst 1,2 s), damit ein Bildschirmfoto den Ring zeigt.
+  final Duration? steadyHold;
 
   @override
   State<MultiScanScreen> createState() => _MultiScanScreenState();
@@ -195,7 +209,46 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// Kamera, null, wenn sie nicht mehr als 12 MP kann.
   int? _largest;
 
-  bool get _fullRes => ScanPrefs(widget.lookup.db).fullResolution;
+  ScanPrefs get _prefs => ScanPrefs(widget.lookup.db);
+  bool get _fullRes => _prefs.fullResolution;
+
+  /// Einstellungen wie im Scan (seit 1.20.0, Stove am 08.12.2026: alles
+  /// einmal einstellen, sonst passt sich die Kamera selbst an). Autofokus
+  /// und Helligkeit teilen sich die Seite mit dem Scan.
+  late bool _autoFocus = _prefs.autoFocus;
+  late bool _autoExposure = _prefs.autoExposure;
+  late bool _autoShoot = _prefs.autoShoot;
+  late bool _focusSeries = _prefs.focusSeries;
+  bool _panel = false;
+
+  /// Helligkeit: Belichtungskorrektur, von Hand oder automatisch.
+  double _exposure = 0, _minExposure = 0, _maxExposure = 0;
+  bool _exposureSending = false;
+  DateTime _exposureChangedAt = DateTime(0);
+
+  /// Selbst auslösen: Der Bildstrom der Kamera zeigt, ob das Bild ruhig ist.
+  late final SteadyShot _steady =
+      SteadyShot(quiet: widget.steadyHold ?? const Duration(milliseconds: 1200));
+  final Stopwatch _clock = Stopwatch()..start();
+  Duration _previewLast = Duration.zero;
+  bool _streaming = false;
+
+  /// Während der Aufnahme: das wievielte Foto der Fokusreihe (1 bis 3).
+  int _shotStep = 0, _shotSteps = 1;
+
+  /// Zählt hoch, wenn ein Foto verworfen oder die Seite verlassen wird:
+  /// Was für das alte Foto noch läuft (weitere Fotos der Fokusreihe),
+  /// endet dann.
+  int _run = 0;
+
+  /// Die Fokusreihe wird gelesen, nachdem die Liste steht.
+  String? _extraStatus;
+
+  /// Die Karten des Fotos davor, wie übernommen. Zeigt das neue Foto
+  /// dieselben, war es wohl dieselbe Seite: Dann ist nichts abgehakt
+  /// (siehe [_checkSamePage]).
+  List<String> _lastPage = const [];
+  List<(_Item, CardCandidate)> _samePage = const [];
 
   /// Der Zoom der Seite, wie zuletzt eingestellt.
   static const String _zoomKey = 'multi_zoom';
@@ -248,6 +301,24 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// Gelesene Drucke im Schwenk, für die Anzeige.
   int _sweepHits = 0;
 
+  /// Das schärfste Bild, seit das letzte gelesen wurde (seit 1.20.0): Beim
+  /// Schwenken ist jedes zweite Bild etwas verwischt.
+  CameraFrame? _sweepBest;
+  double _sweepBestScore = -1;
+
+  /// Abstand für den Schwenk in cm, aus dem Zoom (wie im Scan).
+  int _sweepCm = 25;
+
+  /// Fokus Karte für Karte (iPhone): wann und wohin zuletzt scharfgestellt
+  /// wurde, und bis wann ein Tippen ins Bild Vorrang hat.
+  Duration _sweepFocusAt = Duration.zero;
+  Offset? _sweepFocusPoint;
+  Duration _sweepManualUntil = Duration.zero;
+
+  /// Helligkeit im Schwenk: eigene Kamera, eigene Grenzen.
+  double _sweepExposure = 0, _sweepMinExp = 0, _sweepMaxExp = 0;
+  DateTime _sweepExposureAt = DateTime(0);
+
   bool get _askRarity => widget.lookup.db.meta('ygo_ask_version') == '1';
   bool get _askFoil => widget.lookup.db.meta(AppSettings.mtgAskFoilKey) == '1';
 
@@ -271,7 +342,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       if (_image == null && widget.photo == null) {
         _startCamera();
       } else if (resume && widget.photo == null && _items.any(_sweepOpen)) {
-        _startSweep(resume: true);
+        _startSweep();
       }
     } else if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
       // Während der Berechtigungsabfrage ist die App kurz inaktiv.
@@ -328,6 +399,12 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       } catch (_) {
         zoom = 1;
       }
+      await _applyFocus(controller);
+      var minExposure = 0.0, maxExposure = 0.0;
+      try {
+        minExposure = await controller.getMinExposureOffset();
+        maxExposure = await controller.getMaxExposureOffset();
+      } catch (_) {}
       if (!mounted || _image != null) {
         await controller.dispose();
         return;
@@ -339,7 +416,12 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         _zoom = zoom;
         _minZoom = minZoom;
         _maxZoom = maxZoom;
+        _exposure = 0;
+        _minExposure = minExposure;
+        _maxExposure = maxExposure;
       });
+      _steady.restart();
+      await _syncStream();
     } catch (e) {
       try {
         await controller?.dispose();
@@ -372,9 +454,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   /// Volle Auflösung an oder aus. Die Kamera startet dafür neu.
-  Future<void> _toggleFullRes() async {
-    final on = !_fullRes;
-    ScanPrefs(widget.lookup.db).fullResolution = on;
+  Future<void> _setFullRes(bool on) async {
+    if (on == _fullRes) return;
+    _prefs.fullResolution = on;
     await _closeCamera();
     if (!mounted) return;
     ScaffoldMessenger.of(_dark)
@@ -387,6 +469,138 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
             : tr('Fotos wieder mit 12 MP.', 'Photos back at 12 MP.')),
       ));
     await _startCamera();
+    // Umgestellt im Einstellfeld: Es bleibt offen.
+    if (mounted && _camera != null) setState(() => _panel = true);
+  }
+
+  /// Durchgehender Autofokus (oder feste Schärfe), Schärfe- und
+  /// Belichtungspunkt in der Mitte, wie im Scan. Unter Android stellt die
+  /// Kamera von sich aus durchgehend scharf; ein Punkt löste dort eine
+  /// einzelne Messung aus und hielte die Schärfe dann fest. [near]: iPhone,
+  /// Autofokus auf den Nahbereich (Schwenk).
+  Future<void> _applyFocus(CameraController controller, {bool near = false}) async {
+    try {
+      if (Platform.isAndroid) {
+        await controller.setFocusMode(FocusMode.auto);
+        if (!_autoFocus) await controller.setFocusMode(FocusMode.locked);
+      } else {
+        await controller.setFocusMode(_autoFocus ? FocusMode.auto : FocusMode.locked);
+        if (_autoFocus) {
+          await controller.setFocusPoint(const Offset(0.5, 0.5));
+          await controller.setExposurePoint(const Offset(0.5, 0.5));
+        }
+      }
+    } catch (_) {
+      // Nicht jede Kamera erlaubt das.
+    }
+    if (near) await DeviceState.nearFocus(_autoFocus);
+  }
+
+  Future<void> _setAutoFocus(bool on) async {
+    if (on == _autoFocus) return;
+    setState(() => _autoFocus = on);
+    _prefs.autoFocus = on;
+    final controller = _camera;
+    if (controller != null) await _applyFocus(controller);
+  }
+
+  void _setAutoExposure(bool on) {
+    setState(() => _autoExposure = on);
+    _prefs.autoExposure = on;
+    _syncStream();
+  }
+
+  /// Helligkeit von Hand: schaltet die Automatik aus.
+  void _setExposureManual(double v) {
+    if (_autoExposure) _setAutoExposure(false);
+    _setExposure(v);
+  }
+
+  Future<void> _setExposure(double v) async {
+    final controller = _camera;
+    if (controller == null) return;
+    final value = v.clamp(_minExposure, _maxExposure);
+    setState(() => _exposure = value);
+    _exposureSending = true;
+    try {
+      await controller.setExposureOffset(value);
+    } catch (_) {
+      // Dann bleibt die Belichtung, wie sie ist.
+    } finally {
+      _exposureSending = false;
+    }
+  }
+
+  void _setAutoShoot(bool on) {
+    setState(() => _autoShoot = on);
+    _prefs.autoShoot = on;
+    _syncStream();
+  }
+
+  void _setFocusSeries(bool on) {
+    setState(() => _focusSeries = on);
+    _prefs.focusSeries = on;
+  }
+
+  /// Der Bildstrom läuft, solange selbst ausgelöst oder die Helligkeit
+  /// selbst geregelt wird. Die Kamera schickt dafür unter iOS nur ein
+  /// kleines Graubild (eigene Kopie des Kamera-Plugins).
+  Future<void> _syncStream() async {
+    final controller = _camera;
+    final want = controller != null && (_autoShoot || _autoExposure) && !_shooting;
+    if (want == _streaming) return;
+    _streaming = want;
+    try {
+      if (want) {
+        await controller.startImageStream(_onPreview);
+      } else if (controller != null) {
+        await controller.stopImageStream();
+      }
+    } catch (_) {
+      _streaming = false;
+    }
+  }
+
+  /// Etwa fünf Bilder in der Sekunde: ruhig? Helligkeit passend?
+  void _onPreview(CameraImage image) {
+    if (!mounted || _shooting || _camera == null) return;
+    final now = _clock.elapsed;
+    if (now - _previewLast < const Duration(milliseconds: 180)) return;
+    _previewLast = now;
+    final luma = lumaOfStream(image);
+    if (luma == null) return;
+    final grid = LumaGrid.of(luma);
+    if (_autoExposure) _adjustExposure(luma, grid);
+    if (!_autoShoot) return;
+    // Solange das Einstellfeld offen ist, löst die Seite nicht selbst aus.
+    if (_panel) {
+      if (_steady.progress > 0) setState(_steady.restart);
+      return;
+    }
+    final progress = _steady.progress, same = _steady.same;
+    if (_steady.add(grid, now)) {
+      _shoot();
+      return;
+    }
+    if ((_steady.progress - progress).abs() > 0.04 || _steady.same != same || (_steady.progress == 0) != (progress == 0)) {
+      setState(() {});
+    }
+  }
+
+  /// Automatische Helligkeit wie im Scan, gemessen über fast das ganze
+  /// Bild: nur mit Karten im Bild (Zeichnung) oder bei kräftiger
+  /// Spiegelung, höchstens eine Blendenstufe in jede Richtung.
+  void _adjustExposure(FrameLuma luma, LumaGrid grid) {
+    if (_maxExposure - _minExposure < 0.1 || _exposureSending) return;
+    final now = DateTime.now();
+    if (now.difference(_exposureChangedAt) < const Duration(milliseconds: 500)) return;
+    final w = luma.uprightWidth.toDouble(), h = luma.uprightHeight.toDouble();
+    final light = AutoExposure.measure(luma, Rect.fromLTWH(w * 0.05, h * 0.05, w * 0.9, h * 0.9));
+    if (light == null || (grid.detail < 6 && light.clipped <= 0.08)) return;
+    final next = AutoExposure.next(light, _exposure, min: math.max(_minExposure, -1), max: math.min(_maxExposure, 1));
+    if (next == null) return;
+    _exposureChangedAt = now;
+    _setExposure(next);
   }
 
   Future<void> _toggleTorch() async {
@@ -445,6 +659,13 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     if (controller == null) return;
     _camera = null;
     _torch = false;
+    _panel = false;
+    if (_streaming) {
+      _streaming = false;
+      try {
+        await controller.stopImageStream();
+      } catch (_) {}
+    }
     if (mounted) setState(() {});
     try {
       await controller.dispose();
@@ -454,12 +675,40 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   Future<void> _shoot() async {
     final controller = _camera;
     if (controller == null || _shooting) return;
-    setState(() => _shooting = true);
+    // Fokusreihe (seit 1.20.0): Nach dem Foto zwei weitere, scharfgestellt
+    // auf das obere und das untere Drittel. Eine Binderseite liegt selten
+    // ganz flach, und aus 25 cm reicht die Schärfe nur wenige Zentimeter
+    // in die Tiefe. Gelesen werden die beiden nur für Karten, die nach dem
+    // ersten Foto offen sind.
+    final series = _focusSeries && _autoFocus && controller.value.focusPointSupported;
+    setState(() {
+      _shooting = true;
+      _shotStep = 1;
+      _shotSteps = series ? 3 : 1;
+      _panel = false;
+    });
+    _steady.shot();
+    await _syncStream();
+    final extras = <String>[];
     try {
       final file = await controller.takePicture();
       HapticFeedback.mediumImpact();
+      if (series) {
+        for (final y in const [0.2, 0.8]) {
+          if (!mounted) break;
+          setState(() => _shotStep++);
+          try {
+            await controller.setFocusPoint(Offset(0.5, y));
+            // Bis der Autofokus nachgezogen hat.
+            await Future<void>.delayed(const Duration(milliseconds: 600));
+            extras.add((await controller.takePicture()).path);
+          } catch (_) {
+            break;
+          }
+        }
+      }
       await _closeCamera();
-      await _read(file.path);
+      await _read(file.path, extras: extras);
       await _keepLast(file.path);
     } catch (_) {
       if (mounted) {
@@ -469,14 +718,21 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       }
     } finally {
       if (mounted) setState(() => _shooting = false);
+      // Ging das Foto schief, läuft die Kamera noch: wieder beobachten.
+      if (mounted && _camera != null) unawaited(_syncStream());
     }
   }
 
-  /// Liest das Foto und schlägt jede Karte nach.
-  Future<void> _read(String path) async {
+  /// Liest das Foto und schlägt jede Karte nach. [extras]: die weiteren
+  /// Fotos der Fokusreihe, gelesen, wenn die Liste steht.
+  Future<void> _read(String path, {List<String> extras = const []}) async {
+    final run = _run;
+    _sweepBook = SweepBook();
+    _sweepHits = 0;
     setState(() {
       _status = tr('Lese Karten …', 'Reading cards …');
       _failure = null;
+      _samePage = const [];
     });
     final watch = Stopwatch()..start();
     try {
@@ -518,13 +774,15 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       if (!mounted) return;
       _arrange(items);
       _log(photo, items, readMs, watch.elapsedMilliseconds);
-      if (_items.any(_sweepOpen)) {
-        final frames = widget.sweepPhotos;
-        if (widget.photo == null) {
-          unawaited(_startSweep());
-        } else if (frames != null) {
-          unawaited(_sweepFiles(frames));
-        }
+      _checkSamePage(items);
+      final more = extras.isNotEmpty ? extras : (widget.focusPhotos ?? const <String>[]);
+      if (more.isNotEmpty && _items.any(_sweepOpen)) {
+        unawaited(_readExtras(more, run, delete: extras.isNotEmpty).then((_) {
+          if (mounted && run == _run) _sweepIfOpen();
+        }));
+      } else {
+        _deleteAll(extras);
+        _sweepIfOpen();
       }
     } catch (e) {
       debugPrint('Mehrfach-Scan: $e'); // l10n-ok
@@ -532,6 +790,178 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     } finally {
       if (mounted) setState(() => _status = null);
     }
+  }
+
+  /// Bleiben Karten offen, geht die Kamera für den Schwenk wieder an.
+  void _sweepIfOpen() {
+    if (!mounted || !_items.any(_sweepOpen)) return;
+    final frames = widget.sweepPhotos;
+    if (widget.photo == null) {
+      unawaited(_startSweep());
+    } else if (frames != null) {
+      unawaited(_sweepFiles(frames));
+    }
+  }
+
+  static void _deleteAll(List<String> paths) {
+    for (final p in paths) {
+      try {
+        File(p).deleteSync();
+      } catch (_) {}
+    }
+  }
+
+  /// Liest die weiteren Fotos der Fokusreihe wie das erste (Umrisse, Text,
+  /// Motiv) und ordnet ihre Karten über die Lage im Bild den Karten der
+  /// Liste zu: Das Handy stand still, die Karten liegen in allen drei Fotos
+  /// an derselben Stelle. Eine offene Karte übernimmt das Ergebnis nur, wenn
+  /// es dort sicher ist und zu dem passt, was das erste Foto zur Wahl
+  /// stellte. Nichts wird geraten.
+  ///
+  /// Erst ging das über die Sichtungen des Schwenks: Die erkennen eine
+  /// Karte nur am gelesenen Druckcode, nicht am Motiv, und holten im Test
+  /// mit Stoves unscharf gemachten Binderfotos keine Karte zurück.
+  Future<void> _readExtras(List<String> paths, int run, {required bool delete}) async {
+    final watch = Stopwatch()..start();
+    var gained = 0;
+    try {
+      for (final (n, path) in paths.indexed) {
+        if (!mounted || run != _run || !_items.any(_sweepOpen)) break;
+        setState(() => _extraStatus = tr('Fokusreihe: lese Foto ${n + 2} von ${paths.length + 1} …',
+            'Focus series: reading photo ${n + 2} of ${paths.length + 1} …'));
+        final photo = await MultiScan(widget.ocr).readFile(path, forced: onlyGame);
+        for (final item in [..._items]) {
+          if (!mounted || run != _run) break;
+          if (!_sweepOpen(item)) continue;
+          final card = _samePlace(item.card, photo);
+          if (card == null) continue;
+          final (result, ranking) = await ScanResolve.withArt(
+            widget.lookup,
+            _art,
+            card.snapshot,
+            luma: card.art ?? photo.luma,
+            cardInImage: card.artRect ?? card.rect,
+            lines: card.lines,
+          );
+          final best = result.best;
+          if (result.confidence != Confidence.sicher || best == null || !_fitsChoice(item, best)) continue;
+          // Ist gerade ein Blatt zur Auswahl offen, wartet das Ergebnis.
+          while (mounted && run == _run && _sweepPaused) {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+          }
+          if (!mounted || run != _run || !_sweepOpen(item)) continue;
+          gained++;
+          _noteSet([best]);
+          item
+            ..result = result
+            ..preselect = ranking != null && ranking.unique ? 0 : null;
+          if (widget.auto) {
+            item
+              ..picked = best
+              ..chosen = false;
+            HapticFeedback.selectionClick();
+          }
+          setState(() {});
+        }
+      }
+    } catch (e) {
+      debugPrint('Fokusreihe: $e'); // l10n-ok
+    } finally {
+      if (delete) _deleteAll(paths);
+      if (mounted && run == _run) setState(() => _extraStatus = null);
+      ScanLog.instance.add(ScanLogEntry(
+        at: DateTime.now(),
+        readout: tr('Fokusreihe: ${paths.length} weitere Fotos', 'Focus series: ${paths.length} more photos'),
+        outcome: tr('$gained Karten dazu sicher erkannt, ${_items.where(_sweepOpen).length} offen',
+            '$gained more cards recognized, ${_items.where(_sweepOpen).length} open'),
+        readMs: watch.elapsedMilliseconds,
+        lookupMs: 0,
+        frames: paths.length,
+        ocrMs: 0,
+        requests: 0,
+        steps: const [],
+      ));
+    }
+  }
+
+  /// Die Karte des weiteren Fotos an derselben Stelle wie [card]: Die
+  /// Rechtecke decken sich zu mindestens 60 Prozent (Schnitt durch
+  /// Vereinigung), und keine andere Karte kommt ihr nahe.
+  static PhotoCard? _samePlace(PhotoCard card, MultiPhoto photo) {
+    double iou(ui.Rect a, ui.Rect b) {
+      final i = a.intersect(b);
+      if (i.width <= 0 || i.height <= 0) return 0;
+      final inter = i.width * i.height;
+      return inter / (a.width * a.height + b.width * b.height - inter);
+    }
+
+    PhotoCard? best;
+    var top = 0.0, second = 0.0;
+    for (final c in photo.cards) {
+      final v = iou(card.rect, c.rect);
+      if (v > top) {
+        second = top;
+        top = v;
+        best = c;
+      } else if (v > second) {
+        second = v;
+      }
+    }
+    return top >= 0.6 && second < 0.3 ? best : null;
+  }
+
+  /// Passt der sichere Treffer aus dem weiteren Foto zu dem, was das erste
+  /// zur Wahl stellte? Hatte das erste keinen Treffer, genügt die Stelle.
+  static bool _fitsChoice(_Item item, CardCandidate best) {
+    final cands = item.result?.candidates ?? const <CardCandidate>[];
+    if (cands.isEmpty) return true;
+    final key = _pageKey(best);
+    return cands.any((c) => _pageKey(c) == key);
+  }
+
+  static String _pageKey(CardCandidate c) =>
+      c.cardmarketId?.toString() ?? '${c.game.name}|${c.name}|${c.setCode}|${c.collectorNumber}';
+
+  /// Zeigt das Foto dieselben Karten wie das davor (mindestens zwei und
+  /// sieben von zehn der sicher erkannten), war es wohl noch einmal
+  /// dieselbe Seite, etwa weil die App selbst ausgelöst hat, bevor
+  /// umgeblättert war. Dann ist nichts davon abgehakt; ein Knopf hakt sie
+  /// wieder ab (Auswahl statt Vorbelegung).
+  void _checkSamePage(List<_Item> items) {
+    if (_lastPage.isEmpty) return;
+    final before = <String, int>{};
+    for (final k in _lastPage) {
+      before[k] = (before[k] ?? 0) + 1;
+    }
+    final picked = [for (final i in items) if (i.picked != null && !i.chosen) i];
+    final hits = <(_Item, CardCandidate)>[];
+    for (final i in picked) {
+      final k = _pageKey(i.picked!);
+      final left = before[k] ?? 0;
+      if (left == 0) continue;
+      before[k] = left - 1;
+      hits.add((i, i.picked!));
+    }
+    if (hits.length < 2 || hits.length < picked.length * 0.7) return;
+    for (final (i, _) in hits) {
+      i
+        ..picked = null
+        ..rarity = null
+        ..foil = false
+        ..rarityDone = false
+        ..foilDone = false;
+    }
+    setState(() => _samePage = hits);
+  }
+
+  /// „Doch abhaken“: Es war eine neue Seite mit denselben Karten.
+  void _restoreSamePage() {
+    setState(() {
+      for (final (i, card) in _samePage) {
+        if (i.picked == null && i.entry == null) i.picked = card;
+      }
+      _samePage = const [];
+    });
   }
 
   Future<void> _resolve(_Item item, MultiPhoto photo) async {
@@ -1021,9 +1451,10 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// „Speichern & weiter“: Übernimmt die abgehakten Karten und fotografiert
   /// die nächste Seite.
   Future<void> _again() async {
+    _lastPage = [for (final i in _items) if (i.picked case final card?) _pageKey(card)];
     _commit();
     if (_items.isNotEmpty) _photos++;
-    await _retake();
+    await _retake(forget: false);
   }
 
   /// Kann der Schwenk bei dieser Karte noch helfen? Eine Karte, die weder
@@ -1052,20 +1483,19 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         for (final c in i.result!.candidates) ...[c.name, if (c.printedName != null) c.printedName!],
         if (i.card.snapshot.bestName != null) i.card.snapshot.bestName!,
       ];
-      if (names.any((n) => nameSimilarity(title, n) >= 0.6)) return true;
+      if (names.any((n) => nameSimilarity(title, n) >= 0.6 || titlePart(title, n) || titlePart(n, title))) return true;
     }
     return false;
   }
 
-  /// Öffnet die Kamera für den Schwenk: Bildstrom statt Foto, etwas näher
-  /// (die Hauptkamera des iPhones stellt ab rund 20 cm scharf, mit 2-fach
-  /// ist dann gut eine Karte im Bild, der Druckcode rund 30 Bildpunkte hoch).
-  Future<void> _startSweep({bool resume = false}) async {
+  /// Öffnet die Kamera für den Schwenk: Bildstrom statt Foto. Der Zoom
+  /// richtet sich nach der Kamera wie im Scan, nur etwas weiter: Aus dem
+  /// Abstand, in dem dort eine Karte den Rahmen füllt (am iPhone rund
+  /// 25 cm), sind hier gut eine Karte im Bild und der Druckcode rund 30
+  /// Bildpunkte hoch. Näher stellt die Hauptkamera des iPhones nicht scharf
+  /// (bis 1.19.0 hieß es „nah“, und der Schwenk hatte keinen Autofokus).
+  Future<void> _startSweep() async {
     if (_sweeping || _sweepCamera != null) return;
-    if (!resume) {
-      _sweepBook = SweepBook();
-      _sweepHits = 0;
-    }
     setState(() => _sweeping = true);
     CameraController? controller;
     try {
@@ -1086,17 +1516,37 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       try {
         await controller.setFlashMode(FlashMode.off);
       } catch (_) {}
+      await _applyFocus(controller, near: true);
+      final facts = await DeviceState.camera(back.name);
+      final plan = Platform.isIOS && facts == null ? ZoomPlan.iphone : ZoomPlan.fromFacts(facts);
+      var zoom = 1.0;
       try {
         final max = await controller.getMaxZoomLevel();
-        final zoom = math.min(Platform.isIOS ? 2.0 : 1.5, max);
+        zoom = (plan.base * 0.8).clamp(1.0, math.max(1.0, max)).toDouble();
         if (zoom > 1) await controller.setZoomLevel(zoom);
+      } catch (_) {
+        zoom = 1;
+      }
+      var minExp = 0.0, maxExp = 0.0;
+      try {
+        minExp = await controller.getMinExposureOffset();
+        maxExp = await controller.getMaxExposureOffset();
       } catch (_) {}
       if (!mounted || !_sweeping) {
         await controller.dispose();
         return;
       }
+      _sweepBest = null;
+      _sweepBestScore = -1;
+      _sweepFocusPoint = null;
+      _sweepExposure = 0;
+      _sweepMinExp = minExp;
+      _sweepMaxExp = maxExp;
       await controller.startImageStream(_onSweepImage);
-      setState(() => _sweepCamera = controller);
+      setState(() {
+        _sweepCamera = controller;
+        _sweepCm = (zoom / 0.8 * 10).round().clamp(15, 40);
+      });
       _armSweepTimer();
     } catch (_) {
       // Ohne Schwenk bleibt die Liste, wie sie ist.
@@ -1116,8 +1566,6 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   Future<void> _sweepFiles(List<String> paths) async {
-    _sweepBook = SweepBook();
-    _sweepHits = 0;
     setState(() => _sweeping = true);
     for (final path in paths) {
       if (!mounted || !_sweeping) return;
@@ -1132,9 +1580,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       image.dispose();
       final seen = await SweepReader(widget.ocr, widget.lookup, wanted: _sweepWanted).read(luma, game: _sweepGame);
       if (!mounted || !_sweeping) return;
-      for (final s in seen) {
-        _sweepBook.add(s);
-      }
+      _sweepBook.addFrame(seen);
       _sweepHits += seen.length;
       _applySweep();
     }
@@ -1164,38 +1610,117 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     } catch (_) {}
   }
 
+  /// Jedes Bild des Stroms bekommt eine Schärfe; gelesen wird das
+  /// schärfste seit dem letzten, sobald die Texterkennung frei ist.
   void _onSweepImage(CameraImage image) {
     final controller = _sweepCamera;
-    if (!mounted || !_sweeping || _sweepBusy || _sweepPaused || controller == null) return;
-    final now = DateTime.now();
-    if (now.difference(_sweepLast) < const Duration(milliseconds: 250)) return;
+    if (!mounted || !_sweeping || _sweepPaused || controller == null) return;
     final frame = widget.ocr.prepare(image, controller.description, controller.value.deviceOrientation);
     if (frame == null) return;
+    final l = frame.luma;
+    final w = l.uprightWidth.toDouble(), h = l.uprightHeight.toDouble();
+    final score = frameSharpness(l, Rect.fromLTWH(w * 0.2, h * 0.2, w * 0.6, h * 0.6));
+    if (score > _sweepBestScore) {
+      _sweepBest = frame;
+      _sweepBestScore = score;
+    }
+    if (_sweepBusy) return;
+    final now = DateTime.now();
+    if (now.difference(_sweepLast) < const Duration(milliseconds: 250)) return;
+    final best = _sweepBest ?? frame;
+    _sweepBest = null;
+    _sweepBestScore = -1;
     _sweepLast = now;
     _sweepBusy = true;
-    unawaited(_readSweep(frame).whenComplete(() => _sweepBusy = false));
+    unawaited(_readSweep(best).whenComplete(() => _sweepBusy = false));
   }
 
   Future<void> _readSweep(CameraFrame frame) async {
     List<SweepSighting> seen;
+    final reader = SweepReader(widget.ocr, widget.lookup, wanted: _sweepWanted);
     try {
-      seen = await SweepReader(widget.ocr, widget.lookup, wanted: _sweepWanted).readFrame(frame, game: _sweepGame);
+      seen = await reader.readFrame(frame, game: _sweepGame);
     } catch (_) {
       return;
     }
-    if (!mounted || !_sweeping || seen.isEmpty) return;
-    for (final s in seen) {
-      _sweepBook.add(s);
-    }
+    if (!mounted || !_sweeping) return;
+    _sweepFocusOn(reader.focus);
+    _sweepAdjustExposure(frame.luma, hasCard: reader.sawCard);
+    if (seen.isEmpty) return;
+    _sweepBook.addFrame(seen);
     _sweepHits += seen.length;
     _armSweepTimer();
     _applySweep();
   }
 
+  /// Fokus Karte für Karte (iPhone, seit 1.20.0): Der Autofokus zielt auf
+  /// die Schrift der Karte, die gerade in der Mitte liegt. Unter Android
+  /// hielte ein Schärfepunkt die Schärfe danach fest; dort stellt die
+  /// Kamera ohnehin laufend auf die Mitte scharf.
+  void _sweepFocusOn(Offset? point) {
+    final controller = _sweepCamera;
+    if (point == null || controller == null || !_autoFocus || Platform.isAndroid) return;
+    final now = _clock.elapsed;
+    if (now < _sweepManualUntil || now - _sweepFocusAt < const Duration(milliseconds: 800)) return;
+    final last = _sweepFocusPoint;
+    if (last != null && (point - last).distance < 0.08) return;
+    _sweepFocusAt = now;
+    _sweepFocusPoint = point;
+    controller.setFocusPoint(point).catchError((_) {});
+  }
+
+  /// Ins Bild des Schwenks getippt: dort scharfstellen, für ein paar
+  /// Sekunden vor dem Fokus Karte für Karte. [box]: Größe der Vorschau, die
+  /// das Kamerabild ganz füllt (abgeschnitten wie BoxFit.cover).
+  void _sweepTap(Offset at, Size box) {
+    final controller = _sweepCamera;
+    final preview = controller?.value.previewSize;
+    if (controller == null || preview == null) return;
+    final iw = preview.height, ih = preview.width;
+    final scale = math.max(box.width / iw, box.height / ih);
+    final left = (box.width - iw * scale) / 2, top = (box.height - ih * scale) / 2;
+    final point = Offset(
+      ((at.dx - left) / (iw * scale)).clamp(0.0, 1.0),
+      ((at.dy - top) / (ih * scale)).clamp(0.0, 1.0),
+    );
+    _sweepManualUntil = _clock.elapsed + const Duration(seconds: 4);
+    _sweepFocusPoint = point;
+    _focusMarkTimer?.cancel();
+    setState(() {
+      _focusMark = at;
+      _focusMarkCount++;
+    });
+    _focusMarkTimer = Timer(const Duration(milliseconds: 1300), () {
+      if (mounted) setState(() => _focusMark = null);
+    });
+    controller.setFocusPoint(point).catchError((_) {});
+    if (!Platform.isAndroid) controller.setExposurePoint(point).catchError((_) {});
+  }
+
+  /// Helligkeit im Schwenk wie im Scan: nur mit Karte im Bild oder bei
+  /// kräftiger Spiegelung, höchstens alle 500 ms ein Schritt.
+  void _sweepAdjustExposure(FrameLuma luma, {required bool hasCard}) {
+    final controller = _sweepCamera;
+    if (controller == null || !_autoExposure || _sweepMaxExp - _sweepMinExp < 0.1) return;
+    final now = DateTime.now();
+    if (now.difference(_sweepExposureAt) < const Duration(milliseconds: 500)) return;
+    final w = luma.uprightWidth.toDouble(), h = luma.uprightHeight.toDouble();
+    final light = AutoExposure.measure(luma, Rect.fromLTWH(w * 0.1, h * 0.1, w * 0.8, h * 0.8));
+    if (light == null || (!hasCard && light.clipped <= 0.08)) return;
+    final next = AutoExposure.next(light, _sweepExposure, min: _sweepMinExp, max: _sweepMaxExp);
+    if (next == null) return;
+    _sweepExposureAt = now;
+    _sweepExposure = next;
+    controller.setExposureOffset(next).catchError((_) => next);
+  }
+
   /// Wendet an, was der Schwenk bisher gelesen hat. Von Hand gewählte oder
   /// übernommene Karten bleiben, wie sie sind.
   void _applySweep() {
-    final slots = [for (final i in _items) SweepSlot.of(i.result, i.card.snapshot, open: _sweepOpen(i))];
+    final slots = [
+      for (final i in _items)
+        SweepSlot.of(i.result, i.card.snapshot, open: _sweepOpen(i), picked: i.picked, rect: i.card.rect),
+    ];
     var decided = false;
     for (final (n, item) in _items.indexed) {
       if (!slots[n].open) continue;
@@ -1228,8 +1753,14 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   /// Verwirft dieses Foto samt Haken und öffnet die Kamera wieder („Nochmal“,
-  /// etwa nach einem unscharfen Foto).
-  Future<void> _retake() async {
+  /// etwa nach einem unscharfen Foto). Nach „Nochmal“ darf die App dieselbe
+  /// Seite wieder selbst auslösen, nach „Speichern & weiter“ ([forget]
+  /// false) erst eine andere.
+  Future<void> _retake({bool forget = true}) async {
+    _run++;
+    if (forget) _steady.forget();
+    _extraStatus = null;
+    _samePage = const [];
     await _stopSweep();
     final old = _image;
     setState(() {
@@ -1246,6 +1777,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// bricht ab (Stoves Wunsch vom 08.12.2026): Die Haken dieses Fotos
   /// verfallen, was mit „Speichern & weiter“ schon übernommen ist, bleibt.
   Future<void> _leave({bool save = true}) async {
+    _run++;
     if (save) _commit();
     await _stopSweep();
     await _closeCamera();
@@ -1387,6 +1919,39 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                 ),
                 if (_focusMark != null)
                   FocusMarker(key: ValueKey('fokus$_focusMarkCount'), at: _focusMark!, bounds: view),
+                if (_panel)
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: 8,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: view.height - 16),
+                      child: CameraPanel(
+                        key: const ValueKey('kamerafeld'), // l10n-ok
+                        zoom: _zoom,
+                        maxZoom: _canZoom ? math.min(_maxZoom, 5.0) : 1,
+                        autoZoom: false,
+                        onZoom: _zoomTo,
+                        onZoomEnd: (_) => widget.lookup.db.setMeta(_zoomKey, '$_zoom'),
+                        autoFocus: _autoFocus,
+                        onAutoFocus: _setAutoFocus,
+                        exposure: _exposure,
+                        minExposure: _minExposure,
+                        maxExposure: _maxExposure,
+                        onExposure: _setExposureManual,
+                        autoExposure: _autoExposure,
+                        onAutoExposure: _setAutoExposure,
+                        focusSeries: _focusSeries,
+                        onFocusSeries: _setFocusSeries,
+                        autoShoot: _autoShoot,
+                        onAutoShoot: _setAutoShoot,
+                        fullRes: _fullRes,
+                        fullResLabel: _largest == null ? null : FullPhoto.label(_largest!),
+                        onFullRes: _largest == null ? null : _setFullRes,
+                        onClose: () => setState(() => _panel = false),
+                      ),
+                    ),
+                  ),
               ],
             );
           }),
@@ -1397,12 +1962,20 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
             // Während der Aufnahme: Das Gerät legt mehrere Bilder übereinander
             // (iPhone, seit 1.16.2) und braucht dafür etwa eine Sekunde.
             _shooting
-                ? tr('Ruhig halten …', 'Hold still …')
-                : _done.isEmpty
-                ? tr('Bis zu 9 Karten nebeneinander legen oder eine Binderseite von oben fotografieren, aus mindestens 25 cm.',
-                    'Lay out up to 9 cards side by side or photograph a binder page from above, from at least 25 cm.')
-                : tr('${_done.length} ${_done.length == 1 ? 'Karte' : 'Karten'} aus $_photos ${_photos == 1 ? 'Foto' : 'Fotos'} übernommen. Weiter mit der nächsten Seite.',
-                    '${_done.length} ${_done.length == 1 ? 'card' : 'cards'} from $_photos ${_photos == 1 ? 'photo' : 'photos'} added. Go on with the next page.'),
+                ? _shotSteps > 1
+                    ? tr('Ruhig halten … Foto $_shotStep von $_shotSteps', 'Hold still … photo $_shotStep of $_shotSteps')
+                    : tr('Ruhig halten …', 'Hold still …')
+                : _autoShoot && _steady.same
+                    ? tr('Dieselbe Seite wie eben. Umblättern, dann löst die App wieder aus.',
+                        'Same page as before. Turn the page and the app shoots again.')
+                    : _done.isEmpty
+                        ? _autoShoot
+                            ? tr('Bis zu 9 Karten oder eine Binderseite von oben, aus mindestens 25 cm. Ruhig halten, die App löst selbst aus.',
+                                'Up to 9 cards or a binder page from above, from at least 25 cm. Hold still and the app shoots by itself.')
+                            : tr('Bis zu 9 Karten nebeneinander legen oder eine Binderseite von oben fotografieren, aus mindestens 25 cm.',
+                                'Lay out up to 9 cards side by side or photograph a binder page from above, from at least 25 cm.')
+                        : tr('${_done.length} ${_done.length == 1 ? 'Karte' : 'Karten'} aus $_photos ${_photos == 1 ? 'Foto' : 'Fotos'} übernommen. Weiter mit der nächsten Seite.',
+                            '${_done.length} ${_done.length == 1 ? 'card' : 'cards'} from $_photos ${_photos == 1 ? 'photo' : 'photos'} added. Go on with the next page.'),
             key: const ValueKey('bisher'), // l10n-ok
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
@@ -1446,17 +2019,34 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                   key: const ValueKey('ausloesen'), // l10n-ok
                   onTap: _shooting ? null : _shoot,
                   radius: 44,
-                  child: Container(
-                    width: 68,
-                    height: 68,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 4),
-                    ),
-                    padding: const EdgeInsets.all(4),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: _shooting ? Colors.white38 : Colors.white),
-                    ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Container(
+                        width: 68,
+                        height: 68,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 4),
+                        ),
+                        padding: const EdgeInsets.all(4),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(shape: BoxShape.circle, color: _shooting ? Colors.white38 : Colors.white),
+                        ),
+                      ),
+                      // Selbst auslösen: Der Ring füllt sich, solange das
+                      // Bild ruhig ist.
+                      if (_autoShoot && !_shooting && _steady.progress > 0)
+                        SizedBox(
+                          width: 68,
+                          height: 68,
+                          child: CircularProgressIndicator(
+                            value: _steady.progress,
+                            strokeWidth: 4,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -1464,41 +2054,26 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    // Volle Auflösung, nur wenn die Kamera mehr als 12 MP kann.
-                    if (_largest case final largest?) ...[
-                      Semantics(
-                        button: true,
-                        toggled: _fullRes,
-                        label: tr('Volle Auflösung, ${FullPhoto.label(largest)}',
-                            'Full resolution, ${FullPhoto.label(largest)}'),
-                        child: InkResponse(
-                          key: const ValueKey('aufloesung'), // l10n-ok
-                          onTap: _camera == null ? null : _toggleFullRes,
-                          radius: 28,
-                          child: Container(
-                            width: 48,
-                            height: 48,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.white12,
-                              border: _fullRes ? Border.all(color: theme.colorScheme.primary, width: 1.5) : null,
-                            ),
-                            child: Text(
-                              _fullRes ? FullPhoto.label(largest).replaceAll(' ', '\n') : '12\nMP',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: _fullRes ? theme.colorScheme.primary : Colors.white70,
-                                fontSize: 11,
-                                height: 1.1,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
+                    // Kamera und Foto einstellen, wie im Scan (seit 1.20.0;
+                    // bis dahin stand hier der Knopf „48 MP“).
+                    Tooltip(
+                      message: tr('Kamera einstellen', 'Adjust camera'),
+                      child: CameraStatus(
+                        key: const ValueKey('kamera'), // l10n-ok
+                        compact: true,
+                        zoom: _zoom,
+                        canZoom: _canZoom,
+                        autoZoom: false,
+                        autoFocus: _autoFocus,
+                        tuning: null,
+                        highRes: false,
+                        exposure: _exposure,
+                        autoExposure: _autoExposure && _maxExposure - _minExposure > 0.1,
+                        open: _panel,
+                        onTap: _camera == null || _shooting ? null : () => setState(() => _panel = !_panel),
                       ),
-                      const SizedBox(width: 12),
-                    ],
+                    ),
+                    const SizedBox(width: 12),
                     IconButton(
                       key: const ValueKey('licht'), // l10n-ok
                       tooltip: tr('Licht', 'Flashlight'),
@@ -1562,16 +2137,38 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                     Text(headline, key: const ValueKey('stand'), style: theme.textTheme.titleMedium), // l10n-ok
                     if (!busy && _items.isNotEmpty)
                       Text(
-                        tr('in: ${_goalName()}', 'to: ${_goalName()}'),
+                        _extraStatus ?? tr('in: ${_goalName()}', 'to: ${_goalName()}'),
+                        key: const ValueKey('ziel-zeile'), // l10n-ok
                         style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
                   ],
                 ),
               ),
-              if (busy) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5)),
+              if (busy || _extraStatus != null)
+                const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5)),
             ],
           ),
         ),
+        if (_samePage.isNotEmpty && !busy)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    tr('Dieselben Karten wie auf dem Foto davor, darum nicht abgehakt.',
+                        'Same cards as on the previous photo, so they are not ticked.'),
+                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('doch-abhaken'), // l10n-ok
+                  onPressed: _restoreSamePage,
+                  child: Text(tr('Doch abhaken', 'Tick anyway')),
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: _items.isEmpty
               ? busy
@@ -1641,26 +2238,30 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     // Was die App liest: bei Yu-Gi-Oh den Druckcode, bei Magic Set und
     // Nummer unten links.
     final game = _sweepGame;
+    // Mit Abstand statt „nah“: Unter 20 cm stellt die Hauptkamera des
+    // iPhones nicht scharf (seit 1.20.0).
+    final cm = _sweepCm;
     final hint = _sweepHits == 0
         ? switch (game) {
-            Game.yugioh => tr('Jetzt langsam und nah über die gelben Karten fahren. Die App liest dabei die Druckcodes.',
-                'Now move slowly and closely over the yellow cards. The app reads their set codes.'),
+            Game.yugioh => tr('Jetzt langsam über die gelben Karten fahren, aus etwa $cm cm. Die App liest dabei die Druckcodes.',
+                'Now move slowly over the yellow cards, from about $cm cm. The app reads their set codes.'),
             Game.magic => tr(
-                'Jetzt langsam und nah über die gelben Karten fahren. Die App liest dabei Set und Nummer unten links.',
-                'Now move slowly and closely over the yellow cards. The app reads set and number at the bottom left.'),
+                'Jetzt langsam über die gelben Karten fahren, aus etwa $cm cm. Die App liest dabei Set und Nummer unten links.',
+                'Now move slowly over the yellow cards, from about $cm cm. The app reads set and number at the bottom left.'),
             null => tr(
-                'Jetzt langsam und nah über die gelben Karten fahren. Die App liest dabei Druckcode oder Set und Nummer.',
-                'Now move slowly and closely over the yellow cards. The app reads set code or set and number.'),
+                'Jetzt langsam über die gelben Karten fahren, aus etwa $cm cm. Die App liest dabei Druckcode oder Set und Nummer.',
+                'Now move slowly over the yellow cards, from about $cm cm. The app reads set code or set and number.'),
           }
-        : tr('Drucke gelesen: $_sweepHits. Weiter über die gelben Karten fahren.',
-            'Prints read: $_sweepHits. Keep moving over the yellow cards.');
+        : tr('Drucke gelesen: $_sweepHits. Weiter über die gelben Karten fahren, aus etwa $cm cm.',
+            'Prints read: $_sweepHits. Keep moving over the yellow cards, from about $cm cm.');
+    final box = Size(MediaQuery.sizeOf(context).width, height);
     return SizedBox(
       height: height,
       child: Stack(
         key: const ValueKey('schwenk'), // l10n-ok
         fit: StackFit.expand,
         children: [
-          if (controller != null && controller.value.isInitialized)
+          if (controller != null && controller.value.isInitialized) ...[
             ClipRect(
               child: FittedBox(
                 fit: BoxFit.cover,
@@ -1671,8 +2272,17 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                   child: CameraPreview(controller),
                 ),
               ),
-            )
-          else
+            ),
+            // Antippen stellt dort scharf, wie im Scan.
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) => _sweepTap(d.localPosition, box),
+              ),
+            ),
+            if (_focusMark != null)
+              FocusMarker(key: ValueKey('fokus$_focusMarkCount'), at: _focusMark!, bounds: box),
+          ] else
             const Center(child: CircularProgressIndicator()),
           Positioned(
             left: 10,

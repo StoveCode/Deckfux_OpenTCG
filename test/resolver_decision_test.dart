@@ -898,6 +898,19 @@ void main() {
       lookup.clearCache();
       final off = await lookup.resolve(ygo('DOSOLFAKKORD COOLIA', code: const YgoSetCode('WA0S', 'EN', '018'), passcode: '80776622'));
       expect(off.confidence, isNot(Confidence.sicher));
+      // Seit 1.20.0 (Stoves Binderseite vom 08.12.2026): Der Anfang des
+      // Titels lag unter der Hülle, gelesen nur „KORD COOLIA“. Mit dem
+      // Druckcode sicher, ohne nur zur Rückfrage.
+      lookup.clearCache();
+      final part = await lookup.resolve(ygo('KORD COOLIA', code: const YgoSetCode('RAOS', 'EN', '018')));
+      expect(part.confidence, Confidence.sicher, reason: part.steps.join('; '));
+      expect(part.steps.join('; '), contains('nur zum Teil'));
+      lookup.clearCache();
+      final titleOnly = await lookup.resolve(ygo('KORD COOLIA'));
+      expect(titleOnly.candidates.map((c) => c.name).toSet(), {'DoSolfachord Coolia'});
+      expect(titleOnly.confidence, isNot(Confidence.sicher));
+      lookup.clearCache();
+      expect((await lookup.resolve(ygo('COOLIA'))).candidates, isEmpty, reason: 'zu kurz');
     });
 
     // Seit 1.13.1: Ist nur die Nummer verlesen (MAMS-D1028 statt MAMS-DE028),

@@ -14,6 +14,11 @@ class SignalParser {
   static const _ygoLangs = 'EN|DE|FR|IT|SP|PT|JP|JA|KR|AE|E|G|F|I|S|P';
 
   /// Druckcode wie MAMS-DE028, LOB-G001, SDK-001 oder BOSH-ENSE1.
+  static final RegExp _linkRating = RegExp(r'^L[I1L]NK$'); // l10n-ok
+
+  /// Druckcode ohne Strich, allein in der Zeile: RA05DE054.
+  static final RegExp _ygoSetGlued = RegExp(r'^([A-Z0-9]{3,4})(EN|DE|FR|IT|SP|PT)([0-9OILSBZT]{3})$');
+
   static final RegExp _ygoSet = RegExp(
     '(?<![A-Z0-9])([A-Z0-9]{2,5}) ?[-‐-―_] ?($_ygoLangs)? ?([A-Z]{0,2}[0-9OILSBZT]{2,3}|$_ygoSpecial[0-9I])(?![A-Z0-9])',
   );
@@ -219,6 +224,10 @@ class SignalParser {
         // Treffer nur mit zweistelligem Sprachteil.
         if (text.length > 16 && lang.length < 2) continue;
         if (!RegExp('[A-Z]').hasMatch(prefix)) continue;
+        // Die Link-Zahl der Link-Monster („LINK-2“), mit einem Zeichen
+        // daneben gelesen („LINK-23“), ist kein Druckcode. Kein Set heißt so
+        // (Stoves Binderseite vom 08.12.2026, Platinfarbener Apparat).
+        if (_linkRating.hasMatch(prefix)) continue;
         if (RegExp('^$_ygoSpecial[0-9I]\$').hasMatch(tail)) {
           // Sonderedition: Die Buchstaben gehören zur Nummer.
           tail = tail.substring(0, 2) + _toDigits(tail.substring(2));
@@ -236,6 +245,18 @@ class SignalParser {
         // heißen: Ein Zeichen daneben wurde mitgelesen.
         if (RegExp(r'^[0-9]{4,}$').hasMatch(tail)) continue;
         return YgoSetCode(prefix, lang, tail);
+      }
+      // Der Strich zwischen Set-Kürzel und Sprache ist dünn und fehlt im
+      // Gelesenen oft, auf glitzerndem Grund fast immer („RA05DEOS4“, Stoves
+      // Binderseite vom 08.12.2026). Steht nur so ein Wort in der Zeile, zählt
+      // es: mit zweistelliger Sprache und mindestens einer Ziffer in der
+      // Nummer. Ob der Druck zur Karte passt, prüft wie sonst der Titel.
+      final glued = _ygoSetGlued.firstMatch(text.replaceAll(' ', ''));
+      if (glued != null) {
+        final prefix = glued.group(1)!, tail = glued.group(3)!;
+        if (RegExp('[A-Z]').hasMatch(prefix) && !_linkRating.hasMatch(prefix) && RegExp('[0-9]').hasMatch(tail)) {
+          return YgoSetCode(prefix, glued.group(2)!, _toDigits(tail.replaceAll('T', '7')));
+        }
       }
     }
     return null;

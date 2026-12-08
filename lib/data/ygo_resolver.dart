@@ -685,7 +685,10 @@ class YgoResolver {
           return (hit.$1, false);
         }
       }
-      final begun = _localByBeginning(shorter ?? name) ?? (shorter == null ? null : _localByBeginning(name));
+      final begun = _localByBeginning(shorter ?? name) ??
+          (shorter == null ? null : _localByBeginning(name)) ??
+          _localByEnding(shorter ?? name) ??
+          (shorter == null ? null : _localByEnding(name));
       if (begun != null) {
         steps.add(tr('Titel nur zum Teil gelesen, lokal ähnlich gefunden: ${begun['name']}',
             'Title read only in part, similar title found locally: ${begun['name']}'));
@@ -1130,22 +1133,51 @@ class YgoResolver {
       steps.add(tr('Titel gleicht dem Namen aus den Daten', 'Title matches the name in the data'));
       return true;
     }
-    if (!_local || !own.any((n) => nameSimilarity(read, n) >= 0.85)) return false;
+    // Nur Anfang oder Ende des Titels gelesen (seit 1.20.0): „KORD COOLIA“
+    // für DoSolfakkord Coolia, der Anfang lag unter der Hülle.
+    final part = _partOfName(want, own);
+    if (!_local || !(part || own.any((n) => nameSimilarity(read, n) >= 0.85))) return false;
     final others = _db.db.select(
       'SELECT c.name AS n FROM ygo_prints p JOIN ygo_cards c ON c.id = p.id WHERE p.set_code LIKE ? AND p.id != ? '
       'UNION SELECT g.name AS n FROM ygo_prints p JOIN ygo_names g ON g.id = p.id WHERE p.set_code LIKE ? AND p.id != ?',
       ['${code.prefix}-%', id, '${code.prefix}-%', id],
     );
     for (final r in others) {
-      if (nameSimilarity(read, r['n'] as String) >= 0.8) {
-        steps.add(tr('Titel nur ähnlich gelesen, und „${r['n']}“ im selben Set heißt ähnlich',
-            'Only a similar title was read, and “${r['n']}” in the same set has a similar name'));
+      final other = r['n'] as String;
+      if (nameSimilarity(read, other) >= 0.8 || (part && normYgoName(other).contains(want))) {
+        steps.add(tr('Titel nur ähnlich gelesen, und „$other“ im selben Set heißt ähnlich',
+            'Only a similar title was read, and “$other” in the same set has a similar name'));
         return false;
       }
     }
-    steps.add(tr('Titel ähnlich gelesen, keine andere Karte des Sets heißt so',
-        'Similar title read, no other card in the set has a similar name'));
+    steps.add(part
+        ? tr('Titel nur zum Teil gelesen, keine andere Karte des Sets heißt so',
+            'Title read only in part, no other card in the set has that name')
+        : tr('Titel ähnlich gelesen, keine andere Karte des Sets heißt so',
+            'Similar title read, no other card in the set has a similar name'));
     return true;
+  }
+
+  /// Ist [want] (normiert) Anfang oder Ende eines der Namen [own], mit
+  /// mindestens acht Zeichen und der Hälfte des Namens?
+  static bool _partOfName(String want, Iterable<String> own) {
+    if (want.length < 8) return false;
+    return own.map(normYgoName).any((n) =>
+        n.length > want.length && want.length * 2 >= n.length && (n.startsWith(want) || n.endsWith(want)));
+  }
+
+  /// Karte, deren Name mit dem gelesenen Titel endet (seit 1.20.0): Der
+  /// Anfang lag unter der Hülle oder außerhalb des Bildes. Wie
+  /// [_localByBeginning] nur, wenn genau eine Karte so endet, mindestens acht
+  /// Zeichen und die Hälfte des Namens, und nie als genauer Treffer.
+  Map<String, dynamic>? _localByEnding(String name) {
+    final want = normYgoName(name);
+    if (want.length < 8) return null;
+    final ids = <int>{};
+    for (final (candidate, id) in _names()) {
+      if (candidate.length > want.length && want.length * 2 >= candidate.length && candidate.endsWith(want)) ids.add(id);
+    }
+    return ids.length == 1 ? _localById(ids.first) : null;
   }
 
   /// Einträge, deren Code dem gelesenen am nächsten kommt (höchstens zwei

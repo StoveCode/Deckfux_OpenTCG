@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,11 @@ class FakeCamera extends CameraPlatform {
   final List<double> zoom = [];
   final List<math.Point<double>?> focus = [];
   int pictures = 0;
+
+  /// Der Bildstrom liefert zehnmal in der Sekunde ein kleines Graubild des
+  /// Fotos, wie die Kamera für Fotos unter iOS (selbst auslösen in „Mehrere
+  /// Karten“). Sonst kommt nie ein Bild.
+  bool frames = false;
 
   @override
   Future<List<CameraDescription>> availableCameras() async => const [
@@ -91,8 +97,28 @@ class FakeCamera extends CameraPlatform {
   bool supportsImageStreaming() => true;
 
   @override
-  Stream<CameraImageData> onStreamedFrameAvailable(int cameraId, {CameraImageStreamOptions? options}) =>
-      StreamController<CameraImageData>().stream;
+  Stream<CameraImageData> onStreamedFrameAvailable(int cameraId, {CameraImageStreamOptions? options}) => frames
+      ? Stream.fromFuture(_thumbnail())
+          .asyncExpand((d) => Stream<CameraImageData>.periodic(const Duration(milliseconds: 100), (_) => d))
+      : StreamController<CameraImageData>().stream;
+
+  Future<CameraImageData> _thumbnail() async {
+    final codec = await ui.instantiateImageCodec(await File(photo).readAsBytes(), targetWidth: 240);
+    final image = (await codec.getNextFrame()).image;
+    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List();
+    final w = image.width, h = image.height;
+    image.dispose();
+    final gray = Uint8List(w * h);
+    for (var i = 0; i < w * h; i++) {
+      gray[i] = (rgba[i * 4] * 77 + rgba[i * 4 + 1] * 150 + rgba[i * 4 + 2] * 29) >> 8;
+    }
+    return CameraImageData(
+      format: const CameraImageFormat(ImageFormatGroup.bgra8888, raw: 1111970369),
+      planes: [CameraImagePlane(bytes: gray, bytesPerRow: w)],
+      width: w,
+      height: h,
+    );
+  }
 
   @override
   Future<double> getMinExposureOffset(int cameraId) async => -2;

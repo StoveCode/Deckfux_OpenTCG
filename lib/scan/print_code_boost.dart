@@ -125,6 +125,11 @@ class PrintCodeBoost {
   /// unten in der Mitte, auch die liegt meist darin).
   static const Rect magicStrip = Rect.fromLTRB(-0.03, 0.86, 0.66, 1.04);
 
+  /// Streifen um den Druckcode eines Pendelmonsters: unten links, in der
+  /// Zeile von ATK und DEF, wo sonst der Kartentext endet (Stove am
+  /// 08.12.2026; rechts unter dem Bild steht dort der Pendeleffekt).
+  static const Rect pendulumStrip = Rect.fromLTRB(-0.03, 0.84, 0.62, 0.99);
+
   /// Der Streifen mit Druckcode oder Sammlernummer: bei Magic unten links,
   /// sonst rechts unter dem Bild.
   static Rect stripFor(Game? game) => game == Game.magic ? magicStrip : codeStrip;
@@ -294,3 +299,9 @@ class BoostChooser {
         Boost.codeStrip => tr('Streifen um den Code', 'strip around the code'),
       };
 }
+
+/// Ein Pendelmonster: Die Typzeile nennt es („[HEXER/PENDEL/EFFEKT]“,
+/// „[SPELLCASTER/PENDULUM/EFFECT]“).
+bool isPendulum(Iterable<String> lines) => lines.any((l) => _pendulum.hasMatch(l.toUpperCase()));
+
+final _pendulum = RegExp(r'PEND[EU]L'); // l10n-ok

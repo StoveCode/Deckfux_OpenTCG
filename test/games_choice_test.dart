@@ -247,8 +247,10 @@ void main() {
     await tester.pumpAndSettle();
     await back();
     await open('Scan');
-    expect(find.text('Kamera in 4K'), findsOneWidget);
     expect(find.text('Seltenheit abfragen'), findsNothing);
+    // Die Kamera steht unter „Mehrere Karten“ (seit 1.20.0 immer da).
+    await tester.scrollUntilVisible(find.text('Kamera in 4K'), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.text('Kamera in 4K'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -63,9 +63,19 @@ both. Cards that only exist in foil are always added as foil.
 
 *Multiple* in the camera image takes one photo of several cards, ideally up to
 nine side by side, from at least 25 cm. Zoom, flashlight and tap to focus work
-there as in the scanner. On an iPhone 14 Pro or later the page is photographed
-at the full resolution of 48 MP by default (*48 MP* next to the flashlight
-switches to 12 MP, also under Settings, Scan): the small set code is then twice
+there as in the scanner. Since 1.20.0 the page takes the photo by itself as soon
+as the image is steady (a ring around the shutter shows how long it still
+needs), and only again once a different page is in view. If a photo still shows
+the same cards as the one before, they are not ticked (*Tick anyway* brings the
+ticks back). With autofocus two more photos follow, focused at the top and the
+bottom (focus series): a binder page rarely lies completely flat, and from
+25 cm the sharpness only reaches a few centimetres in depth. The two are only
+read for cards still open after the first photo, and only count if the print
+in them is proven and clearly belongs to one card. The settings icon next to the
+flashlight opens the same panel as in the scanner: zoom, autofocus, brightness
+(automatic or manual), focus series, shoot by itself and full resolution, all
+also under Settings, Scan. On an iPhone 14 Pro or later the page is photographed
+at the full resolution of 48 MP by default: the small set code is then twice
 as large in the photo and the version is recognised more often. Since 1.16.2
 the iPhone merges several frames for the photo (less noise, sharper small
 print); hold the phone still for a moment when taking it. They then appear in a list: cards recognised for sure are
@@ -76,8 +86,11 @@ Magic the collector number and set at the bottom left) from the one photo, card
 by card from an enlarged crop. If cards stay open because several prints are
 possible or the print is not confirmed yet, the camera turns on again afterwards
 (since 1.17.0 for Yu-Gi-Oh, since 1.18.0 for Magic too, *panning*): move slowly
-and closely over the cards marked yellow, and the app reads set code or number
-along the way. A card is only ticked
+over the cards marked yellow, from the distance the hint names (about 25 cm on an
+iPhone; closer, the main camera does not focus), and the app reads set code or
+number along the way. Since 1.20.0 panning focuses by itself, on an iPhone on
+the print of the card in the middle, reads the sharpest of several frames in a
+row and adjusts the brightness like the scanner; tapping focuses there. A card is only ticked
 when its print was read and it is clear which card on the page it was. If the
 same card is on the page more than once, the print read only moves to the top
 of the choice. Panning ends by itself when nothing is open any more or no code

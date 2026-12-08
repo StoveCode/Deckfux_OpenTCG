@@ -64,12 +64,23 @@ Foil.
 
 „Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis
 zu neun nebeneinander, aus mindestens 25 cm. Zoom, Licht und Scharfstellen per
-Tipp gibt es dort wie im Scan. Am iPhone ab 14 Pro fotografiert die Seite von
-selbst mit der vollen Auflösung von 48 MP („48 MP“ neben dem Licht schaltet
-auf 12 MP, auch unter Einstellungen, Scan): Der kleine Druckcode ist im Foto
-dann doppelt so groß, die Version wird öfter erkannt. Seit 1.16.2 legt das
-iPhone dabei mehrere Bilder übereinander (weniger Rauschen, schärfere kleine
-Schrift); dafür das Handy beim Auslösen kurz ruhig halten. Danach stehen sie in einer Liste: Sicher erkannte sind
+Tipp gibt es dort wie im Scan. Seit 1.20.0 löst die Seite selbst aus, sobald das
+Bild ruhig ist (ein Ring um den Auslöser zeigt, wie lange noch), und danach
+erst wieder, wenn eine andere Seite im Bild liegt. Zeigt ein Foto doch dieselben
+Karten wie das davor, sind sie nicht abgehakt („Doch abhaken“ holt die Haken
+zurück). Mit Autofokus folgen dem Foto zwei weitere, scharfgestellt oben und
+unten (Fokusreihe): Eine Binderseite liegt selten ganz flach, und aus 25 cm
+reicht die Schärfe nur wenige Zentimeter in die Tiefe. Die beiden werden nur
+für Karten gelesen, die nach dem ersten Foto offen sind, und gelten nur, wenn
+der Druck darin belegt und eindeutig einer Karte zuzuordnen ist. Das
+Einstell-Symbol neben dem Licht öffnet dasselbe Feld wie im Scan: Zoom,
+Autofokus, Helligkeit (automatisch oder von Hand), Fokusreihe, selbst auslösen
+und die volle Auflösung, alles auch unter Einstellungen, Scan. Am iPhone ab 14
+Pro fotografiert die Seite von selbst mit der vollen Auflösung von 48 MP: Der
+kleine Druckcode ist im Foto dann doppelt so groß, die Version wird öfter
+erkannt. Seit 1.16.2 legt das iPhone dabei mehrere Bilder übereinander (weniger
+Rauschen, schärfere kleine Schrift); dafür das Handy beim Auslösen kurz ruhig
+halten. Danach stehen sie in einer Liste: Sicher erkannte sind
 abgehakt, bei den übrigen fragt die Zeile nach der Version. Drucke aus Sets,
 die auf der Seite schon feststehen, stehen dabei vorn, danach Sets, aus denen
 schon Karten in der Bibliothek liegen (das ordnet nur, gewählt wird von Hand).
@@ -77,8 +88,12 @@ Den Druckcode (bei Magic Sammlernummer und Set unten links) liest die App aus
 dem einen Foto, Karte für Karte aus einem vergrößerten Ausschnitt. Bleiben
 Karten offen, weil mehrere Drucke in Frage kommen oder der Druck noch nicht
 bestätigt ist, geht danach die Kamera wieder an (seit 1.17.0 für Yu-Gi-Oh, seit
-1.18.0 auch für Magic, „Schwenk“): Langsam und nah über die gelb markierten
-Karten fahren, die App liest dabei Druckcode oder Nummer mit. Abgehakt wird eine
+1.18.0 auch für Magic, „Schwenk“): Langsam über die gelb markierten Karten
+fahren, aus dem Abstand, den der Hinweis nennt (am iPhone etwa 25 cm, näher
+stellt die Hauptkamera nicht scharf), die App liest dabei Druckcode oder Nummer
+mit. Seit 1.20.0 stellt der Schwenk selbst scharf, am iPhone jeweils auf die
+Schrift der Karte in der Mitte, liest von mehreren Bildern kurz nacheinander das
+schärfste und regelt die Helligkeit wie der Scan; Antippen stellt dort scharf. Abgehakt wird eine
 Karte nur, wenn ihr Druck gelesen ist und
 klar ist, welche Karte der Seite es war. Liegt dieselbe Karte mehrfach auf der
 Seite, rückt der gelesene Druck nur in der Auswahl nach vorn. Der Schwenk endet

@@ -9,6 +9,7 @@ import 'art_match.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
 import 'multi_scan.dart';
+import 'print_code_boost.dart';
 import 'scan_aggregator.dart';
 import 'signal_parser.dart';
 import 'text_recognition_service.dart';
@@ -29,7 +30,22 @@ import 'text_recognition_service.dart';
 
 /// Ein im Schwenk belegter Druck einer Karte.
 class SweepSighting {
-  const SweepSighting({required this.result, required this.printKey, this.title, this.passcode});
+  const SweepSighting({
+    required this.result,
+    required this.printKey,
+    this.title,
+    this.passcode,
+    this.at,
+    this.around = const [],
+  });
+
+  /// Wo die Karte im Bild des Schwenks lag, null, wenn das ganze Bild als
+  /// eine Karte gelesen wurde.
+  final Rect? at;
+
+  /// Die übrigen Karten im selben Bild, mit gelesenem Titel: Über sie findet
+  /// die App, welches Exemplar einer mehrfach liegenden Karte im Bild war.
+  final List<SweepNeighbour> around;
 
   /// Das Ergebnis des Nachschlagens: sicher, oder eine Auswahl von Versionen
   /// genau eines Drucks.
@@ -58,19 +74,35 @@ class SweepSighting {
   /// Eine Sichtung aus einem Ergebnis, oder null, wenn der Druck nicht
   /// belegt ist: nur sicher, oder eine Auswahl, deren Versionen alle zu
   /// einem Druck gehören. Nie aus einem gedeuteten Code (unsicher).
-  static SweepSighting? from(ScanResult r, ScanSnapshot s) {
+  static SweepSighting? from(ScanResult r, ScanSnapshot s, {Rect? at, List<SweepNeighbour> around = const []}) {
     if (r.candidates.isEmpty) return null;
     if (r.confidence != Confidence.sicher && r.confidence != Confidence.auswahl) return null;
     final keys = {for (final c in r.candidates) keyOf(c)};
     if (keys.length != 1 || keys.first == null) return null;
     if (r.confidence == Confidence.sicher && r.best == null) return null;
-    return SweepSighting(result: r, printKey: keys.first!, title: s.bestName, passcode: s.passcode?.value);
+    return SweepSighting(
+      result: r,
+      printKey: keys.first!,
+      title: s.bestName,
+      passcode: s.passcode?.value,
+      at: at,
+      around: around,
+    );
   }
+}
+
+/// Eine andere Karte im selben Bild des Schwenks: wo sie lag und welcher
+/// Titel darauf gelesen wurde.
+class SweepNeighbour {
+  const SweepNeighbour(this.rect, this.title);
+
+  final Rect rect;
+  final String? title;
 }
 
 /// Eine Karte auf dem Foto der Seite, wie der Schwenk sie sieht.
 class SweepSlot {
-  SweepSlot({required this.names, this.title, this.passcode, required this.open});
+  SweepSlot({required this.names, this.title, this.passcode, required this.open, this.printKey, this.rect});
 
   /// Normierte Namen (englisch und gedruckt) aller Treffer der Karte.
   final Set<String> names;
@@ -82,17 +114,43 @@ class SweepSlot {
   /// Noch offen: weder übernommen noch sicher erkannt.
   final bool open;
 
-  factory SweepSlot.of(ScanResult? result, ScanSnapshot s, {required bool open}) => SweepSlot(
-        names: {
-          for (final c in result?.candidates ?? const <CardCandidate>[]) ...[
-            normName(c.name),
-            if (c.printedName != null) normName(c.printedName!),
-          ],
-        },
-        title: s.bestName,
-        passcode: s.passcode?.value,
-        open: open,
-      );
+  /// Bei einer entschiedenen Karte ihr Druck ([SweepSighting.keyOf]), null,
+  /// wenn er nicht feststeht.
+  final String? printKey;
+
+  /// Wo die Karte auf dem Foto der Seite liegt.
+  final Rect? rect;
+
+  /// [picked]: die abgehakte Version, falls es eine gibt.
+  factory SweepSlot.of(ScanResult? result, ScanSnapshot s, {required bool open, CardCandidate? picked, Rect? rect}) {
+    final cands = result?.candidates ?? const <CardCandidate>[];
+    final keys = {for (final c in cands) SweepSighting.keyOf(c)};
+    return SweepSlot(
+      names: {
+        for (final c in cands) ...[
+          normName(c.name),
+          if (c.printedName != null) normName(c.printedName!),
+        ],
+      },
+      title: s.bestName,
+      passcode: s.passcode?.value,
+      open: open,
+      printKey: picked != null ? SweepSighting.keyOf(picked) : (keys.length == 1 ? keys.first : null),
+      rect: rect,
+    );
+  }
+
+  /// Passt der gelesene Titel einer Karte im Bild zu dieser Karte der Seite?
+  bool titled(String title) {
+    final t = normName(title);
+    if (t.length < 5) return false;
+    if (names.contains(t)) return true;
+    for (final n in names) {
+      if (nameSimilarity(title, n) >= 0.8 || titlePart(title, n)) return true;
+    }
+    final own = this.title;
+    return own != null && (nameSimilarity(title, own) >= 0.8 || titlePart(title, own) || titlePart(own, title));
+  }
 
   /// Kann die Sichtung diese Karte sein? Derselbe Name, derselbe Kartencode
   /// oder ein sehr ähnlicher gelesener Titel (der Vorschlag des Fotos kann
@@ -104,8 +162,22 @@ class SweepSlot {
     if (passcode != null && passcode == s.passcode) return true;
     final t = title;
     if (t == null || normName(t).length < 5) return false;
-    return nameSimilarity(t, c.name) >= 0.8 || (c.printedName != null && nameSimilarity(t, c.printedName!) >= 0.8);
+    return nameSimilarity(t, c.name) >= 0.8 ||
+        (c.printedName != null && nameSimilarity(t, c.printedName!) >= 0.8) ||
+        titlePart(t, c.name) ||
+        (c.printedName != null && titlePart(t, c.printedName!));
   }
+}
+
+/// Ist der gelesene Titel [read] der Anfang oder das Ende von [name], und
+/// zwar mindestens acht Zeichen und die Hälfte des Namens? So kommt ein
+/// Titel an, dessen Anfang unter der Hülle liegt („KORD COOLIA“ für
+/// DoSolfakkord Coolia, Stoves Binderseite vom 08.12.2026) oder dessen Ende
+/// abgeschnitten ist.
+bool titlePart(String read, String name) {
+  final r = normName(read).replaceAll(' ', ''), n = normName(name).replaceAll(' ', '');
+  if (r.length < 8 || r.length * 2 < n.length || r.length >= n.length) return false;
+  return n.startsWith(r) || n.endsWith(r);
 }
 
 /// Was der Schwenk für eine offene Karte ergibt.
@@ -128,9 +200,24 @@ class SweepVerdict {
 class SweepBook {
   final List<SweepSighting> _seen = [];
 
+  /// Zu jeder Sichtung das Bild, aus dem sie stammt.
+  final List<int> _frameOf = [];
+  int _frames = 0;
+
   List<SweepSighting> get sightings => List.unmodifiable(_seen);
 
-  void add(SweepSighting s) => _seen.add(s);
+  /// Eine Sichtung aus einem eigenen Bild.
+  void add(SweepSighting s) => addFrame([s]);
+
+  /// Die Sichtungen eines Bildes. Zwei davon sind zwei verschiedene Karten.
+  void addFrame(List<SweepSighting> seen) {
+    if (seen.isEmpty) return;
+    _frames++;
+    for (final s in seen) {
+      _seen.add(s);
+      _frameOf.add(_frames);
+    }
+  }
 
   /// Das Urteil für die Karte [index] unter [slots], oder null, wenn der
   /// Schwenk zu ihr nichts beiträgt. [current] ist ihr bisheriges Ergebnis.
@@ -153,6 +240,20 @@ class SweepBook {
     ];
     if (cards.length == 1 && keys.length == 1 && others.isEmpty) {
       return SweepVerdict.decided(mine.first.result);
+    }
+    if (cards.length == 1 && others.isNotEmpty) {
+      final group = _group(slots, index, mine);
+      if (group != null) {
+        final located = _located(slots, group, mine);
+        final here = located[index];
+        if (here != null) {
+          // Über die Nachbarn im Bild belegt, und alle Sichtungen hier zeigen
+          // denselben Druck.
+          if ({for (final s in here) s.printKey}.length == 1) return SweepVerdict.decided(here.first.result);
+        } else if (_copyFor(slots, index, mine, group, located) case final s?) {
+          return SweepVerdict.decided(s.result);
+        }
+      }
     }
     // Sonst: die gelesenen Drucke vorn, die meistgesehenen zuerst, dahinter
     // die bisherigen Treffer.
@@ -182,6 +283,124 @@ class SweepBook {
       steps: current?.steps ?? const [],
     ));
   }
+
+  /// Dieselbe Karte liegt mehrfach auf der Seite (seit 1.20.0, Stoves
+  /// Binderseite vom 08.12.2026 mit zwei Platinfarbenen Apparaten). Welches
+  /// Exemplar im Bild war, weiß die App nicht, wohl aber, wie viele
+  /// Exemplare welchen Druck sicher tragen: Zwei verschiedene Drucke sind
+  /// zwei Exemplare, zwei Sichtungen in einem Bild auch. Ein Druck, der
+  /// einmal gesehen wurde, belegt also ein Exemplar, nicht beide. Exemplare,
+  /// deren Druck schon feststeht, brauchen ihren Druck selbst. Was bleibt,
+  /// geht der Reihe nach an die offenen Exemplare: Für die Sammlung ist es
+  /// gleich, welche Stelle der Seite welchen Druck bekommt.
+  ///
+  /// Nur, wenn alle Karten, zu denen die Sichtungen passen, dieselben
+  /// Treffer haben (dieselbe Karte sind) und jede Sichtung über den Namen
+  /// passt.
+  SweepSighting? _copyFor(
+      List<SweepSlot> slots, int index, List<SweepSighting> mine, List<int> group, Map<int, List<SweepSighting>> located) {
+    // Je Druck die meisten Sichtungen in einem Bild.
+    final perFrame = <(int, String), int>{};
+    for (final (n, s) in _seen.indexed) {
+      if (!mine.contains(s)) continue;
+      final k = (_frameOf[n], s.printKey);
+      perFrame[k] = (perFrame[k] ?? 0) + 1;
+    }
+    final copies = <String, int>{};
+    for (final MapEntry(:key, :value) in perFrame.entries) {
+      if (value > (copies[key.$2] ?? 0)) copies[key.$2] = value;
+    }
+    for (final i in group) {
+      // Schon entschieden, oder über die Nachbarn belegt.
+      final here = located[i];
+      final k = !slots[i].open
+          ? slots[i].printKey
+          : here == null
+              ? null
+              : {for (final s in here) s.printKey}.length == 1
+                  ? here.first.printKey
+                  : '';
+      if (!slots[i].open && k == null) return null;
+      if (k == null) continue;
+      if ((copies[k] ?? 0) > 0) copies[k] = copies[k]! - 1;
+    }
+    final open = [for (final i in group) if (slots[i].open && located[i] == null) i];
+    final order = copies.keys.toList()..sort();
+    final proven = [for (final k in order) for (var n = 0; n < copies[k]!; n++) k];
+    final at = open.indexOf(index);
+    if (at < 0 || at >= proven.length) return null;
+    return mine.firstWhere((s) => s.printKey == proven[at]);
+  }
+
+  /// Die Karten der Seite, die dieselbe Karte sind wie [index] und zu
+  /// denen die Sichtungen passen, oder null, wenn eine Sichtung auch zu einer
+  /// anderen Karte passen könnte oder nicht über den Namen passt.
+  static List<int>? _group(List<SweepSlot> slots, int index, List<SweepSighting> mine) {
+    final slot = slots[index];
+    if (slot.names.isEmpty) return null;
+    bool named(SweepSighting s) =>
+        slot.names.contains(normName(s.card.name)) ||
+        (s.card.printedName != null && slot.names.contains(normName(s.card.printedName!)));
+    if (!mine.every(named)) return null;
+    final group = <int>[];
+    for (final (i, o) in slots.indexed) {
+      if (i != index && !mine.any(o.fits)) continue;
+      if (o.names.length != slot.names.length || !o.names.containsAll(slot.names)) return null;
+      group.add(i);
+    }
+    return group;
+  }
+
+  /// Welches Exemplar war im Bild (seit 1.20.0)? Liegt im selben Bild eine
+  /// andere Karte, deren Titel genau zu einer Karte der Seite außerhalb der
+  /// Gruppe passt, ist ihr Abstand zur Sichtung, in Kartenbreiten gemessen,
+  /// derselbe wie auf dem Foto der Seite. Passt dazu genau ein Exemplar
+  /// (höchstens 0,45 Kartenbreiten daneben, jedes andere mindestens 0,75),
+  /// gehört die Sichtung zu ihm. Widersprechen sich zwei Nachbarn, zählt die
+  /// Sichtung für keines.
+  static Map<int, List<SweepSighting>> _located(List<SweepSlot> slots, List<int> group, List<SweepSighting> mine) {
+    final out = <int, List<SweepSighting>>{};
+    final pageRects = [for (final s in slots) ?s.rect];
+    if (pageRects.length < 2 || group.any((g) => slots[g].rect == null)) return out;
+    final widths = [for (final r in pageRects) r.width]..sort();
+    final unitPage = widths[widths.length ~/ 2];
+    if (unitPage <= 0) return out;
+    for (final s in mine) {
+      final at = s.at;
+      if (at == null || s.around.isEmpty) continue;
+      // Ganz zu sehende Karten haben die volle Breite, angeschnittene weniger.
+      final unitFrame = [at.width, for (final n in s.around) n.rect.width].reduce((a, b) => a > b ? a : b);
+      if (unitFrame <= 0) continue;
+      int? found;
+      var clash = false;
+      for (final n in s.around) {
+        final title = n.title;
+        if (title == null) continue;
+        final anchors = [for (final (i, o) in slots.indexed) if (o.rect != null && o.titled(title)) i];
+        if (anchors.length != 1 || group.contains(anchors.first)) continue;
+        final a = slots[anchors.first].rect!;
+        final d = (at.center - n.rect.center) / unitFrame;
+        var best = double.infinity, second = double.infinity;
+        int? pick;
+        for (final g in group) {
+          final e = (slots[g].rect!.center - a.center) / unitPage;
+          final dist = (d - e).distance;
+          if (dist < best) {
+            second = best;
+            best = dist;
+            pick = g;
+          } else if (dist < second) {
+            second = dist;
+          }
+        }
+        if (pick == null || best > 0.45 || second < 0.75) continue;
+        if (found != null && found != pick) clash = true;
+        found = pick;
+      }
+      if (found != null && !clash) (out[found] ??= []).add(s);
+    }
+    return out;
+  }
 }
 
 /// Liest ein Bild des Schwenks: jede Karte darin wie auf einem kleinen Foto,
@@ -196,12 +415,22 @@ class SweepReader {
   /// wird jeder nachgeschlagen.
   final bool Function(String? title)? wanted;
 
+  /// Wo im zuletzt gelesenen Bild die Schrift der Karte liegt, die der
+  /// Mitte am nächsten ist: bei Yu-Gi-Oh der Druckcode rechts unter dem
+  /// Bild, bei Magic die Nummer unten links. Anteile des aufrechten Bildes,
+  /// null ohne Karte. Der Schwenk stellt dorthin scharf (seit 1.20.0).
+  Offset? focus;
+
+  /// Im zuletzt gelesenen Bild lag mindestens eine Karte.
+  bool sawCard = false;
+
   /// [game]: das Spiel der offenen Karten, null bei beiden.
   Future<List<SweepSighting>> read(FrameLuma luma, {Game? game}) async {
     // Ohne Umrisse: Im nahen Bild ist der Text groß genug, und es geht
     // schneller.
     final photo = await MultiScan(ocr, outlines: false).read(luma, forced: game);
-    return _sightings([for (final c in photo.cards) c.snapshot]);
+    _note(photo, luma, game);
+    return _sightings(photo.cards);
   }
 
   /// Ein Bild aus dem Kamerastrom. Ist darin keine Karte ganz zu sehen
@@ -211,19 +440,52 @@ class SweepReader {
   /// Rückfrage ist keine Sichtung.
   Future<List<SweepSighting>> readFrame(CameraFrame frame, {Game? game}) async {
     final photo = await MultiScan(ocr, outlines: false).read(frame.luma, forced: game);
-    final out = await _sightings([for (final c in photo.cards) c.snapshot]);
+    _note(photo, frame.luma, game);
+    final out = await _sightings(photo.cards);
     if (out.isNotEmpty || photo.cards.length > 1) return out;
     final whole = await ocr.read(frame);
     final reading = SignalParser.parse(
       FrameMapper.linesInFrame(whole, Offset.zero & whole.imageSize, margin: 0),
       forced: game,
     );
-    return _sightings([(ScanAggregator(minVotes: 1)..add(reading)).snapshot(forced: game)]);
+    return _read([(ScanAggregator(minVotes: 1)..add(reading)).snapshot(forced: game)]);
   }
 
-  Future<List<SweepSighting>> _sightings(List<ScanSnapshot> snapshots) async {
+  void _note(MultiPhoto photo, FrameLuma luma, Game? forced) {
+    final w = luma.uprightWidth.toDouble(), h = luma.uprightHeight.toDouble();
+    sawCard = photo.cards.isNotEmpty;
+    focus = null;
+    if (w <= 0 || h <= 0) return;
+    final center = Offset(w / 2, h / 2);
+    var best = double.infinity;
+    for (final c in photo.cards) {
+      final d = (c.rect.center - center).distanceSquared;
+      if (d >= best) continue;
+      best = d;
+      final (fx, fy) = switch (c.snapshot.game ?? forced) {
+        // Pendelmonster tragen den Druckcode unten links, in der Zeile von
+        // ATK und DEF (Stove am 08.12.2026).
+        Game.yugioh when isPendulum(c.lines.map((l) => l.text)) => (0.22, 0.91),
+        Game.yugioh => (0.74, 0.735),
+        Game.magic => (0.2, 0.93),
+        null => (0.5, 0.5),
+      };
+      final r = c.rect;
+      focus = Offset(((r.left + r.width * fx) / w).clamp(0.0, 1.0), ((r.top + r.height * fy) / h).clamp(0.0, 1.0));
+    }
+  }
+
+  /// Die Karten eines Bildes, jede mit ihrer Lage und den übrigen Karten
+  /// des Bildes als Nachbarn.
+  Future<List<SweepSighting>> _sightings(List<PhotoCard> cards) => _read(
+        [for (final c in cards) c.snapshot],
+        at: [for (final c in cards) c.rect],
+        titles: [for (final c in cards) c.snapshot.bestName],
+      );
+
+  Future<List<SweepSighting>> _read(List<ScanSnapshot> snapshots, {List<Rect>? at, List<String?>? titles}) async {
     final out = <SweepSighting>[];
-    for (final s in snapshots) {
+    for (final (n, s) in snapshots.indexed) {
       // Nur Bilder, die den Druck zeigen: bei Yu-Gi-Oh der Druckcode, bei
       // Magic die Sammlernummer.
       final code = s.ygoSetCode != null || s.ygoSetCodesSeen.isNotEmpty || s.ygoCodeLines.isNotEmpty;
@@ -235,7 +497,13 @@ class SweepReader {
       final want = wanted;
       if (s.game == Game.magic && want != null && !want(s.bestName)) continue;
       try {
-        final sighting = SweepSighting.from(await lookup.resolve(s), s);
+        final around = at == null
+            ? const <SweepNeighbour>[]
+            : [
+                for (final (i, r) in at.indexed)
+                  if (i != n) SweepNeighbour(r, titles?[i]),
+              ];
+        final sighting = SweepSighting.from(await lookup.resolve(s), s, at: at?[n], around: around);
         if (sighting != null) out.add(sighting);
       } catch (_) {
         // Diese Karte zählt nicht, die übrigen schon.

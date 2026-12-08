@@ -366,6 +366,37 @@ final class DefaultCamera: NSObject, Camera {
   // Deckfux: Zahl der Bildpunkte.
   static func area(_ d: CMVideoDimensions) -> Int { Int(d.width) * Int(d.height) }
 
+  // Deckfux: Graubild aus jedem n-ten Bildpunkt, höchstens 320 breit. Bei
+  // BGRA die Helligkeit aus Blau, zweimal Grün und Rot, bei YUV die erste
+  // Ebene. Die Grundadresse muss gesperrt sein.
+  static func lumaThumbnail(_ buffer: CVPixelBuffer) -> (data: Data, width: Int, height: Int) {
+    let width = CVPixelBufferGetWidth(buffer)
+    let height = CVPixelBufferGetHeight(buffer)
+    let step = max(1, (max(width, height) + 319) / 320)
+    let w = max(1, width / step), h = max(1, height / step)
+    var out = Data(count: w * h)
+    let planar = CVPixelBufferIsPlanar(buffer)
+    let base = planar ? CVPixelBufferGetBaseAddressOfPlane(buffer, 0) : CVPixelBufferGetBaseAddress(buffer)
+    guard let base else { return (out, w, h) }
+    let row = planar ? CVPixelBufferGetBytesPerRowOfPlane(buffer, 0) : CVPixelBufferGetBytesPerRow(buffer)
+    let src = base.assumingMemoryBound(to: UInt8.self)
+    out.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+      let dst = raw.bindMemory(to: UInt8.self)
+      for y in 0..<h {
+        let line = src + (y * step) * row
+        for x in 0..<w {
+          if planar {
+            dst[y * w + x] = line[x * step]
+          } else {
+            let p = line + (x * step) * 4
+            dst[y * w + x] = UInt8((Int(p[0]) + 2 * Int(p[1]) + Int(p[2])) >> 2)
+          }
+        }
+      }
+    }
+    return (out, w, h)
+  }
+
   /// Finds the highest available non-square resolution in terms of pixel count for the given device.
   /// Preferred are formats with the same subtype as current activeFormat.
   private func highestResolutionFormat(forCaptureDevice captureDevice: CaptureDevice)
@@ -1419,6 +1450,35 @@ final class DefaultCamera: NSObject, Camera {
 
     // Must lock base address before accessing the pixel data
     CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+
+    // Deckfux: Die Kamera für Fotos (Stufe max) schickt im Bildstrom nur ein
+    // kleines Graubild, höchstens 320 Bildpunkte breit. Es reicht, um zu
+    // sehen, ob das Bild ruhig ist und Karten zeigt („Mehrere Karten“ löst
+    // dann selbst aus). Ein volles Bild wären bis zu 48 MB, 30-mal in der
+    // Sekunde.
+    if mediaSettings.resolutionPreset == .max {
+      let thumb = DefaultCamera.lumaThumbnail(pixelBuffer)
+      CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly)
+      let small = PlatformCameraImageData(
+        formatCode: Int64(videoFormat),
+        width: Int64(thumb.width),
+        height: Int64(thumb.height),
+        planes: [
+          PlatformCameraImagePlane(
+            bytes: FlutterStandardTypedData(bytes: thumb.data),
+            bytesPerRow: Int64(thumb.width),
+            width: Int64(thumb.width),
+            height: Int64(thumb.height))
+        ],
+        lensAperture: Double(captureDevice.lensAperture),
+        sensorExposureTimeNanoseconds: Int64(captureDevice.exposureDuration.seconds * 1_000_000_000),
+        sensorSensitivity: Double(captureDevice.iso)
+      )
+      DispatchQueue.main.async {
+        eventSink.success(small)
+      }
+      return
+    }
 
     let imageWidth = CVPixelBufferGetWidth(pixelBuffer)
     let imageHeight = CVPixelBufferGetHeight(pixelBuffer)

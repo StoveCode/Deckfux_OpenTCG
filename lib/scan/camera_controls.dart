@@ -42,7 +42,7 @@ class CameraPanel extends StatelessWidget {
     required this.zoom,
     required this.maxZoom,
     required this.autoZoom,
-    required this.onAutoZoom,
+    this.onAutoZoom,
     required this.onZoom,
     required this.onZoomEnd,
     required this.autoFocus,
@@ -60,6 +60,13 @@ class CameraPanel extends StatelessWidget {
     this.onTuning,
     this.highRes,
     this.onHighRes,
+    this.focusSeries = false,
+    this.onFocusSeries,
+    this.autoShoot = false,
+    this.onAutoShoot,
+    this.fullRes = false,
+    this.fullResLabel,
+    this.onFullRes,
     required this.onClose,
   });
 
@@ -68,7 +75,9 @@ class CameraPanel extends StatelessWidget {
   /// Größter Zoom des Reglers. Unter 1,4-fach zoomt die Kamera nicht.
   final double maxZoom;
   final bool autoZoom;
-  final ValueChanged<bool> onAutoZoom;
+
+  /// Ohne Angabe fehlt der Schalter für den Auto-Zoom („Mehrere Karten“).
+  final ValueChanged<bool>? onAutoZoom;
   final ValueChanged<double> onZoom;
   final ValueChanged<double> onZoomEnd;
 
@@ -100,6 +109,21 @@ class CameraPanel extends StatelessWidget {
   /// Kamera in 4K. Ohne [onHighRes] fehlt der Schalter.
   final bool? highRes;
   final ValueChanged<bool>? onHighRes;
+
+  /// „Mehrere Karten“: Fokusreihe, zwei Fotos mehr mit dem Fokus oben und
+  /// unten. Ohne [onFocusSeries] fehlt der Schalter, ohne Autofokus auch.
+  final bool focusSeries;
+  final ValueChanged<bool>? onFocusSeries;
+
+  /// „Mehrere Karten“: selbst auslösen, wenn das Bild ruhig ist.
+  final bool autoShoot;
+  final ValueChanged<bool>? onAutoShoot;
+
+  /// „Mehrere Karten“: Fotos in voller Auflösung, [fullResLabel] etwa
+  /// „48 MP“. Ohne [onFullRes] fehlt der Schalter (Kamera mit 12 MP).
+  final bool fullRes;
+  final String? fullResLabel;
+  final ValueChanged<bool>? onFullRes;
 
   final VoidCallback onClose;
 
@@ -207,7 +231,7 @@ class CameraPanel extends StatelessWidget {
               head(
                 'Zoom', // l10n-ok
                 _canZoom ? zoomLabel(zoom) : tr('fest', 'fixed'),
-                _canZoom ? autoSwitch(tr('Auto-Zoom', 'Auto zoom'), autoZoom, onAutoZoom) : null,
+                _canZoom && onAutoZoom != null ? autoSwitch(tr('Auto-Zoom', 'Auto zoom'), autoZoom, onAutoZoom!) : null,
               ),
               if (_canZoom)
                 Slider(
@@ -264,6 +288,9 @@ class CameraPanel extends StatelessWidget {
                   style: small,
                 ),
               ),
+              if (onFocusSeries != null && autoFocus)
+                _switchRow(tr('Fokusreihe: 2 Fotos mehr, oben und unten scharf', 'Focus series: 2 more photos, sharp at top and bottom'),
+                    focusSeries, small, onFocusSeries!),
               // Helligkeit
               if (_canExpose) ...[
                 head(
@@ -340,6 +367,22 @@ class CameraPanel extends StatelessWidget {
                     padding: const EdgeInsets.only(right: Space.s, bottom: Space.xs),
                     child: Text(note, style: small),
                   ),
+              ],
+              if (onAutoShoot != null || onFullRes != null) ...[
+                head(
+                  tr('Foto', 'Photo'),
+                  [
+                    if (onAutoShoot != null) autoShoot ? tr('löst selbst aus', 'shoots by itself') : tr('von Hand', 'manual'),
+                    if (onFullRes != null) fullRes ? (fullResLabel ?? '') : '12 MP',
+                  ].where((t) => t.isNotEmpty).join(', '),
+                  null,
+                ),
+                if (onAutoShoot != null)
+                  _switchRow(tr('Selbst auslösen, wenn das Bild ruhig ist', 'Shoot by itself when the image is steady'),
+                      autoShoot, small, onAutoShoot!),
+                if (onFullRes != null)
+                  _switchRow(tr('Volle Auflösung, ${fullResLabel ?? ''}', 'Full resolution, ${fullResLabel ?? ''}'), fullRes,
+                      small, onFullRes!),
               ],
               if (onHighRes != null)
                 _switchRow(tr('Kamera in 4K (liest kleinere Schrift, wird wärmer)', 'Camera in 4K (reads smaller print, runs warmer)'),

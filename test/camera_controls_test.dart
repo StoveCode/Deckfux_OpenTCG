@@ -138,6 +138,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Mehrere Karten: ohne Auto-Zoom, mit Fokusreihe, Selbst auslösen und voller Auflösung', (tester) async {
+    bool? series, shoot, full;
+    Widget panel({bool autoFocus = true}) => host(SizedBox(
+          height: 700,
+          child: CameraPanel(
+            zoom: 1.5,
+            maxZoom: 5,
+            autoZoom: false,
+            onZoom: (_) {},
+            onZoomEnd: (_) {},
+            autoFocus: autoFocus,
+            onAutoFocus: (_) {},
+            focusSeries: true,
+            onFocusSeries: (v) => series = v,
+            autoShoot: true,
+            onAutoShoot: (v) => shoot = v,
+            fullRes: true,
+            fullResLabel: '48 MP',
+            onFullRes: (v) => full = v,
+            onClose: () {},
+          ),
+        ));
+    await tester.pumpWidget(panel());
+    expect(find.text('Auto'), findsOneWidget, reason: 'nur der Autofokus hat einen Auto-Schalter');
+    expect(find.text('löst selbst aus, 48 MP'), findsOneWidget);
+    await tester.tap(find.text('Fokusreihe: 2 Fotos mehr, oben und unten scharf'));
+    await tester.tap(find.text('Selbst auslösen, wenn das Bild ruhig ist'));
+    await tester.tap(find.text('Volle Auflösung, 48 MP'));
+    expect((series, shoot, full), (false, false, false));
+    // Ohne Autofokus gibt es keine Fokusreihe.
+    await tester.pumpWidget(panel(autoFocus: false));
+    expect(find.textContaining('Fokusreihe'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Anzeige neben dem Zahnrad nennt, was gilt', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(

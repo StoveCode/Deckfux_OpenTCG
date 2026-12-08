@@ -47,4 +47,15 @@ void main() {
     expect(sh.bytes[20 * 10 + 9], lessThan(80));
     expect(sh.bytes[20 * 10 + 10], greaterThan(160));
   });
+
+  // Seit 1.20.0 (Stove am 08.12.2026): Pendelmonster tragen den Druckcode
+  // unten links, in der Zeile von ATK und DEF.
+  test('Pendelmonster: Streifen unten links', () {
+    expect(isPendulum(['DOSOLFAKKORD COOLIA', '[FEE/PENDEL/EFFEKT]']), isTrue);
+    expect(isPendulum(['[Spellcaster/Pendulum/Effect]']), isTrue);
+    expect(isPendulum(['[MASCHINE/LINK/EFFEKT]', 'ATK/1600 LINK-2']), isFalse);
+    const s = PrintCodeBoost.pendulumStrip;
+    expect(s.contains(const Offset(0.2, 0.91)), isTrue);
+    expect(s.contains(const Offset(0.74, 0.735)), isFalse);
+  });
 }

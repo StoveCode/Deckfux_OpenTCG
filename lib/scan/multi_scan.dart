@@ -569,8 +569,12 @@ class MultiScan {
     // Arten aufbereitet (wie der Einzelscan von Bild zu Bild), bis der Code
     // gelesen ist.
     if ((forced ?? reading.game ?? first.game) == Game.yugioh || ygoText) {
-      for (final tuning in _stripTunings) {
+      // Pendelmonster tragen den Code unten links (seit 1.20.0).
+      final pendulum = isPendulum(own.map((l) => l.text));
+      final region = pendulum ? PrintCodeBoost.pendulumStrip : PrintCodeBoost.codeStrip;
+      for (final t in _stripTunings) {
         if (votes.snapshot(forced: forced).ygoSetCode != null) break;
+        final tuning = pendulum ? ReadTuning(sharpen: t.sharpen, contrast: t.contrast, strip: true, region: region) : t;
         try {
           final (gray, part) =
               finePart != null ? finePart(rect, tuning) : PrintCodeBoost.prepareTuned(luma, rect, size, tuning);
@@ -583,7 +587,7 @@ class MultiScan {
             inFrame,
             FrameMapper.linesInFrame(OcrFrame(strip, size), rect, margin: 0.06),
             forced: Game.yugioh,
-            part: PrintCodeBoost.codeStrip,
+            part: region,
           ));
         } catch (_) {
           // Dann die nächste Art.

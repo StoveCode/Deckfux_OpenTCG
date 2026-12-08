@@ -16,6 +16,8 @@ class ScanPrefs {
   static const String autoExposureKey = 'scan_autohelligkeit';
   static const String tuningKey = 'scan_lesbarkeit';
   static const String fullResKey = 'multi_full_res';
+  static const String autoShootKey = 'multi_selbst_ausloesen';
+  static const String focusSeriesKey = 'multi_fokusreihe';
 
   /// Der Zoom stellt sich so ein, dass die Karte den Rahmen füllt. Ohne
   /// Eintrag an.
@@ -40,7 +42,19 @@ class ScanPrefs {
   /// „Mehrere Karten“: Fotos in der vollen Auflösung des Sensors (48 MP),
   /// wenn die Kamera das kann. Ohne Eintrag an (seit 1.16.2; Stove am
   /// 08.12.2026: nur ein Foto, der Rest automatisch). Auf der Seite selbst
-  /// ist es der Knopf „48 MP“ neben dem Licht.
+  /// steht es im Feld unter dem Einstell-Symbol (bis 1.19.0 der Knopf
+  /// „48 MP“ neben dem Licht).
   bool get fullResolution => _db.meta(fullResKey) != '0';
   set fullResolution(bool on) => _db.setMeta(fullResKey, on ? '1' : '0');
+
+  /// „Mehrere Karten“: Die App löst selbst aus, wenn das Bild ruhig ist
+  /// (seit 1.20.0). Ohne Eintrag an.
+  bool get autoShoot => _db.meta(autoShootKey) != '0';
+  set autoShoot(bool on) => _db.setMeta(autoShootKey, on ? '1' : '0');
+
+  /// „Mehrere Karten“: nach dem Foto zwei weitere mit dem Fokus oben und
+  /// unten, für Karten, die im ersten unscharf waren (seit 1.20.0). Nur mit
+  /// Autofokus. Ohne Eintrag an.
+  bool get focusSeries => _db.meta(focusSeriesKey) != '0';
+  set focusSeries(bool on) => _db.setMeta(focusSeriesKey, on ? '1' : '0');
 }

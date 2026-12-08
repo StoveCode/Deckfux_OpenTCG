@@ -23,6 +23,7 @@ import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/scan/multi_scan_screen.dart';
+import 'package:tcg_collector/scan/scan_prefs.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/scan/scan_target.dart';
 import 'package:tcg_collector/scan/text_recognition_service.dart';
@@ -44,8 +45,13 @@ void main() {
     expect(res.statusCode, 200, reason: 'Datenbank nicht erreichbar');
     await File(p.join(support.path, 'tcg_collector.sqlite')).writeAsBytes(res.bodyBytes, flush: true);
     final db = await AppDb.open();
-    // Ein Zoom von einem früheren Lauf zählt nicht.
+    // Ein Zoom von einem früheren Lauf zählt nicht. Ausgelöst wird hier von
+    // Hand (selbst auslösen prüft der zweite Test), mit Fokusreihe.
     db.setMeta('multi_zoom', '');
+    ScanPrefs(db)
+      ..autoShoot = false
+      ..focusSeries = true
+      ..autoFocus = true;
     appLanguage = AppLanguage.parse(sprache) ?? AppLanguage.de;
     final lookup = CardLookup(db);
     final session = ScanSession(db, lookup.cardmarket);
@@ -143,17 +149,27 @@ void main() {
     await station('zoom-licht-fokus', seconds: 1);
 
     // Auslösen: Das Foto wird gelesen, danach stehen die Karten in der Liste.
+    // Danach liest die Seite die Fokusreihe; die Zeile unter dem Stand sagt
+    // dann das statt des Ziels.
     Future<void> shoot() async {
       await tester.tap(find.byKey(const ValueKey('ausloesen')));
-      for (var i = 0; i < 240; i++) {
+      final line = find.byKey(const ValueKey('ziel-zeile'));
+      for (var i = 0; i < 480; i++) {
         await tester.pump(const Duration(milliseconds: 250));
         final head = find.byKey(const ValueKey('stand'));
-        if (head.evaluate().isNotEmpty && !(tester.widget<Text>(head).data ?? '').endsWith('…')) break;
+        if (head.evaluate().isEmpty || (tester.widget<Text>(head).data ?? '').endsWith('…')) continue;
+        if (line.evaluate().isEmpty || !(tester.widget<Text>(line).data ?? '').startsWith(tr('Fokusreihe', 'Focus series'))) {
+          break;
+        }
       }
     }
 
+    final focusBefore = camera.focus.length;
     await shoot();
-    expect(camera.pictures, 1);
+    // Fokusreihe: zwei Fotos mehr, scharfgestellt oben und unten. (Danach
+    // stellt der Schwenk wieder auf die Mitte.)
+    expect(camera.pictures, 3);
+    expect([for (final f in camera.focus.skip(focusBefore).take(2)) f?.y], [0.2, 0.8]);
     final head = tester.widget<Text>(find.byKey(const ValueKey('stand'))).data ?? '';
     // ignore: avoid_print
     print('STAND "$head", ${session.count - before} Exemplare neu');
@@ -179,7 +195,7 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const ValueKey('bisher'))).data,
         isNot(contains(tr('übernommen', 'added'))));
     await shoot();
-    expect(camera.pictures, 2);
+    expect(camera.pictures, 6);
 
     // Speichern & weiter: Die abgehakten Karten kommen in den Ordner, die Kamera
     // ist wieder da, die Seite zählt mit.
@@ -200,7 +216,13 @@ void main() {
     // Noch eine Seite, dann Zurück: Das bricht ab, die Haken dieser Seite
     // verfallen, die gespeicherte Seite bleibt.
     await shoot();
-    expect(camera.pictures, 3);
+    expect(camera.pictures, 9);
+    // Dasselbe Foto noch einmal: Die Karten der Seite davor sind nicht
+    // abgehakt, ein Knopf hakt sie wieder ab.
+    if (picked >= 2) {
+      expect(find.byKey(const ValueKey('doch-abhaken')), findsOneWidget);
+      await station('gleiche-seite', seconds: 2);
+    }
     await tester.pageBack();
     await settle(12);
     expect(find.byType(MultiScanScreen), findsNothing);
@@ -208,6 +230,102 @@ void main() {
     expect(session.entries.where((e) => e.folderId == binder.id).length, picked);
     // Zurück auf das Ziel der Bibliothek, damit der nächste Lauf gleich beginnt.
     db.setMeta(ScanTarget.metaKey, const ScanTarget.library().stored);
+    // ignore: avoid_print
+    print('erster Lauf durch');
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  testWidgets('Mehrere Karten: selbst auslösen, Einstellfeld, dieselbe Seite nicht noch einmal', (tester) async {
+    final db = await AppDb.open();
+    appLanguage = AppLanguage.parse(sprache) ?? AppLanguage.de;
+    final lookup = CardLookup(db);
+    final session = ScanSession(db, lookup.cardmarket);
+    ScanPrefs(db)
+      ..autoShoot = true
+      ..focusSeries = false;
+    final file = File(p.join((await getTemporaryDirectory()).path, 'kamera_${bildUrl.split('/').last}'));
+    final camera = FakeCamera(file.path)..frames = true;
+    CameraPlatform.instance = camera;
+
+    Future<void> station(String name, {int seconds = 4}) async {
+      // ignore: avoid_print
+      print('STATION $name ${DateTime.now().toIso8601String().substring(11, 19)}');
+      for (var i = 0; i < seconds * 4; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+    }
+
+    Future<void> wait(bool Function() done, {int seconds = 60}) async {
+      for (var i = 0; i < seconds * 4 && !done(); i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+    }
+
+    final head = find.byKey(const ValueKey('stand'));
+    bool listed() => head.evaluate().isNotEmpty && !(tester.widget<Text>(head).data ?? '').endsWith('…');
+    await tester.pumpWidget(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              key: const ValueKey('oeffnen'),
+              onPressed: () => Navigator.of(context).push<Object?>(MaterialPageRoute(
+                builder: (_) => MultiScanScreen(
+                  lookup: lookup,
+                  session: session,
+                  ocr: TextRecognitionService(),
+                  goal: ScanTarget.parse(null),
+                  steadyHold: const Duration(seconds: 4),
+                ),
+              )),
+              child: const Text('Mehrere Karten'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const ValueKey('oeffnen')));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Das Einstellfeld: Fokus, Helligkeit, Foto; der Ring am Auslöser füllt sich.
+    await tester.tap(find.byKey(const ValueKey('kamera')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('kamerafeld')), findsOneWidget);
+    expect(find.text(tr('Selbst auslösen, wenn das Bild ruhig ist', 'Shoot by itself when the image is steady')),
+        findsOneWidget);
+    // Bei offenem Feld löst die Seite nicht selbst aus.
+    await station('einstellfeld', seconds: 6);
+    expect(camera.pictures, 0, reason: 'nicht bei offenem Einstellfeld');
+    await tester.tap(find.text(tr('Fertig', 'Done')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('kamerafeld')), findsNothing);
+    final ring = find.descendant(
+        of: find.byKey(const ValueKey('ausloesen')), matching: find.byType(CircularProgressIndicator));
+    await wait(() => ring.evaluate().isNotEmpty, seconds: 5);
+    expect(ring, findsOneWidget);
+    await station('ring', seconds: 0);
+
+    // Ohne Tippen: Das ruhige Bild löst aus.
+    await wait(() => camera.pictures > 0, seconds: 10);
+    expect(camera.pictures, 1, reason: 'selbst ausgelöst');
+    await wait(listed);
+    await station('selbst-ausgeloest', seconds: 2);
+
+    // Speichern & weiter, dieselbe Seite liegt noch da: Die App löst nicht
+    // noch einmal aus und sagt, warum.
+    await tester.tap(find.byKey(const ValueKey('weiter')));
+    await wait(() => find.byType(CameraPreview).evaluate().isNotEmpty, seconds: 10);
+    await station('gleiche-seite-kamera', seconds: 4);
+    expect(camera.pictures, 1, reason: 'dieselbe Seite nicht noch einmal');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('bisher'))).data,
+        contains(tr('Dieselbe Seite wie eben', 'Same page as before')));
+    await tester.pageBack();
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+    ScanPrefs(db).focusSeries = true;
     // ignore: avoid_print
     print('fertig');
   }, timeout: const Timeout(Duration(minutes: 10)));

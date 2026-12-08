@@ -166,6 +166,24 @@ void main() {
       ]);
       expect(r.ygoSetCode, isNull);
       expect(r.passcode, '13203964');
+      // Mit einem Zeichen daneben gelesen sieht sie aus wie ein Druckcode.
+      for (final t in ['LINK-23', 'ATK/1600 LINK-23', 'L1NK-21']) {
+        expect(SignalParser.parse([l(t, 0.6, 0.66, w: 0.3)]).ygoSetCode, isNull, reason: t);
+      }
+      expect(SignalParser.parse([l('RA05-DE054', 0.6, 0.66, w: 0.3)]).ygoSetCode?.printed, 'RA05-DE054');
+    });
+
+    test('Druckcode ohne Strich, allein in der Zeile', () {
+      String? code(String t) => SignalParser.parse([l(t, 0.6, 0.66, w: 0.3)]).ygoSetCode?.printed;
+      expect(code('RA05DEOS4'), 'RA05-DE054');
+      expect(code('RAOSDE054'), 'RAOS-DE054');
+      expect(code('LOBEN001'), 'LOB-EN001');
+      expect(code('MAMS DE028'), 'MAMS-DE028');
+      // Keine Ziffer in der Nummer, Fließtext, die Link-Zahl: kein Code.
+      expect(code('VERWENDEN'), isNull);
+      expect(code('ABENDEOIL'), isNull);
+      expect(code('Beschwöre 1 RA05DE054'), isNull);
+      expect(code('LINKEN023'), isNull);
     });
   });
 
