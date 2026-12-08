@@ -156,17 +156,6 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// „Mehrere Karten“: Fotos in der vollen Auflösung des Sensors (48 MP),
-  /// wenn die Kamera das kann. Derselbe Schalter wie auf der Seite selbst,
-  /// die den Eintrag direkt liest (FullPhoto.metaKey).
-  bool get multiFullRes => _db.meta('multi_full_res') == '1';
-
-  set multiFullRes(bool value) {
-    if (value == multiFullRes) return;
-    _db.setMeta('multi_full_res', value ? '1' : '0');
-    notifyListeners();
-  }
-
   /// Yu-Gi-Oh: Führt Cardmarket einen Druck in mehreren Versionen
   /// (Seltenheiten), fragt der Scan, welche es ist. Ohne Wahl (Vorgabe):
   /// Es gilt die günstigste. `YgoResolver` liest den Eintrag direkt.

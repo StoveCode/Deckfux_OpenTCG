@@ -11,9 +11,6 @@ class FullPhoto {
 
   static const _channel = MethodChannel('deckfux/camera_photo');
 
-  /// Schalter in der Datenbank: '1' an.
-  static const String metaKey = 'multi_full_res';
-
   /// Mehr Bildpunkte als ein Foto mit 12 MP (4032 mal 3024) und etwas
   /// Spielraum: Erst dann ist volle Auflösung ein Gewinn.
   static const int _usual = 12500000;

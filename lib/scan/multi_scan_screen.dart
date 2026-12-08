@@ -28,6 +28,7 @@ import 'multi_scan.dart';
 import 'result_sheet.dart';
 import 'scan_aggregator.dart';
 import 'scan_log.dart';
+import 'scan_prefs.dart';
 import 'scan_resolve.dart';
 import 'scan_session.dart';
 import 'scan_target.dart';
@@ -181,7 +182,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// Kamera, null, wenn sie nicht mehr als 12 MP kann.
   int? _largest;
 
-  bool get _fullRes => widget.lookup.db.meta(FullPhoto.metaKey) == '1';
+  bool get _fullRes => ScanPrefs(widget.lookup.db).fullResolution;
 
   /// Der Zoom der Seite, wie zuletzt eingestellt.
   static const String _zoomKey = 'multi_zoom';
@@ -322,7 +323,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// Volle Auflösung an oder aus. Die Kamera startet dafür neu.
   Future<void> _toggleFullRes() async {
     final on = !_fullRes;
-    widget.lookup.db.setMeta(FullPhoto.metaKey, on ? '1' : '0');
+    ScanPrefs(widget.lookup.db).fullResolution = on;
     await _closeCamera();
     if (!mounted) return;
     ScaffoldMessenger.of(_dark)

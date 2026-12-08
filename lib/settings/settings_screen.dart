@@ -529,8 +529,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               GroupSwitch(
                 title: tr('Volle Auflösung', 'Full resolution'),
-                value: widget.settings.multiFullRes,
-                onChanged: (v) => widget.settings.multiFullRes = v,
+                value: prefs.fullResolution,
+                onChanged: (v) => setState(() => prefs.fullResolution = v),
               ),
             ],
           ),

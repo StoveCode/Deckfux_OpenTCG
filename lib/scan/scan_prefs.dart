@@ -15,6 +15,7 @@ class ScanPrefs {
   static const String autoFocusKey = 'scan_autofocus';
   static const String autoExposureKey = 'scan_autohelligkeit';
   static const String tuningKey = 'scan_lesbarkeit';
+  static const String fullResKey = 'multi_full_res';
 
   /// Der Zoom stellt sich so ein, dass die Karte den Rahmen füllt. Ohne
   /// Eintrag an.
@@ -35,4 +36,10 @@ class ScanPrefs {
   ReadTuning? get tuning => ReadTuning.decode(_db.meta(tuningKey));
   bool get tuningAuto => tuning == null;
   set tuningAuto(bool on) => _db.setMeta(tuningKey, on ? null : (tuning ?? const ReadTuning()).encode());
+
+  /// „Mehrere Karten“: Fotos in der vollen Auflösung des Sensors (48 MP),
+  /// wenn die Kamera das kann. Ohne Eintrag aus. Auf der Seite selbst ist es
+  /// der Knopf „12 MP“ neben dem Licht.
+  bool get fullResolution => _db.meta(fullResKey) == '1';
+  set fullResolution(bool on) => _db.setMeta(fullResKey, on ? '1' : '0');
 }
