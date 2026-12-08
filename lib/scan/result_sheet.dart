@@ -225,20 +225,6 @@ class _ResultSheetState extends State<ResultSheet> {
             Text(r.summary),
             const SizedBox(height: Space.xs),
             Text(tr('Gelesen: ${widget.readout}', 'Read: ${widget.readout}'), style: theme.textTheme.bodySmall),
-            // Gut sichtbar über der Liste: Stove fand den Knopf als kleinen
-            // Textknopf nicht (08.12.2026).
-            if (widget.onScanCode != null) ...[
-              const SizedBox(height: Space.s),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  key: const ValueKey('druckcode-nah'), // l10n-ok
-                  onPressed: widget.onScanCode,
-                  icon: const Icon(Icons.center_focus_strong),
-                  label: Text(tr('Druckcode nah fotografieren', 'Photograph the set code up close')),
-                ),
-              ),
-            ],
             const SizedBox(height: Space.s),
             // Trennlinie über der Liste: Scrollt sie, verschwinden die Treffer
             // sichtbar darunter, statt mitten in der Zeile abgeschnitten zu wirken.
@@ -256,6 +242,19 @@ class _ResultSheetState extends State<ResultSheet> {
                     onOpenCardmarket:
                         widget.onOpenCardmarket == null ? null : () => widget.onOpenCardmarket!(r.candidates[i]),
                   ),
+                ),
+              ),
+            // Nur ein Rückfall, wenn das Foto den Druckcode nicht hergab: unter
+            // der Liste, nicht im Vordergrund (Stove am 08.12.2026: soll
+            // möglichst automatisch gehen).
+            if (widget.onScanCode != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('druckcode-nah'), // l10n-ok
+                  onPressed: widget.onScanCode,
+                  icon: const Icon(Icons.center_focus_strong, size: 18),
+                  label: Text(tr('Druckcode nah fotografieren', 'Photograph the set code up close')),
                 ),
               ),
             const SizedBox(height: Space.m),

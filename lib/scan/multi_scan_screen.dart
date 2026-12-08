@@ -1075,7 +1075,11 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
           child: Text(
-            _done.isEmpty
+            // Während der Aufnahme: Das Gerät legt mehrere Bilder übereinander
+            // (iPhone, seit 1.16.2) und braucht dafür etwa eine Sekunde.
+            _shooting
+                ? tr('Ruhig halten …', 'Hold still …')
+                : _done.isEmpty
                 ? tr('Bis zu 9 Karten nebeneinander legen oder eine Binderseite von oben fotografieren, aus mindestens 25 cm.',
                     'Lay out up to 9 cards side by side or photograph a binder page from above, from at least 25 cm.')
                 : tr('${_done.length} ${_done.length == 1 ? 'Karte' : 'Karten'} aus $_photos ${_photos == 1 ? 'Foto' : 'Fotos'} übernommen. Weiter mit der nächsten Seite.',

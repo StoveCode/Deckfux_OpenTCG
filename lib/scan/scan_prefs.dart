@@ -38,8 +38,9 @@ class ScanPrefs {
   set tuningAuto(bool on) => _db.setMeta(tuningKey, on ? null : (tuning ?? const ReadTuning()).encode());
 
   /// „Mehrere Karten“: Fotos in der vollen Auflösung des Sensors (48 MP),
-  /// wenn die Kamera das kann. Ohne Eintrag aus. Auf der Seite selbst ist es
-  /// der Knopf „12 MP“ neben dem Licht.
-  bool get fullResolution => _db.meta(fullResKey) == '1';
+  /// wenn die Kamera das kann. Ohne Eintrag an (seit 1.16.2; Stove am
+  /// 08.12.2026: nur ein Foto, der Rest automatisch). Auf der Seite selbst
+  /// ist es der Knopf „48 MP“ neben dem Licht.
+  bool get fullResolution => _db.meta(fullResKey) != '0';
   set fullResolution(bool on) => _db.setMeta(fullResKey, on ? '1' : '0');
 }

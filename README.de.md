@@ -64,16 +64,19 @@ Foil.
 
 „Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis
 zu neun nebeneinander, aus mindestens 25 cm. Zoom, Licht und Scharfstellen per
-Tipp gibt es dort wie im Scan. Am iPhone ab 14 Pro schaltet „12 MP“ neben dem
-Licht auf die volle Auflösung von 48 MP (auch unter Einstellungen, Scan): Der
-kleine Druckcode ist im Foto dann doppelt so groß, die Version wird öfter
-erkannt. Danach stehen sie in einer Liste: Sicher erkannte sind
+Tipp gibt es dort wie im Scan. Am iPhone ab 14 Pro fotografiert die Seite von
+selbst mit der vollen Auflösung von 48 MP („48 MP“ neben dem Licht schaltet
+auf 12 MP, auch unter Einstellungen, Scan): Der kleine Druckcode ist im Foto
+dann doppelt so groß, die Version wird öfter erkannt. Seit 1.16.2 legt das
+iPhone dabei mehrere Bilder übereinander (weniger Rauschen, schärfere kleine
+Schrift); dafür das Handy beim Auslösen kurz ruhig halten. Danach stehen sie in einer Liste: Sicher erkannte sind
 abgehakt, bei den übrigen fragt die Zeile nach der Version. Drucke aus Sets,
-die auf der Seite schon feststehen, stehen dabei vorn. Bei Yu-Gi-Oh steht im
-Blatt einer offenen Karte „Druckcode nah fotografieren“: Der Code wird mit den
-Drucken der Karte verglichen und wählt die Version; passt er zu keinem, wird
-die Karte mit dem Code neu gesucht (auch bei „Nicht sicher“ und „Nicht
-erkannt“). In die Bibliothek
+die auf der Seite schon feststehen, stehen dabei vorn. Den Druckcode liest die App aus dem
+einen Foto, Karte für Karte aus einem vergrößerten Ausschnitt. Gibt das Foto
+ihn nicht her, steht bei Yu-Gi-Oh im Blatt einer offenen Karte als Rückfall
+„Druckcode nah fotografieren“: Der Code wird mit den Drucken der Karte
+verglichen und wählt die Version; passt er zu keinem, wird die Karte mit dem
+Code neu gesucht (auch bei „Nicht sicher“ und „Nicht erkannt“). In die Bibliothek
 kommen die abgehakten Karten erst mit „Speichern & weiter“ oder „Fertig“; mit
 „Speichern & weiter“ bleibt die Seite offen, so geht ein Binder Seite für
 Seite durch. „Nochmal“ macht das Foto neu, ohne zu speichern, Zurück bricht

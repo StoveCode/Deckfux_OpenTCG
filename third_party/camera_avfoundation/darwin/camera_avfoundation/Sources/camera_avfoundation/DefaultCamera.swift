@@ -254,6 +254,13 @@ final class DefaultCamera: NSObject, Camera {
         }
       }
     }
+    // Deckfux: Fotos mit der Mehrbild-Verarbeitung des Geräts (weniger
+    // Rauschen, schärfere kleine Schrift wie der Druckcode). Kostet beim
+    // Auslösen etwas Zeit. Nur für die Kameras, die Fotos machen (Stufe
+    // max); der Scan mit laufendem Bild bleibt, wie er ist.
+    if mediaSettings.resolutionPreset == .max {
+      capturePhotoOutput.avOutput.maxPhotoQualityPrioritization = .quality
+    }
 
     // Handle video and audio interruptions and errors. Interruption can happen for example by
     // an incoming call during video recording. Error can happen for example when recording starts
@@ -759,6 +766,10 @@ final class DefaultCamera: NSObject, Camera {
     if flashMode != .torch {
       settings.flashMode = getAVCaptureFlashMode(for: flashMode)
     }
+
+    // Deckfux: so gründlich verarbeitet, wie die Ausgabe es erlaubt (nie
+    // mehr, sonst wirft AVFoundation eine Ausnahme).
+    settings.photoQualityPrioritization = capturePhotoOutput.avOutput.maxPhotoQualityPrioritization
 
     // Deckfux: mit voller Auflösung so groß, wie die Ausgabe eingerichtet ist.
     if #available(iOS 16.0, *), DefaultCamera.fullResolutionPhotos {

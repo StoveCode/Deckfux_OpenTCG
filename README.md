@@ -63,15 +63,19 @@ both. Cards that only exist in foil are always added as foil.
 
 *Multiple* in the camera image takes one photo of several cards, ideally up to
 nine side by side, from at least 25 cm. Zoom, flashlight and tap to focus work
-there as in the scanner. On an iPhone 14 Pro or later, *12 MP* next to the
-flashlight switches to the full resolution of 48 MP (also under Settings,
-Scan): the small set code is then twice as large in the photo and the version
-is recognised more often. They then appear in a list: cards recognised for sure are
+there as in the scanner. On an iPhone 14 Pro or later the page is photographed
+at the full resolution of 48 MP by default (*48 MP* next to the flashlight
+switches to 12 MP, also under Settings, Scan): the small set code is then twice
+as large in the photo and the version is recognised more often. Since 1.16.2
+the iPhone merges several frames for the photo (less noise, sharper small
+print); hold the phone still for a moment when taking it. They then appear in a list: cards recognised for sure are
 ticked, the others ask for their version. Prints from sets already settled on
-the page come first. For Yu-Gi-Oh the sheet of an open card offers
-*Photograph the set code up close*: the code is compared with the card's prints
-and picks the version; if it matches none, the card is looked up again with
-the code (also for *Not sure* and *Not recognized*). The ticked cards go into the library
+the page come first. The app reads the set code from the one photo,
+card by card from an enlarged crop. If the photo does not give it, the sheet of
+an open Yu-Gi-Oh card offers *Photograph the set code up close* as a fallback:
+the code is compared with the card's prints and picks the version; if it
+matches none, the card is looked up again with the code (also for *Not sure*
+and *Not recognized*). The ticked cards go into the library
 only with *Save & next* or *Done*; with *Save & next* the page stays open, so a
 binder can be worked through page by page. *Retry* takes the photo again
 without saving, back cancels. A card whose title cannot be read
