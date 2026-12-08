@@ -363,7 +363,7 @@ class _Cand {
   Float64List c;
 
   /// Herkunft je Seite: 0 gemessenes Kantenstück, 1 aus dem Querprofil,
-  /// 2 nur aus dem Kartenformat ergänzt.
+  /// 2 nur aus dem Kartenformat ergänzt, 3 aus dem Raster der Karten.
   List<int> kind;
 
   /// Erwartete Richtung des Sprungs je Seite (+1 außen heller, -1 außen
@@ -900,6 +900,11 @@ class _Finder {
         } else if (seeded) {
           r = math.max(3.0, (round == 0 ? 0.12 : 0.04) * perp);
           tilt = math.max(2.0, (round == 0 ? 0.08 : 0.03) * len);
+        } else if (q.kind[i] == 3) {
+          // Aus dem Raster: Lage auf einige Punkte genau (die Karte rutscht
+          // in ihrer Tasche), Richtung fast genau.
+          r = math.max(3.0, 0.05 * perp);
+          tilt = math.max(1.5, 0.02 * len);
         } else if (q.kind[i] == 0) {
           // Gemessene Kantenstücke liegen schon auf ein, zwei Punkte genau.
           r = math.max(2.0, 0.02 * perp);
@@ -1129,6 +1134,28 @@ class _Finder {
     return true;
   }
 
+  /// Wie unruhig das Innere von [q] ist: mittlerer Betrag der zweiten
+  /// Differenz auf 14 x 14 Stellen in den inneren 80 %. Ein sanfter
+  /// Lichtstreifen zählt kaum, Text, Bild und Linien einer Karte schon.
+  double _texture(_Cand q) {
+    const n = 14;
+    final g = Float64List(n * n);
+    for (var j = 0; j < n; j++) {
+      for (var i = 0; i < n; i++) {
+        final (x, y) = _inside(q.c, 0.1 + 0.8 * i / (n - 1), 0.1 + 0.8 * j / (n - 1));
+        g[j * n + i] = work.at(x, y);
+      }
+    }
+    var sum = 0.0;
+    for (var j = 0; j < n; j++) {
+      for (var i = 1; i < n - 1; i++) {
+        sum += (g[j * n + i - 1] - 2 * g[j * n + i] + g[j * n + i + 1]).abs();
+        sum += (g[(i - 1) * n + j] - 2 * g[i * n + j] + g[(i + 1) * n + j]).abs();
+      }
+    }
+    return sum / (2 * n * (n - 2));
+  }
+
   /// Ob das Band direkt innerhalb der vier Seiten (1 bis 3,5 % der Breite)
   /// überall gleich hell ist, wie der Rand einer Karte. Ein Viereck, das
   /// an zwei Seiten auf der Außenkante und an zweien auf der Innenkante des
@@ -1220,6 +1247,9 @@ class _Finder {
       final d = b.score - a.score;
       return d.abs() > 0.02 ? d.sign.toInt() : b.area.compareTo(a.area);
     });
+    // Innen glatt im Vergleich zum Sprung an den Kanten: leere Tasche,
+    // leere Fläche zwischen Linien. Eine Karte hat Bild und Schrift.
+    all.removeWhere((q) => _texture(q) < 0.3 * (q.contrast[0] + q.contrast[1] + q.contrast[2] + q.contrast[3]) / 4);
     if (all.isEmpty) return all;
     final floor = math.max(0.3, 0.45 * all.first.score);
     // Gleiche Vierecke nur einmal.
@@ -1295,8 +1325,11 @@ class _Finder {
             _skew(cands[i], cands[j]) >= 4.5);
       }
       // Drei und mehr Karten am Rand des Ganzen, so gut belegt wie das Ganze.
-      final many = [for (final j in apart) if (cands[j].score >= cands[i].score - 0.05) j].length;
-      if (pairOfCards || many >= 3) skip[i] = true;
+      final many = [
+        for (final j in apart)
+          if (cands[j].score >= cands[i].score - 0.05) j,
+      ].length;
+      if (pairOfCards || many >= 3 || _splits(cands[i], [for (final j in kids) cands[j]])) skip[i] = true;
     }
     // Größe vorab: Die am besten belegten Umrisse, die einander nicht
     // überlappen und nicht Teil eines anderen sind, geben die Größe einer
@@ -1328,84 +1361,318 @@ class _Finder {
     // Nach Wert: Jeder Konflikt mit einer schon gewählten Karte wird
     // entschieden, bevor etwas ersetzt wird. Wer ersetzen will, aber eine
     // andere gewählte Karte überlappt, fällt weg; so bleibt die Auswahl
-    // frei von Überlappung.
-    final chosen = <int>[];
-    for (var i = 0; i < n; i++) {
-      if (skip[i]) continue;
-      var drop = false;
-      final remove = <int>{};
-      for (final j in chosen) {
-        if (!near(i, j)) continue;
-        final ai = cands[i].area, aj = cands[j].area;
-        if (ai >= aj && inside(i, j)) {
-          // j liegt in i: ein Teil der Karte i, eine andere Fassung oder eine
-          // Karte, die auf i liegt (dann ist i Papier, Buch, Block).
-          if (aj < 0.55 * ai ? _swallows(cands[i], cands[j]) : identical(_outerOrInner(cands[i], cands[j], [for (final k in chosen) if (k != j) cands[k]]), cands[i])) {
-            remove.add(j);
-          } else {
+    // frei von Überlappung. Fällt am Ende ein gewählter Umriss der Größe
+    // wegen weg, darf er nichts verdrängt haben: dann noch einmal ohne ihn.
+    var out = <_Cand>[];
+    for (var round = 0; round < 4; round++) {
+      final chosen = <int>[];
+      for (var i = 0; i < n; i++) {
+        if (skip[i]) continue;
+        var drop = false;
+        final remove = <int>{};
+        for (final j in chosen) {
+          if (!near(i, j)) continue;
+          final ai = cands[i].area, aj = cands[j].area;
+          if (ai >= aj && inside(i, j)) {
+            // j liegt in i: ein Teil der Karte i, eine andere Fassung oder eine
+            // Karte, die auf i liegt (dann ist i Papier, Buch, Block).
+            if (aj < 0.55 * ai
+                ? _swallows(cands[i], cands[j])
+                : identical(
+                    _outerOrInner(cands[i], cands[j], [
+                      for (final k in chosen)
+                        if (k != j) cands[k],
+                    ]),
+                    cands[i],
+                  )) {
+              remove.add(j);
+            } else {
+              drop = true;
+            }
+          } else if (aj > ai && inside(j, i)) {
+            if (ai < 0.55 * aj
+                ? _lyingOn(cands[j], cands[i])
+                : identical(
+                    _outerOrInner(cands[j], cands[i], [
+                      for (final k in chosen)
+                        if (k != j) cands[k],
+                    ]),
+                    cands[i],
+                  )) {
+              remove.add(j);
+            } else {
+              drop = true;
+            }
+          } else if (_Poly.iou(cands[i].c, cands[j].c) > 0.2 || _Poly.overlapOfSmaller(cands[i].c, cands[j].c) > 0.12) {
             drop = true;
           }
-        } else if (aj > ai && inside(j, i)) {
-          if (ai < 0.55 * aj ? _lyingOn(cands[j], cands[i]) : identical(_outerOrInner(cands[j], cands[i], [for (final k in chosen) if (k != j) cands[k]]), cands[i])) {
-            remove.add(j);
-          } else {
-            drop = true;
-          }
-        } else if (_Poly.iou(cands[i].c, cands[j].c) > 0.2 || _Poly.overlapOfSmaller(cands[i].c, cands[j].c) > 0.12) {
-          drop = true;
+          if (drop) break;
         }
-        if (drop) break;
+        // Wer eine gewählte Karte ersetzt, darf nicht in eine andere, deutlich
+        // besser belegte hineinragen: Stücke des Bodens (Fliesen) am Rand
+        // einer Karte, die einen kleineren Teil von sich ersetzen wollen.
+        if (!drop && remove.isNotEmpty) {
+          drop = chosen.any(
+            (k) => !remove.contains(k) && near(i, k) && cands[k].score >= cands[i].score + 0.1 && _Poly.overlapOfSmaller(cands[i].c, cands[k].c) > 0.02,
+          );
+        }
+        if (drop || _crossedByGap(cands[i])) continue;
+        chosen.removeWhere(remove.contains);
+        chosen.add(i);
       }
-      // Wer eine gewählte Karte ersetzt, darf nicht in eine andere, deutlich
-      // besser belegte hineinragen: Stücke des Bodens (Fliesen) am Rand
-      // einer Karte, die einen kleineren Teil von sich ersetzen wollen.
-      if (!drop && remove.isNotEmpty) {
-        drop = chosen.any((k) =>
-            !remove.contains(k) &&
-            near(i, k) &&
-            cands[k].score >= cands[i].score + 0.1 &&
-            _Poly.overlapOfSmaller(cands[i].c, cands[k].c) > 0.02);
+      // Überlappen sich zwei gewählte etwas (unter der Grenze oben), reicht
+      // einer über eine kaum sichtbare Lücke in den Nachbarn (unscharfes Foto).
+      // Dann tritt die beste Fassung in ihm an seine Stelle, die frei bleibt.
+      bool clear(int m, int except) => chosen.every((k) => k == except || !near(m, k) || _Poly.overlapOfSmaller(cands[m].c, cands[k].c) <= 0.01);
+      for (var a = 0; a < chosen.length; a++) {
+        final i = chosen[a];
+        if (clear(i, i)) continue;
+        int? best;
+        for (var m = 0; m < n; m++) {
+          final (short, long) = cands[m].size;
+          if (m == i || skip[m] || short < 0.64 * long || short > 0.78 * long) continue;
+          if (cands[m].area < 0.75 * cands[i].area || cands[m].score < 0.8 * cands[i].score) continue;
+          // Ganz in ihm, sonst reicht die neue an anderer Stelle hinaus.
+          if (!near(i, m) || _Poly.overlapOfSmaller(cands[m].c, cands[i].c) < 0.97 || !clear(m, i)) continue;
+          if (best == null || cands[m].score > cands[best].score) best = m;
+        }
+        if (best != null) chosen[a] = best;
       }
-      if (drop || _crossedByGap(cands[i])) continue;
-      chosen.removeWhere(remove.contains);
-      chosen.add(i);
-    }
-    // Überlappen sich zwei gewählte etwas (unter der Grenze oben), reicht
-    // einer über eine kaum sichtbare Lücke in den Nachbarn (unscharfes Foto).
-    // Dann tritt die beste Fassung in ihm an seine Stelle, die frei bleibt.
-    bool clear(int m, int except) => chosen.every(
-        (k) => k == except || !near(m, k) || _Poly.overlapOfSmaller(cands[m].c, cands[k].c) <= 0.01);
-    for (var a = 0; a < chosen.length; a++) {
-      final i = chosen[a];
-      if (clear(i, i)) continue;
-      int? best;
-      for (var m = 0; m < n; m++) {
-        final (short, long) = cands[m].size;
-        if (m == i || skip[m] || short < 0.64 * long || short > 0.78 * long) continue;
-        if (cands[m].area < 0.75 * cands[i].area || cands[m].score < 0.8 * cands[i].score) continue;
-        // Ganz in ihm, sonst reicht die neue an anderer Stelle hinaus.
-        if (!near(i, m) || _Poly.overlapOfSmaller(cands[m].c, cands[i].c) < 0.97 || !clear(m, i)) continue;
-        if (best == null || cands[m].score > cands[best].score) best = m;
+      out = [for (final i in chosen) cands[i]];
+      // Größe: Karten auf einem Foto sind etwa gleich groß. Maß sind die am
+      // besten belegten, denn schwache Teile von Karten oder Muster des Bodens
+      // können in der Mehrzahl sein; sind das weniger als drei, auch die
+      // mittelmäßig belegten, aber nie die schwachen.
+      final top = out.fold(0.0, (m, r) => math.max(m, r.score));
+      var areas = [
+        for (final r in out)
+          if (r.score >= 0.85 * top) r.area,
+      ]..sort();
+      if (areas.length < 3) {
+        final more = [
+          for (final r in out)
+            if (r.score >= 0.6 * top) r.area,
+        ]..sort();
+        if (more.length >= 3) areas = more;
       }
-      if (best != null) chosen[a] = best;
-    }
-    var out = [for (final i in chosen) cands[i]];
-    // Größe: Karten auf einem Foto sind etwa gleich groß. Maß sind die am
-    // besten belegten, denn schwache Teile von Karten oder Muster des Bodens
-    // können in der Mehrzahl sein; sind das weniger als drei, auch die
-    // mittelmäßig belegten, aber nie die schwachen.
-    final top = out.fold(0.0, (m, r) => math.max(m, r.score));
-    var areas = [for (final r in out) if (r.score >= 0.85 * top) r.area]..sort();
-    if (areas.length < 3) {
-      final more = [for (final r in out) if (r.score >= 0.6 * top) r.area]..sort();
-      if (more.length >= 3) areas = more;
-    }
-    if (sizes && areas.isNotEmpty) {
+      if (!sizes || areas.isEmpty) break;
       final median = areas[areas.length ~/ 2];
-      out = [for (final r in out) if (r.area <= maxSize * median && (r.area >= 0.4 * median || r.score >= 0.9)) r];
+      bool fits(_Cand r) => r.area <= maxSize * median && (r.area >= 0.4 * median || r.score >= 0.9);
+      final gone = [
+        for (final i in chosen)
+          if (!fits(cands[i])) i,
+      ];
+      out = [
+        for (final r in out)
+          if (fits(r)) r,
+      ];
+      // Nur wenn mindestens drei Karten die Größe belegen.
+      if (gone.isEmpty || areas.length < 3) break;
+      for (final i in gone) {
+        skip[i] = true;
+      }
+      // Mit ihm alle, die ebenso zu groß sind.
+      for (var i = 0; i < n; i++) {
+        if (cands[i].area > maxSize * median) skip[i] = true;
+      }
     }
+    // Leere Tasche, leere Fläche zwischen Linien: innen so ruhig, wie es
+    // keine Karte ist, gemessen an der zweitunruhigsten (eine allein kann
+    // Teppich oder Fliese sein).
+    if (sizes && out.length >= 3) {
+      final textures = [for (final q in out) _texture(q)];
+      final sorted = [...textures]..sort();
+      final calm = 0.3 * sorted[sorted.length - 2];
+      out = [
+        for (var k = 0; k < out.length; k++)
+          if (textures[k] >= calm) out[k],
+      ];
+    }
+    if (sizes) out = _lattice(out, all);
     out.sort((a, b) => b.score.compareTo(a.score));
     return out.length > CardOutline.maxQuads ? out.sublist(0, CardOutline.maxQuads) : out;
+  }
+
+  // --- Raster ------------------------------------------------------------
+
+  /// Karten im Raster (Seite eines Sammelalbums, Karten in Reihen auf dem
+  /// Tisch): Liegen mindestens vier etwa gleich große, gleich ausgerichtete
+  /// Umrisse in Reihen und Spalten, bildet eine projektive Abbildung das
+  /// regelmäßige Raster aufs Foto ab, auch schräg gesehen. Jede Zelle
+  /// reicht bis zur Mitte der Lücke zu den Nachbarzellen. Ein Umriss, der
+  /// im Streit mit dem Raster liegt (siehe [_Grid.misfit]: über die Lücke
+  /// auf die Kante der Nachbarkarte, zwei Karten), weicht dem besten
+  /// Kandidaten aus [pool], der passt, sonst der Karte, die das Raster dort
+  /// erwartet, wenn sie auf die Kanten gelegt die Prüfung besteht. Ein
+  /// Umriss, der nur etwas schlechter passt, weicht nur einem passenden,
+  /// der kaum schwächer belegt ist; einer, der anders liegt (gedreht,
+  /// kleiner, ein Feld der Karte), nur einem, der ihn umfasst. Leere Zellen
+  /// innerhalb des Rasters bekommen einen passenden Kandidaten oder die
+  /// erwartete Karte, wenn sie die Prüfung besteht. Eine Zelle, die innen
+  /// so ruhig ist wie leerer Grund (leere Tasche), bleibt leer. Was nicht
+  /// zum Raster gehört, bleibt, wie es ist.
+  List<_Cand> _lattice(List<_Cand> chosen, List<_Cand> pool) {
+    final grid = _Grid.of(chosen, work.w, work.h);
+    if (grid == null) return chosen;
+    final want = grid.want;
+    // Leere Tasche: innen so ruhig wie der Grund, verglichen mit den Karten
+    // des Rasters.
+    final textures = [for (final q in grid.members) _texture(q)]..sort();
+    final calm = 0.3 * textures[textures.length ~/ 2];
+    bool empty(_Cand q) => _texture(q) < calm;
+    // Erst alles entfernen, was nicht in seine Zelle passt, dann die Zellen
+    // füllen: Ein Umriss über die Lücke soll den Kandidaten der
+    // Nachbarzelle nicht blockieren. Was eine leere Tasche umfasst, fällt
+    // ersatzlos weg.
+    final result = [...chosen];
+    final open = <(int, int), (_Cand?, int)>{}; // Zelle -> bisheriger Umriss, wie schlecht
+    for (var j = grid.j0; j <= grid.j1; j++) {
+      for (var i = grid.i0; i <= grid.i1; i++) {
+        final here = [
+          for (final q in result)
+            if (grid.cellOf(q) == (i, j)) q,
+        ];
+        final misfits = [for (final q in here) empty(q) ? 4 : grid.misfit(q, i, j)];
+        if (misfits.contains(0)) continue;
+        var before = -1;
+        for (var k = 0; k < here.length; k++) {
+          if (misfits[k] == 4) continue;
+          if (before < 0 || misfits[k] < misfits[before] || (misfits[k] == misfits[before] && here[k].score > here[before].score)) {
+            before = k;
+          }
+        }
+        open[(i, j)] = before < 0 ? (null, 3) : (here[before], misfits[before]);
+        result.removeWhere(here.contains);
+      }
+    }
+    for (final MapEntry(key: (i, j), value: (before, bad)) in open.entries) {
+      bool clear(_Cand q) => result.every((o) => _Poly.overlapOfSmaller(q.c, o.c) <= 0.12);
+      // Was etwas schlechter passt, weicht nur einem fast so gut belegten
+      // Umriss. Eine gedrehte, quer liegende oder kleinere Karte weicht nur
+      // einem, der sie umfasst (ihre Tasche, die Karte um ihr Feld): Ein
+      // gerader Umriss in der Zelle läge sonst schief über ihr.
+      bool better(_Cand q) {
+        if (before == null || bad == 3) return true;
+        if (bad == 1) return q.score >= before.score - 0.1;
+        return q.area >= before.area && _Poly.overlapOfSmaller(before.c, q.c) >= 0.9;
+      }
+
+      final fitting = [
+        for (final q in pool)
+          if (grid.cellOf(q) == (i, j) && grid.misfit(q, i, j) == 0 && clear(q) && !empty(q) && better(q)) q,
+      ];
+      _Cand? pick;
+      if (fitting.isNotEmpty) {
+        final top = fitting.map((q) => q.score).reduce(math.max);
+        // Unter den fast gleich gut belegten der, der am besten auf der
+        // erwarteten Karte liegt.
+        final card = grid.card(i, j);
+        double on(_Cand q) => _Poly.iou(q.c, card.c);
+        pick = fitting.where((q) => q.score >= top - 0.1).reduce((a, b) => on(b) > on(a) ? b : a);
+      } else {
+        final card = grid.card(i, j);
+        // Seiten aus dem Raster: Lage auf einige Punkte genau, Richtung fast.
+        final q = _Cand(Float64List.fromList(card.c), [3, 3, 3, 3], [want, want, want, want]);
+        // Nur auf die Kanten gelegt: Wie erwartet, ohne Beleg, läge sie oft
+        // über den Rand der Seite oder neben der Karte.
+        if (_refine(q) && _gate(q) && grid.cellOf(q) == (i, j) && grid.misfit(q, i, j) == 0 && clear(q) && !empty(q) && better(q)) {
+          pick = q;
+        }
+      }
+      if (pick != null) {
+        result.add(pick);
+      } else if (before != null && clear(before)) {
+        result.add(before);
+      }
+    }
+    return result;
+  }
+
+  /// Ob [whole] zwei Karten nebeneinander fasst: Zwei seiner [kids] im
+  /// Kartenformat, etwa gleich groß, zusammen mindestens 60 % des Ganzen
+  /// und fast so gut belegt wie das Ganze, liegen gleich ausgerichtet
+  /// nebeneinander, ohne sich zu überlappen, und zwischen ihnen bleibt eine
+  /// Lücke (Fuge, Rand der Tasche). Auch wenn ihre Ränder nicht bis an den
+  /// Rand des Ganzen reichen (Umriss auf den Hüllen, Karte in der Hülle
+  /// verrutscht). Oberer und unterer Teil einer Magic-Karte (bis zum
+  /// Bildfeld, ab der Typzeile) sehen ebenso aus, sind aber deutlich
+  /// schwächer belegt als die Karte: Die Linien im Bild tragen nicht.
+  bool _splits(_Cand whole, List<_Cand> kids) {
+    bool cardShaped(_Cand q) {
+      final (a, b) = q.size;
+      return a >= 0.6 * b && a <= 0.8 * b;
+    }
+
+    final halves = [
+      for (final q in kids)
+        if (q.area >= 0.3 * whole.area && q.score >= 0.85 * whole.score && cardShaped(q)) q,
+    ];
+    for (var a = 0; a < halves.length; a++) {
+      for (var b = a + 1; b < halves.length; b++) {
+        final p = halves[a], q = halves[b];
+        if (math.min(p.area, q.area) < 0.7 * math.max(p.area, q.area) || p.area + q.area < 0.6 * whole.area) continue;
+        if (_Poly.overlapOfSmaller(p.c, q.c) > 0.05) continue;
+        if (_separation(p, q) >= math.max(2.0, 0.02 * p.size.$1) && _gapGoesOn(whole, p, q)) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Ob die Lücke zwischen [p] und [q] über [whole] hinaus weiterläuft: Die
+  /// Fuge zwischen zwei Taschen geht in die Fuge zur nächsten Reihe oder an
+  /// den Rand der Seite über und sieht dort aus wie kurz davor. Die Typzeile
+  /// einer Magic-Karte endet am Rand der Karte, dahinter liegt der Grund.
+  /// Verglichen wird nah an jedem Ende auf mehreren Linien quer durch die
+  /// Lücke: Glanz auf der Hülle und ihre hellen Ränder stören sonst.
+  bool _gapGoesOn(_Cand whole, _Cand p, _Cand q) {
+    var dx = q.cx - p.cx, dy = q.cy - p.cy;
+    final d = math.sqrt(dx * dx + dy * dy);
+    if (d == 0) return false;
+    dx /= d;
+    dy /= d;
+    final ex = -dy, ey = dx;
+    var endP = double.negativeInfinity, startQ = double.infinity, lo = double.infinity, hi = double.negativeInfinity;
+    for (var k = 0; k < 4; k++) {
+      endP = math.max(endP, p.c[2 * k] * dx + p.c[2 * k + 1] * dy);
+      startQ = math.min(startQ, q.c[2 * k] * dx + q.c[2 * k + 1] * dy);
+      final t = whole.c[2 * k] * ex + whole.c[2 * k + 1] * ey;
+      lo = math.min(lo, t);
+      hi = math.max(hi, t);
+    }
+    final contrast = (whole.contrast[0] + whole.contrast[1] + whole.contrast[2] + whole.contrast[3]) / 4;
+    final close = math.max(12.0, 0.4 * contrast);
+    final span = hi - lo;
+    for (final f in const [0.3, 0.4, 0.5, 0.6, 0.7]) {
+      final s = endP + f * (startQ - endP);
+      double? at(double t) {
+        final x = s * dx + t * ex, y = s * dy + t * ey;
+        if (x < 0 || y < 0 || x > work.w - 1 || y > work.h - 1) return null;
+        return work.at(x, y);
+      }
+
+      var ends = 0;
+      var goesOn = true;
+      for (final (t0, dir) in [(lo, -1.0), (hi, 1.0)]) {
+        var inside = 0.0, n = 0, out = 0.0, m = 0;
+        for (final g in const [0.04, 0.07, 0.1, 0.13]) {
+          final v = at(t0 - dir * g * span);
+          if (v == null) continue;
+          inside += v;
+          n++;
+        }
+        for (final g in const [0.03, 0.045, 0.06]) {
+          final v = at(t0 + dir * g * span);
+          if (v == null) continue;
+          out += v;
+          m++;
+        }
+        if (n == 0 || m == 0) continue;
+        if ((out / m - inside / n).abs() > close) goesOn = false;
+        ends++;
+      }
+      if (goesOn && ends > 0) return true;
+    }
+    return false;
   }
 
   /// Breite des Streifens zwischen [a] und [b] in Richtung von Mitte zu
@@ -1729,6 +1996,547 @@ class _Finder {
     ring /= n;
     outside /= n;
     return ring >= math.max(2.5, 0.5 * outside);
+  }
+}
+
+/// Raster der Karten im Foto. Im Raster hat Zelle (i, j) die Mitte (i, j)
+/// und reicht bis zur Mitte der Lücken, i ± 0,5 und j ± 0,5; die Karte darin
+/// ist [w] breit und [h] hoch (Anteile des Abstands der Zellen). [map]
+/// bringt das Raster ins Foto, [inv] zurück.
+/// Raster aus Zellen ins Arbeitsbild, zurück, Breite und Höhe der Karte in
+/// der Zelle.
+typedef _Fit = (_Homography, _Homography, double, double);
+
+class _Grid {
+  _Grid._(this.members, this.map, this.inv, this.w, this.h, this.i0, this.i1, this.j0, this.j1, this.want, this.frame);
+
+  /// Die Umrisse, aus denen das Raster bestimmt ist.
+  final List<_Cand> members;
+  final _Homography map, inv;
+  final double w, h;
+
+  /// Zellen von i0 bis i1 und j0 bis j1.
+  final int i0, i1, j0, j1;
+
+  /// Richtung des Sprungs an den Kanten der Karten (+1 außen heller, -1
+  /// außen dunkler), wenn sich die Umrisse einig sind (überall dunkler oder
+  /// überall heller Grund), sonst 0.
+  final int want;
+
+  /// Rand des Arbeitsbildes als Vieleck.
+  final Float64List frame;
+
+  final _cards = <(int, int), _Cand>{};
+
+  /// Das Raster aus [chosen] im Arbeitsbild der Größe [imageW] x [imageH],
+  /// null, wenn die Umrisse keines bilden.
+  static _Grid? of(List<_Cand> chosen, int imageW, int imageH) {
+    if (chosen.length < 4) return null;
+    final areas = [for (final q in chosen) q.area]..sort();
+    final median = areas[areas.length ~/ 2];
+    // Schräg gesehen sind nahe Karten bis etwa anderthalbmal so groß wie ferne.
+    final similar = [
+      for (final q in chosen)
+        if (q.area >= 0.6 * median && q.area <= 1.7 * median) q,
+    ];
+    if (similar.length < 4) return null;
+    final ref = similar.reduce((a, b) => b.score > a.score ? b : a);
+    // Lange Achse v, kurze Achse u, für alle Umrisse gleich gerichtet.
+    final (rx, ry) = _Finder._axis(ref);
+    final flip = rx.abs() > ry.abs() ? rx < 0 : ry < 0;
+    final vx = flip ? -rx : rx, vy = flip ? -ry : ry;
+    final ux = vy, uy = -vx;
+    (double, double) axisOf(_Cand q) {
+      final (ax, ay) = _Finder._axis(q);
+      return ax * vx + ay * vy < 0 ? (-ax, -ay) : (ax, ay);
+    }
+
+    double width(_Cand q) => q.size.$1;
+    double height(_Cand q) => q.size.$2;
+    // Gleich ausgerichtet und gleich geformt: Ein Teil der Karte (oberer
+    // Teil bis zum Textfeld) liegt zwar in der Zelle, sagt aber deren Mitte
+    // falsch voraus.
+    final shapes = [for (final q in similar) height(q) / width(q)]..sort();
+    final shape = shapes[shapes.length ~/ 2];
+    bool alike(_Cand q) {
+      final (ax, ay) = axisOf(q);
+      final ratio = height(q) / width(q) / shape;
+      return ax * vx + ay * vy >= math.cos(10 * math.pi / 180) && ratio >= 0.9 && ratio <= 1.14;
+    }
+
+    final members = [
+      for (final q in similar)
+        if (alike(q)) q,
+    ];
+    if (members.length < 4) return null;
+    // Abstand der Mitten zum nächsten Nachbarn in einer Richtung, in
+    // Kartenbreiten (u) oder Kartenhöhen (v): Median über die Umrisse.
+    double pitch(bool alongU) {
+      final ratios = <double>[];
+      for (final a in members) {
+        var best = double.infinity;
+        for (final b in members) {
+          if (identical(a, b)) continue;
+          final dx = b.cx - a.cx, dy = b.cy - a.cy;
+          final du = (dx * ux + dy * uy).abs(), dv = (dx * vx + dy * vy).abs();
+          final (main, cross) = alongU ? (du, dv) : (dv, du);
+          final size = alongU ? (width(a) + width(b)) / 2 : (height(a) + height(b)) / 2;
+          if (cross > 0.5 * (alongU ? height(a) : width(a)) || main < 0.8 * size) continue;
+          best = math.min(best, main / size);
+        }
+        if (best.isFinite) ratios.add(best);
+      }
+      if (ratios.isEmpty) return double.nan;
+      ratios.sort();
+      return ratios[ratios.length ~/ 2];
+    }
+
+    final aspects = [for (final q in members) height(q) / width(q)]..sort();
+    final aspect = aspects[aspects.length ~/ 2];
+    var pu = pitch(true), pv = pitch(false);
+    if (pu.isNaN && pv.isNaN) return null;
+    // Nur eine Reihe oder Spalte: die Lücke in der anderen Richtung gleich.
+    if (pu.isNaN) pu = 1 + (pv - 1) * aspect;
+    if (pv.isNaN) pv = 1 + (pu - 1) / aspect;
+    // Lage im Raster: vom besten Umriss aus über die Nachbarn, je in deren
+    // eigener Ausrichtung und Größe, damit schräger Blick nicht stört.
+    final cell = <_Cand, (int, int)>{ref: (0, 0)};
+    for (var grown = true; grown;) {
+      grown = false;
+      for (final b in members) {
+        if (cell.containsKey(b)) continue;
+        for (final MapEntry(key: a, value: (i, j)) in cell.entries) {
+          final (ax, ay) = axisOf(a);
+          final dx = b.cx - a.cx, dy = b.cy - a.cy;
+          final fu = (dx * ay - dy * ax) / (pu * width(a)), fv = (dx * ax + dy * ay) / (pv * height(a));
+          final ru = fu.round(), rv = fv.round();
+          if (ru.abs() > 1 || rv.abs() > 1 || (ru == 0 && rv == 0)) continue;
+          if ((fu - ru).abs() > 0.3 || (fv - rv).abs() > 0.3) continue;
+          if (cell.values.contains((i + ru, j + rv))) continue;
+          cell[b] = (i + ru, j + rv);
+          grown = true;
+          break;
+        }
+      }
+    }
+    if (cell.length < 4) return null;
+    // Zum Anpassen zuerst nur Umrisse, deren Kanten alle gleich gerichtet
+    // sind (Karte überall heller oder überall dunkler als der Grund), wenn
+    // es genug davon gibt: Eine Seite auf der Kante der Nachbarkarte
+    // jenseits der Lücke hat die umgekehrte Richtung. Ergeben die kein
+    // Raster (wenige, schräg gesehen ohne Fluchtpunkte), dann alle.
+    bool even(_Cand q) => q.sign.every((s) => s == q.sign[0] && s != 0);
+    final steady = [
+      for (final q in cell.keys)
+        if (even(q)) q,
+    ];
+    _Fit? fit;
+    var used = <_Cand>[];
+    for (final basis in [
+      if (steady.length >= 4) steady,
+      if (steady.length < cell.length) [...cell.keys],
+    ]) {
+      fit = _fitGrid(basis, cell, pu, pv, ux, uy, vx, vy);
+      used = basis;
+      if (fit != null) break;
+    }
+    if (fit == null) return null;
+    // Schräg gesehen sagen wenige Reihen die nächste schlecht voraus (dort
+    // sind die Karten größer oder kleiner), und ohne Fluchtpunkte gar
+    // nicht. Gleich geformte Umrisse, deren Mitte nahe einer Zelle jenseits
+    // der Reihen und Spalten der Grundlage liegt, zählen dann einmal mit, auch zu große
+    // oder schiefe, aber nur mit der Mitte: Sie stimmt meist, die Ecken
+    // nicht (Rahmen innerhalb des schwarzen Rands, Kante der Tasche). Was
+    // nicht passt, fällt beim Anpassen heraus.
+    final taken = {for (final q in used) cell[q]!};
+    final columns = taken.map((c) => c.$1), rows = taken.map((c) => c.$2);
+    final (c0, c1, r0, r1) = (columns.reduce(math.min), columns.reduce(math.max), rows.reduce(math.min), rows.reduce(math.max));
+    final more = <_Cand, (int, int)>{};
+    final offset = <(int, int), double>{};
+    for (final q in chosen) {
+      if (used.contains(q) || !alike(q)) continue;
+      final (x, y) = fit.$2.map(q.cx, q.cy);
+      final at = (x.round(), y.round());
+      final off = math.max((x - at.$1).abs(), (y - at.$2).abs());
+      final inside = at.$1 >= c0 && at.$1 <= c1 && at.$2 >= r0 && at.$2 <= r1;
+      if (off > 0.25 || inside || off >= (offset[at] ?? 1)) continue;
+      final expected = _Poly.area(
+        Float64List.fromList([
+          for (final (su, sv) in const [(-1, -1), (1, -1), (1, 1), (-1, 1)])
+            ...() {
+              final (px, py) = fit!.$1.map(at.$1 + su * fit.$3 / 2, at.$2 + sv * fit.$4 / 2);
+              return [px, py];
+            }(),
+        ]),
+      );
+      if (q.area < 0.6 * expected || q.area > 2.2 * expected) continue;
+      more.removeWhere((_, c) => c == at);
+      more[q] = at;
+      offset[at] = off;
+    }
+    if (more.isNotEmpty) {
+      final grown = {for (final q in used) q: cell[q]!, ...more};
+      final refit = _fitGrid([...grown.keys], grown, pu, pv, ux, uy, vx, vy, loose: more.keys.toSet());
+      if (refit != null) {
+        cell
+          ..removeWhere((q, _) => !grown.containsKey(q) && more.containsValue(cell[q]))
+          ..addAll(more);
+        fit = refit;
+      }
+    }
+    final (map, inv, w, h) = fit;
+    var i0 = 1 << 20, i1 = -(1 << 20), j0 = 1 << 20, j1 = -(1 << 20);
+    for (final (i, j) in cell.values) {
+      i0 = math.min(i0, i);
+      i1 = math.max(i1, i);
+      j0 = math.min(j0, j);
+      j1 = math.max(j1, j);
+    }
+    if ((i1 - i0 + 1) * (j1 - j0 + 1) > 2 * CardOutline.maxQuads) return null;
+    var plus = 0, minus = 0;
+    for (final q in cell.keys) {
+      for (final s in q.sign) {
+        if (s > 0) plus++;
+        if (s < 0) minus++;
+      }
+    }
+    final want = plus >= 3 * minus ? 1 : (minus >= 3 * plus ? -1 : 0);
+    final frame = Float64List.fromList([-0.5, -0.5, imageW - 0.5, -0.5, imageW - 0.5, imageH - 0.5, -0.5, imageH - 0.5]);
+    return _Grid._([...cell.keys], map, inv, w, h, i0, i1, j0, j1, want, frame);
+  }
+
+  /// Passt das Raster an Mitten und Ecken von [basis] an (Zellen aus
+  /// [cell], Abstände [pu] und [pv] in Kartenbreiten und -höhen, kurze
+  /// Achse u, lange v); von denen in [loose] nur an die Mitten. Null, wenn
+  /// die Mitten nicht in einem Raster liegen oder die Karten darin schief
+  /// liegen.
+  static _Fit? _fitGrid(
+    List<_Cand> basis,
+    Map<_Cand, (int, int)> cell,
+    double pu,
+    double pv,
+    double ux,
+    double uy,
+    double vx,
+    double vy, {
+    Set<_Cand> loose = const {},
+  }) {
+    // Mitten und Ecken der Umrisse: Zelle, Ecke der Karte (±1, ±1; Mitte
+    // 0, 0), Punkt im Foto und Breite des Umrisses. Die Mitten tragen die
+    // Lage, denn Karten verschiedener Größe (Yu-Gi-Oh neben Magic, in
+    // Hüllen) haben sie gleich; die Ecken tragen mit geringerem Gewicht die
+    // Ausrichtung bei. Unter sechs Karten ohne Fluchtpunkte: Die wenigen
+    // Mitten legen sie nicht fest, und am Rand des Rasters kippt dann die
+    // erwartete Karte.
+    final obs = <(int, int, int, int, double, double, double)>[];
+    final owner = <_Cand>[];
+    for (final q in basis) {
+      final (i, j) = cell[q]!;
+      final mine = <(int, int, int, int, double, double, double)>[(i, j, 0, 0, q.cx, q.cy, q.size.$1)];
+      final seen = <int>{};
+      for (var k = 0; k < 4; k++) {
+        final x = q.c[2 * k], y = q.c[2 * k + 1];
+        final su = (x - q.cx) * ux + (y - q.cy) * uy > 0 ? 1 : -1;
+        final sv = (x - q.cx) * vx + (y - q.cy) * vy > 0 ? 1 : -1;
+        if (!seen.add(2 * su + sv)) break;
+        mine.add((i, j, su, sv, x, y, q.size.$1));
+      }
+      if (mine.length < 5) continue;
+      obs.addAll(mine);
+      owner.add(q);
+    }
+    if (obs.length < 20) return null;
+    // Was weit danebenliegt, zählt nicht mit: Je Runde fällt die Mitte, die
+    // am weitesten danebenliegt, mit ihren Ecken heraus, solange sie mehr
+    // als 3,5 % der Kartenbreite danebenliegt (eine Karte rutscht in ihrer
+    // Tasche um etwa 2 %), dazu jede Ecke weit daneben. Die Größe der Karte
+    // im Raster kommt aus den übrigen Ecken.
+    var w = 1 / pu, h = 1 / pv;
+    final inlier = [for (var k = 0; k < obs.length; k++) k % 5 == 0 || !loose.contains(owner[k ~/ 5])];
+    _Homography? fitOf() => _Homography.fit([
+      for (final (k, (i, j, su, sv, x, y, _)) in obs.indexed)
+        if (inlier[k]) (i + su * w / 2, j + sv * h / 2, x, y, su == 0 ? 1.0 : 0.4),
+    ], affine: owner.length < 6);
+    double miss(_Homography f, int k) {
+      final (i, j, su, sv, x, y, size) = obs[k];
+      final (mx, my) = f.map(i + su * w / 2, j + sv * h / 2);
+      return math.sqrt((mx - x) * (mx - x) + (my - y) * (my - y)) / size;
+    }
+
+    _Homography? map, inv;
+    var medCenter = double.infinity;
+    for (var round = 0; round < 12; round++) {
+      if (inv != null) {
+        final ws = <double>[], hs = <double>[];
+        for (final (k, (i, j, su, _, x, y, _)) in obs.indexed) {
+          if (!inlier[k] || su == 0) continue;
+          final (px, py) = inv.map(x, y);
+          ws.add(2 * (px - i).abs());
+          hs.add(2 * (py - j).abs());
+        }
+        if (ws.length < 8) return null;
+        ws.sort();
+        hs.sort();
+        w = ws[ws.length ~/ 2].clamp(0.5, 1.0);
+        h = hs[hs.length ~/ 2].clamp(0.5, 1.0);
+      }
+      final fit = fitOf();
+      final back = fit?.inverse();
+      if (fit == null || back == null) return null;
+      map = fit;
+      inv = back;
+      final res = [for (var k = 0; k < obs.length; k++) miss(fit, k)];
+      double medianOf(bool centers) {
+        final v = [
+          for (var k = 0; k < obs.length; k++)
+            if (inlier[k] && (obs[k].$3 == 0) == centers) res[k],
+        ]..sort();
+        return v.isEmpty ? double.infinity : v[v.length ~/ 2];
+      }
+
+      medCenter = medianOf(true);
+      final medCorner = medianOf(false);
+      var changed = false;
+      var worst = -1;
+      for (var k = 0; k < obs.length; k += 5) {
+        if (inlier[k] && (worst < 0 || res[k] > res[worst])) worst = k;
+      }
+      final centers = [
+        for (var k = 0; k < obs.length; k += 5)
+          if (inlier[k]) k,
+      ].length;
+      if (worst >= 0 && res[worst] > 0.035 && centers > math.max(4, 0.6 * owner.length)) {
+        for (var k = worst; k < worst + 5; k++) {
+          inlier[k] = false;
+        }
+        changed = true;
+      }
+      for (var k = 0; k < obs.length; k++) {
+        if (k % 5 == 0 || !inlier[k] || res[k] <= math.max(0.05, 3 * medCorner)) continue;
+        inlier[k] = false;
+        changed = true;
+      }
+      if (!changed) break;
+    }
+    // Liegen die Mitten nicht in einem Raster, gibt es keins.
+    if (map == null || inv == null || medCenter > 0.04) return null;
+    // Karten im Raster liegen gerade in ihrer Zelle (in der Tasche um
+    // höchstens etwa 2 Grad gedreht); lose hingelegte nicht.
+    final turns = <double>[];
+    for (var k = 0; k < obs.length; k += 5) {
+      if (!inlier[k]) continue;
+      final (i, j, _, _, _, _, _) = obs[k];
+      final (x0, y0) = map.map(i.toDouble(), j - 0.5);
+      final (x1, y1) = map.map(i.toDouble(), j + 0.5);
+      final len = math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+      final (ax, ay) = _Finder._axis(owner[k ~/ 5]);
+      turns.add(math.acos(((ax * (x1 - x0) + ay * (y1 - y0)) / len).abs().clamp(0.0, 1.0)) * 180 / math.pi);
+    }
+    turns.sort();
+    if (turns[turns.length ~/ 2] > 3) return null;
+    return (map, inv, w, h);
+  }
+
+  (int, int) cellOf(_Cand q) {
+    final (x, y) = inv.map(q.cx, q.cy);
+    return (x.round(), y.round());
+  }
+
+  /// Die Karte, die das Raster in Zelle (i, j) erwartet.
+  _Cand card(int i, int j) => _cards.putIfAbsent((i, j), () {
+    final c = Float64List(8);
+    for (final (k, (su, sv)) in const [(-1, -1), (1, -1), (1, 1), (-1, 1)].indexed) {
+      final (x, y) = map.map(i + su * w / 2, j + sv * h / 2);
+      c[2 * k] = x;
+      c[2 * k + 1] = y;
+    }
+    return _Cand(c, [1, 1, 1, 1])..normalize();
+  });
+
+  /// Wie schlecht [q] in Zelle (i, j) passt: 0 gut, 1 etwas (kleiner als
+  /// die Karte dort, oder eine Kante in umgekehrter Richtung als bei den
+  /// übrigen Karten), 2 anders, 3 im Streit mit dem Raster. Im Streit: viel
+  /// größer (zwei Karten) oder zu einer Nachbarzelle mehr als 60 % der
+  /// halben Lücke über die Mitte der Lücke hinaus (über die Lücke auf die
+  /// Kante der Nachbarkarte); nach außen, wo keine Nachbarkarte liegt,
+  /// großzügig. Anders: gedreht oder quer zur Zelle, solange er dabei
+  /// keine Nachbarkarte bedeckt (eine Karte, die schief oder quer liegt und
+  /// mit den Ecken in die Lücke ragt), viel kleiner (ein Feld der Karte
+  /// oder eine kleinere Karte) oder an allen vier Seiten deutlich innerhalb
+  /// der Karte (Rahmen innerhalb des schwarzen Rands, auf schwarzem Grund
+  /// oft das Einzige, was sich abhebt). Am Bildrand zählt von der Karte,
+  /// was im Bild liegt.
+  int misfit(_Cand q, int i, int j) {
+    final card = this.card(i, j);
+    final ratio = q.area.abs() / visible(i, j);
+    if (ratio > 1.35) return 3;
+    final tu = math.max(0.01, 0.6 * (1 - w) / 2), tv = math.max(0.01, 0.6 * (1 - h) / 2);
+    final left = i > i0 ? i - 0.5 - tu : i - w / 2 - 0.15;
+    final right = i < i1 ? i + 0.5 + tu : i + w / 2 + 0.15;
+    final top = j > j0 ? j - 0.5 - tv : j - h / 2 - 0.15;
+    final bottom = j < j1 ? j + 0.5 + tv : j + h / 2 + 0.15;
+    var xl = double.infinity, xr = -double.infinity, yt = double.infinity, yb = -double.infinity;
+    for (var k = 0; k < 4; k++) {
+      final (px, py) = inv.map(q.c[2 * k], q.c[2 * k + 1]);
+      xl = math.min(xl, px);
+      xr = math.max(xr, px);
+      yt = math.min(yt, py);
+      yb = math.max(yb, py);
+    }
+    final out = xl < left || xr > right || yt < top || yb > bottom;
+    final (ax, ay) = _Finder._axis(q);
+    final (bx, by) = _Finder._axis(card);
+    if ((ax * bx + ay * by).abs() < math.cos(15 * math.pi / 180)) {
+      if (!out) return 2;
+      // Liegt eine Ecke auf einer Nachbarkarte, fasst er Teile zweier Karten.
+      for (var n = j - 1; n <= j + 1; n++) {
+        for (var m = i - 1; m <= i + 1; m++) {
+          if ((m == i && n == j) || m < i0 || m > i1 || n < j0 || n > j1) continue;
+          final other = this.card(m, n);
+          if (_Poly.area(_Poly.clip(q.c, other.c)).abs() > 0.05 * other.area) return 3;
+        }
+      }
+      return 2;
+    }
+    if (out) return 3;
+    if (ratio < 0.6) return 2;
+    const inset = 0.02;
+    if (ratio < 0.9 && xl > i - w / 2 + inset && xr < i + w / 2 - inset && yt > j - h / 2 + inset && yb < j + h / 2 - inset) {
+      return 2;
+    }
+    if (ratio < 0.9 || (want != 0 && q.sign.any((s) => s != want))) return 1;
+    return 0;
+  }
+
+  /// Fläche der Karte in Zelle (i, j), soweit sie im Bild liegt.
+  double visible(int i, int j) => _visible.putIfAbsent((i, j), () => _Poly.area(_Poly.clip(card(i, j).c, frame)).abs());
+
+  final _visible = <(int, int), double>{};
+}
+
+/// Projektive Abbildung der Ebene: 3 x 3, zeilenweise, h[8] = 1.
+class _Homography {
+  _Homography(this.h);
+
+  final Float64List h;
+
+  (double, double) map(double x, double y) {
+    final z = h[6] * x + h[7] * y + h[8];
+    return ((h[0] * x + h[1] * y + h[2]) / z, (h[3] * x + h[4] * y + h[5]) / z);
+  }
+
+  /// Umkehrung über die Adjunkte; null, wenn die Abbildung entartet ist.
+  _Homography? inverse() {
+    final (a, b, c, d, e, f, g, k, l) = (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]);
+    final m = [
+      e * l - f * k, c * k - b * l, b * f - c * e, //
+      f * g - d * l, a * l - c * g, c * d - a * f,
+      d * k - e * g, b * g - a * k, a * e - b * d,
+    ];
+    final det = a * m[0] + b * m[3] + c * m[6];
+    if (det.abs() < 1e-12 || m[8].abs() < 1e-12 * det.abs()) return null;
+    return _Homography(Float64List.fromList([for (final v in m) v / m[8]]));
+  }
+
+  /// Gewichtete kleinste Quadrate über Paare (x, y) -> (X, Y) mit Gewicht,
+  /// h[8] = 1, mit [affine] ohne Fluchtpunkte. Beide
+  /// Punktmengen vorher in den Ursprung geschoben und auf mittleren
+  /// Abstand 1 gebracht, sonst ist das Gleichungssystem schlecht bedingt.
+  static _Homography? fit(List<(double, double, double, double, double)> pairs, {bool affine = false}) {
+    if (pairs.length < 4) return null;
+    (double, double, double) norm(Iterable<(double, double)> pts) {
+      var mx = 0.0, my = 0.0;
+      for (final (x, y) in pts) {
+        mx += x;
+        my += y;
+      }
+      mx /= pts.length;
+      my /= pts.length;
+      var d = 0.0;
+      for (final (x, y) in pts) {
+        d += math.sqrt((x - mx) * (x - mx) + (y - my) * (y - my));
+      }
+      d /= pts.length;
+      return (d > 0 ? 1 / d : 1.0, mx, my);
+    }
+
+    final (s, mx, my) = norm([for (final p in pairs) (p.$1, p.$2)]);
+    final (t, nx, ny) = norm([for (final p in pairs) (p.$3, p.$4)]);
+    var wt = 1.0;
+    final ata = Float64List(64), atb = Float64List(8);
+    final r = Float64List(8);
+    void add(double rhs) {
+      for (var i = 0; i < 8; i++) {
+        if (r[i] == 0) continue;
+        for (var j = 0; j < 8; j++) {
+          ata[8 * i + j] += wt * r[i] * r[j];
+        }
+        atb[i] += wt * r[i] * rhs;
+      }
+    }
+
+    for (final (x0, y0, x1, y1, weight) in pairs) {
+      wt = weight * weight;
+      final x = (x0 - mx) * s, y = (y0 - my) * s, X = (x1 - nx) * t, Y = (y1 - ny) * t;
+      r.setAll(0, [x, y, 1, 0, 0, 0, -x * X, -y * X]);
+      add(X);
+      r.setAll(0, [0, 0, 0, x, y, 1, -x * Y, -y * Y]);
+      add(Y);
+    }
+    if (affine) {
+      // Ohne Fluchtpunkte: h[6] = h[7] = 0.
+      for (var i = 6; i < 8; i++) {
+        for (var j = 0; j < 8; j++) {
+          ata[8 * i + j] = ata[8 * j + i] = 0;
+        }
+        ata[8 * i + i] = 1;
+        atb[i] = 0;
+      }
+    }
+    // Gauß mit Spaltenpivot.
+    for (var col = 0; col < 8; col++) {
+      var p = col;
+      for (var row = col + 1; row < 8; row++) {
+        if (ata[8 * row + col].abs() > ata[8 * p + col].abs()) p = row;
+      }
+      if (ata[8 * p + col].abs() < 1e-12) return null;
+      if (p != col) {
+        for (var j = 0; j < 8; j++) {
+          final tmp = ata[8 * col + j];
+          ata[8 * col + j] = ata[8 * p + j];
+          ata[8 * p + j] = tmp;
+        }
+        final tmp = atb[col];
+        atb[col] = atb[p];
+        atb[p] = tmp;
+      }
+      for (var row = col + 1; row < 8; row++) {
+        final f = ata[8 * row + col] / ata[8 * col + col];
+        if (f == 0) continue;
+        for (var j = col; j < 8; j++) {
+          ata[8 * row + j] -= f * ata[8 * col + j];
+        }
+        atb[row] -= f * atb[col];
+      }
+    }
+    final n = Float64List(9)..[8] = 1;
+    for (var row = 7; row >= 0; row--) {
+      var v = atb[row];
+      for (var j = row + 1; j < 8; j++) {
+        v -= ata[8 * row + j] * n[j];
+      }
+      n[row] = v / ata[8 * row + row];
+    }
+    // Zurück: H = T_bild^-1 * N * T_raster.
+    final tp = [s, 0.0, -s * mx, 0.0, s, -s * my, 0.0, 0.0, 1.0];
+    final ti = [1 / t, 0.0, nx, 0.0, 1 / t, ny, 0.0, 0.0, 1.0];
+    List<double> mul(List<double> a, List<double> b) => [
+      for (var i = 0; i < 3; i++)
+        for (var j = 0; j < 3; j++) a[3 * i] * b[j] + a[3 * i + 1] * b[3 + j] + a[3 * i + 2] * b[6 + j],
+    ];
+    final out = mul(ti, mul(n, tp));
+    if (out[8].abs() < 1e-12) return null;
+    return _Homography(Float64List.fromList([for (final v in out) v / out[8]]));
   }
 }
 

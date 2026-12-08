@@ -203,9 +203,16 @@ void expectCards(Scene scene, List<List<Offset>> cards, {double maxError = 1.5, 
 }
 
 /// Karten im Raster: [cols] x [rows], Breite [cw], Lücke [gap] Punkte, um
-/// ([dx], [dy]) verschoben, jede mit eigenem Bild ab [seed].
+/// ([dx], [dy]) verschoben, jede mit eigenem Bild ab [seed]. Karte Nummer
+/// i (zeilenweise) um [turn][i] Grad gedreht und [size][i]-mal so groß.
 (Scene, List<List<Offset>>) gridScene(int cols, int rows, double cw, double gap,
-    {double margin = 40, double Function(double, double) background = uniform, int seed = 4, double dx = 0, double dy = 0}) {
+    {double margin = 40,
+    double Function(double, double) background = uniform,
+    int seed = 4,
+    double dx = 0,
+    double dy = 0,
+    Map<int, double> turn = const {},
+    Map<int, double> size = const {}}) {
   final ch = cw * 88 / 63;
   final w = (2 * margin + cols * cw + (cols - 1) * gap + dx).ceil();
   final h = (2 * margin + rows * ch + (rows - 1) * gap + dy).ceil();
@@ -214,8 +221,9 @@ void expectCards(Scene scene, List<List<Offset>> cards, {double maxError = 1.5, 
   for (var r = 0; r < rows; r++) {
     for (var c = 0; c < cols; c++) {
       final center = Offset(margin + dx + c * (cw + gap) + cw / 2, margin + dy + r * (ch + gap) + ch / 2);
-      final corners = cardCorners(center, cw, 0);
-      final s = seed + r * cols + c;
+      final i = r * cols + c;
+      final corners = cardCorners(center, cw * (size[i] ?? 1), turn[i] ?? 0);
+      final s = seed + i;
       scene.quad(corners, (u, v) => cardAt(u, v, border: 60, seed: s));
       cards.add(corners);
     }
@@ -238,6 +246,134 @@ double Function(double, double) tiles(double tw, double th, double grout, {int s
 }
 
 double uniform(double x, double y) => 128;
+
+/// Seite eines Sammelalbums im Bild: [w] x [h], 3 x 3 Taschen aus klarer
+/// Folie auf dunklem (oder mit [light] hellem) Karton, Naht [weld] (Anteil
+/// der Bildbreite) zwischen den Taschen, jede Tasche je Seite um [slack]
+/// (2,2 %) der Kartenbreite größer als die Karte. Die Karten liegen bis an den Rand
+/// ihrer Tasche verschoben und bis 1,5 Grad gedreht, mit schwarzem,
+/// hellem oder mittlerem Rand (Magic, Yu-Gi-Oh). Dazu ein schräger
+/// Lichtstreifen der Stärke [glare] und ein Glanzpunkt. Mit [keystone]
+/// (oben um diesen Anteil schmaler) und [turn] (Grad) schräg fotografiert,
+/// ringsum der Tisch. Taschen in [empty] (0 bis 8) bleiben leer.
+(Scene, List<List<Offset>>) binderScene(
+  int seed, {
+  int w = 600,
+  int h = 800,
+  bool light = false,
+  double weld = 0.0125,
+  double keystone = 0,
+  double turn = 0,
+  double glare = 0.2,
+  double slack = 0.022,
+  Set<int> empty = const {},
+}) {
+  final rnd = math.Random(seed);
+  // Die Seite im Bild: flach w x h; schräg gesehen ein gedrehtes Trapez.
+  Offset flat(double x, double y) => Offset(x, y);
+  final tilt = keystone != 0 || turn != 0;
+  final a = turn * math.pi / 180;
+  final s = 0.84;
+  final view = Projection([
+    for (final (x, y) in [(-(1 - keystone) / 2, -0.5), ((1 - keystone) / 2, -0.5), (0.5, 0.5), (-0.5, 0.5)])
+      Offset(w / 2 + s * (x * w * math.cos(a) - y * h * math.sin(a)), h / 2 + s * (x * w * math.sin(a) + y * h * math.cos(a))),
+  ]);
+  Offset toImage(Offset p) => tilt ? view.map(p.dx / w, p.dy / h) : flat(p.dx, p.dy);
+  final grain = valueNoise(seed, 5);
+  final page = light ? 226.0 : 20.0;
+  final scene = Scene(w, h, (x, y) {
+    if (tilt) {
+      final uv = view.unmap(x, y);
+      if (uv.dx < 0 || uv.dx > 1 || uv.dy < 0 || uv.dy > 1) return 120 + 12 * grain(x, y);
+    }
+    return page + 8 * (grain(x, y) - 0.5);
+  });
+  // Raster im flachen Bild, in Bildpunkten.
+  // Taschen gleich breit, die Karte darin je nach [slack] kleiner.
+  final cw = 0.28 * 1.044 / (1 + 2 * slack) * w, ch = cw * 88 / 63, room = slack * cw, gap = weld * w;
+  final pw = cw + 2 * room, ph = ch + 2 * room;
+  final x0 = (w - 3 * pw - 2 * gap) / 2, y0 = (h - 3 * ph - 2 * gap) / 2;
+  final pocketValue = light ? 218.0 : 30.0;
+  final cards = <List<Offset>>[];
+  final pockets = <List<Offset>>[];
+  for (var i = 0; i < 9; i++) {
+    final px = x0 + (i % 3) * (pw + gap), py = y0 + (i ~/ 3) * (ph + gap);
+    final pocket = [Offset(px, py), Offset(px + pw, py), Offset(px + pw, py + ph), Offset(px, py + ph)];
+    pockets.add(pocket);
+    scene.quad([for (final p in pocket) toImage(p)], (u, v) => pocketValue);
+    if (empty.contains(i)) continue;
+    // Drehung und Verschiebung, ohne über den Rand der Tasche zu reichen.
+    final deg = (rnd.nextDouble() * 2 - 1) * 1.5;
+    final r = deg.abs() * math.pi / 180;
+    final roomX = (pw - cw * math.cos(r) - ch * math.sin(r)) / 2, roomY = (ph - cw * math.sin(r) - ch * math.cos(r)) / 2;
+    final dx = (rnd.nextDouble() * 2 - 1) * math.max(0.0, roomX), dy = (rnd.nextDouble() * 2 - 1) * math.max(0.0, roomY);
+    final card = cardCorners(Offset(px + pw / 2 + dx, py + ph / 2 + dy), cw, deg);
+    final (border, frame) = switch (rnd.nextInt(3)) {
+      0 => (24.0, 150.0), // schwarzer Rand
+      1 => (light ? 205.0 : 175.0, 120.0), // heller Rand
+      _ => (105.0, 160.0),
+    };
+    final art = seed * 10 + i;
+    final image = [for (final p in card) toImage(p)];
+    scene.quad(image, (u, v) => cardAt(u, v, border: border, frame: frame, seed: art));
+    cards.add(image);
+  }
+  // Kanten der Taschen über den Karten: dünne Striche der Folie.
+  final lineWidth = math.max(1.0, 0.002 * w);
+  for (final pocket in pockets) {
+    scene.outline([for (final p in pocket) toImage(p)], lineWidth, light ? 245 : 95);
+  }
+  // Lichtstreifen von oben rechts nach unten links und ein Glanzpunkt am
+  // Rand einer Karte.
+  final gx = w * (0.3 + 0.4 * rnd.nextDouble()), gy = h / 2;
+  final band = 0.2 * w;
+  final spot = cards.isEmpty ? Offset.zero : cards[rnd.nextInt(cards.length)][1];
+  final spotR = 0.03 * w;
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final d = ((x - gx) * math.cos(35 * math.pi / 180) + (y - gy) * math.sin(35 * math.pi / 180)).abs();
+      var alpha = glare * (d < band / 2 ? (d < band / 4 ? 1.0 : 2 - 4 * d / band) : 0.0);
+      final ds = (Offset(x.toDouble(), y.toDouble()) - spot).distance;
+      if (ds < spotR) alpha = math.max(alpha, 0.85 * (1 - ds / spotR));
+      if (alpha <= 0) continue;
+      final v = scene.bytes[y * w + x];
+      scene.bytes[y * w + x] = (v + alpha * (255 - v)).round().clamp(0, 255);
+    }
+  }
+  return (scene, cards);
+}
+
+/// Findet auf der Albumseite [scene] je Karte in [cards] genau einen
+/// Umriss, der sie mit Überdeckung über [minIou] trifft (auf der Kante der
+/// Karte oder ihrer Tasche), mindestens [least] Karten, und keiner reicht
+/// in eine andere Karte (mehr als 2 % ihrer Fläche). Mit [pocket] zählt
+/// auch ein Umriss, der die Karte fast ganz (95 %) umfasst und höchstens
+/// 1,4-mal so groß ist: die Tasche, in der sie lose liegt. Gibt die
+/// gefundenen Umrisse zurück.
+List<CardQuad> expectBinder(Scene scene, List<List<Offset>> cards, {int? least, double minIou = 0.8, bool pocket = false, String reason = ''}) {
+  final found = scene.find();
+  expectApart(found, reason: reason);
+  final truth = [for (final c in cards) CardQuad(c, 1)];
+  var hits = 0;
+  for (final q in found) {
+    final ious = [for (final t in truth) CardOutline.iou(q, t)];
+    final best = ious.indexed.reduce((a, b) => a.$2 >= b.$2 ? a : b);
+    final t = truth[best.$1];
+    final area = quadArea(t.corners);
+    final covered = overlapOfSmaller(q, t) * math.min(quadArea(q.corners), area) / area;
+    final hugs = pocket && covered >= 0.95 && quadArea(q.corners) <= 1.4 * area;
+    if (best.$2 >= minIou || hugs) hits++;
+    expect(best.$2, greaterThan(0.5), reason: '$reason: kein Karte unter $q'); // l10n-ok
+    for (final (k, t) in truth.indexed) {
+      if (k == best.$1) continue;
+      final shared = overlapOfSmaller(q, t) * math.min(quadArea(q.corners), quadArea(t.corners));
+      expect(shared / quadArea(t.corners), lessThanOrEqualTo(0.02), reason: '$reason: $q reicht in Karte $k'); // l10n-ok
+    }
+  }
+  expect(found.length, lessThanOrEqualTo(cards.length), reason: '$reason: $found');
+  expect(hits, greaterThanOrEqualTo(least ?? cards.length), reason: '$reason: $found');
+  return found;
+}
 
 double Function(double, double) carpet(int seed) {
   final coarse = valueNoise(seed, 9), fine = valueNoise(seed + 1, 2.5);
@@ -482,6 +618,103 @@ void main() {
         expect(q, isNotNull, reason: '$seed');
         expect(cornerError(q!, card), lessThan(2), reason: '$seed: $q');
       }
+    }
+  });
+
+  // Seiten eines Sammelalbums: Zwischen den Karten nur Taschenrand und
+  // Naht, 2 bis 3 % der Bildbreite (im Arbeitsbild 10 bis 15 Punkte), dazu
+  // die Striche der Taschenkanten, Lichtstreifen und Glanzpunkt. Mehrere
+  // Bilder, Nahtbreiten und Größen (Faktor 1, 2 und 3 zum Arbeitsbild).
+  test('binder page: 3 x 3 cards in pockets on a black page', () {
+    for (final (seed, weld, scale) in [
+      (1, 0.0125, 1.0),
+      (2, 0.01, 1.0),
+      (3, 0.015, 1.0),
+      (4, 0.0125, 1.0),
+      (5, 0.01, 1.5),
+      (6, 0.0125, 1.5),
+      (7, 0.0125, 2.7),
+    ]) {
+      final (scene, cards) = binderScene(seed, w: (600 * scale).round(), h: (800 * scale).round(), weld: weld);
+      expectBinder(scene, cards, reason: 'seed $seed, Naht $weld, x$scale'); // l10n-ok
+    }
+  });
+
+  test('binder page photographed at an angle', () {
+    for (final (seed, keystone, turn) in [(11, 0.12, 6.0), (12, 0.15, 8.0), (13, 0.18, -10.0), (14, 0.15, -7.0)]) {
+      final (scene, cards) = binderScene(seed, keystone: keystone, turn: turn);
+      expectBinder(scene, cards, reason: 'seed $seed, $keystone, $turn');
+    }
+  });
+
+  test('binder page with a light backing', () {
+    for (final seed in [21, 22, 23, 24]) {
+      final (scene, cards) = binderScene(seed, light: true, glare: 0.12);
+      expectBinder(scene, cards, least: 8, reason: 'seed $seed');
+    }
+  });
+
+  test('binder page with empty pockets: no card where none is', () {
+    for (final (seed, empty) in [
+      (31, {4}),
+      (32, {0, 8}),
+      (33, {2}),
+    ]) {
+      final (scene, cards) = binderScene(seed, empty: empty);
+      final found = expectBinder(scene, cards, reason: 'seed $seed, leer $empty'); // l10n-ok
+      expect(found.length, cards.length, reason: 'seed $seed');
+    }
+  });
+
+  // Nur zwei, drei Karten auf der Seite, die übrigen Taschen leer: zu
+  // wenige für ein Raster. Die leeren Taschen haben saubere Kanten (Folie,
+  // Naht) und sind innen ruhig; sie dürfen nicht als Karte gelten, auch
+  // wenn sie besser belegt sind als die Karten.
+  test('binder page with mostly empty pockets: no outline on an empty pocket', () {
+    for (final (seed, slack, light, empty, scale) in [
+      (47, 0.022, false, {2, 3, 4, 5, 6, 7, 8}, 1.0),
+      (43, 0.05, false, {0, 3, 4, 5, 6, 7, 8}, 1.0),
+      (44, 0.022, true, {1, 2, 4, 5, 7, 8}, 1.0),
+      (45, 0.022, false, {1, 4, 7}, 1.0),
+      (49, 0.022, false, {1, 4, 7}, 1.5),
+    ]) {
+      final (scene, cards) = binderScene(seed, w: (600 * scale).round(), h: (800 * scale).round(), slack: slack, light: light, empty: empty);
+      final why = 'seed $seed, leer $empty, x$scale'; // l10n-ok
+      final found = expectBinder(scene, cards, pocket: true, reason: why);
+      expect(found.length, cards.length, reason: why);
+    }
+  });
+
+  // Karten lose in größeren Taschen (je Seite 5 bis 7 % der Kartenbreite),
+  // gerade fotografiert: Kanten der Tasche und der Karte liegen nah
+  // beieinander, die Tasche ist oft besser belegt. Jede Karte genau ein
+  // Umriss, Karte oder Tasche, und keiner über die Naht in die
+  // Nachbartasche. Schräg fotografiert reicht noch mancher Umriss einer
+  // Tasche in die Nachbarkarte (bekannte Grenze).
+  test('binder page with cards loose in larger pockets', () {
+    for (final (seed, slack, scale) in [(51, 0.05, 1.0), (52, 0.07, 1.0), (56, 0.06, 1.5)]) {
+      final (scene, cards) = binderScene(seed, w: (600 * scale).round(), h: (800 * scale).round(), slack: slack, weld: 0.008);
+      final why = 'seed $seed, Spiel $slack, x$scale'; // l10n-ok
+      final found = expectBinder(scene, cards, pocket: true, reason: why);
+      expect(found.length, cards.length, reason: why);
+    }
+  });
+
+  // Eine Karte im geraden Raster liegt gedreht, quer oder ist kleiner als
+  // die übrigen: Ihr Umriss passt nicht in die Zelle, bleibt aber. Das
+  // Raster legt keinen geraden Umriss schief über sie.
+  test('grid with one turned, sideways or smaller card', () {
+    for (final (cell, turn, size, floor) in [
+      (4, 25.0, 1.0, 'carpet'),
+      (4, 35.0, 1.0, 'grey'),
+      (4, 90.0, 1.0, 'carpet'),
+      (0, 90.0, 1.0, 'grey'),
+      (4, 0.0, 0.8, 'carpet'),
+      (8, 0.0, 0.75, 'grey'),
+    ]) {
+      final background = floor == 'carpet' ? carpet(13) : uniform;
+      final (scene, cards) = gridScene(3, 3, 150, 60, background: background, turn: {cell: turn}, size: {cell: size});
+      expectCards(scene, cards, reason: '$floor, Zelle $cell, $turn Grad, x$size'); // l10n-ok
     }
   });
 
