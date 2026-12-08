@@ -383,6 +383,9 @@ void main() {
     await tester.tap(find.text('Scan'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Scan-Halter (3D-Druck)'), 200, scrollable: find.byType(Scrollable).last);
+    // Ganz ins Bild holen: Am unteren Rand träfe das Antippen sonst daneben.
+    await tester.ensureVisible(find.text('Scan-Halter (3D-Druck)'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Scan-Halter (3D-Druck)'));
     await tester.pumpAndSettle();
     expect(find.text('Scan-Turm V3'), findsOneWidget);

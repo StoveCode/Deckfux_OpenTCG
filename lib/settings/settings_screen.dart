@@ -556,17 +556,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Group(
           title: 'Yu-Gi-Oh',
           footer: tr(
-              'Die Seltenheit steht nicht auf der Karte. Gibt es die Karte im Set nur in einer, setzt die App sie selbst. '
-                  'Sonst, wenn an: Nach jedem Yu-Gi-Oh-Scan fragt die App nach ihr, zuerst die, in denen es den Druck gibt. '
-                  'Führt Cardmarket den Druck in mehreren Versionen, wählst du vorher die Version mit ihrem Preis. Aus: keine '
-                  'Frage. Ist bekannt, welche Version deine Seltenheit ist (laut Cardmarket oder von dir zugeordnet), gilt '
-                  'ihr Preis, sonst der der günstigsten. Von Hand lässt sich die Seltenheit in der Bibliothek jederzeit setzen.',
-              'The rarity is not printed on the card. If the card exists in only one rarity in its set, the app sets it '
-                  'itself. Otherwise, when on: after every Yu-Gi-Oh scan the app asks for it, listing first the rarities this '
-                  'print exists in. If Cardmarket lists the print in several versions, you first choose the version with its '
-                  'price. Off: no question. If it is known which version your rarity is (according to Cardmarket or assigned '
-                  'by you), its price applies, otherwise that of the cheapest. You can set the rarity by hand in the library '
-                  'at any time.'),
+              'Die Seltenheit steht nicht auf der Karte. Gibt es nur eine im Set, setzt die App sie selbst. An: Sonst '
+                  'fragt die App nach jedem Yu-Gi-Oh-Scan, bei mehreren Cardmarket-Versionen vorher nach der Version. Aus: '
+                  'keine Frage. Es gilt der Preis deiner Seltenheit, sobald bekannt ist, welche Version sie ist, sonst der '
+                  'der günstigsten.',
+              'The rarity is not printed on the card. If the set has only one, the app sets it itself. On: otherwise the '
+                  'app asks after every Yu-Gi-Oh scan, first for the version if Cardmarket lists several. Off: no question. '
+                  'The price of your rarity applies once it is known which version it is, otherwise that of the cheapest.'),
           children: [
             GroupSwitch(
               title: tr('Seltenheit abfragen', 'Ask for rarity'),
