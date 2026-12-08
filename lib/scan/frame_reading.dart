@@ -64,7 +64,7 @@ class OcrLine {
 
 /// Druckcode einer Yu-Gi-Oh-Karte, zum Beispiel MAMS-DE028.
 class YgoSetCode {
-  const YgoSetCode(this.prefix, this.lang, this.tail);
+  const YgoSetCode(this.prefix, this.lang, this.tail, {this.glued = false});
 
   /// Set-Kürzel, zum Beispiel MAMS.
   final String prefix;
@@ -74,6 +74,11 @@ class YgoSetCode {
 
   /// Nummernteil, zum Beispiel 028 oder SE1.
   final String tail;
+
+  /// Ohne Strich gelesen („RA05DE054“, seit 1.20.0). Schwächer als ein Code
+  /// mit Strich: Das Nachschlagen nimmt ihn nur, wenn es ihn kennt, sonst
+  /// zählt die Zeile als Bruchstück. Gehört nicht zum Vergleich.
+  final bool glued;
 
   String get printed => '$prefix-$lang$tail';
 

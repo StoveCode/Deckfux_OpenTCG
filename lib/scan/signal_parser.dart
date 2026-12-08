@@ -135,7 +135,7 @@ class SignalParser {
         name: name,
         passcode: passcode,
         ygoSetCode: ygoSet,
-        ygoCodeLines: ygoSet != null ? const [] : _findYgoCodeLines(lines),
+        ygoCodeLines: ygoSet != null && !ygoSet.glued ? const [] : _findYgoCodeLines(lines),
         textLang: _textLang(lines),
       );
     }
@@ -250,12 +250,14 @@ class SignalParser {
       // Gelesenen oft, auf glitzerndem Grund fast immer („RA05DEOS4“, Stoves
       // Binderseite vom 08.12.2026). Steht nur so ein Wort in der Zeile, zählt
       // es: mit zweistelliger Sprache und mindestens einer Ziffer in der
-      // Nummer. Ob der Druck zur Karte passt, prüft wie sonst der Titel.
+      // Nummer. Das Nachschlagen nimmt ihn nur, wenn es den Code kennt
+      // (Kewl Tune B2B: „WA95DE042“ statt BLZD-DE042), sonst zählt die Zeile
+      // wie bisher als Bruchstück.
       final glued = _ygoSetGlued.firstMatch(text.replaceAll(' ', ''));
       if (glued != null) {
         final prefix = glued.group(1)!, tail = glued.group(3)!;
         if (RegExp('[A-Z]').hasMatch(prefix) && !_linkRating.hasMatch(prefix) && RegExp('[0-9]').hasMatch(tail)) {
-          return YgoSetCode(prefix, glued.group(2)!, _toDigits(tail.replaceAll('T', '7')));
+          return YgoSetCode(prefix, glued.group(2)!, _toDigits(tail.replaceAll('T', '7')), glued: true);
         }
       }
     }

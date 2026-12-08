@@ -158,6 +158,17 @@ class YgoResolver {
           ? tr('Kartencode $passcode: ${card['name']}', 'Passcode $passcode: ${card['name']}')
           : tr('Kartencode $passcode unbekannt', 'Passcode $passcode unknown'));
     }
+    // Ein ohne Strich gelesener Druckcode zählt nur, wenn es ihn gibt: bei
+    // einer Karte aus dem Kartencode als einen ihrer Drucke, sonst in den
+    // Daten auf dem Gerät. Sonst ist das Set-Kürzel verlesen („WA95DE042“
+    // statt BLZD-DE042), und die Zeile zählt als Bruchstück (seit 1.20.0).
+    if (code != null && code.glued) {
+      if (!_gluedKnown(code, card)) {
+        steps.add(tr('Druckcode ${code.printed} ohne Strich gelesen, nicht bekannt: als Bruchstück genommen',
+            'Set code ${code.printed} read without its dash, not known: taken as a fragment'));
+        code = null;
+      }
+    }
     // Der Kartencode hat die Karte bestimmt, der Druckcode kam aber nicht oft
     // genug an, um für sich zu zählen. Passt ein gelesener Druckcode zu einem
     // Druck genau dieser Karte, gilt er trotzdem: Ein Lesefehler ergäbe kaum
@@ -376,6 +387,26 @@ class YgoResolver {
     return result;
   }
 
+
+  /// Gibt es den ohne Strich gelesenen [code], auch mit gleich aussehenden
+  /// Zeichen im Set-Kürzel (RAOS für RA05)? Bei bekannter Karte unter ihren
+  /// Drucken, sonst in den Daten auf dem Gerät.
+  bool _gluedKnown(YgoSetCode code, Map<String, dynamic>? card) {
+    bool fits(String setCode) {
+      final k = ygoCodeKey(setCode);
+      return k != null && k.$2 == code.tail && ygoCodeShape(k.$1) == ygoCodeShape(code.prefix);
+    }
+
+    if (card != null) {
+      return ((card['card_sets'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>()
+          .any((e) => fits(e['set_code'] as String? ?? ''));
+    }
+    if (!_local) return false;
+    return _db.db
+        .select('SELECT DISTINCT set_code FROM ygo_prints WHERE set_code LIKE ?', ['%${code.tail}'])
+        .any((r) => fits(r['set_code'] as String));
+  }
 
   static final RegExp _lineLang = RegExp(r'^[^A-Z0-9]*(EN|DE|FR|IT|SP|PT|JP|KR)(?![A-Z])');
 

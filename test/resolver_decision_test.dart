@@ -911,6 +911,25 @@ void main() {
       expect(titleOnly.confidence, isNot(Confidence.sicher));
       lookup.clearCache();
       expect((await lookup.resolve(ygo('COOLIA'))).candidates, isEmpty, reason: 'zu kurz');
+      // Seit 1.20.0: Druckcode ohne Strich. Bekannt (auch RAOS für RA05):
+      // gilt wie mit Strich. Mit verlesenem Kürzel: nur ein Bruchstück, die
+      // Nummer allein bestimmt dann mit dem Kartencode den Druck.
+      lookup.clearCache();
+      final glued = await lookup.resolve(ygo('DOSOLFAKKORD COOLIA', code: const YgoSetCode('RAOS', 'EN', '018', glued: true)));
+      expect(glued.confidence, Confidence.sicher, reason: glued.steps.join('; '));
+      expect(glued.best!.setCode, 'RA05-EN018');
+      lookup.clearCache();
+      final wrong = await lookup.resolve(ScanSnapshot(
+        frames: 3,
+        game: Game.yugioh,
+        names: [Voted('DOSOLFAKKORD COOLIA', 3)],
+        ygoSetCode: Voted(const YgoSetCode('WA95', 'EN', '018', glued: true), 3),
+        passcode: Voted('80776622', 3),
+        ygoCodeLines: [Voted('WA95EN018', 3)],
+      ));
+      expect(wrong.steps.join('; '), contains('ohne Strich'));
+      expect(wrong.confidence, Confidence.sicher, reason: wrong.steps.join('; '));
+      expect(wrong.best!.setCode, 'RA05-EN018');
     });
 
     // Seit 1.13.1: Ist nur die Nummer verlesen (MAMS-D1028 statt MAMS-DE028),
