@@ -152,6 +152,7 @@ class ResultSheet extends StatefulWidget {
     required this.onOpenCardmarket,
     required this.onManualSearch,
     this.initialIndex,
+    this.onScanCode,
   });
 
   final ScanResult result;
@@ -163,6 +164,10 @@ class ResultSheet extends StatefulWidget {
 
   /// Vorausgewählter Treffer, zum Beispiel die zuletzt gewählte Version.
   final int? initialIndex;
+
+  /// Den Druckcode nah fotografieren, statt aus der Liste zu wählen. Ohne
+  /// fehlt der Knopf.
+  final VoidCallback? onScanCode;
 
   @override
   State<ResultSheet> createState() => _ResultSheetState();
@@ -220,6 +225,16 @@ class _ResultSheetState extends State<ResultSheet> {
             Text(r.summary),
             const SizedBox(height: Space.xs),
             Text(tr('Gelesen: ${widget.readout}', 'Read: ${widget.readout}'), style: theme.textTheme.bodySmall),
+            if (widget.onScanCode != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('druckcode-nah'), // l10n-ok
+                  onPressed: widget.onScanCode,
+                  icon: const Icon(Icons.center_focus_strong, size: 18),
+                  label: Text(tr('Druckcode nah fotografieren', 'Photograph the set code up close')),
+                ),
+              ),
             const SizedBox(height: Space.s),
             // Trennlinie über der Liste: Scrollt sie, verschwinden die Treffer
             // sichtbar darunter, statt mitten in der Zeile abgeschnitten zu wirken.

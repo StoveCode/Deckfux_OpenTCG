@@ -25,6 +25,7 @@ import 'frame_reading.dart';
 import 'full_photo.dart';
 import 'manual_search_screen.dart';
 import 'multi_scan.dart';
+import 'print_code_screen.dart';
 import 'result_sheet.dart';
 import 'scan_aggregator.dart';
 import 'scan_log.dart';
@@ -204,6 +205,11 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   final ArtMatcher _art = ArtMatcher();
   ui.Image? _image;
   List<_Item> _items = const [];
+
+  /// Sets, die auf den Fotos dieser Seite schon feststehen, mit ihrer
+  /// Anzahl. Ein Binder ist oft nach Sets sortiert: Bei Karten mit offener
+  /// Version stehen die Drucke aus diesen Sets in der Auswahl vorn.
+  final Map<String, int> _setsSeen = {};
 
   /// Was die Seite bisher übernommen hat, über alle Fotos.
   final List<SessionEntry> _done = [];
@@ -469,6 +475,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       progress();
       await Future.wait([for (var w = 0; w < 3; w++) worker()]);
       if (!mounted) return;
+      _arrange(items);
       _log(photo, items, readMs, watch.elapsedMilliseconds);
     } catch (e) {
       if (mounted) setState(() => _failure = tr('Das Foto war nicht zu lesen. ($e)', 'The photo could not be read. ($e)'));
@@ -505,6 +512,48 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         ..picked = result.best
         ..chosen = false;
       HapticFeedback.selectionClick();
+    }
+    setState(() {});
+  }
+
+  static String _setOf(CardCandidate c) => '${c.game.name}|${c.setName}';
+
+  /// Merkt sich das Set eines Treffers, der nur noch ein Set offen lässt.
+  void _noteSet(List<CardCandidate> cands) {
+    final sets = {for (final c in cands) _setOf(c)};
+    if (sets.length != 1) return;
+    _setsSeen[sets.first] = (_setsSeen[sets.first] ?? 0) + 1;
+  }
+
+  /// Nach dem Nachschlagen aller Karten eines Fotos: Die Sets der Karten,
+  /// deren Set feststeht, kommen bei den übrigen in der Auswahl nach vorn
+  /// (Stoves Binderseite vom 08.12.2026: Ruf der Gejagten mit 53 Versionen,
+  /// daneben zwei Karten aus Rarity Collection 5).
+  void _arrange(List<_Item> items) {
+    for (final i in items) {
+      final r = i.result;
+      if (r != null && r.candidates.isNotEmpty) _noteSet(r.candidates);
+    }
+    if (_setsSeen.isEmpty) return;
+    for (final i in items) {
+      final r = i.result;
+      if (r == null || i.added || i.preselect != null || r.candidates.length < 2) continue;
+      int rank(CardCandidate c) => -(_setsSeen[_setOf(c)] ?? 0);
+      final sorted = [for (final (n, c) in r.candidates.indexed) (n, c)]
+        ..sort((a, b) {
+          final d = rank(a.$2).compareTo(rank(b.$2));
+          return d != 0 ? d : a.$1.compareTo(b.$1);
+        });
+      if ([for (final (n, _) in sorted) n].indexed.every((e) => e.$1 == e.$2)) continue;
+      i.result = ScanResult(
+        game: r.game,
+        confidence: r.confidence,
+        candidates: [for (final (_, c) in sorted) c],
+        summary: r.summary,
+        steps: r.steps,
+        requests: r.requests,
+        needsSecondProof: r.needsSecondProof,
+      );
     }
     setState(() {});
   }
@@ -593,7 +642,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     if (result == null) return;
     final known = widget.session.remembered(result.candidates);
     final initial = known == null ? item.preselect : result.candidates.indexOf(known);
-    var manual = false;
+    var manual = false, scanCode = false;
     final picked = await showModalBottomSheet<CardCandidate>(
       context: _dark,
       useSafeArea: true,
@@ -609,10 +658,17 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           manual = true;
           Navigator.of(context).pop();
         },
+        onScanCode: PrintCodeScreen.helps(result.candidates)
+            ? () {
+                scanCode = true;
+                Navigator.of(context).pop();
+              }
+            : null,
       ),
     );
     if (!mounted) return;
     if (picked != null) {
+      _noteSet([picked]);
       setState(() {
         item
           ..picked = picked
@@ -625,7 +681,60 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       HapticFeedback.mediumImpact();
     } else if (manual) {
       await _manual(item);
+    } else if (scanCode) {
+      await _scanCode(item);
     }
+  }
+
+  /// Den Druckcode einer Karte nah fotografieren: Passt er zu genau einem
+  /// Treffer, ist die Karte gewählt; führt Cardmarket den Druck in mehreren
+  /// Versionen, stehen nur noch die zur Wahl.
+  Future<void> _scanCode(_Item item) async {
+    final result = item.result;
+    if (result == null || result.candidates.isEmpty) return;
+    final key = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => PrintCodeScreen(
+          candidates: result.candidates,
+          ocr: widget.ocr,
+          title: result.candidates.first.displayName,
+        ),
+      ),
+    );
+    if (key == null || !mounted) return;
+    final fitting = [for (final c in result.candidates) if (PrintCodeScreen.printKey(c) == key) c];
+    if (fitting.isEmpty) return;
+    _noteSet(fitting);
+    if (fitting.length == 1) {
+      setState(() {
+        item
+          ..picked = fitting.first
+          ..chosen = true
+          ..rarity = null
+          ..foil = false
+          ..rarityDone = false
+          ..foilDone = false;
+      });
+      HapticFeedback.mediumImpact();
+      return;
+    }
+    setState(() {
+      item
+        ..result = ScanResult(
+          game: result.game,
+          confidence: Confidence.auswahl,
+          candidates: fitting,
+          summary: tr(
+              'Druckcode ${fitting.first.setCode} gelesen. Cardmarket führt diesen Druck in ${fitting.length} '
+                  'Versionen, bitte wählen.',
+              'Set code ${fitting.first.setCode} read. Cardmarket lists this print in ${fitting.length} versions, '
+                  'please choose.'),
+          steps: result.steps,
+          requests: result.requests,
+        )
+        ..preselect = null;
+    });
+    await _choose(item);
   }
 
   Future<void> _manual(_Item item) async {

@@ -20,6 +20,12 @@ void main() {
     expect(YgoResolver.nearestPrint(YgoResolver.printDistances(dogmatika, ['CHORDD5', 'CHORDHD5'])), 'CH01#015');
   });
 
+  test('gelesener Druckcode, den es bei der Karte nicht gibt: wie eine verlesene Zeile', () {
+    // Chaosengel auf Stoves Binderseite von 12:42 (48 MP): „WAOS-DU043“.
+    final chaos = prints(['CYAC-EN044', 'OP24-EN001', 'MP24-EN086', 'RA05-EN043', 'BLGG-EN143', 'LAVD-EN025']);
+    expect(YgoResolver.nearestPrint(YgoResolver.printDistances(chaos, ['WAOS-DU043'])), 'RA05#043');
+  });
+
   test('nur ungefähr: kein Vorschlag, aber der passendste Druck vorn', () {
     final fusion = prints(['BLGG-EN112', 'DUPO-EN096', 'MP15-EN174', 'NECH-EN064', 'SDSH-EN024']);
     final d = YgoResolver.printDistances(fusion, ['BESICD12', 'BASGQD2', '346CDH12']);

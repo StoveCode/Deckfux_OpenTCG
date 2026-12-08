@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import '../core/language.dart';
 import '../core/text_norm.dart';
@@ -236,7 +237,15 @@ class YgoResolver {
     }
     var similarName = false;
     if (card == null) {
-      for (final n in s.names.take(2)) {
+      // Dazu längere Lesungen, die mit dem besten Titel beginnen: Er ist
+      // dann nur abgeschnitten („KEWL-EMPFANG“ neben „KEWL-EMPFANG B2B“,
+      // Stoves Binderseite vom 08.12.2026).
+      final top = s.bestName?.toUpperCase();
+      final tries = [
+        ...s.names.take(2),
+        if (top != null) ...s.names.skip(2).where((n) => n.value.toUpperCase().startsWith('$top ')),
+      ];
+      for (final n in tries) {
         final hit = await online(() => _byName(n.value, steps));
         if (hit != null) {
           card = hit.$1;
@@ -260,8 +269,14 @@ class YgoResolver {
     // nie ohne Rückfrage. Sonst stehen die passenderen Drucke in der Auswahl
     // vorn.
     final codeLines = [for (final v in s.ygoCodeLines) v.value];
-    final prints = code == null && codeLines.isNotEmpty ? _printsOf(card) : const <String, (String, String, String)>{};
-    final distances = prints.isEmpty ? const <String, int>{} : printDistances(prints, codeLines);
+    // Ein Druckcode, den es bei dieser Karte nicht gibt („WAOS-DU043“ statt
+    // RA05-DE043, Stoves Binderseite vom 08.12.2026), ist verlesen: Er zählt
+    // wie eine verlesene Zeile.
+    final own = _printsOf(card);
+    final offCode = code != null && own.length > 1 && !own.containsKey(code.key);
+    final lines = [...codeLines, if (offCode) code.printed];
+    final prints = (code == null || offCode) && lines.isNotEmpty ? own : const <String, (String, String, String)>{};
+    final distances = prints.isEmpty ? const <String, int>{} : printDistances(prints, lines);
     var nearCode = false;
     if (nearestPrint(distances) case final key?) {
       final near = _codeFor(card, prints[key]!, s.textLang, s.bestName);
@@ -391,13 +406,14 @@ class YgoResolver {
     final (prefix, lang, tail) = print;
     final id = card['id'] as int;
     if (language == null && ocrName != null) {
-      if (nameSimilarity(ocrName, card['name'] as String) >= 0.8) {
-        language = 'EN';
-      } else if (_db.db
-          .select('SELECT name FROM ygo_names WHERE id = ?', [id])
-          .any((r) => nameSimilarity(ocrName, r['name'] as String) >= 0.8)) {
-        language = 'DE';
+      // Der Name, dem der Titel näher ist („CHAOSENGEL“ gleicht Chaos Angel
+      // fast, Chaosengel ganz). Gleich nah: offen.
+      final en = nameSimilarity(ocrName, card['name'] as String);
+      var de = 0.0;
+      for (final r in _db.db.select('SELECT name FROM ygo_names WHERE id = ?', [id])) {
+        de = math.max(de, nameSimilarity(ocrName, r['name'] as String));
       }
+      if (math.max(en, de) >= 0.8 && en != de) language = en > de ? 'EN' : 'DE';
     }
     if (language == null) return null;
     if (language == 'DE') {
@@ -545,8 +561,10 @@ class YgoResolver {
   Map<String, dynamic>? _localByBeginning(String name) {
     final norm = normYgoName(name);
     for (final read in [norm, if (RegExp(r'^[il1j][a-z]').hasMatch(norm)) norm.substring(1)]) {
-      if (read.length < 12) continue;
-      final limit = read.length < 18 ? 2 : 3;
+      // Kurze Stücke („KEWL-EMPFANG“ ohne „B2B“, Stoves Binderseite vom
+      // 08.12.2026) nur, wenn sie genau so anfangen.
+      if (read.length < 8) continue;
+      final limit = read.length < 12 ? 0 : (read.length < 18 ? 2 : 3);
       var best = limit + 1;
       final ids = <int>{};
       for (final (candidate, id) in _names()) {
@@ -942,8 +960,11 @@ class YgoResolver {
     final readSet = code == null ? null : ygoCodeKey(entries.first['set_code'] as String? ?? '')?.$1;
     final setRead = code != null && codeMatched && readSet != null && ygoCodeShape(readSet) == ygoCodeShape(code.prefix);
     final onlyPrint = singleSetRule && (code == null || setRead) && cands.length == 1 && setNames.length == 1;
+    // Stove am 08.12.2026: „bei allem wenn es die nur in einem set gibt …
+    // sonst einfach übernehmen“. Zum Kartencode genügt als zweiter Beleg
+    // auch der Anfang des Titels („KEWL-EMPFANG“ für Kewl-Empfang B2B).
     if (onlyPrint && viaPasscode) {
-      final second = _sameName(ocrName, card, similar: true)
+      final second = _sameName(ocrName, card, similar: true) || _beginsName(ocrName, card)
           ? tr('Titel', 'title')
           : _fragmentFits(codeLines, cands.first.setCode)
               ? tr('Bruchstück des Druckcodes', 'set code fragment')
@@ -957,6 +978,16 @@ class YgoResolver {
               'Passcode and $second match, and the card exists in only one set.'),
         );
       }
+    }
+    // Ohne Kartencode und Druckcode, aber der Titel steht wörtlich so in den
+    // Daten: Die Karte steht fest, und es gibt nur ein Set.
+    if (onlyPrint && !viaPasscode && code == null && _sameName(ocrName, card)) {
+      steps.add(tr('Titel wörtlich gelesen, nur ein Set', 'Title read verbatim, only one set'));
+      return done(
+        Confidence.sicher,
+        cands,
+        tr('Titel gelesen, und es gibt die Karte nur in einem Set.', 'Title read, and the card exists in only one set.'),
+      );
     }
     final result = done(
       Confidence.auswahl,
@@ -1001,6 +1032,20 @@ class YgoResolver {
     ];
     if (own.any((n) => normYgoName(n) == want)) return true;
     return similar && own.any((n) => nameSimilarity(read, n) >= 0.85);
+  }
+
+  /// Ist der gelesene Titel der Anfang eines Namens der Karte, mindestens
+  /// sechs Zeichen und drei Fünftel des Namens? Der Rest fehlt, weil er in
+  /// einer eigenen Zeile ankam oder vom Rand abgeschnitten war.
+  bool _beginsName(String? read, Map<String, dynamic> card) {
+    if (read == null) return false;
+    final want = normYgoName(read);
+    if (want.length < 6) return false;
+    final own = [
+      card['name'] as String,
+      for (final r in _db.db.select('SELECT name FROM ygo_names WHERE id = ?', [card['id'] as int])) r['name'] as String,
+    ];
+    return own.map(normYgoName).any((n) => n.startsWith(want) && want.length * 5 >= n.length * 3);
   }
 
   /// Steht in einer bruchstückhaft gelesenen Zeile der Teil des Druckcodes

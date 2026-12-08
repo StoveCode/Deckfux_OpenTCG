@@ -174,6 +174,14 @@ void main() {
       expect(SignalParser.cleanName('Kazandu Tuskcaller 1 @'), 'Kazandu Tuskcaller');
       expect(SignalParser.cleanName('| Goldnacht-Erlöserin 4**'), 'Goldnacht-Erlöserin');
       expect(SignalParser.cleanName('12'), isNull);
+      expect(SignalParser.cleanName('Shivan Dragon 2B'), 'Shivan Dragon');
+    });
+
+    test('Buchstaben und Ziffern am Ende gehören zum Namen', () {
+      // Stoves Binderseiten vom 08.12.2026.
+      expect(SignalParser.cleanName('KEWL-EMPFANG B2B'), 'KEWL-EMPFANG B2B');
+      expect(SignalParser.cleanName('ANGELECHY OPENING TO E4'), 'ANGELECHY OPENING TO E4');
+      expect(SignalParser.cleanName('Silent Swordsman LV7'), 'Silent Swordsman LV7');
     });
   });
 

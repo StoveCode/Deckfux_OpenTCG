@@ -110,6 +110,7 @@ void main() {
     ygo(27927359, 'Harpie Lady 2', 'RDS-EN018', 9002, german: 'Harpyie 2');
     ygo(11111111, 'Mind Wipe', 'RDS-EN042', 9003, german: 'Gedankenlöschung');
     ygo(80565021, 'Angelechy Opening to e4', 'RDS-EN050', 9006, german: 'Engelechy-Eröffnung auf e4');
+    ygo(65961304, 'Kewl Tune B2B', 'RDS-EN060', 9007, german: 'Kewl-Empfang B2B');
     // Zwei Seltenheiten, zwei Produkte: Es gilt das günstigste, eine Seltenheit zeigt die App nicht.
     ygo(22222222, 'Silent Swordsman LV7', 'RDS-EN010', 9004, rarities: ['Ultra Rare', 'Ultimate Rare']);
     db.db.execute("INSERT INTO products VALUES (9005,3,'Silent Swordsman LV7','silent swordsman lv7',22222222,500,'2005-01-01')");
@@ -615,9 +616,16 @@ void main() {
       expect(byPasscode.confidence, Confidence.auswahl);
       expect(byPasscode.candidates, hasLength(1));
       expect(byPasscode.needsSecondProof, isTrue);
+      // Der Titel wörtlich so in den Daten, und nur ein Set: ohne Nachfrage
+      // (Stove am 08.12.2026: „wenn es die nur in einem set gibt … sonst
+      // einfach übernehmen“).
       final byTitle = await lookup.resolve(ygo('HARPIE LADY 1'));
-      expect(byTitle.confidence, Confidence.auswahl);
-      expect(byTitle.needsSecondProof, isTrue);
+      expect(byTitle.confidence, Confidence.sicher);
+      // Nur der Anfang des Titels bestätigt den Kartencode (Kewl-Empfang B2B,
+      // gelesen „KEWL-EMPFANG“).
+      lookup.clearCache();
+      final begun = await lookup.resolve(ygo('HARPIE LADY', passcode: '91932350'));
+      expect(begun.confidence, Confidence.sicher);
       // Ein fremder Titel bestätigt nichts.
       lookup.clearCache();
       final other = await lookup.resolve(ygo('MIND WIPE', passcode: '91932350'));
@@ -812,6 +820,16 @@ void main() {
       // Zu kurz für einen Anfang: nichts.
       final short = await lookup.resolve(ygo('IANGHECHY OP'));
       expect(short.candidates, isEmpty);
+      // Kurzes Stück, aber genau der Anfang und der größte Teil des Namens
+      // (Stoves Binderseite von 12:42: „KEWL-EMPFANG“ ohne „B2B“).
+      lookup.clearCache();
+      final kewl = await lookup.resolve(ygo('KEWL-EMPFANG'));
+      expect(kewl.candidates.map((c) => c.name).toSet(), {'Kewl Tune B2B'});
+      expect(kewl.confidence, Confidence.unsicher);
+      // Mit dem Kartencode und nur einem Set: ohne Nachfrage (Stoves Einzelscan von 12:44).
+      lookup.clearCache();
+      final both = await lookup.resolve(ygo('KEWL-EMPFANG', passcode: '65961304'));
+      expect(both.confidence, Confidence.sicher);
     });
 
     // Seit 1.13.1: Zeichen, die sich in kleiner Schrift gleichen (S und 5,

@@ -93,6 +93,8 @@ void main() {
           '${result.best == null ? '' : ', ${result.best!.name} ${result.best!.setCode ?? ''}'}');
       if (zeilen) {
         // ignore: avoid_print
+        print('    NAMEN ${s.names.map((v) => '${v.value}×${v.votes}').toList()}');
+        // ignore: avoid_print
         print('    CODEZEILEN ${s.ygoCodeLines.map((v) => v.value).toList()} SCHRITTE ${result.steps}');
         // Kurze Zeilen der Karte, darunter Druckcode und Kartencode.
         for (final l in card.lines) {

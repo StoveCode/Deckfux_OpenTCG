@@ -82,6 +82,12 @@ class SignalParser {
   );
   static final RegExp _word = RegExp('[A-Za-zÀ-ɏ]{2,}');
   static final RegExp _letter = RegExp('[A-Za-zÀ-ɏ]');
+
+  /// Letztes Wort eines Namens aus Buchstaben und Ziffern, das mit einem
+  /// Buchstaben beginnt („B2B“ in Kewl-Empfang B2B, „e4“ in Angelechy
+  /// Opening to e4, Stoves Binderseiten vom 08.12.2026). Manakosten
+  /// beginnen mit der Zahl („2B“), die fallen weiter weg.
+  static final RegExp _nameTail = RegExp(r'^[A-Za-zÀ-ɏ][A-Za-zÀ-ɏ0-9]*[0-9][A-Za-zÀ-ɏ0-9]*$');
   static final RegExp _edge = RegExp('^[^A-Za-z0-9À-ɏ]+|[^A-Za-z0-9À-ɏ!?]+\$');
 
   /// Wertet die Zeilen eines Bildes aus. Mit [forced] ist das Spiel fest
@@ -171,7 +177,7 @@ class SignalParser {
   /// Entfernt Reste von Manasymbolen und Rahmenkanten am Anfang und Ende.
   static String? cleanName(String raw) {
     final tokens = raw.trim().split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
-    while (tokens.isNotEmpty && !_word.hasMatch(tokens.last)) {
+    while (tokens.isNotEmpty && !_word.hasMatch(tokens.last) && !_nameTail.hasMatch(tokens.last)) {
       tokens.removeLast();
     }
     while (tokens.isNotEmpty && !_letter.hasMatch(tokens.first)) {

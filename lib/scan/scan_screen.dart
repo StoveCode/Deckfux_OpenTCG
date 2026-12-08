@@ -277,6 +277,20 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   ScanSnapshot? _suppressed;
   int _emptyFrames = 0;
 
+  /// Seit wann der Rahmen ohne lesbaren Text ist; null, solange etwas
+  /// gelesen wird.
+  DateTime? _emptySince;
+
+  /// Die zuletzt übernommene Karte (Spiel und Name), solange sie nicht aus
+  /// dem Rahmen war. Wackelt das Bild, liest der Scan sie kurz verschwommen
+  /// oder gar nicht und dann wieder: Das zählt sie nicht noch einmal (Stove
+  /// am 08.12.2026: „wenn ich mit dem bild wackel kann es sein das eine
+  /// karte doppelt eingescannt wird“).
+  String? _held;
+
+  /// So lange muss der Rahmen leer sein, bis dieselbe Karte wieder zählt.
+  static const Duration _releaseAfter = Duration(milliseconds: 1000);
+
   // Messwerte für das Scan-Protokoll.
   DateTime? _firstReadingAt;
   int _framesRead = 0;
@@ -963,21 +977,30 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (_autoExposure) _adjustExposure(luma, frameInImage, hasText: inFrame.isNotEmpty);
     if (reading.isEmpty) {
       _emptyFrames++;
+      final now = DateTime.now();
+      _emptySince ??= now;
       // Die Karte ist weg: nach vier leeren Bildern, oder nach zweien, wenn
       // seit dem letzten Lesen schon 400 ms vergangen sind. Mit der
       // hochauflösenden Kamera dauern vier Bilder zu lange.
-      final idle = _lastReadAt == null ? Duration.zero : DateTime.now().difference(_lastReadAt!);
+      final idle = _lastReadAt == null ? Duration.zero : now.difference(_lastReadAt!);
       if (_emptyFrames >= 4 || (_emptyFrames >= 2 && idle > const Duration(milliseconds: 400))) {
-        // Die Karte ist aus dem Rahmen: Die nächste darf dieselbe sein.
+        // Was bisher gelesen wurde, gilt nicht mehr: Eine andere Karte wird
+        // sofort nachgeschlagen.
         _aggregator.reset();
         _otherAgg.reset();
         _otherAsked = false;
         _probed = null;
-        _suppressed = null;
         _resetTiming();
+        // Dieselbe Karte zählt erst wieder, wenn der Rahmen eine Weile leer
+        // war: Beim Wackeln verschwimmt das Bild nur kurz.
+        if (now.difference(_emptySince!) >= _releaseAfter) {
+          _suppressed = null;
+          _held = null;
+        }
       }
     } else {
       _emptyFrames = 0;
+      _emptySince = null;
       _lastReadAt = DateTime.now();
       // Kein Nachschärfen von Hand: Der Autofokus der Kamera arbeitet
       // durchgehend und ruhiger, wenn ihn niemand anstößt (bis 0.9.8 stellte
@@ -1206,6 +1229,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() => _status = null);
       _suppressed = snapshot;
+      // Dieselbe Karte wie eben übernommen, und sie war nicht aus dem
+      // Rahmen: verwackelt neu gelesen, nicht noch einmal zählen.
+      final top = result.best ?? result.candidates.firstOrNull;
+      if (_held != null && top != null && _held == _heldKey(top)) return;
       await _present(result, _readout(snapshot), preselect: ranking != null && ranking.unique ? 0 : null);
     } finally {
       _aggregator.reset();
@@ -1233,7 +1260,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Sichtbare Rückmeldung, dass eine Karte in der Bibliothek liegt: Der
   /// Rahmen blitzt grün auf, oben im Bild steht kurz, was übernommen wurde.
+  static String _heldKey(CardCandidate c) => '${c.game.name}|${normName(c.name)}';
+
   void _confirmAdded(SessionEntry entry, DeckAdd? deck) {
+    _held = _heldKey(entry.card);
     HapticFeedback.mediumImpact();
     _flashTimer?.cancel();
     final note = _intoDeck(entry, deck) ?? _folderNote(entry);

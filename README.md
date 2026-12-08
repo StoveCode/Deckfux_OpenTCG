@@ -67,7 +67,10 @@ there as in the scanner. On an iPhone 14 Pro or later, *12 MP* next to the
 flashlight switches to the full resolution of 48 MP (also under Settings,
 Scan): the small set code is then twice as large in the photo and the version
 is recognised more often. They then appear in a list: cards recognised for sure are
-ticked, the others ask for their version. The ticked cards go into the library
+ticked, the others ask for their version. Prints from sets already settled on
+the page come first. For Yu-Gi-Oh you can also *Photograph the set code up
+close* there: the code is compared with the card's prints and picks the
+version. The ticked cards go into the library
 only with *Save & next* or *Done*; with *Save & next* the page stays open, so a
 binder can be worked through page by page. *Retry* takes the photo again
 without saving, back cancels. A card whose title cannot be read

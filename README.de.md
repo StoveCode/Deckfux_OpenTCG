@@ -68,7 +68,10 @@ Tipp gibt es dort wie im Scan. Am iPhone ab 14 Pro schaltet „12 MP“ neben de
 Licht auf die volle Auflösung von 48 MP (auch unter Einstellungen, Scan): Der
 kleine Druckcode ist im Foto dann doppelt so groß, die Version wird öfter
 erkannt. Danach stehen sie in einer Liste: Sicher erkannte sind
-abgehakt, bei den übrigen fragt die Zeile nach der Version. In die Bibliothek
+abgehakt, bei den übrigen fragt die Zeile nach der Version. Drucke aus Sets,
+die auf der Seite schon feststehen, stehen dabei vorn. Bei Yu-Gi-Oh lässt sich
+dort auch „Druckcode nah fotografieren“: Der Code wird mit den Drucken der
+Karte verglichen und wählt die Version. In die Bibliothek
 kommen die abgehakten Karten erst mit „Speichern & weiter“ oder „Fertig“; mit
 „Speichern & weiter“ bleibt die Seite offen, so geht ein Binder Seite für
 Seite durch. „Nochmal“ macht das Foto neu, ohne zu speichern, Zurück bricht
@@ -453,8 +456,10 @@ einer Version führen:
 - Yu-Gi-Oh: Kartencode plus Druckcode, oder Druckcode plus Name, und das Set
   führt genau ein Cardmarket-Produkt. Ohne gelesenen Druckcode nur, wenn es
   die Karte überhaupt nur in einem Set gibt (Stoves Vorgabe vom 02.12.2026):
-  dann Kartencode plus Titel (kleine Lesefehler erlaubt) oder plus ein
-  Bruchstück wie „DE009“ aus MAMS-DE009. Der
+  dann Kartencode plus Titel (kleine Lesefehler erlaubt, auch nur sein
+  Anfang wie „KEWL-EMPFANG“) oder plus ein Bruchstück wie „DE009“ aus
+  MAMS-DE009, oder seit 1.16.0 der Titel allein, wenn er wörtlich so in den
+  Daten steht. Der
   Druckcode ist sehr klein. Kennt der Kartencode die Karte, genügt deshalb ein
   einziges Bild mit dem Code oder eine Zeile, die mit dem Set-Kürzel eines
   Drucks dieser Karte beginnt und deren Ziffern zu dessen Nummer passen

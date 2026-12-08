@@ -24,6 +24,7 @@ import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/scan/multi_scan_screen.dart';
+import 'package:tcg_collector/scan/print_code_screen.dart';
 import 'package:tcg_collector/scan/result_sheet.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/scan/scan_target.dart';
@@ -36,6 +37,7 @@ const base = String.fromEnvironment('FOTO_URL', defaultValue: 'http://127.0.0.1:
 const dbUrl = String.fromEnvironment('DB_URL');
 const foto = String.fromEnvironment('FOTO', defaultValue: 'gemischt3x3');
 const sprache = String.fromEnvironment('SPRACHE', defaultValue: 'de');
+const bildUrl = String.fromEnvironment('BILD_URL');
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -51,22 +53,29 @@ void main() {
     final lookup = CardLookup(db);
     final session = ScanSession(db, lookup.cardmarket);
 
-    // Das Foto: zusammensetzen und als Datei ablegen, wie die Kamera es täte.
-    final photos = <String, ui.Image>{};
-    for (final c in cases) {
-      final r = await http.get(Uri.parse('$base/${c.$1}.jpg'));
-      expect(r.statusCode, 200, reason: 'Foto ${c.$1} nicht erreichbar');
-      final codec = await ui.instantiateImageCodec(r.bodyBytes);
-      photos[c.$1] = (await codec.getNextFrame()).image;
-    }
-    final (_, w, h, placed) = collages.firstWhere((c) => c.$1 == foto);
-    final collage = await composeCollage(photos, placed, w, h);
-    final buffer = await ui.ImmutableBuffer.fromUint8List(collage.rgba);
-    final descriptor = ui.ImageDescriptor.raw(buffer, width: w, height: h, pixelFormat: ui.PixelFormat.rgba8888);
-    final image = (await (await descriptor.instantiateCodec()).getNextFrame()).image;
-    final png = await image.toByteData(format: ui.ImageByteFormat.png);
     final file = File(p.join((await getTemporaryDirectory()).path, 'mehrfach.png'));
-    await file.writeAsBytes(png!.buffer.asUint8List(), flush: true);
+    if (bildUrl.isNotEmpty) {
+      // Ein fertiges Foto, etwa eine Binderseite.
+      final r = await http.get(Uri.parse(bildUrl));
+      expect(r.statusCode, 200, reason: 'Foto nicht erreichbar');
+      await file.writeAsBytes(r.bodyBytes, flush: true);
+    } else {
+      // Das Foto: zusammensetzen und als Datei ablegen, wie die Kamera es täte.
+      final photos = <String, ui.Image>{};
+      for (final c in cases) {
+        final r = await http.get(Uri.parse('$base/${c.$1}.jpg'));
+        expect(r.statusCode, 200, reason: 'Foto ${c.$1} nicht erreichbar');
+        final codec = await ui.instantiateImageCodec(r.bodyBytes);
+        photos[c.$1] = (await codec.getNextFrame()).image;
+      }
+      final (_, w, h, placed) = collages.firstWhere((c) => c.$1 == foto);
+      final collage = await composeCollage(photos, placed, w, h);
+      final buffer = await ui.ImmutableBuffer.fromUint8List(collage.rgba);
+      final descriptor = ui.ImageDescriptor.raw(buffer, width: w, height: h, pixelFormat: ui.PixelFormat.rgba8888);
+      final image = (await (await descriptor.instantiateCodec()).getNextFrame()).image;
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      await file.writeAsBytes(png!.buffer.asUint8List(), flush: true);
+    }
 
     Future<void> station(String name, {int seconds = 5}) async {
       // ignore: avoid_print
@@ -138,6 +147,23 @@ void main() {
     if (open > 0) {
       await tap(find.byIcon(Icons.chevron_right));
       expect(find.byType(ResultSheet), findsOneWidget);
+      // Bei Yu-Gi-Oh mit mehreren Drucken: Druckcode nah fotografieren. Im
+      // Simulator gibt es keine Kamera; geprüft wird der Weg hin und zurück.
+      final nah = find.byKey(const ValueKey('druckcode-nah'));
+      // ignore: avoid_print
+      print('SICHT druckcode-nah=${nah.evaluate().length}');
+      if (nah.evaluate().isNotEmpty) {
+        await tap(nah);
+        await station('druckcode', seconds: 3);
+        expect(find.byType(PrintCodeScreen), findsOneWidget);
+        await tester.pageBack();
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        expect(find.byType(PrintCodeScreen), findsNothing);
+        await tap(find.byIcon(Icons.chevron_right));
+        expect(find.byType(ResultSheet), findsOneWidget);
+      }
       await station('auswahl');
       await tap(find.byType(CandidateTile));
       await tap(find.text(tr('Übernehmen', 'Add')));
