@@ -66,6 +66,10 @@ nine side by side, from at least 25 cm. Zoom, flashlight and tap to focus work
 there as in the scanner. They then appear in a list: cards recognised for sure are
 already added, the others ask for their version. If the scanner is set to one
 game and a card of the other one is in the frame, the app offers to switch.
+The photo page finds each card by its outline and straightens it before
+reading, so a photo taken at an angle, turned cards and a whole binder page
+work too. The target (library, folder or deck) can be chosen right on that
+page, so a binder page goes straight into a folder.
 
 <p align="center">
   <img src="docs/screenshots/en/ios/scan-auswahl.jpg" width="200" alt="Choosing the version after a scan">

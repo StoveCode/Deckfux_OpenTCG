@@ -67,7 +67,10 @@ zu neun nebeneinander, aus mindestens 25 cm. Zoom, Licht und Scharfstellen per
 Tipp gibt es dort wie im Scan. Danach stehen sie in einer Liste: Sicher erkannte sind
 übernommen, bei den übrigen fragt die Zeile nach der Version. Steht der Scan
 auf einem Spiel und liegt eine Karte des anderen im Rahmen, bietet die App an
-umzuschalten.
+umzuschalten. Die Fotoseite findet jede Karte an ihrem Umriss und rückt sie vor
+dem Lesen gerade, so gehen auch ein schräg gehaltenes Foto, gedrehte Karten und
+eine ganze Binderseite. Das Ziel (Bibliothek, Ordner oder Deck) lässt sich
+direkt auf der Seite wählen, so landet eine Binderseite gleich in einem Ordner.
 
 <p align="center">
   <img src="docs/screenshots/ios/scan-auswahl.jpg" width="200" alt="Version wählen nach dem Scan">
@@ -220,7 +223,9 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Magic oder Yu-Gi-Oh und liegt eine Karte des anderen Spiels im Rahmen,
   fragt die App, ob sie umschalten soll. Ein Deck als Ziel stellt den
   Umschalter auf dessen Spiel; mit einem anderen Ziel steht er wieder auf
-  Auto.
+  Auto. Auf der Fotoseite sucht die App die Umrisse der Karten und rückt jede
+  vor dem Lesen gerade; das letzte Foto bleibt im Cache als
+  `letztes_foto.jpg`, damit sich ein Fehlgriff nachstellen lässt.
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
   je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
