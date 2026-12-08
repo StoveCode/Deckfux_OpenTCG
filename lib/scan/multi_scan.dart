@@ -255,6 +255,15 @@ class MultiScan {
     ]..sort();
     final usual = measured.isEmpty ? 0.0 : measured[measured.length ~/ 2];
     bool real(FoundCard t) => t.anchored && area(t.rect) >= 0.5 * usual;
+    // Eine Textkarte, viel größer als die übrigen oder als der Umriss, auf
+    // dem sie liegt, ist aus Zeilen zweier Karten geschätzt (etwa der
+    // Typzeile der einen als Titel der anderen, Stoves Binderseite vom
+    // 08.12.2026): Sie zählt nicht, die Umrisse darunter werden gelesen.
+    final bogus = [
+      for (var t = 0; t < texts.length; t++)
+        best[t] >= 0 &&
+            ((usual > 0 && area(texts[t].rect) > 1.8 * usual) || quads[best[t]].area < 0.55 * area(texts[t].rect)),
+    ];
     // Liegt eine echte Karte, viel kleiner als der Umriss, darin, ist der
     // Umriss ein Gegenstand unter ihr (Buch, Deckbox, schwarzer Grund unter
     // schwarzem Rand) oder eine ganze Seite: Er wird nicht gelesen, die
@@ -262,7 +271,7 @@ class MultiScan {
     final container = List<bool>.filled(quads.length, false);
     for (var t = 0; t < texts.length; t++) {
       final q = best[t];
-      if (q >= 0 && real(texts[t]) && area(texts[t].rect) < 0.4 * quads[q].area) container[q] = true;
+      if (q >= 0 && !bogus[t] && real(texts[t]) && area(texts[t].rect) < 0.4 * quads[q].area) container[q] = true;
     }
     // Eine andere Textkarte, viel kleiner als der Umriss, in dem sie liegt,
     // ist Text auf der Karte (etwa der Kartentext einer gedrehten Karte),
@@ -270,6 +279,10 @@ class MultiScan {
     final fragment = List<bool>.filled(texts.length, false);
     for (var t = 0; t < texts.length; t++) {
       final q = best[t];
+      if (bogus[t]) {
+        fragment[t] = true;
+        continue;
+      }
       if (q < 0 || container[q]) continue;
       if (area(texts[t].rect) < 0.4 * quads[q].area) {
         fragment[t] = true;
@@ -312,8 +325,15 @@ class MultiScan {
       if (q == null && !text.anchored && quads.any((o) => _overlap(text.rect, o.bounds) >= 0.2)) continue;
       jobs.add(_Job.text(text.rect));
     }
+    // Ein Umriss ohne Text: Liegen die Karten mit Text daneben aufrecht (oder
+    // gibt es keine) und er genauso (nicht quer), liegt er wohl auch aufrecht
+    // (eine Binderseite, eine Reihe; das Foto selbst steht aufrecht).
+    // Gelesen wird er trotzdem auch gedreht, wenn wenig zu lesen ist; die
+    // aufrechte Lesung bleibt dann, solange die gedrehte nicht deutlich mehr
+    // hergibt.
+    final upright = jobs.every((j) => j.upright);
     for (var q = 0; q < quads.length; q++) {
-      if (!used[q]) jobs.add(_Job.quad(quads[q], upright: false));
+      if (!used[q]) jobs.add(_Job.quad(quads[q], upright: false, likelyUpright: upright && !quads[q].sideways));
     }
     return CardFinder.inReadingOrder(jobs, (j) => j.rect).take(maxCards).toList();
   }
@@ -351,6 +371,13 @@ class MultiScan {
     // Am Text gemessen oder eine Nummer gelesen: Das war richtig herum.
     if (job.upright || _sure(first)) return first;
     final turned = await _readView(gray, w, h, [c[2], c[3], c[0], c[1]], forced, slot);
+    if (job.likelyUpright) {
+      // Aufrecht wie die Nachbarn: Gedreht zählt nur eine gemessene Lage
+      // oder eine gelesene Nummer, kein bloßer Name (auf dem Kopf gelesen
+      // ergibt die Schrift oft ein Wort, das wie ein Name aussieht).
+      if (first == null) return _sure(turned) ? turned : null;
+      return _sure(turned) && !_sure(first) ? turned : first;
+    }
     return _better(turned, first, forced) ? turned : first;
   }
 
@@ -399,13 +426,17 @@ class MultiScan {
     // Die kleine Schrift unten wird nicht aus dem gerade gezogenen Bild
     // vergrößert, sondern noch einmal direkt aus dem Foto gezeichnet: einmal
     // abgetastet statt zweimal, so scharf wie im Einzelscan.
-    (GrayImage, ui.Rect) fine(ui.Rect cardInView, Boost boost) {
-      final region = FinePrint.regionInImage(cardInView, viewSize);
+    (GrayImage, ui.Rect) fine(ui.Rect cardInView, ReadTuning t) {
+      // Der Streifen um den Druckcode ist schmaler und wird stärker
+      // vergrößert, wie in PrintCodeBoost.prepareTuned.
+      final region =
+          FinePrint.regionInImage(cardInView, viewSize, part: t.strip ? PrintCodeBoost.codeStrip : FinePrint.part);
       final part = CardWarp.toCard(region, _margin, view);
       final src = part.width * width;
-      final out = src * (1900 / src).clamp(1.0, 2.0);
+      final out = t.strip ? src * (1600 / src).clamp(1.0, 4.0) : src * (1900 / src).clamp(1.0, 2.0);
       var gray = CardWarp.render(gray0, w, h, corners, part, out.round(), (out * region.height / region.width).round());
-      if (boost == Boost.sharpen) gray = PrintCodeBoost.sharpen(gray);
+      if (t.contrast) gray = PrintCodeBoost.stretch(gray);
+      if (t.sharpen > 0) gray = PrintCodeBoost.sharpen(gray, amount: t.sharpenAmount);
       return (gray, region);
     }
 
@@ -484,8 +515,9 @@ class MultiScan {
     // der Einzelscan den Druckcode am häufigsten), bei Magic unverändert.
     List<RawLine> fine;
     try {
-      final boost = ygo ? Boost.sharpen : Boost.none;
-      final (gray, part) = finePart != null ? finePart(rect, boost) : PrintCodeBoost.prepare(luma, rect, size, boost);
+      final tuning = ReadTuning(sharpen: ygo ? 2 : 0);
+      final (gray, part) =
+          finePart != null ? finePart(rect, tuning) : PrintCodeBoost.prepareTuned(luma, rect, size, tuning);
       fine = await ocr.readGray(gray, part, slot: slot);
     } catch (_) {
       fine = const [];
@@ -495,18 +527,71 @@ class MultiScan {
       FrameMapper.linesInFrame(OcrFrame(fine, size), rect, margin: 0.06),
       forced: forced,
     );
-    if (reading.isEmpty) return null;
+    // Weder Name noch Nummer, aber Yu-Gi-Oh-Text (etwa ein Titel in Gold-
+    // oder Silberfolie, Stoves Binderseite vom 08.12.2026): Der Streifen um
+    // den Druckcode wird trotzdem gelesen.
+    final ygoText = (forced ?? reading.game) == Game.yugioh ||
+        (forced == null && own.any((l) => _ygoMarks.hasMatch(l.text.toUpperCase())));
     // Ein Foto ist ein einzelnes Bild: Jeder gelesene Wert zählt. Dass
     // nichts Falsches ohne Rückfrage übernommen wird, sichert wie im
     // Einzelscan die Zuordnung, die zwei unabhängige Belege verlangt.
     final votes = ScanAggregator(minVotes: 1)..add(reading);
-    return PhotoCard(
-        rect: rect, snapshot: votes.snapshot(forced: forced), lines: [...own, ...fine], measured: measured);
+    final lines = [...own, ...fine];
+    // Ohne Druckcode bleibt bei Yu-Gi-Oh offen, welcher Druck es ist: Dann
+    // der schmale Streifen um den Code, stärker vergrößert und auf einige
+    // Arten aufbereitet (wie der Einzelscan von Bild zu Bild), bis der Code
+    // gelesen ist.
+    if ((forced ?? reading.game ?? first.game) == Game.yugioh || ygoText) {
+      for (final tuning in _stripTunings) {
+        if (votes.snapshot(forced: forced).ygoSetCode != null) break;
+        try {
+          final (gray, part) =
+              finePart != null ? finePart(rect, tuning) : PrintCodeBoost.prepareTuned(luma, rect, size, tuning);
+          final strip = await ocr.readGray(gray, part, slot: slot);
+          lines.addAll(strip);
+          // Das Spiel steht fest: Sonst erkennt der Streifen allein bei
+          // Zauber- und Fallenkarten (ohne ATK) kein Spiel und lässt die
+          // Bruchstücke des Codes fallen.
+          votes.add(FinePrint.read(
+            inFrame,
+            FrameMapper.linesInFrame(OcrFrame(strip, size), rect, margin: 0.06),
+            forced: Game.yugioh,
+            part: PrintCodeBoost.codeStrip,
+          ));
+        } catch (_) {
+          // Dann die nächste Art.
+        }
+      }
+    }
+    final snapshot = votes.snapshot(forced: forced);
+    if (_blank(snapshot)) {
+      // Gelesen wurde Text, aber nichts, woran die Karte zu finden ist: Im
+      // gerade gezogenen Umriss ist das sicher eine Karte, sie bleibt als
+      // unbekannte Karte zum Suchen stehen. Im Foto nicht, da kann es Text
+      // neben den Karten sein.
+      if (finePart == null || own.length < 3) return null;
+    }
+    return PhotoCard(rect: rect, snapshot: snapshot, lines: lines, measured: measured);
   }
+
+  static bool _blank(ScanSnapshot s) =>
+      s.names.isEmpty && s.collector == null && s.ygoSetCode == null && s.passcode == null && s.setCode == null;
+
+  /// Zeichen einer Yu-Gi-Oh-Karte im Kartentext: Kampfwerte, Typzeile in
+  /// eckigen Klammern.
+  static final _ygoMarks = RegExp(r'ATK ?/|DEF ?/|\[[A-ZÄÖÜ]+ ?/'); // l10n-ok
 
   /// Auf diese Breite in Bildpunkten wird der Ausschnitt einer Karte
   /// höchstens vergrößert, bevor er gelesen wird.
   static const double cardWidth = 1400;
+
+  /// Wie der Streifen um den Druckcode nacheinander aufbereitet wird:
+  /// Kontrast gestreckt, dazu geschärft, nur stark geschärft.
+  static const _stripTunings = [
+    ReadTuning(sharpen: 0, contrast: true, strip: true),
+    ReadTuning(sharpen: 2, contrast: true, strip: true),
+    ReadTuning(sharpen: 3, strip: true),
+  ];
 
   static double _overlap(ui.Rect a, ui.Rect b) {
     final i = a.intersect(b);
@@ -526,16 +611,21 @@ class MultiScan {
 /// Zeichnet die kleine Schrift unten einer Karte ([card], Bildpunkte des
 /// Bildes, in dem sie gelesen wird) für den zweiten Lesedurchgang, wie
 /// PrintCodeBoost.prepare: das Bild und der Ausschnitt, den es zeigt.
-typedef _FineSource = (GrayImage, ui.Rect) Function(ui.Rect card, Boost boost);
+typedef _FineSource = (GrayImage, ui.Rect) Function(ui.Rect card, ReadTuning tuning);
 
 /// Eine Karte, die gelesen werden soll: über ihren Umriss ([quad]) oder,
 /// wenn nur der Text sie zeigt, im Foto bei [rect].
 class _Job {
-  _Job.quad(CardQuad this.quad, {required this.upright, this.text}) : rect = quad.bounds;
+  _Job.quad(CardQuad this.quad, {required this.upright, this.text, this.likelyUpright = false}) : rect = quad.bounds;
   _Job.text(this.rect)
       : quad = null,
         text = null,
-        upright = true;
+        upright = true,
+        likelyUpright = true;
+
+  /// Liegt wohl aufrecht wie die Karten daneben, ist aber nicht am Text
+  /// belegt.
+  final bool likelyUpright;
 
   final CardQuad? quad;
   final ui.Rect rect;

@@ -65,7 +65,11 @@ Foil.
 „Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis
 zu neun nebeneinander, aus mindestens 25 cm. Zoom, Licht und Scharfstellen per
 Tipp gibt es dort wie im Scan. Danach stehen sie in einer Liste: Sicher erkannte sind
-übernommen, bei den übrigen fragt die Zeile nach der Version. Steht der Scan
+abgehakt, bei den übrigen fragt die Zeile nach der Version. In die Bibliothek
+kommen die abgehakten Karten erst mit „Nächstes Foto“ oder „Fertig“; mit
+„Nächstes Foto“ bleibt die Seite offen, so geht ein Binder Seite für Seite
+durch. Eine Karte, deren Titel nicht lesbar ist (etwa in Goldfolie), steht als
+unbekannte Karte zum Suchen da. Steht der Scan
 auf einem Spiel und liegt eine Karte des anderen im Rahmen, bietet die App an
 umzuschalten. Die Fotoseite findet jede Karte an ihrem Umriss und rückt sie vor
 dem Lesen gerade, so gehen auch ein schräg gehaltenes Foto, gedrehte Karten und

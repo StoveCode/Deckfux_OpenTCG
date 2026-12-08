@@ -72,16 +72,34 @@ void main() {
     }
 
     final before = session.count;
+    // Die Seite wird wie aus dem Scan heraus geöffnet: „Fertig“ schließt sie
+    // und gibt die übernommenen Karten zurück.
+    Object? popped;
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: MultiScanScreen(
-        lookup: lookup,
-        session: session,
-        ocr: TextRecognitionService(),
-        goal: ScanTarget.parse(null),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              key: const ValueKey('oeffnen'),
+              onPressed: () async {
+                popped = await Navigator.of(context).push<Object?>(MaterialPageRoute(
+                  builder: (_) => MultiScanScreen(
+                    lookup: lookup,
+                    session: session,
+                    ocr: TextRecognitionService(),
+                    goal: ScanTarget.parse(null),
+                  ),
+                ));
+              },
+              child: const Text('Mehrere Karten'),
+            ),
+          ),
+        ),
       ),
     ));
+    await tester.tap(find.byKey(const ValueKey('oeffnen')));
     await settle(12);
 
     // Das Ziel steht oben und lässt sich hier wählen, etwa ein Ordner für
@@ -136,16 +154,40 @@ void main() {
     // ignore: avoid_print
     print('STAND "$head", ${session.count - before} Exemplare neu');
     expect(head, isNot(contains(tr('Keine Karte erkannt', 'No card recognized'))));
-    // Jede Zeile hat rechts ein Zeichen: Haken, Pfeil oder Lupe.
-    final rows = find.byIcon(Icons.check_circle).evaluate().length +
-        find.byIcon(Icons.chevron_right).evaluate().length +
-        find.byIcon(Icons.search).evaluate().length;
-    expect(rows, karten);
-    // Was übernommen wurde, liegt im gewählten Ordner, und die Liste sagt es.
+    // Die Kopfzeile zählt alle Karten: erkannt und offen. (Die Liste baut nur
+    // die sichtbaren Zeilen.)
+    final numbers = RegExp(r'\d+').allMatches(head).map((m) => int.parse(m[0]!)).toList();
+    expect(numbers.fold(0, (a, b) => a + b), karten);
+    // Die Liste sagt, wohin es geht. Übernommen wird noch nichts: erst mit
+    // „Nächstes Foto“ oder „Fertig“.
     expect(find.text(tr('in: ${binder.name}', 'to: ${binder.name}')), findsOneWidget);
-    if (session.count > before) expect(session.entries.where((e) => e.folderId == binder.id), isNotEmpty);
+    expect(session.count, before, reason: 'vor dem nächsten Foto übernommen');
     expect(find.byKey(const ValueKey('ziel')), findsNothing);
+    final picked = numbers.first;
     await station('liste');
+
+    // Nächstes Foto: Die abgehakten Karten kommen in den Ordner, die Kamera
+    // ist wieder da, die Seite zählt mit.
+    await tester.tap(find.byKey(const ValueKey('weiter')));
+    await settle(12);
+    expect(find.byType(CameraPreview), findsOneWidget);
+    expect(find.byKey(const ValueKey('ziel')), findsOneWidget);
+    final added = session.entries.where((e) => e.folderId == binder.id).length;
+    // ignore: avoid_print
+    print('UEBERNOMMEN $added von $picked abgehakten');
+    expect(added, picked);
+    final bisher = tester.widget<Text>(find.byKey(const ValueKey('bisher'))).data ?? '';
+    if (picked > 0) {
+      expect(bisher, contains(tr('aus 1 Foto übernommen', 'from 1 photo added')));
+    }
+    await station('naechstes-foto');
+
+    // Zurück: Es wartet nichts mehr, die Seite schließt sich ohne Frage und
+    // meldet, was übernommen wurde.
+    await tester.pageBack();
+    await settle(12);
+    expect(find.byType(MultiScanScreen), findsNothing);
+    expect((popped as List?)?.length, picked);
     // Zurück auf das Ziel der Bibliothek, damit der nächste Lauf gleich beginnt.
     db.setMeta(ScanTarget.metaKey, const ScanTarget.library().stored);
     // ignore: avoid_print

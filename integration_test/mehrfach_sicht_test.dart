@@ -1,9 +1,10 @@
 // Sichttest für das Foto mit mehreren Karten: Die Seite liest statt der
 // Kamera eine Bilddatei, zusammengesetzt aus den Testfotos (Simulatoren
-// haben keine Kamera). Geprüft wird, dass sicher erkannte Karten sofort in
-// der Bibliothek liegen, eine offene Karte erst nach der Auswahl, und dass
-// sich eine Karte wieder herausnehmen lässt. An jeder Station wartet der
-// Test für ein Bildschirmfoto von außen.
+// haben keine Kamera). Geprüft wird, dass sicher erkannte Karten abgehakt
+// sind, eine offene Karte erst nach der Auswahl, dass sich ein Haken wieder
+// wegnehmen lässt und dass erst „Fertig“ die abgehakten Karten in die
+// Bibliothek bringt (seit 1.13.1). An jeder Station wartet der Test für ein
+// Bildschirmfoto von außen.
 //
 //   python3 -m http.server 8765 --bind 127.0.0.1 --directory fototest/fotos
 //   flutter test integration_test/mehrfach_sicht_test.dart -d <gerät>
@@ -83,49 +84,83 @@ void main() {
     }
 
     final before = session.count;
+    // Die Seite wird wie aus dem Scan heraus geöffnet: „Fertig“ schließt sie
+    // und gibt die übernommenen Karten zurück.
+    Object? popped;
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: MultiScanScreen(
-        lookup: lookup,
-        session: session,
-        ocr: TextRecognitionService(),
-        goal: ScanTarget.parse(null),
-        photo: file.path,
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              key: const ValueKey('oeffnen'),
+              onPressed: () async {
+                popped = await Navigator.of(context).push<Object?>(MaterialPageRoute(
+                  builder: (_) => MultiScanScreen(
+                    lookup: lookup,
+                    session: session,
+                    ocr: TextRecognitionService(),
+                    goal: ScanTarget.parse(null),
+                    photo: file.path,
+                  ),
+                ));
+              },
+              child: const Text('Mehrere Karten'),
+            ),
+          ),
+        ),
       ),
     ));
+    await tester.tap(find.byKey(const ValueKey('oeffnen')));
     final stand = find.byKey(const ValueKey('stand'));
     String text() => stand.evaluate().isEmpty ? '…' : tester.widget<Text>(stand).data ?? '…';
     for (var i = 0; i < 600 && text().contains('…'); i++) {
       await tester.pump(const Duration(milliseconds: 250));
     }
     // Die Liste baut nur die sichtbaren Zeilen: Gezählt wird an der Kopfzeile.
-    final numbers = RegExp(r'\d+').allMatches(text()).map((m) => int.parse(m[0]!)).toList();
-    final checks = numbers.isEmpty ? 0 : numbers.first;
+    int checks() {
+      final numbers = RegExp(r'\d+').allMatches(text()).map((m) => int.parse(m[0]!)).toList();
+      return numbers.isEmpty ? 0 : numbers.first;
+    }
+
+    final first = checks();
     final open = find.byIcon(Icons.chevron_right).evaluate().length;
     // ignore: avoid_print
     print('SICHT stand="${text()}" bibliothek=+${session.count - before}');
-    expect(session.count - before, checks, reason: 'Nur übernommene Karten liegen in der Bibliothek');
-    expect(checks, greaterThan(0));
+    expect(session.count, before, reason: 'Vor „Fertig“ kommt nichts in die Bibliothek');
+    expect(first, greaterThan(0));
     await station('liste');
 
-    // Eine offene Karte: Die Auswahl fragt nach der Version.
+    // Eine offene Karte: Die Auswahl fragt nach der Version, danach ist sie
+    // abgehakt.
+    var picked = first;
     if (open > 0) {
       await tap(find.byIcon(Icons.chevron_right));
       expect(find.byType(ResultSheet), findsOneWidget);
       await station('auswahl');
       await tap(find.byType(CandidateTile));
       await tap(find.text(tr('Übernehmen', 'Add')));
-      expect(session.count - before, checks + 1);
-      expect(text(), contains('${checks + 1}'));
+      picked++;
+      expect(checks(), picked);
+      expect(session.count, before);
     }
 
-    // Eine übernommene Karte wieder herausnehmen.
-    final now = session.count;
+    // Einen Haken wieder wegnehmen.
     await tap(find.byIcon(Icons.check_circle));
     await station('karte');
-    await tap(find.text(tr('Wieder herausnehmen', 'Take out again')));
-    expect(session.count, now - 1);
+    await tap(find.text(tr('Nicht übernehmen', 'Do not add')));
+    picked--;
+    expect(checks(), picked);
+
+    // Fertig: Erst jetzt kommen die abgehakten Karten in die Bibliothek.
+    await tap(find.byKey(const ValueKey('fertig')));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.byType(MultiScanScreen), findsNothing);
+    expect((popped as List?)?.length, picked);
+    expect(session.count - before, picked);
     await station('ende', seconds: 3);
   }, timeout: const Timeout(Duration(minutes: 15)));
 }

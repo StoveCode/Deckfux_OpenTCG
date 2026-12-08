@@ -86,6 +86,18 @@ class _Item {
   /// Der Treffer, den das Motiv der Karte belegt.
   int? preselect;
 
+  /// Die Karte, die übernommen wird, sicher erkannt oder gewählt. In die
+  /// Bibliothek kommt sie erst mit dem nächsten Foto oder mit „Fertig“
+  /// (Stove, 08.12.2026): Bis dahin lässt sich die Liste prüfen.
+  CardCandidate? picked;
+
+  /// Von Hand gewählt (sonst sicher erkannt).
+  bool chosen = false;
+
+  /// Die gewählte Seltenheit (Yu-Gi-Oh) und ob es ein Foil ist.
+  String? rarity;
+  bool foil = false;
+
   /// Der Eintrag der Bibliothek, sobald die Karte übernommen ist.
   SessionEntry? entry;
   DeckAdd? deck;
@@ -96,15 +108,18 @@ class _Item {
   /// Normal oder Foil ist gewählt oder übersprungen.
   bool foilDone = false;
 
-  bool get added => entry != null;
+  /// Wird übernommen (oder ist es schon).
+  bool get added => picked != null || entry != null;
   bool get pending => result == null;
   bool get unknown => result != null && result!.candidates.isEmpty;
 }
 
 /// Ein Foto mit mehreren Karten: auslösen, dann stehen die Karten in einer
-/// Liste. Sicher erkannte sind übernommen, bei den übrigen fragt die Zeile
+/// Liste. Sicher erkannte sind abgehakt, bei den übrigen fragt die Zeile
 /// nach Set und Version, wie der Einzelscan. Nichts wird vorbelegt
-/// übernommen (Stove, 01.12.2026).
+/// übernommen (Stove, 01.12.2026). In die Bibliothek kommen die Karten mit
+/// dem nächsten Foto oder mit „Fertig“; die Seite bleibt offen, so lässt
+/// sich ein Binder Seite für Seite fotografieren (Stove, 08.12.2026).
 ///
 /// Die Seite hat ihre eigene Kamera: Sie fotografiert mit voller Auflösung,
 /// der Scan liest einen Bildstrom mit kleineren Bildern. Mit [photo] liest
@@ -176,6 +191,10 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   final ArtMatcher _art = ArtMatcher();
   ui.Image? _image;
   List<_Item> _items = const [];
+
+  /// Was die Seite bisher übernommen hat, über alle Fotos.
+  final List<SessionEntry> _done = [];
+  int _photos = 0;
 
   /// Was gerade läuft, solange das Foto gelesen und nachgeschlagen wird.
   String? _status;
@@ -432,7 +451,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       ..result = result
       ..preselect = ranking != null && ranking.unique ? 0 : null;
     if (widget.auto && result.confidence == Confidence.sicher && result.best != null) {
-      _add(item, result.best!, chosen: false);
+      item
+        ..picked = result.best
+        ..chosen = false;
       HapticFeedback.selectionClick();
     }
     setState(() {});
@@ -486,26 +507,36 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     // danach in jenem Eintrag.
     if (chosen && cands.length > 1) entry = widget.session.chooseVersion(entry, card);
     if (deck != null) widget.trade!.scanCommit(deck, entry);
+    final rarity = item.rarity;
+    if (rarity != null && rarity.isNotEmpty) entry = widget.session.splitRarity(entry, rarity);
+    if (item.foil) entry = widget.session.splitFoil(entry);
     item
       ..entry = entry
-      ..deck = deck
-      ..rarityDone = false
-      ..foilDone = false;
+      ..deck = deck;
+    _done.add(entry);
   }
 
-  void _remove(_Item item) {
-    final entry = item.entry;
-    if (entry == null) return;
-    final deck = item.deck;
-    if (deck != null) {
-      widget.trade!.scanStep(deck, widget.session, entry, -1);
-    } else {
-      widget.session.setQuantity(entry, entry.quantity - 1);
+  /// Übernimmt, was abgehakt ist und noch nicht in der Bibliothek liegt.
+  void _commit() {
+    for (final item in _items) {
+      final card = item.picked;
+      if (card != null && item.entry == null) _add(item, card, chosen: item.chosen);
     }
+  }
+
+  /// Abgehakt, aber noch nicht übernommen.
+  int get _waiting => _items.where((i) => i.picked != null && i.entry == null).length;
+
+  /// Nimmt den Haken weg: Die Karte wird nicht übernommen.
+  void _remove(_Item item) {
     setState(() {
       item
-        ..entry = null
-        ..deck = null;
+        ..picked = null
+        ..chosen = false
+        ..rarity = null
+        ..foil = false
+        ..rarityDone = false
+        ..foilDone = false;
     });
   }
 
@@ -535,7 +566,15 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     );
     if (!mounted) return;
     if (picked != null) {
-      setState(() => _add(item, picked, chosen: true));
+      setState(() {
+        item
+          ..picked = picked
+          ..chosen = true
+          ..rarity = null
+          ..foil = false
+          ..rarityDone = false
+          ..foilDone = false;
+      });
       HapticFeedback.mediumImpact();
     } else if (manual) {
       await _manual(item);
@@ -577,11 +616,12 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     await _choose(item);
   }
 
-  /// Zu einer übernommenen Karte: Seltenheit wählen (Yu-Gi-Oh) oder die
-  /// Karte wieder herausnehmen.
+  /// Zu einer abgehakten Karte: Seltenheit wählen (Yu-Gi-Oh), eine andere
+  /// Version wählen oder sie nicht übernehmen.
   Future<void> _addedMenu(_Item item) async {
-    final entry = item.entry;
-    if (entry == null) return;
+    final card = item.picked;
+    if (card == null) return;
+    final versions = item.result?.candidates.length ?? 0;
     final action = await showModalBottomSheet<String>(
       context: _dark,
       useSafeArea: true,
@@ -590,18 +630,24 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(
-            title: Text(entry.shown.displayName, style: Theme.of(context).textTheme.titleMedium),
-            subtitle: Text(_details(entry.card)),
+            title: Text(card.displayName, style: Theme.of(context).textTheme.titleMedium),
+            subtitle: Text(_details(card)),
           ),
-          if (entry.card.game == Game.yugioh)
+          if (card.game == Game.yugioh)
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
               title: Text(tr('Seltenheit wählen', 'Choose rarity')),
               onTap: () => Navigator.of(context).pop('rarity'), // l10n-ok
             ),
+          if (versions > 1)
+            ListTile(
+              leading: const Icon(Icons.swap_horiz),
+              title: Text(tr('Andere Version wählen', 'Choose another version')),
+              onTap: () => Navigator.of(context).pop('version'), // l10n-ok
+            ),
           ListTile(
             leading: const Icon(Icons.undo),
-            title: Text(tr('Wieder herausnehmen', 'Take out again')),
+            title: Text(tr('Nicht übernehmen', 'Do not add')),
             onTap: () => Navigator.of(context).pop('remove'), // l10n-ok
           ),
           const SizedBox(height: 8),
@@ -611,38 +657,43 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     if (!mounted) return;
     if (action == 'remove') _remove(item); // l10n-ok
     if (action == 'rarity') await _rarity(item); // l10n-ok
+    if (action == 'version') await _choose(item); // l10n-ok
   }
 
   /// Fragt nach der Seltenheit des Exemplars (Yu-Gi-Oh): Es kommt dann in
   /// den Eintrag dieser Seltenheit.
+  /// Die Seltenheit gilt, wenn die Karte übernommen wird.
   Future<void> _rarity(_Item item) async {
-    final entry = item.entry;
-    if (entry == null) return;
+    final card = item.picked;
+    if (card == null) return;
     final picked = await pickRarity(
       _dark,
-      card: entry.card,
+      card: card,
       texts: CardTexts(widget.lookup.db, widget.lookup.api),
       noneLabel: tr('Überspringen', 'Skip'),
     );
     if (!mounted) return;
     setState(() {
       item.rarityDone = true;
-      if (picked != null && picked.isNotEmpty) item.entry = widget.session.splitRarity(entry, picked);
+      if (picked != null && picked.isNotEmpty) item.rarity = picked;
     });
   }
 
   Future<void> _foil(_Item item) async {
-    final entry = item.entry;
-    if (entry == null) return;
-    final foil = await pickFoil(_dark, card: entry.card);
+    final card = item.picked;
+    if (card == null) return;
+    final foil = await pickFoil(_dark, card: card);
     if (!mounted) return;
     setState(() {
       item.foilDone = true;
-      if (foil == true) item.entry = widget.session.splitFoil(entry);
+      if (foil == true) item.foil = true;
     });
   }
 
+  /// Übernimmt die abgehakten Karten und fotografiert die nächste Seite.
   Future<void> _again() async {
+    _commit();
+    if (_items.isNotEmpty) _photos++;
     final old = _image;
     setState(() {
       _image = null;
@@ -654,16 +705,31 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   /// Schließt die Seite. Die Kamera ist dann schon frei: Der Scan darunter
-  /// öffnet seine gleich wieder.
-  Future<void> _leave() async {
+  /// öffnet seine gleich wieder. Mit „Fertig“ wird übernommen, was
+  /// abgehakt ist; beim Zurück fragt die Seite, wenn noch etwas wartet.
+  Future<void> _leave({bool ask = false}) async {
+    if (ask && _waiting > 0) {
+      final n = _waiting;
+      final keep = await showDialog<bool>(
+        context: _dark,
+        builder: (context) => AlertDialog(
+          title: Text(tr('$n ${n == 1 ? 'Karte' : 'Karten'} übernehmen?', 'Add $n ${n == 1 ? 'card' : 'cards'}?')),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('Verwerfen', 'Discard'))),
+            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(tr('Übernehmen', 'Add'))),
+          ],
+        ),
+      );
+      if (keep == null || !mounted) return;
+      if (keep) _commit();
+    } else {
+      _commit();
+    }
     await _closeCamera();
     if (!mounted) return;
     // Was übernommen wurde, erfährt der Scan: Die Karten liegen meist noch
     // unter der Kamera, er soll sie nicht gleich noch einmal übernehmen.
-    Navigator.of(context).pop([
-      for (final i in _items)
-        if (i.entry != null) i.entry!.card,
-    ]);
+    Navigator.of(context).pop([for (final e in _done) e.card]);
   }
 
   static String _details(CardCandidate card) => [
@@ -700,7 +766,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         child: PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _leave();
+            if (!didPop) _leave(ask: true);
           },
           child: Scaffold(
             key: _themed,
@@ -805,8 +871,12 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
           child: Text(
-            tr('Bis zu 9 Karten nebeneinander legen oder eine Binderseite von oben fotografieren, aus mindestens 25 cm.',
-                'Lay out up to 9 cards side by side or photograph a binder page from above, from at least 25 cm.'),
+            _done.isEmpty
+                ? tr('Bis zu 9 Karten nebeneinander legen oder eine Binderseite von oben fotografieren, aus mindestens 25 cm.',
+                    'Lay out up to 9 cards side by side or photograph a binder page from above, from at least 25 cm.')
+                : tr('${_done.length} ${_done.length == 1 ? 'Karte' : 'Karten'} aus $_photos ${_photos == 1 ? 'Foto' : 'Fotos'} übernommen. Weiter mit dem nächsten Foto.',
+                    '${_done.length} ${_done.length == 1 ? 'card' : 'cards'} from $_photos ${_photos == 1 ? 'photo' : 'photos'} added. Go on with the next photo.'),
+            key: const ValueKey('bisher'), // l10n-ok
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
           ),
@@ -894,9 +964,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
             (_items.isEmpty
                 ? tr('Keine Karte erkannt', 'No card recognized')
                 : open == 0
-                    ? tr('$added ${added == 1 ? 'Karte' : 'Karten'} hinzugefügt',
-                        '$added ${added == 1 ? 'card' : 'cards'} added')
-                    : tr('$added hinzugefügt, $open offen', '$added added, $open open'));
+                    ? tr('$added ${added == 1 ? 'Karte' : 'Karten'} erkannt',
+                        '$added ${added == 1 ? 'card' : 'cards'} recognized')
+                    : tr('$added erkannt, $open offen', '$added recognized, $open open'));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -957,20 +1027,30 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          // Abgehakte Karten kommen mit dem nächsten Foto oder mit „Fertig“
+          // in die Bibliothek. Das nächste Foto ist der Hauptweg: Seite für
+          // Seite durch einen Binder.
           child: Row(
             children: [
-              if (widget.photo == null)
+              Expanded(
+                child: OutlinedButton(
+                  key: const ValueKey('fertig'), // l10n-ok
+                  onPressed: busy ? null : _leave,
+                  child: Text(tr('Fertig', 'Done')),
+                ),
+              ),
+              if (widget.photo == null) ...[
+                const SizedBox(width: 12),
                 Expanded(
-                  child: OutlinedButton.icon(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    key: const ValueKey('weiter'), // l10n-ok
                     onPressed: busy ? null : _again,
                     icon: const Icon(Icons.photo_camera_outlined),
-                    label: Text(tr('Neues Foto', 'New photo')),
+                    label: Text(tr('Nächstes Foto', 'Next photo')),
                   ),
                 ),
-              if (widget.photo == null) const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(onPressed: busy ? null : _leave, child: Text(tr('Fertig', 'Done'))),
-              ),
+              ],
             ],
           ),
         ),
@@ -987,21 +1067,22 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
               : const Color(0xFFFFC857);
 
   Widget _row(ThemeData theme, _Item item, ui.Image? image) {
-    final entry = item.entry;
+    final card = item.picked;
     final result = item.result;
     final dim = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final String title;
     final String subtitle;
     Widget trailing;
-    if (entry != null) {
-      title = entry.shown.displayName;
-      final elsewhere = item.deck == null && _goal.deckOf(widget.trade) != null;
+    if (card != null) {
+      title = card.displayName;
+      final deck = _goal.deckOf(widget.trade);
+      final elsewhere = deck != null && deck.game != card.game;
       subtitle = elsewhere
           ? tr('Nur in der Bibliothek: anderes Spiel als das Deck', 'Library only: different game than the deck')
-          : _details(entry.card);
-      trailing = entry.card.game == Game.yugioh && _askRarity && !item.rarityDone
+          : [_details(card), ?item.rarity, if (item.foil) 'Foil'].where((p) => p.isNotEmpty).join(' · ');
+      trailing = card.game == Game.yugioh && _askRarity && !item.rarityDone
           ? TextButton(onPressed: () => _rarity(item), child: Text(tr('Seltenheit', 'Rarity')))
-          : _askFoil && entry.card.foilChoice && !entry.isFoil && !item.foilDone
+          : _askFoil && card.foilChoice && !item.foil && !item.foilDone
               ? TextButton(onPressed: () => _foil(item), child: const Text('Foil?'))
               : Icon(Icons.check_circle, color: theme.colorScheme.primary);
     } else if (result == null) {

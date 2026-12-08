@@ -85,6 +85,17 @@ void main() {
           'set=${s.ygoSetCode?.value.printed} code=${s.passcode?.value} nr=${s.collector?.value.printed} '
           '-> ${result.confidence.name}, ${result.candidates.length} Treffer'
           '${result.best == null ? '' : ', ${result.best!.name} ${result.best!.setCode ?? ''}'}');
+      if (zeilen) {
+        // ignore: avoid_print
+        print('    CODEZEILEN ${s.ygoCodeLines.map((v) => v.value).toList()} SCHRITTE ${result.steps}');
+        // Kurze Zeilen der Karte, darunter Druckcode und Kartencode.
+        for (final l in card.lines) {
+          if (l.text.length <= 16) {
+            // ignore: avoid_print
+            print('    K "${l.text}"');
+          }
+        }
+      }
     }
     image.dispose();
     await ocr.dispose();

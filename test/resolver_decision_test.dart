@@ -12,6 +12,7 @@ import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/card_search.dart';
 import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/data/ygo_resolver.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
 
@@ -794,6 +795,24 @@ void main() {
       lookup.clearCache();
       final noPasscode = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', 'EN', '0I7')));
       expect(noPasscode.confidence, isNot(Confidence.sicher));
+    });
+
+    // Seit 1.13.1: Zeichen, die sich in kleiner Schrift gleichen (S und 5,
+    // O und 0), gelten im Set-Kürzel als gelesen, nicht als gedeutet.
+    test('Set-Kürzel mit gleich aussehenden Zeichen gilt als gelesen', () async {
+      final r = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RD5', 'EN', '017')));
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.setCode, 'RDS-EN017');
+      expect(ygoCodeShape('RAOS'), ygoCodeShape('RA05'));
+      expect(ygoCodeShape('RA03'), isNot(ygoCodeShape('RA05')));
+    });
+
+    // Seit 1.13.1: Ist nur die Nummer verlesen (MAMS-D1028 statt MAMS-DE028),
+    // das Set-Kürzel aber gelesen, gilt die Regel „nur ein Set“ wie ohne Code.
+    test('nur ein Set, Set-Kürzel gelesen, Nummer verlesen: Kartencode und Titel genügen', () async {
+      final r = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', 'E', '1017'), passcode: '91932350'));
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.setCode, 'RDS-EN017');
     });
 
     test('Bruchstück mit Sprache und Nummer: zählt nur, wenn genau ein Druck der Karte die Nummer trägt', () async {

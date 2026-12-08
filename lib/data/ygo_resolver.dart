@@ -17,6 +17,16 @@ import 'models.dart';
   return p == null ? null : (p.$1, p.$3);
 }
 
+/// Ein Set-Kürzel so, wie es in kleiner Schrift aussieht: Zeichen, die
+/// sich dort gleichen (O und 0, S und 5, I und 1, B und 8), sind eins.
+String ygoCodeShape(String prefix) => prefix
+    .toUpperCase()
+    .replaceAll(RegExp('[OQ]'), '0')
+    .replaceAll(RegExp('[IL]'), '1')
+    .replaceAll('S', '5')
+    .replaceAll('B', '8')
+    .replaceAll('Z', '2');
+
 /// Set-Kürzel, Sprachteil und Nummernteil eines Druckcodes aus den Daten.
 (String, String, String)? ygoCodeParts(String code) {
   // Der Nummernteil ist eine Zahl (028), ein Buchstabe mit Zahl (B01) oder
@@ -167,12 +177,19 @@ class YgoResolver {
       } else if (rows.isEmpty) {
         // Druckcode mit einem Lesefehler (AMS-DE028 statt MAMS-DE028): Passt
         // genau ein bekannter Code mit derselben Nummer, wird er vorgeschlagen.
-        final near = <int>{};
+        // Gleich bis auf gleich aussehende Zeichen (RAOS-DE050): gelesen.
+        final near = <int>{}, alike = <int>{};
         for (final r in _db.db.select('SELECT DISTINCT id, set_code FROM ygo_prints WHERE set_code LIKE ?', ['%${code.tail}'])) {
           final k = ygoCodeKey(r['set_code'] as String);
-          if (k != null && k.$2 == code.tail && editDistance(k.$1, code.prefix, max: 1) <= 1) near.add(r['id'] as int);
+          if (k == null || k.$2 != code.tail) continue;
+          if (ygoCodeShape(k.$1) == ygoCodeShape(code.prefix)) alike.add(r['id'] as int);
+          if (editDistance(k.$1, code.prefix, max: 1) <= 1) near.add(r['id'] as int);
         }
-        if (near.length == 1) {
+        if (alike.length == 1) {
+          card = _localById(alike.first);
+          steps.add(tr('Druckcode ${code.printed} (gleich aussehende Zeichen): ${card?['name']}',
+              'Set code ${code.printed} (look-alike characters): ${card?['name']}'));
+        } else if (near.length == 1) {
           card = _localById(near.first);
           guessedCode = card != null;
           if (card != null) {
@@ -546,10 +563,25 @@ class YgoResolver {
         final k = ygoCodeKey(e['set_code'] as String? ?? '');
         return k != null && k.$1 == code.prefix && k.$2 == code.tail;
       }).toList();
+      // Gleich bis auf Zeichen, die sich in kleiner Schrift gleichen (RAOS
+      // statt RA05, Stoves Binderseite vom 08.12.2026): Das ist gelesen, nicht
+      // gedeutet, wenn es nur zu einem Druck der Karte passt. Am Treffer
+      // steht dann der Code aus den Daten.
+      final byShape = byCode.isNotEmpty
+          ? const <Map<String, dynamic>>[]
+          : sets.where((e) {
+              final k = ygoCodeKey(e['set_code'] as String? ?? '');
+              return k != null && k.$2 == code.tail && ygoCodeShape(k.$1) == ygoCodeShape(code.prefix);
+            }).toList();
       if (byCode.isNotEmpty) {
         entries = byCode;
         codeMatched = true;
         codeExact = true;
+      } else if (byShape.isNotEmpty && byShape.map((e) => e['set_code']).toSet().length == 1) {
+        entries = byShape;
+        codeMatched = true;
+        steps.add(tr('Druckcode ${code.printed} als ${byShape.first['set_code']} gelesen (gleich aussehende Zeichen)',
+            'Set code ${code.printed} read as ${byShape.first['set_code']} (look-alike characters)'));
       } else if (_nearestByCode(sets, code) case final near?) {
         // Der Kartencode hat die Karte schon bestimmt. Ein Druckcode mit ein
         // oder zwei Lesefehlern (MANS-N039 statt MAMS-EN039) zeigt trotzdem
@@ -719,13 +751,17 @@ class YgoResolver {
         tr('Druckcode und Name passen zu genau einem Druck.', 'Set code and name match exactly one print.'),
       );
     }
-    // Ohne gelesenen Druckcode, aber die Karte gibt es nur in einem Set, und
-    // Cardmarket führt sie dort als ein Produkt: Dann steht der Druck fest
+    // Ohne gelesenen Druckcode (oder mit einem, dessen Set-Kürzel gelesen ist
+    // und nur die Nummer verlesen, seit 1.13.1), aber die Karte gibt es nur
+    // in einem Set, und Cardmarket führt sie dort als ein Produkt: Dann steht
+    // der Druck fest
     // (Stoves Vorgabe vom 02.12.2026, „wenn nur ein Set, dann direkt
     // übernehmen“). Kartencode und wörtlich gelesener Name bestimmen die
     // Karte zusammen sicher; mit nur einem davon zählt ein passendes Motiv als
     // zweiter Beleg.
-    final onlyPrint = singleSetRule && code == null && cands.length == 1 && setNames.length == 1;
+    final readSet = code == null ? null : ygoCodeKey(entries.first['set_code'] as String? ?? '')?.$1;
+    final setRead = code != null && codeMatched && readSet != null && ygoCodeShape(readSet) == ygoCodeShape(code.prefix);
+    final onlyPrint = singleSetRule && (code == null || setRead) && cands.length == 1 && setNames.length == 1;
     if (onlyPrint && viaPasscode) {
       final second = _sameName(ocrName, card, similar: true)
           ? tr('Titel', 'title')
