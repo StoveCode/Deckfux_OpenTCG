@@ -149,6 +149,11 @@ Deckliste zeigt auf Wunsch nur einen Ordner.
   sobald der Cardmarket-Preis ihn erreicht, wenn das Handy es zulässt auch
   als Mitteilung bei geschlossener App.
 - **Cardmarket:** die Webseite in der App, mit deinem eigenen Konto.
+- **Kartenbilder:** lädt die App erst, wenn eine Karte gescannt oder
+  angezeigt wird, und behält sie dann. Wer mag, lädt sie vorab: alle eines
+  Spiels oder einzelne Sets über die Suche, auf Wunsch nur im WLAN.
+- **Datenverkehr:** „Über Deckfux“ nennt jede Verbindung der App: was sie
+  wann wohin sendet.
 - **Hell und dunkel**, oder wie das Gerät.
 - **Sicherung** von Bibliothek, Decks, Handel und Wertverlauf als Datei.
 - **Updates** aus diesem Repository, einmal am Tag geprüft (Android).
@@ -339,7 +344,33 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   in einem Zug („Alle Kartendaten laden“, danach „Alle Kartendaten
   aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens
   bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks, Handel,
-  Preisalarme und Wertverlauf), Scan-Protokoll.
+  Preisalarme und Wertverlauf).
+- **Einstellungen, Scan:** alles, was der Scan an Schaltern hat, an einem
+  Ort: Automatik (sicher erkannte Karten sofort übernehmen; derselbe
+  Schalter wie der Doppelhaken im Scan, bleibt seit 1.14.0 über einen
+  Neustart), „Foil abfragen“ und „Seltenheit abfragen“, Auto-Zoom, Autofokus,
+  automatische Helligkeit, Lesbarkeit automatisch, Kamera in 4K, dazu
+  Kartenbilder, Scan-Protokoll und Scan-Halter. Die Regler selbst stehen
+  weiter im Scan unter dem Kamera-Symbol.
+- **Einstellungen, Kartenbilder:** Vorgabe ist „bei Bedarf“: Ein Bild kommt
+  erst, wenn die Karte gescannt oder angezeigt wird. Vorab laden lassen sich
+  alle Bilder eines Spiels (Magic rund 1,5 GB, mit deutschen Drucken rund
+  2,2 GB; Yu-Gi-Oh rund 420 MB, Stand 08.12.2026) oder einzelne Sets, die
+  eine Suche nach Name oder Kürzel findet. Welche Sets es gibt, liest die
+  App aus den Kartendaten auf dem Gerät. Der Download läuft, solange die App
+  offen ist, lässt sich anhalten und macht dort weiter, wo er war; mit „Nur
+  im WLAN laden“ (Vorgabe) wartet er ohne WLAN. Rücksicht auf die Quellen:
+  Yu-Gi-Oh-Bilder höchstens fünf pro Sekunde, Magic-Bilder vier Abrufe
+  zugleich. Antwortet ein Server mit 429 („zu viele Abrufe“), fragt die App
+  ihn nicht mehr, bis die Pause um ist (Scryfall 30 Sekunden, YGOPRODeck
+  eine Stunde, bei Wiederholung doppelt so lang), auch nicht für einzelne
+  Bilder oder Kartendaten (`lib/data/image_download.dart`,
+  `lib/core/host_pause.dart`).
+- **Über Deckfux, Datenverkehr:** jede Verbindung der App mit Ziel,
+  Zeitpunkt und Inhalt, Server für Server. Ein Test vergleicht die Liste
+  mit den Adressen im Code (`lib/settings/network_info.dart`,
+  `test/network_info_test.dart`). Jeder Abruf nennt die Kennung
+  „Deckfux/Version“.
 
 ## Aufbau
 
@@ -388,7 +419,8 @@ und gelten für alle Seiten:
   Grün (Löschen in Rot). Schalter in der Art der Plattform. Die Tab-Leiste
   zeigt das gewählte Ziel nur über die Farbe.
 - Einstellungen: erst eine Übersicht mit Kategorien (Darstellung, Scan,
-  Kartendaten, Preise, Sicherung, Protokoll, Über), jede mit eigener Seite.
+  Kartendaten, Kartenbilder, Preise, Sicherung, Über), jede mit eigener
+  Seite. Protokoll und Halter stehen unter Scan.
 - Bibliothek: Dieselbe Karte in mehreren Versionen oder Drucken steht als
   ein Eintrag; sein Blatt listet die Versionen mit Stückzahl und Wert, und
   „Weitere Version/Weiteren Druck hinzufügen“ trägt eine neue ein.
@@ -680,7 +712,7 @@ sonst der Debug-Schlüssel des Rechners. Ablauf eines Release: [RELEASING.md](RE
 
 `assets/downloads/scanturm_v3.zip` enthält STL-Dateien, Passungstests, die
 OpenSCAD-Quelle und eine Anleitung für einen Ständer zum Scannen aus dem
-3D-Drucker. Die App bietet ihn unter Einstellungen, Scan-Halter, zum
+3D-Drucker. Die App bietet ihn unter Einstellungen, Scan, Scan-Halter, zum
 Speichern an. Eigener Entwurf; nur das Prinzip ähnelt dem *Card Slinger 3.0*,
 dessen Autor ein Patent angemeldet hat. **Nur für private, nicht kommerzielle
 Nutzung.** Im Slicer geprüft, noch nicht gedruckt.

@@ -14,7 +14,16 @@ senden und Modell-Updates laden.
 YGOPRODeck, yaml-yugi (GitHub Pages) und Cardmarket. Für EDH-Decks schickt sie
 die Kartennamen eines Decks an Commander Spellbook, um Combos zu finden. Dabei
 werden nur Kartennamen übertragen, keine Daten über dich. Die Anbieter sehen,
-wie bei jedem Abruf, die IP-Adresse des Geräts.
+wie bei jedem Abruf, die IP-Adresse des Geräts und die Kennung
+„Deckfux/Version“, mit der sich die App meldet.
+
+**Kartenbilder:** Ein Bild lädt die App erst, wenn eine Karte gescannt oder
+angezeigt wird; der Server erfährt dabei, um welche Karte es geht. Wer die
+Bilder unter Einstellungen, Kartenbilder, vorab lädt (alle oder einzelne Sets),
+holt sie stattdessen in einem Zug.
+
+**In der App:** Einstellungen, Über Deckfux, Datenverkehr nennt jede
+Verbindung mit Ziel, Zeitpunkt und Inhalt.
 
 **Updates (nur Android):** Einmal am Tag fragt die App bei GitHub nach, ob es eine neue
 Version gibt. Dabei wird nur die laufende Versionsnummer mitgeschickt. Das
@@ -44,11 +53,19 @@ model updates.
 YGOPRODeck, yaml-yugi (GitHub Pages) and Cardmarket. For EDH decks it sends the
 card names of the deck to Commander Spellbook to find combos. Only card names
 are sent, no personal data. As with any request, providers see the device's IP
-address.
+address and the identifier "Deckfux/version" the app announces itself with.
+
+**Card images:** the app downloads an image only when a card is scanned or
+shown; the server thereby learns which card it is about. If you download the
+images in advance under Settings, Card images (all or single sets), they are
+fetched in one go instead.
+
+**In the app:** Settings, About Deckfux, Network use lists every connection
+with destination, time and content.
 
 **Updates (Android only):** once a day the app asks GitHub whether a new version exists. Only
 the running version number is sent. You can turn this off under Settings,
-Über Deckfux.
+About Deckfux.
 
 **Price alert:** while a price alert is waiting, the app also downloads
 Cardmarket's price file in the background to check the price. The notification

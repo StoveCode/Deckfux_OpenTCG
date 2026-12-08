@@ -157,6 +157,12 @@ can show a single folder.
   whenever the phone allows the background check (no server involved, so
   there is no guarantee; at the latest you see it when you open the app).
 - **Cardmarket:** the website embedded in the app, with your own account.
+- **Card images:** downloaded only when a card is scanned or shown, then
+  kept. If you like, download them in advance: all of a game or single sets
+  found by search, on Wi-Fi only if you wish. The app keeps to the rate
+  limits of its sources and pauses when a server answers 429.
+- **Network use:** the About page lists every connection the app makes:
+  what it sends, when and where.
 - **Light and dark mode**, or as the device.
 - **Backup** of library, decks, trades and value history as a file.
 - **Updates** from this repository, checked once a day (Android).
@@ -187,7 +193,7 @@ can show a single folder.
 [latest release](https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest)
 and open it on the phone (allow installing from your browser once). Once a
 day Deckfux checks the releases of this repository. When a newer version
-exists, it says so and offers the new APK (Settings, *Über Deckfux*, can be
+exists, it says so and offers the new APK (Settings, *About Deckfux*, can be
 turned off). Updates install over the old version and keep your data, because
 every release is signed with the same key.
 
@@ -258,7 +264,9 @@ License (`assets/fonts/OFL.txt`). Text recognition: Google ML Kit (on-device).
 ## Privacy
 
 See [PRIVACY.md](PRIVACY.md). In short: no account, no analytics, no server of
-its own. Camera images are processed on the device.
+its own. Camera images are processed on the device. In the app, Settings,
+*About Deckfux*, *Network use* lists every connection with destination, time
+and content.
 
 ## Scan tower
 
@@ -266,7 +274,7 @@ its own. Camera images are processed on the device.
 
 `assets/downloads/scanturm_v3.zip` contains STL files, fit tests, the OpenSCAD
 source and instructions (German) for a printable scanning stand. The app
-offers it under Settings, *Scan-Halter*. It is our own design; only the
+offers it under Settings, Scan, *Scan holder*. It is our own design; only the
 principle resembles the *Card Slinger 3.0*, whose author states "patent
 pending". **For private, non-commercial use only.** The model has been checked
 in the slicer but not yet printed.

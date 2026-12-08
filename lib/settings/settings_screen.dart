@@ -18,12 +18,16 @@ import '../core/update_check.dart';
 import '../data/card_data.dart';
 import '../data/card_lookup.dart';
 import '../data/cardmarket_data.dart';
+import '../data/image_download.dart';
 import '../library/value_history.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_log.dart';
+import '../scan/scan_prefs.dart';
 import '../scan/scan_session.dart';
 import '../trade/trade_store.dart';
 import 'games_screen.dart';
+import 'images_screen.dart';
+import 'network_info.dart';
 
 /// Einstellungen: Darstellung, die Daten auf dem Gerät (Kartendaten pro Spiel
 /// und Preise von Cardmarket), die Sicherung und das Scan-Protokoll.
@@ -36,7 +40,12 @@ class SettingsScreen extends StatefulWidget {
     required this.settings,
     required this.updates,
     this.alerts,
+    this.images,
   });
+
+  /// Der Download der Kartenbilder vorab. Ohne ihn fehlt der Bereich
+  /// „Kartenbilder“ (Tests).
+  final CardImageDownload? images;
 
   /// Die Preisalarme, für die Sicherung.
   final PriceAlerts? alerts;
@@ -382,8 +391,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
-  Listenable get _changes =>
-      Listenable.merge([widget.lookup.cards, widget.settings, ScanLog.instance, _cm.status, _tick, widget.updates]);
+  Listenable get _changes => Listenable.merge(
+      [widget.lookup.cards, widget.settings, ScanLog.instance, _cm.status, _tick, widget.updates, ?widget.images]);
+
+  void _openImages() {
+    final images = widget.images;
+    if (images == null) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => CardImagesScreen(images: images, cards: widget.lookup.cards),
+    ));
+  }
 
   // --- Inhalte der Unterseiten --------------------------------------------
 
@@ -477,18 +494,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ];
 
-  List<Widget> _scan() => [
+  List<Widget> _scan() {
+    final prefs = ScanPrefs(widget.lookup.db);
+    final images = widget.images;
+    final log = ScanLog.instance.entries;
+    return [
         Group(
+          title: tr('Übernehmen', 'Adding cards'),
           footer: tr(
-              'Liest sehr kleine Schrift besser, macht das Handy aber warm. '
-                  'Wird es zu warm, schaltet die App selbst zurück.',
-              'Reads very small print better but makes the phone warm. '
-                  'If it gets too warm, the app switches back by itself.'),
+              'An: Sicher erkannte Karten kommen sofort in die Bibliothek; ist Set oder Seltenheit offen, fragt '
+                  'die App. Aus: Die App fragt bei jeder Karte. Im Scan ist das der Doppelhaken.',
+              'On: confidently recognized cards go straight into the library; if the set or rarity is open, the '
+                  'app asks. Off: the app asks for every card. In the scan this is the double check mark.'),
           children: [
             GroupSwitch(
-              title: tr('Kamera in 4K', 'Camera in 4K'),
-              value: widget.settings.scanHighRes,
-              onChanged: (v) => widget.settings.scanHighRes = v,
+              key: const ValueKey('scan-automatik'), // l10n-ok
+              title: tr('Automatik', 'Automatic mode'),
+              value: widget.settings.scanAuto,
+              onChanged: (v) => widget.settings.scanAuto = v,
             ),
           ],
         ),
@@ -530,7 +553,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
-      ];
+        Group(
+          title: tr('Kamera', 'Camera'),
+          footer: tr(
+              'Die Regler für Zoom, Fokus, Helligkeit und Lesbarkeit stehen im Scan unter dem Kamera-Symbol. '
+                  '4K liest sehr kleine Schrift besser, macht das Handy aber warm; wird es zu warm, schaltet die '
+                  'App selbst zurück.',
+              'The sliders for zoom, focus, brightness and readability are in the scan under the camera icon. '
+                  '4K reads very small print better but makes the phone warm; if it gets too warm, the app '
+                  'switches back by itself.'),
+          children: [
+            GroupSwitch(
+              key: const ValueKey('scan-autozoom'), // l10n-ok
+              title: tr('Auto-Zoom', 'Auto zoom'),
+              subtitle: tr('Zoomt, bis die Karte den Rahmen füllt', 'Zooms until the card fills the frame'),
+              value: prefs.autoZoom,
+              onChanged: (v) => setState(() => prefs.autoZoom = v),
+            ),
+            GroupSwitch(
+              key: const ValueKey('scan-autofokus'), // l10n-ok
+              title: tr('Autofokus', 'Autofocus'),
+              value: prefs.autoFocus,
+              onChanged: (v) => setState(() => prefs.autoFocus = v),
+            ),
+            GroupSwitch(
+              key: const ValueKey('scan-helligkeit'), // l10n-ok
+              title: tr('Automatische Helligkeit', 'Automatic brightness'),
+              value: prefs.autoExposure,
+              onChanged: (v) => setState(() => prefs.autoExposure = v),
+            ),
+            GroupSwitch(
+              key: const ValueKey('scan-lesbarkeit'), // l10n-ok
+              title: tr('Lesbarkeit automatisch', 'Automatic readability'),
+              subtitle: prefs.tuningAuto
+                  ? tr('Schärft kleine Schrift von selbst nach', 'Sharpens small print by itself')
+                  : tr('Von Hand: ${prefs.tuning!.label}', 'Manual: ${prefs.tuning!.label}'),
+              value: prefs.tuningAuto,
+              onChanged: (v) => setState(() => prefs.tuningAuto = v),
+            ),
+            GroupSwitch(
+              title: tr('Kamera in 4K', 'Camera in 4K'),
+              value: widget.settings.scanHighRes,
+              onChanged: (v) => widget.settings.scanHighRes = v,
+            ),
+          ],
+        ),
+        if (images != null)
+        Group(
+          footer: tr(
+              'Um das Motiv zu vergleichen, braucht der Scan das Bild der Karte. Vorgabe: Er lädt es, wenn die '
+                  'Karte gescannt wird. Wer mag, lädt die Bilder vorab.',
+              'To compare the artwork, the scan needs the image of the card. Default: it downloads it when the '
+                  'card is scanned. If you like, download the images in advance.'),
+          children: [
+            GroupRow(
+              key: const ValueKey('scan-kartenbilder'), // l10n-ok
+              title: tr('Kartenbilder', 'Card images'),
+              value: imagesSummary(images),
+              onTap: _openImages,
+            ),
+          ],
+        ),
+        Group(
+          children: [
+            GroupRow(
+              title: tr('Scan-Protokoll', 'Scan log'),
+              value: '${log.length}',
+              onTap: () => _open(() => tr('Scan-Protokoll', 'Scan log'), _log),
+            ),
+            GroupRow(
+              title: tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)'),
+              value: 'V3',
+              onTap: () => _open(() => tr('Scan-Halter', 'Scan holder'), _tower),
+            ),
+          ],
+        ),
+    ];
+  }
 
   /// Spiele auf der Seite Kartendaten: die gewählten, dazu ein abgewähltes,
   /// solange von ihm noch Daten auf dem Gerät liegen.
@@ -711,6 +810,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        Group(
+          footer: tr('Kein eigener Server, kein Konto, keine Werbung. Die Liste nennt jede Verbindung der App.',
+              'No server of its own, no account, no ads. The list names every connection the app makes.'),
+          children: [
+            GroupRow(
+              key: const ValueKey('datenverkehr'), // l10n-ok
+              leading: Icon(Icons.swap_vert, color: Theme.of(context).colorScheme.primary),
+              title: tr('Datenverkehr', 'Network use'),
+              subtitle: tr('Was die App wann wohin sendet', 'What the app sends, when and where'),
+              onTap: () => _open(
+                  () => tr('Datenverkehr', 'Network use'), () => networkInfo(context, updates: u.supported)),
+            ),
+          ],
+        ),
         // Auf dem iPhone kommt die App aus dem App Store: kein Abschnitt.
         if (u.supported)
         Group(
@@ -862,7 +975,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           final loaded = [
             for (final g in activeGames) ...[cards.loaded(g), cards.germanLoaded(g)],
           ].where((x) => x).length;
-          final log = ScanLog.instance.entries;
           final mode = switch (widget.settings.themeMode) {
             ThemeMode.light => tr('Hell', 'Light'),
             ThemeMode.dark => tr('Dunkel', 'Dark'),
@@ -909,6 +1021,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       tr('Kartendaten', 'Card data'),
                       cards.busy || _allStep != null ? tr('lädt …', 'loading …') : tr('$loaded von ${activeGames.length * 2}', '$loaded of ${activeGames.length * 2}'),
                       () => _open(() => tr('Kartendaten', 'Card data'), _data)),
+                  if (widget.images case final images?)
+                    category(Icons.image_outlined, const Color(0xFF5B4A7A), tr('Kartenbilder', 'Card images'),
+                        imagesSummary(images), _openImages),
                   category(Icons.euro, const Color(0xFF7A5B12), tr('Cardmarket-Preise', 'Cardmarket prices'),
                       _pricesBusy ? tr('lädt …', 'loading …') : null,
                       () => _open(() => tr('Cardmarket-Preise', 'Cardmarket prices'), _prices)),
@@ -918,15 +1033,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   category(Icons.inventory_2_outlined, const Color(0xFF4A5D7A), tr('Sicherung', 'Backup'), null,
                       () => _open(() => tr('Sicherung', 'Backup'), _backup)),
-                  category(Icons.receipt_long_outlined, const Color(0xFF6B6F6D), tr('Scan-Protokoll', 'Scan log'),
-                      '${log.length}', () => _open(() => tr('Scan-Protokoll', 'Scan log'), _log)),
-                ],
-              ),
-              Group(
-                children: [
-                  category(Icons.view_in_ar_outlined, const Color(0xFF5B4A7A),
-                      tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)'), 'V3',
-                      () => _open(() => tr('Scan-Halter', 'Scan holder'), _tower)),
                 ],
               ),
               Group(

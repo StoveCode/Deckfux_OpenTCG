@@ -22,6 +22,7 @@ class AppSettings extends ChangeNotifier {
     _scanHighRes = _db.meta('scan_4k') == '1';
     _ygoAskVersion = _db.meta('ygo_ask_version') == '1';
     _mtgAskFoil = _db.meta(mtgAskFoilKey) == '1';
+    _scanAuto = _db.meta('scan_automatik') != '0';
     // Ohne Wahl bleibt die Vorgabe stehen; die App fragt beim Start.
     _language = AppLanguage.parse(_db.meta('app_language'));
     if (_language case final l?) appLanguage = l;
@@ -58,6 +59,7 @@ class AppSettings extends ChangeNotifier {
   late bool _scanHighRes;
   late bool _ygoAskVersion;
   late bool _mtgAskFoil;
+  late bool _scanAuto;
   AppLanguage? _language;
   List<Game>? _games;
   late bool _hideOtherGames;
@@ -177,6 +179,19 @@ class AppSettings extends ChangeNotifier {
     if (value == _mtgAskFoil) return;
     _mtgAskFoil = value;
     _db.setMeta(mtgAskFoilKey, value ? '1' : '0');
+    notifyListeners();
+  }
+
+  /// Automatik im Scan (Vorgabe: an): Sicher erkannte Karten kommen sofort
+  /// in die Bibliothek. Aus: Die App fragt bei jeder Karte. Derselbe Schalter
+  /// steht im Scan als Doppelhaken; bis 1.13.2 galt er nur bis zum Ende der
+  /// App.
+  bool get scanAuto => _scanAuto;
+
+  set scanAuto(bool value) {
+    if (value == _scanAuto) return;
+    _scanAuto = value;
+    _db.setMeta('scan_automatik', value ? '1' : '0');
     notifyListeners();
   }
 

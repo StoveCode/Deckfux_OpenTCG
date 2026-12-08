@@ -269,7 +269,9 @@ class CardData extends ChangeNotifier {
     final file = File(p.join(p.dirname(_db.path), name));
     final req = http.Request('GET', uri)..headers.addAll(ApiClient.headers);
     if (knownEtag != null) req.headers['If-None-Match'] = knownEtag;
+    _api.checkPause(uri.host);
     final res = await _api.raw.send(req).timeout(const Duration(seconds: 60));
+    _api.notePause(uri.host, res);
     if (res.statusCode == 304 && knownEtag != null) {
       await res.stream.drain<void>();
       return null;

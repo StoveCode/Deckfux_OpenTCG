@@ -35,6 +35,7 @@ import 'manual_search_screen.dart';
 import 'result_sheet.dart';
 import 'scan_aggregator.dart';
 import 'scan_log.dart';
+import 'scan_prefs.dart';
 import 'scan_resolve.dart';
 import 'scan_session.dart';
 import 'scan_target.dart';
@@ -114,7 +115,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Autofokus an (durchgehend) oder aus (Schärfe bleibt stehen).
   bool _autoFocus = true;
-  static const String _focusKey = 'scan_autofocus';
+  static const String _focusKey = ScanPrefs.autoFocusKey;
 
   /// Läuft die Kamera gerade wirklich in 4K?
   bool _highResActive = false;
@@ -156,7 +157,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Lesbarkeit von Hand; null heißt automatisch. Gemerkt unter [_tuningKey].
   late ReadTuning? _tuning = ReadTuning.decode(widget.lookup.db.meta(_tuningKey));
-  static const String _tuningKey = 'scan_lesbarkeit';
+  static const String _tuningKey = ScanPrefs.tuningKey;
 
   void _setTuning(ReadTuning? t) {
     setState(() => _tuning = t);
@@ -188,7 +189,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Automatische Helligkeit (Stove am 02.12.2026): misst die Karte im
   /// Rahmen und stellt die Korrektur nach. Ohne Eintrag an.
   late bool _autoExposure = widget.lookup.db.meta(_exposureKey) != '0';
-  static const String _exposureKey = 'scan_autohelligkeit';
+  static const String _exposureKey = ScanPrefs.autoExposureKey;
   DateTime _exposureChangedAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _exposureSending = false;
   double _minExposure = 0;
@@ -209,7 +210,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Automatischer Zoom an oder aus, ein eigener Schalter neben dem
   /// Autofokus. Ohne Eintrag: an. (Bis 0.9.21 hieß der Schlüssel
   /// scan_zoom_mode und hing am Zoom-Knopf; der alte Wert gilt nicht mehr.)
-  static const String _zoomModeKey = 'scan_autozoom';
+  static const String _zoomModeKey = ScanPrefs.autoZoomKey;
 
   /// Der Zoom stellt sich selbst so ein, dass die Karte den Rahmen füllt.
   bool _autoZoom = true;
@@ -320,7 +321,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Automatik: Eine sicher erkannte Karte (zwei unabhängige Belege, genau
   /// eine Version) wird ohne Rückfrage übernommen. Ist Set oder Seltenheit
   /// offen, fragt die App immer.
-  bool _auto = true;
+  late bool _auto = widget.settings?.scanAuto ?? true;
 
   late bool _shownAskRarity = _askRarity;
   late bool _shownAskFoil = _askFoil;
@@ -404,6 +405,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     // „Seltenheit abfragen“ steht auch oben im Scan.
     if (mounted && _shownAskRarity != _askRarity) setState(() => _shownAskRarity = _askRarity);
     if (mounted && _shownAskFoil != _askFoil) setState(() => _shownAskFoil = _askFoil);
+    // Die Automatik steht auch in den Einstellungen.
+    final auto = widget.settings?.scanAuto;
+    if (mounted && auto != null && auto != _auto) setState(() => _auto = auto);
     final want = widget.settings?.scanHighRes;
     if (want == null || want == _wantHighRes || _camera == null) return;
     _wantHighRes = want;
@@ -540,6 +544,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         zoom = 1;
       }
       _autoFocus = widget.lookup.db.meta(_focusKey) != '0';
+      // Helligkeit und Lesbarkeit können inzwischen in den Einstellungen
+      // umgestellt worden sein.
+      _autoExposure = widget.lookup.db.meta(_exposureKey) != '0';
+      final tuning = ReadTuning.decode(widget.lookup.db.meta(_tuningKey));
+      if (tuning?.encode() != _tuning?.encode()) _tuning = tuning;
       _lensOk = Platform.isIOS && await DeviceState.lensSupported();
       _lens = _lensOk ? double.tryParse(widget.lookup.db.meta(_lensKey) ?? '') : null;
       await _applyFocus(controller);
@@ -1888,6 +1897,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             icon: const Icon(Icons.done_all),
             onPressed: () {
               setState(() => _auto = !_auto);
+              widget.settings?.scanAuto = _auto;
               ScaffoldMessenger.of(context)
                 ..hideCurrentSnackBar()
                 ..showSnackBar(SnackBar(

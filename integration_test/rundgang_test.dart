@@ -232,10 +232,47 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.text('Scan'));
     await station('einstellungen-scan');
+    // Kamera-Schalter, Kartenbilder, Protokoll und Halter stehen weiter unten.
+    Future<void> zeige(Finder f) async {
+      await tester.scrollUntilVisible(f, 250, scrollable: find.byType(Scrollable).last);
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    await zeige(find.text(tr('Kamera in 4K', 'Camera in 4K')));
+    await station('einstellungen-scan-kamera', seconds: 4);
+    await zeige(find.text(tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)')));
+    await station('einstellungen-scan-unten', seconds: 4);
+    await tap(find.text(tr('Scan-Protokoll', 'Scan log')));
+    await station('einstellungen-protokoll', seconds: 4);
+    await zurueck();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tap(find.text(tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)')));
+    await station('einstellungen-halter', seconds: 4);
+    await zurueck();
+    await tester.pump(const Duration(milliseconds: 600));
+    await zurueck();
+    await tester.pump(const Duration(milliseconds: 600));
+    // Kartenbilder: Vorgabe „bei Bedarf“, einzelne Sets über die Suche.
+    await tap(find.text(tr('Kartenbilder', 'Card images')));
+    await station('einstellungen-bilder', seconds: 4);
+    if (find.byKey(const ValueKey('bilder-sets-magic')).hitTestable().evaluate().isNotEmpty) {
+      await tap(find.byKey(const ValueKey('bilder-sets-magic')));
+      await station('einstellungen-bilder-sets', seconds: 4);
+      await zurueck();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
     await zurueck();
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.text(tr('Über Deckfux', 'About Deckfux')));
     await station('einstellungen-ueber');
+    await tap(find.byKey(const ValueKey('datenverkehr')));
+    await station('einstellungen-datenverkehr', seconds: 4);
+    await zeige(find.text('downloads.s3.cardmarket.com'));
+    await station('einstellungen-datenverkehr-mitte', seconds: 4);
+    await zeige(find.text('ko-fi.com'));
+    await station('einstellungen-datenverkehr-unten', seconds: 4);
+    await zurueck();
+    await tester.pump(const Duration(milliseconds: 600));
     await zurueck();
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.text(tr('Cardmarket-Preise', 'Cardmarket prices')));
@@ -244,14 +281,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tap(find.text(tr('Sicherung', 'Backup')));
     await station('einstellungen-sicherung', seconds: 4);
-    await zurueck();
-    await tester.pump(const Duration(milliseconds: 600));
-    await tap(find.text(tr('Scan-Protokoll', 'Scan log')));
-    await station('einstellungen-protokoll', seconds: 4);
-    await zurueck();
-    await tester.pump(const Duration(milliseconds: 600));
-    await tap(find.text(tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)')));
-    await station('einstellungen-halter', seconds: 4);
     await zurueck();
     await tester.pump(const Duration(milliseconds: 600));
     await zurueck();

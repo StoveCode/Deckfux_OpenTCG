@@ -3,6 +3,9 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../core/app_theme.dart';
+import '../core/host_pause.dart';
+
 class ApiException implements Exception {
   ApiException(this.status, this.message);
   final int status;
@@ -15,15 +18,21 @@ class ApiException implements Exception {
 /// Gemeinsamer Zugang zu den Datenquellen. Setzt die geforderten Kopfzeilen
 /// und hält pro Server einen Mindestabstand zwischen zwei Abrufen ein.
 class ApiClient {
-  ApiClient({http.Client? client}) : _client = client ?? http.Client();
+  ApiClient({http.Client? client, HostPause? pause})
+      : _client = client ?? http.Client(),
+        _pause = pause ?? HostPause.shared;
 
   final http.Client _client;
 
-  /// Scryfall verlangt eine Kennung der Anwendung mit Version.
+  /// Scryfall verlangt eine Kennung der Anwendung mit Version. Mehr als
+  /// Name und Version nennt die App nicht.
   static const Map<String, String> headers = {
-    'User-Agent': 'TCGCollector/0.1',
+    'User-Agent': '$appName/$appVersion',
     'Accept': 'application/json',
   };
+
+  /// Server, die um Ruhe gebeten haben (429), siehe [HostPause].
+  final HostPause _pause;
 
   /// Mindestabstand in Millisekunden. Scryfall erlaubt für die Suche
   /// 2 Abrufe pro Sekunde, YGOPRODeck 20 pro Sekunde.
@@ -54,12 +63,34 @@ class ApiClient {
     return next;
   }
 
+  /// Hat der Server um Ruhe gebeten, geht bis zum Ende der Pause kein Abruf
+  /// an ihn: Der Aufruf scheitert sofort wie mit 429.
+  void _checkPause(String host) {
+    if (_pause.until(host) != null) throw ApiException(429, host);
+  }
+
+  /// Merkt eine Abweisung (429) mit der Wartezeit, die der Server nennt.
+  void _notePause(String host, http.BaseResponse res) {
+    if (res.statusCode == 429) {
+      _pause.note(host, retryAfter: res.headers['retry-after']);
+    } else if (res.statusCode == 200) {
+      _pause.ok(host);
+    }
+  }
+
+  /// Ob ein Abruf an [host] gerade erlaubt ist, und was ein Abruf außerhalb
+  /// von [getJson] ergeben hat: für die Downloads ganzer Dateien.
+  void checkPause(String host) => _checkPause(host);
+  void notePause(String host, http.BaseResponse res) => _notePause(host, res);
+
   /// Ruft JSON ab. Gibt bei 404 null zurück. Andere Fehler werfen eine
   /// [ApiException]; bei 400 nur, wenn [nullOn400] nicht gesetzt ist.
   Future<dynamic> getJson(Uri url, {bool nullOn400 = false}) async {
+    _checkPause(url.host);
     await _wait(url.host);
     requests++;
     final res = await _client.get(url, headers: headers).timeout(const Duration(seconds: 30));
+    _notePause(url.host, res);
     if (res.statusCode == 404) return null;
     if (res.statusCode == 400 && nullOn400) return null;
     if (res.statusCode != 200) {
@@ -70,11 +101,13 @@ class ApiClient {
 
   /// Schickt JSON und gibt die JSON-Antwort zurück (Scryfall `/cards/collection`).
   Future<dynamic> postJson(Uri url, Object body) async {
+    _checkPause(url.host);
     await _wait(url.host);
     requests++;
     final res = await _client
         .post(url, headers: {...headers, 'Content-Type': 'application/json'}, body: jsonEncode(body))
         .timeout(const Duration(seconds: 30));
+    _notePause(url.host, res);
     if (res.statusCode != 200) throw ApiException(res.statusCode, url.host);
     return jsonDecode(utf8.decode(res.bodyBytes));
   }

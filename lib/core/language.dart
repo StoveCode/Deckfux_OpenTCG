@@ -35,6 +35,24 @@ String formatNumber(num v, {int digits = 2}) {
   return appLanguage == AppLanguage.en ? s : s.replaceAll('.', ',');
 }
 
+/// Ganze Zahl mit Tausendertrennung: „111.114“ oder „111,114“.
+String formatCount(int v) {
+  final digits = v.abs().toString();
+  final out = StringBuffer(v < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write(appLanguage == AppLanguage.en ? ',' : '.');
+    out.write(digits[i]);
+  }
+  return out.toString();
+}
+
+/// Speicherplatz, gerundet: „640 KB“, „16 MB“, „1,5 GB“.
+String formatBytes(int bytes) {
+  if (bytes < 1000 * 1000) return '${(bytes / 1000).ceil()} KB';
+  if (bytes < 1000 * 1000 * 1000) return '${(bytes / 1000000).round()} MB';
+  return '${formatNumber(bytes / 1000000000, digits: 1)} GB';
+}
+
 /// Liest eine eingetippte Zahl, mit Komma oder Punkt.
 double? parseNumber(String text) => double.tryParse(text.trim().replaceAll(',', '.'));
 
@@ -61,6 +79,9 @@ String formatPercent(double share) {
   final number = formatNumber(p, digits: p < 10 ? 1 : 0);
   return appLanguage == AppLanguage.en ? '$number%' : '$number\u00A0%';
 }
+
+/// Uhrzeit (24 Stunden): „14:05“.
+String formatClock(DateTime d) => '${_two(d.hour)}:${_two(d.minute)}';
 
 /// Datum mit Uhrzeit (24 Stunden): „03.12.2026 14:05“ oder „3 Dec 2026 14:05“.
 String formatDateTime(DateTime d) => '${formatDate(d)} ${_two(d.hour)}:${_two(d.minute)}';
