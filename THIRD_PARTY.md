@@ -51,6 +51,10 @@ YGOPRODeck oder Commander Spellbook genehmigt oder unterstützt.
   `timezone` (BSD-2-Clause). Unter Android dazu `desugar_jdk_libs` von Google
   (GPL-2.0 mit Classpath Exception), das neuere Java-Bibliotheken auf älteren
   Android-Fassungen bereitstellt.
+- **camera_avfoundation** 0.10.3 von den Flutter-Autoren (BSD-3-Clause), als
+  Kopie in `third_party/camera_avfoundation` mit einer kleinen Änderung für
+  Fotos in voller Auflösung (`DECKFUX.md` dort). A copy of the iOS camera
+  package with a small change for full-resolution photos.
 
 ## Scan-Turm / Scan tower
 

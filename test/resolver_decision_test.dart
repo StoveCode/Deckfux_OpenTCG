@@ -109,6 +109,7 @@ void main() {
     ygo(91932350, 'Harpie Lady 1', 'RDS-EN017', 9001, german: 'Harpyie 1');
     ygo(27927359, 'Harpie Lady 2', 'RDS-EN018', 9002, german: 'Harpyie 2');
     ygo(11111111, 'Mind Wipe', 'RDS-EN042', 9003, german: 'Gedankenlöschung');
+    ygo(80565021, 'Angelechy Opening to e4', 'RDS-EN050', 9006, german: 'Engelechy-Eröffnung auf e4');
     // Zwei Seltenheiten, zwei Produkte: Es gilt das günstigste, eine Seltenheit zeigt die App nicht.
     ygo(22222222, 'Silent Swordsman LV7', 'RDS-EN010', 9004, rarities: ['Ultra Rare', 'Ultimate Rare']);
     db.db.execute("INSERT INTO products VALUES (9005,3,'Silent Swordsman LV7','silent swordsman lv7',22222222,500,'2005-01-01')");
@@ -795,6 +796,22 @@ void main() {
       lookup.clearCache();
       final noPasscode = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', 'EN', '0I7')));
       expect(noPasscode.confidence, isNot(Confidence.sicher));
+    });
+
+    // Seit 1.13.3: Titel abgeschnitten und verlesen, ein Zeichen vom Rahmen
+    // davor (Stoves Binderseite vom 08.12.2026).
+    test('Titel nur zum Teil gelesen: ähnlich gefunden, mit Rückfrage', () async {
+      final r = await lookup.resolve(ygo('IANGHECHY OPENING TO'));
+      expect(r.candidates.map((c) => c.name).toSet(), {'Angelechy Opening to e4'});
+      expect(r.confidence, Confidence.unsicher);
+      expect(r.steps.join('; '), contains('nur zum Teil'));
+      lookup.clearCache();
+      final other = await lookup.resolve(ygo('ANGELFCHIY OPENING TOo'));
+      expect(other.candidates.map((c) => c.name).toSet(), {'Angelechy Opening to e4'});
+      lookup.clearCache();
+      // Zu kurz für einen Anfang: nichts.
+      final short = await lookup.resolve(ygo('IANGHECHY OP'));
+      expect(short.candidates, isEmpty);
     });
 
     // Seit 1.13.1: Zeichen, die sich in kleiner Schrift gleichen (S und 5,

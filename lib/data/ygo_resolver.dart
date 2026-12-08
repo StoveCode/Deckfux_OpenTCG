@@ -255,24 +255,68 @@ class YgoResolver {
             : tr('Weder Kartencode noch Druckcode führen zu einer Karte.', 'Neither passcode nor set code leads to a card.'),
       );
     }
-    final result = await _forCard(
-      card,
-      code,
-      s.bestName,
-      viaPasscode && code != null,
-      steps,
-      done,
-      textLang: s.textLang,
-      viaPasscode: viaPasscode,
-      codeLines: [for (final v in s.ygoCodeLines) v.value],
-    );
-    if ((guessedCode || similarName) && result.candidates.isNotEmpty) {
+    // Kein Druckcode, aber verlesene Zeilen, wo er steht: Passt eine
+    // deutlich am besten zu einem Druck der Karte, wird der vorgeschlagen,
+    // nie ohne Rückfrage. Sonst stehen die passenderen Drucke in der Auswahl
+    // vorn.
+    final codeLines = [for (final v in s.ygoCodeLines) v.value];
+    final prints = code == null && codeLines.isNotEmpty ? _printsOf(card) : const <String, (String, String, String)>{};
+    final distances = prints.isEmpty ? const <String, int>{} : printDistances(prints, codeLines);
+    var nearCode = false;
+    if (nearestPrint(distances) case final key?) {
+      final near = _codeFor(card, prints[key]!, s.textLang, s.bestName);
+      if (near != null) {
+        code = near;
+        nearCode = true;
+        steps.add(tr('Druckcode nur verlesen, passt am ehesten zu ${near.printed}',
+            'Set code only misread, closest to ${near.printed}'));
+      }
+    }
+    Future<ScanResult> forCard(YgoSetCode? code) => _forCard(
+          card!,
+          code,
+          s.bestName,
+          viaPasscode && code != null && !nearCode,
+          steps,
+          done,
+          textLang: s.textLang,
+          viaPasscode: viaPasscode,
+          codeLines: codeLines,
+        );
+    var result = await forCard(code);
+    if (nearCode && result.candidates.isEmpty) {
+      nearCode = false;
+      result = await forCard(null);
+    }
+    if (!nearCode && distances.length > 1 && result.candidates.length > 1) {
+      int rank(CardCandidate c) {
+        final p = ygoCodeParts(c.setCode ?? '');
+        return p == null ? 1 << 20 : (distances['${p.$1}#${p.$3}'] ?? 1 << 20);
+      }
+
+      // Stabil sortiert: Bei gleichem Abstand bleibt die Reihenfolge.
+      final sorted = [for (final (i, c) in result.candidates.indexed) (i, c)]
+        ..sort((a, b) {
+          final d = rank(a.$2).compareTo(rank(b.$2));
+          return d != 0 ? d : a.$1.compareTo(b.$1);
+        });
+      result = ScanResult(
+        game: result.game,
+        confidence: result.confidence,
+        candidates: [for (final (_, c) in sorted) c],
+        summary: result.summary,
+        steps: result.steps,
+        requests: result.requests,
+        needsSecondProof: result.needsSecondProof,
+      );
+    }
+    if ((guessedCode || similarName || nearCode) && result.candidates.isNotEmpty) {
       // Nur ein gedeuteter Druckcode oder ein ähnlicher Titel trägt diesen
       // Treffer: immer nachfragen.
       return done(
         Confidence.unsicher,
         result.candidates,
-        guessedCode
+        guessedCode || nearCode
             ? tr('Der Druckcode war nicht sauber lesbar. Ist das die Karte?',
                 'The set code was not clearly readable. Is this the card?')
             : tr('Der Titel wurde nur ähnlich gelesen. Ist das die Karte?',
@@ -296,11 +340,7 @@ class YgoResolver {
   /// aus dem Kartentext [textLang] oder aus dem Titel [ocrName], der einem
   /// Namen aus den Daten gleicht. Rückgabe: (Druckcode, Zeile).
   (YgoSetCode, String)? _printFromLines(Map<String, dynamic> card, List<String> lines, String? ocrName, String? textLang) {
-    final prints = <String, (String, String, String)>{};
-    for (final e in ((card['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
-      final p = ygoCodeParts(e['set_code'] as String? ?? '');
-      if (p != null && p.$1.length >= 3) prints['${p.$1}#${p.$3}'] = p;
-    }
+    final prints = _printsOf(card);
     final hits = <String, String>{};
     for (final line in lines) {
       for (final e in prints.entries) {
@@ -337,10 +377,19 @@ class YgoResolver {
       }
     }
     if (hits.length != 1) return null;
-    final (prefix, lang, tail) = prints[hits.keys.single]!;
+    final print = prints[hits.keys.single]!;
     final line = hits.values.single;
+    final code = _codeFor(card, print, _lineLang.firstMatch(line.substring(print.$1.length))?.group(1) ?? textLang, ocrName);
+    return code == null ? null : (code, line);
+  }
+
+  /// Der Druckcode des Drucks [print] (Set-Kürzel, Sprachteil, Nummer aus
+  /// den Daten) in der Sprache der Karte: [language], sonst die des Titels
+  /// [ocrName], wenn er einem Namen aus den Daten gleicht. Null, wenn die
+  /// Sprache offen bleibt.
+  YgoSetCode? _codeFor(Map<String, dynamic> card, (String, String, String) print, String? language, String? ocrName) {
+    final (prefix, lang, tail) = print;
     final id = card['id'] as int;
-    String? language = _lineLang.firstMatch(line.substring(prefix.length))?.group(1) ?? textLang;
     if (language == null && ocrName != null) {
       if (nameSimilarity(ocrName, card['name'] as String) >= 0.8) {
         language = 'EN';
@@ -355,13 +404,63 @@ class YgoResolver {
       // Der deutsche Druckcode aus den Daten, wenn sie ihn kennen.
       for (final r in _db.db.select('SELECT set_code FROM ygo_prints_de WHERE id = ?', [id])) {
         final g = ygoCodeParts(r['set_code'] as String? ?? '');
-        if (g != null && g.$1 == prefix && g.$3 == tail) return (YgoSetCode(g.$1, g.$2, g.$3), line);
+        if (g != null && g.$1 == prefix && g.$3 == tail) return YgoSetCode(g.$1, g.$2, g.$3);
       }
     }
     // Alte Karten tragen keinen oder einen einbuchstabigen Sprachteil; den
     // nennen die Daten nur für Englisch.
     if (language != 'EN' && lang.length != 2) return null;
-    return (YgoSetCode(prefix, language == 'EN' ? lang : language, tail), line);
+    return YgoSetCode(prefix, language == 'EN' ? lang : language, tail);
+  }
+
+  /// Drucke der Karte, mit Set-Kürzel, Sprachteil und Nummer aus den
+  /// Daten, je 'KÜRZEL#NUMMER'.
+  static Map<String, (String, String, String)> _printsOf(Map<String, dynamic> card) {
+    final prints = <String, (String, String, String)>{};
+    for (final e in ((card['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
+      final p = ygoCodeParts(e['set_code'] as String? ?? '');
+      if (p != null && p.$1.length >= 3) prints['${p.$1}#${p.$3}'] = p;
+    }
+    return prints;
+  }
+
+  /// Wie weit verlesene Druckcode-Zeilen ([lines]) von jedem Druck der
+  /// Karte entfernt sind („KA05902“ zu RA05-DE127, „CHORDD5“ zu CH01-DE015,
+  /// Stoves Binderseite vom 08.12.2026): so viele Zeichen am Anfang einer
+  /// Zeile weichen vom Set-Kürzel ab (gleich aussehende Zeichen zählen
+  /// gleich), eines weniger, wenn die Zeile auf die letzten zwei Ziffern der
+  /// Nummer endet. Je Druck der kleinste Wert über alle Zeilen.
+  static Map<String, int> printDistances(Map<String, (String, String, String)> prints, List<String> lines) {
+    final out = <String, int>{};
+    for (final raw in lines) {
+      final flat = raw.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
+      if (flat.length < 3) continue;
+      final end = RegExp(r'[0-9OQIL]+$').firstMatch(flat)?.group(0) ?? '';
+      final digits = end.replaceAll(RegExp('[OQ]'), '0').replaceAll(RegExp('[IL]'), '1');
+      for (final e in prints.entries) {
+        final (prefix, _, tail) = e.value;
+        final want = ygoCodeShape(prefix);
+        var d = prefix.length;
+        for (var k = prefix.length - 1; k <= prefix.length + 1; k++) {
+          if (k < 2 || k > flat.length) continue;
+          final v = editDistance(ygoCodeShape(flat.substring(0, k)), want);
+          if (v < d) d = v;
+        }
+        final number = tail.replaceAll(RegExp('[^0-9]'), '');
+        if (digits.length >= 2 && number.length >= 2 && digits.endsWith(number.substring(number.length - 2))) d--;
+        if (d < (out[e.key] ?? 1 << 20)) out[e.key] = d;
+      }
+    }
+    return out;
+  }
+
+  /// Der Druck, zu dem verlesene Druckcode-Zeilen deutlich am besten passen
+  /// (siehe [printDistances]): höchstens ein Zeichen daneben, jeder andere
+  /// Druck mindestens zwei Zeichen weiter weg. Sonst null.
+  static String? nearestPrint(Map<String, int> distances) {
+    if (distances.length < 2) return null;
+    final ranked = distances.entries.toList()..sort((a, b) => a.value.compareTo(b.value));
+    return ranked[0].value <= 1 && ranked[1].value >= ranked[0].value + 2 ? ranked[0].key : null;
   }
 
   /// Deutscher Name einer Karte aus den Daten auf dem Gerät. Hat die Karte
@@ -435,6 +534,39 @@ class YgoResolver {
     return card == null ? null : (card, false);
   }
 
+  /// Karte, deren Name mit dem gelesenen Titel beginnt, auch mit ein paar
+  /// Lesefehlern: Der Titel kam nur zum Teil an, das Ende fehlt
+  /// („IANGHECHY OPENING TO“ für Angelechy Opening to e4, Stoves
+  /// Binderseite vom 08.12.2026). Ein Zeichen vom Rahmen davor („I“, „1“)
+  /// zählt nicht. Erst ab zwölf Zeichen, bis 17 Zeichen zwei Fehler, länger
+  /// drei („ANGELFCHIY OPENING TOo“), nur wenn der Anfang mindestens zwei
+  /// Drittel des Namens ausmacht und genau eine Karte so passt. Nie als
+  /// genauer Treffer.
+  Map<String, dynamic>? _localByBeginning(String name) {
+    final norm = normYgoName(name);
+    for (final read in [norm, if (RegExp(r'^[il1j][a-z]').hasMatch(norm)) norm.substring(1)]) {
+      if (read.length < 12) continue;
+      final limit = read.length < 18 ? 2 : 3;
+      var best = limit + 1;
+      final ids = <int>{};
+      for (final (candidate, id) in _names()) {
+        if (candidate.length < read.length - limit || candidate.length * 2 > (read.length + limit) * 3) continue;
+        final (d, at) = prefixEditDistance(read, candidate, max: limit, minLength: read.length - limit);
+        if (d > limit || at * 3 < candidate.length * 2) continue;
+        if (d < best) {
+          best = d;
+          ids
+            ..clear()
+            ..add(id);
+        } else if (d == best) {
+          ids.add(id);
+        }
+      }
+      if (ids.length == 1) return _localById(ids.first);
+    }
+    return null;
+  }
+
   /// Der Titel ohne das, was das Attributsymbol rechts neben dem Titel
   /// ergibt: ein letztes Wort aus höchstens zwei Zeichen oder ein Stück
   /// (ab vier Buchstaben) aus dem Namen eines Attributs („… INSTERNIS“ aus
@@ -499,6 +631,12 @@ class YgoResolver {
               'Title without "${name.substring(shorter.length).trim()}" found locally: ${hit.$1['name']}'));
           return (hit.$1, false);
         }
+      }
+      final begun = _localByBeginning(shorter ?? name) ?? (shorter == null ? null : _localByBeginning(name));
+      if (begun != null) {
+        steps.add(tr('Titel nur zum Teil gelesen, lokal ähnlich gefunden: ${begun['name']}',
+            'Title read only in part, similar title found locally: ${begun['name']}'));
+        return (begun, false);
       }
     }
     for (final q in [

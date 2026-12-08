@@ -64,7 +64,10 @@ Foil.
 
 „Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis
 zu neun nebeneinander, aus mindestens 25 cm. Zoom, Licht und Scharfstellen per
-Tipp gibt es dort wie im Scan. Danach stehen sie in einer Liste: Sicher erkannte sind
+Tipp gibt es dort wie im Scan. Am iPhone ab 14 Pro schaltet „12 MP“ neben dem
+Licht auf die volle Auflösung von 48 MP (auch unter Einstellungen, Scan): Der
+kleine Druckcode ist im Foto dann doppelt so groß, die Version wird öfter
+erkannt. Danach stehen sie in einer Liste: Sicher erkannte sind
 abgehakt, bei den übrigen fragt die Zeile nach der Version. In die Bibliothek
 kommen die abgehakten Karten erst mit „Speichern & weiter“ oder „Fertig“; mit
 „Speichern & weiter“ bleibt die Seite offen, so geht ein Binder Seite für

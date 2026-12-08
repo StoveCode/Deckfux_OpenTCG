@@ -7,6 +7,8 @@
 //       --dart-define=BILD_URL=<Adresse der Bilddatei>
 //       --dart-define=DB_URL=<Adresse einer Datenbank mit Kartendaten>
 //       [--dart-define=ZEILEN=true]
+//
+// BILD_URL darf mehrere Adressen nennen, durch Kommas getrennt.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -41,12 +43,16 @@ void main() {
       await File(p.join(support.path, 'tcg_collector.sqlite')).writeAsBytes(res.bodyBytes, flush: true);
     }
     final lookup = CardLookup(await AppDb.open());
-    final res = await http.get(Uri.parse(bildUrl));
+    final ocr = TextRecognitionService();
+    // Mehrere Bilder durch Kommas getrennt: eins nach dem anderen.
+    for (final url in bildUrl.split(',')) {
+    // ignore: avoid_print
+    print('DATEI ${url.split('/').last}');
+    final res = await http.get(Uri.parse(url));
     expect(res.statusCode, 200, reason: 'Bild nicht erreichbar');
     final file = File(p.join((await getTemporaryDirectory()).path, 'bilddatei'));
     await file.writeAsBytes(res.bodyBytes, flush: true);
 
-    final ocr = TextRecognitionService();
     final image = await MultiScan.decode(file.path);
     final w = image.width, h = image.height;
     final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
@@ -98,6 +104,7 @@ void main() {
       }
     }
     image.dispose();
+    }
     await ocr.dispose();
   }, timeout: const Timeout(Duration(minutes: 10)));
 }

@@ -22,6 +22,7 @@ import '../trade/trade_store.dart';
 import 'art_matcher.dart';
 import 'foil_picker.dart';
 import 'frame_reading.dart';
+import 'full_photo.dart';
 import 'manual_search_screen.dart';
 import 'multi_scan.dart';
 import 'result_sheet.dart';
@@ -176,6 +177,12 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   int _focusMarkCount = 0;
   Timer? _focusMarkTimer;
 
+  /// Volle Auflösung (48 MP): so viele Bildpunkte hat das größte Foto der
+  /// Kamera, null, wenn sie nicht mehr als 12 MP kann.
+  int? _largest;
+
+  bool get _fullRes => widget.lookup.db.meta(FullPhoto.metaKey) == '1';
+
   /// Der Zoom der Seite, wie zuletzt eingestellt.
   static const String _zoomKey = 'multi_zoom';
 
@@ -249,8 +256,11 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         (c) => c.lensType == CameraLensType.wide,
         orElse: () => backs.isNotEmpty ? backs.first : cameras.first,
       );
+      // Die Fotogröße richtet die Kamera beim Start ein.
+      await FullPhoto.apply(_fullRes);
       controller = CameraController(back, ResolutionPreset.max, enableAudio: false);
       await controller.initialize().timeout(const Duration(seconds: 8));
+      final largest = await FullPhoto.largestPhoto();
       await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
       try {
         // Ein Blitz spiegelt auf den Karten.
@@ -272,6 +282,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       }
       setState(() {
         _camera = controller;
+        _largest = largest;
         _torch = false;
         _zoom = zoom;
         _minZoom = minZoom;
@@ -306,6 +317,24 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     final steps = [for (final z in _zoomSteps) if (z <= _maxZoom + 0.01) z];
     final next = steps.firstWhere((z) => z > _zoom + 0.05, orElse: () => steps.first);
     _zoomTo(next, save: true);
+  }
+
+  /// Volle Auflösung an oder aus. Die Kamera startet dafür neu.
+  Future<void> _toggleFullRes() async {
+    final on = !_fullRes;
+    widget.lookup.db.setMeta(FullPhoto.metaKey, on ? '1' : '0');
+    await _closeCamera();
+    if (!mounted) return;
+    ScaffoldMessenger.of(_dark)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(seconds: 3),
+        content: Text(on
+            ? tr('Volle Auflösung: Der kleine Druckcode ist im Foto doppelt so groß. Das Lesen dauert etwas länger.',
+                'Full resolution: the small set code is twice as large in the photo. Reading takes a little longer.')
+            : tr('Fotos wieder mit 12 MP.', 'Photos back at 12 MP.')),
+      ));
+    await _startCamera();
   }
 
   Future<void> _toggleTorch() async {
@@ -939,16 +968,53 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                 ),
               ),
               Expanded(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: IconButton(
-                    key: const ValueKey('licht'), // l10n-ok
-                    tooltip: tr('Licht', 'Flashlight'),
-                    color: _torch ? theme.colorScheme.primary : Colors.white,
-                    style: IconButton.styleFrom(backgroundColor: Colors.white12, fixedSize: const Size(48, 48)),
-                    icon: Icon(_torch ? Icons.flashlight_on : Icons.flashlight_off_outlined),
-                    onPressed: _toggleTorch,
-                  ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    // Volle Auflösung, nur wenn die Kamera mehr als 12 MP kann.
+                    if (_largest case final largest?) ...[
+                      Semantics(
+                        button: true,
+                        toggled: _fullRes,
+                        label: tr('Volle Auflösung, ${FullPhoto.label(largest)}',
+                            'Full resolution, ${FullPhoto.label(largest)}'),
+                        child: InkResponse(
+                          key: const ValueKey('aufloesung'), // l10n-ok
+                          onTap: _camera == null ? null : _toggleFullRes,
+                          radius: 28,
+                          child: Container(
+                            width: 48,
+                            height: 48,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white12,
+                              border: _fullRes ? Border.all(color: theme.colorScheme.primary, width: 1.5) : null,
+                            ),
+                            child: Text(
+                              _fullRes ? FullPhoto.label(largest).replaceAll(' ', '\n') : '12\nMP',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: _fullRes ? theme.colorScheme.primary : Colors.white70,
+                                fontSize: 11,
+                                height: 1.1,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    IconButton(
+                      key: const ValueKey('licht'), // l10n-ok
+                      tooltip: tr('Licht', 'Flashlight'),
+                      color: _torch ? theme.colorScheme.primary : Colors.white,
+                      style: IconButton.styleFrom(backgroundColor: Colors.white12, fixedSize: const Size(48, 48)),
+                      icon: Icon(_torch ? Icons.flashlight_on : Icons.flashlight_off_outlined),
+                      onPressed: _toggleTorch,
+                    ),
+                  ],
                 ),
               ),
             ],

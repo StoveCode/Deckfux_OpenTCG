@@ -122,3 +122,9 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# Fotos in voller Auflösung (48 MP) für „Mehrere Karten“: das iOS-Paket der
+# Kamera mit einer kleinen Änderung, siehe third_party/camera_avfoundation/DECKFUX.md.
+dependency_overrides:
+  camera_avfoundation:
+    path: third_party/camera_avfoundation

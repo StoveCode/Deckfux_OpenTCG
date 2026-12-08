@@ -414,4 +414,24 @@ void main() {
       expect(s.names.first.votes, 3);
     });
   });
+
+  // Seit 1.13.3: Bei einem Titel in Goldfolie war die Typzeile rechts darunter
+  // die oberste lesbare Zeile und wurde Titel („ISPL CARD“, Stoves
+  // Binderseite vom 08.12.2026).
+  test('Typzeile einer Zauber- oder Fallenkarte ist nie der Titel', () {
+    for (final type in ['ISPL CARD', '[SPELL CARD]', '1ZAUBERKARTE S)l', 'IFALLENKARTE|', '[TRAP CARD]']) {
+      final r = SignalParser.parse([
+        l(type, 0.58, 0.11, w: 0.36),
+        l('ATK/1300 DEF/1000', 0.55, 0.9),
+      ], forced: Game.yugioh);
+      expect(r.name, isNull, reason: type);
+    }
+    final r = SignalParser.parse([
+      l('ANGELECHY STRATEGY SCORE', 0.07, 0.05, w: 0.75),
+      l('[SPELL CARD]', 0.58, 0.11, w: 0.36),
+    ], forced: Game.yugioh);
+    expect(r.name, 'ANGELECHY STRATEGY SCORE');
+    // Links beginnend ist es ein Titel, auch mit „Card“ darin.
+    expect(SignalParser.parse([l('CARD OF SANCTITY', 0.07, 0.05)], forced: Game.yugioh).name, 'CARD OF SANCTITY');
+  });
 }

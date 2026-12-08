@@ -148,7 +148,7 @@ class SignalParser {
     // Die Titelzeile ist der oberste Text der Karte. Rechts oben stehen
     // Manakosten (Magic) oder das Attribut (Yu-Gi-Oh), die gehören nicht dazu.
     final top = lines
-        .where((l) => l.cy < 0.16 && l.left < 0.78 && _word.hasMatch(l.text))
+        .where((l) => l.cy < 0.16 && l.left < 0.78 && _word.hasMatch(l.text) && !_isYgoTypeLine(l))
         .toList()
       ..sort((a, b) => a.top.compareTo(b.top));
     if (top.isEmpty) return null;
@@ -157,6 +157,16 @@ class SignalParser {
       ..sort((a, b) => a.left.compareTo(b.left));
     return cleanName(row.map((l) => l.text).join(' '));
   }
+
+  /// Die Typzeile einer Yu-Gi-Oh-Zauber- oder Fallenkarte („[ZAUBERKARTE]“,
+  /// „[SPELL CARD]“), rechts unter dem Titel. Ist der Titel selbst unlesbar
+  /// (Gold- oder Silberfolie), wäre sie sonst die oberste Zeile und würde
+  /// als Titel genommen („ISPL CARD“, Stoves Binderseite vom 08.12.2026).
+  /// Ein Titel beginnt links; die Typzeile steht in der rechten Hälfte.
+  static bool _isYgoTypeLine(OcrLine l) =>
+      l.left > 0.3 && l.text.length <= 24 && _ygoTypeWord.hasMatch(l.text.toUpperCase());
+
+  static final RegExp _ygoTypeWord = RegExp(r'(CARD|KARTE)'); // l10n-ok
 
   /// Entfernt Reste von Manasymbolen und Rahmenkanten am Anfang und Ende.
   static String? cleanName(String raw) {

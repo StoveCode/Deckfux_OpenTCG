@@ -20,6 +20,7 @@ import '../data/card_lookup.dart';
 import '../data/cardmarket_data.dart';
 import '../library/value_history.dart';
 import '../scan/frame_reading.dart';
+import '../scan/full_photo.dart';
 import '../scan/scan_log.dart';
 import '../scan/scan_session.dart';
 import '../trade/trade_store.dart';
@@ -492,6 +493,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        if (FullPhoto.supported)
+          Group(
+            title: tr('Mehrere Karten', 'Several cards'),
+            footer: tr(
+                'Fotos mit der vollen Auflösung der Kamera (48 MP ab iPhone 14 Pro): Der kleine Druckcode ist im Foto '
+                    'doppelt so groß und wird öfter gelesen, das Lesen dauert etwas länger. Kann die Kamera nicht mehr '
+                    'als 12 MP, bleibt es dabei. Auch auf der Seite selbst neben dem Licht.',
+                'Photos at the full resolution of the camera (48 MP from iPhone 14 Pro): the small set code is twice as '
+                    'large in the photo and is read more often; reading takes a little longer. If the camera cannot do '
+                    'more than 12 MP, nothing changes. Also on the page itself next to the flashlight.'),
+            children: [
+              GroupSwitch(
+                title: tr('Volle Auflösung', 'Full resolution'),
+                value: widget.settings.multiFullRes,
+                onChanged: (v) => widget.settings.multiFullRes = v,
+              ),
+            ],
+          ),
         if (activeGames.contains(Game.magic))
         Group(
           title: 'Magic',

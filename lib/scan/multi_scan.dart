@@ -108,10 +108,16 @@ class MultiScan {
   static const int maxCards = 20;
 
   /// Mit höchstens dieser Kantenlänge wird ein Foto gelesen: die Größe
-  /// eines Fotos mit 12 Megapixeln. Mehr bringt der Texterkennung nichts
-  /// und kostet nur Speicher (ein Foto mit 48 Megapixeln belegt entpackt
-  /// rund 190 MB).
-  static const int maxSide = 4032;
+  /// eines Fotos mit 48 Megapixeln (volle Auflösung des iPhone 14 Pro). Es
+  /// belegt entpackt rund 190 MB; dafür ist der Druckcode einer Karte doppelt
+  /// so hoch wie im Foto mit 12 Megapixeln.
+  static const int maxSide = 8064;
+
+  /// Ab so vielen Bildpunkten werden Umrisse und Text des ganzen Fotos auf
+  /// halber Größe gesucht: Der ersten Texterkennung bringen mehr Bildpunkte
+  /// nichts (sie verkleinert das Bild selbst), die Umrisse kosten nur Zeit.
+  /// Gelesen wird jede Karte dann aus dem vollen Foto.
+  static const int halfAbove = 20000000;
 
   /// Entpackt eine Bilddatei (das Foto der Kamera), aufrecht nach ihrer
   /// EXIF-Angabe und höchstens [maxSide] groß. Das Bild gehört dem Aufrufer.
@@ -159,10 +165,16 @@ class MultiScan {
     final size = ui.Size(w.toDouble(), h.toDouble());
     final whole = ui.Rect.fromLTWH(0, 0, size.width, size.height);
     final gray = luma.crop(0, 0, w, h);
+    // Ein Foto in voller Auflösung wird für die Suche nach den Karten
+    // halbiert (siehe [halfAbove]).
+    final k = w * h > halfAbove ? 2 : 1;
+    final pw = w ~/ k, ph = h ~/ k;
+    final plan = k == 1 ? gray : halve(gray, w, h);
     // Die Umrisse sucht ein eigener Isolate, während die Texterkennung das
     // ganze Foto liest: Das kostet kaum zusätzliche Zeit.
-    final outlineJob = outlines ? _findOutlines(gray, w, h) : null;
-    final lines = await ocr.readGray(GrayImage(gray, w, h), whole);
+    final outlineJob = outlines ? _findOutlines(plan, pw, ph) : null;
+    final lines =
+        await ocr.readGray(GrayImage(plan, pw, ph), k == 1 ? whole : ui.Rect.fromLTWH(0, 0, pw.toDouble(), ph.toDouble()));
     var quads = const <CardQuad>[];
     var outlineMs = 0;
     if (outlineJob != null) {
@@ -172,7 +184,7 @@ class MultiScan {
         // Ohne Umrisse bleibt der Weg über den Text.
       }
     }
-    final jobs = _plan(gray, w, h, CardFinder.find(lines), quads);
+    final jobs = [for (final j in _plan(plan, pw, ph, CardFinder.find(lines), quads)) j.scaled(k.toDouble())];
     // Zwei Karten zugleich: Der direkte Weg hat zwei Erkenner.
     final results = List<PhotoCard?>.filled(jobs.length, null);
     var next = 0;
@@ -212,6 +224,22 @@ class MultiScan {
       outlines: quads.length,
       outlineMs: outlineMs,
     );
+  }
+
+  /// Das Graubild [gray] ([w] mal [h]) auf halber Breite und Höhe, je vier
+  /// Bildpunkte gemittelt.
+  @visibleForTesting
+  static Uint8List halve(Uint8List gray, int w, int h) {
+    final hw = w ~/ 2, hh = h ~/ 2;
+    final out = Uint8List(hw * hh);
+    for (var y = 0; y < hh; y++) {
+      final a = 2 * y * w, b = a + w, o = y * hw;
+      for (var x = 0; x < hw; x++) {
+        final i = 2 * x;
+        out[o + x] = (gray[a + i] + gray[a + i + 1] + gray[b + i] + gray[b + i + 1] + 2) >> 2;
+      }
+    }
+    return out;
   }
 
   /// Sucht die Umrisse in einem eigenen Isolate. Eine eigene Methode, damit
@@ -626,6 +654,16 @@ class _Job {
   /// Liegt wohl aufrecht wie die Karten daneben, ist aber nicht am Text
   /// belegt.
   final bool likelyUpright;
+
+  /// Dieselbe Karte in einem [k]-mal so großen Bild.
+  _Job scaled(double k) {
+    if (k == 1) return this;
+    final q = quad;
+    ui.Rect grow(ui.Rect r) => ui.Rect.fromLTRB(r.left * k, r.top * k, r.right * k, r.bottom * k);
+    if (q == null) return _Job.text(grow(rect));
+    final t = text;
+    return _Job.quad(q.scaled(k), upright: upright, text: t == null ? null : grow(t), likelyUpright: likelyUpright);
+  }
 
   final CardQuad? quad;
   final ui.Rect rect;

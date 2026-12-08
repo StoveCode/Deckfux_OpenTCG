@@ -63,7 +63,10 @@ both. Cards that only exist in foil are always added as foil.
 
 *Multiple* in the camera image takes one photo of several cards, ideally up to
 nine side by side, from at least 25 cm. Zoom, flashlight and tap to focus work
-there as in the scanner. They then appear in a list: cards recognised for sure are
+there as in the scanner. On an iPhone 14 Pro or later, *12 MP* next to the
+flashlight switches to the full resolution of 48 MP (also under Settings,
+Scan): the small set code is then twice as large in the photo and the version
+is recognised more often. They then appear in a list: cards recognised for sure are
 ticked, the others ask for their version. The ticked cards go into the library
 only with *Save & next* or *Done*; with *Save & next* the page stays open, so a
 binder can be worked through page by page. *Retry* takes the photo again

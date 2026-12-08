@@ -116,6 +116,41 @@ int editDistance(String a, String b, {int? max}) {
   return prev[b.length];
 }
 
+/// Kleinster Abstand von [a] zu einem Anfang von [b], der mindestens
+/// [minLength] Zeichen lang ist: wie [editDistance], nur darf von [b] das
+/// Ende fehlen (ein abgeschnitten gelesener Titel). Über [max] wird früh
+/// abgebrochen und [max] + 1 geliefert. Rückgabe: (Abstand, Länge des
+/// Anfangs von [b]).
+(int, int) prefixEditDistance(String a, String b, {required int max, int minLength = 0}) {
+  if (a.isEmpty) return (0, 0);
+  var prev = List<int>.generate(b.length + 1, (i) => i);
+  var cur = List<int>.filled(b.length + 1, 0);
+  for (var i = 1; i <= a.length; i++) {
+    cur[0] = i;
+    var rowMin = cur[0];
+    for (var j = 1; j <= b.length; j++) {
+      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      var v = prev[j] + 1;
+      if (cur[j - 1] + 1 < v) v = cur[j - 1] + 1;
+      if (prev[j - 1] + cost < v) v = prev[j - 1] + cost;
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > max) return (max + 1, 0);
+    final t = prev;
+    prev = cur;
+    cur = t;
+  }
+  var best = max + 1, at = 0;
+  for (var j = minLength; j <= b.length; j++) {
+    if (prev[j] < best) {
+      best = prev[j];
+      at = j;
+    }
+  }
+  return (best, at);
+}
+
 /// Ähnlichkeit zweier Namen zwischen 0 und 1 nach [normName].
 double nameSimilarity(String a, String b) {
   final x = normName(a), y = normName(b);
