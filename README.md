@@ -92,8 +92,14 @@ number along the way. Since 1.20.0 panning focuses by itself, on an iPhone on
 the print of the card in the middle, reads the sharpest of several frames in a
 row and adjusts the brightness like the scanner; tapping focuses there. A card is only ticked
 when its print was read and it is clear which card on the page it was. If the
-same card is on the page more than once, the print read only moves to the top
-of the choice. Panning ends by itself when nothing is open any more or no code
+same card is on the page more than once, since 1.20.0 each print read accounts
+for one copy: two codes in the same frame or two different prints account for
+two. The app tells which copy was in view by the neighbouring cards (say the
+card to its left). Whatever is not proven that way only moves to the top of the
+choice. A title whose start is hidden under the sleeve ("KORD COOLIA") counts
+together with the set code if no other card in the set has that name. On
+Pendulum cards the app reads the code at the bottom left, in the line with ATK
+and DEF. Panning ends by itself when nothing is open any more or no code
 has been read for a minute, or with the cross. If that does not give the code
 either, the sheet of an open card offers *Photograph the set code up close*
 (for Magic *Photograph the number up close*, since 1.18.0) as a fallback:

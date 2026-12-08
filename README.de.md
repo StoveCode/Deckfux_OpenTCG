@@ -96,7 +96,13 @@ Schrift der Karte in der Mitte, liest von mehreren Bildern kurz nacheinander das
 schärfste und regelt die Helligkeit wie der Scan; Antippen stellt dort scharf. Abgehakt wird eine
 Karte nur, wenn ihr Druck gelesen ist und
 klar ist, welche Karte der Seite es war. Liegt dieselbe Karte mehrfach auf der
-Seite, rückt der gelesene Druck nur in der Auswahl nach vorn. Der Schwenk endet
+Seite, belegt seit 1.20.0 jeder gelesene Druck ein Exemplar: Zwei Codes im
+selben Bild oder zwei verschiedene Drucke belegen zwei. Welches Exemplar im Bild
+war, erkennt die App an den Nachbarkarten (etwa die Karte links daneben). Was
+so nicht belegt ist, rückt nur in der Auswahl nach vorn. Ein Titel, dessen
+Anfang unter der Hülle liegt („KORD COOLIA“), zählt mit Druckcode, wenn keine
+andere Karte des Sets so heißt. Bei Pendel-Karten liest die App den Code unten
+links in der Zeile mit ATK und DEF. Der Schwenk endet
 von selbst, wenn nichts mehr offen ist oder eine Minute lang kein Code
 dazukommt, oder mit dem Kreuz. Gibt auch das den Code nicht her, steht im Blatt
 einer offenen Karte als Rückfall „Druckcode nah fotografieren“ (bei Magic
