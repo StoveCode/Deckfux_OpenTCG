@@ -143,12 +143,16 @@ void main() {
     await station('zoom-licht-fokus', seconds: 1);
 
     // Auslösen: Das Foto wird gelesen, danach stehen die Karten in der Liste.
-    await tester.tap(find.byKey(const ValueKey('ausloesen')));
-    for (var i = 0; i < 240; i++) {
-      await tester.pump(const Duration(milliseconds: 250));
-      final head = find.byKey(const ValueKey('stand'));
-      if (head.evaluate().isNotEmpty && !(tester.widget<Text>(head).data ?? '').endsWith('…')) break;
+    Future<void> shoot() async {
+      await tester.tap(find.byKey(const ValueKey('ausloesen')));
+      for (var i = 0; i < 240; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+        final head = find.byKey(const ValueKey('stand'));
+        if (head.evaluate().isNotEmpty && !(tester.widget<Text>(head).data ?? '').endsWith('…')) break;
+      }
     }
+
+    await shoot();
     expect(camera.pictures, 1);
     final head = tester.widget<Text>(find.byKey(const ValueKey('stand'))).data ?? '';
     // ignore: avoid_print
@@ -159,14 +163,25 @@ void main() {
     final numbers = RegExp(r'\d+').allMatches(head).map((m) => int.parse(m[0]!)).toList();
     expect(numbers.fold(0, (a, b) => a + b), karten);
     // Die Liste sagt, wohin es geht. Übernommen wird noch nichts: erst mit
-    // „Nächstes Foto“ oder „Fertig“.
+    // „Speichern & weiter“ oder „Fertig“.
     expect(find.text(tr('in: ${binder.name}', 'to: ${binder.name}')), findsOneWidget);
-    expect(session.count, before, reason: 'vor dem nächsten Foto übernommen');
+    expect(session.count, before, reason: 'vor „Speichern & weiter“ übernommen');
     expect(find.byKey(const ValueKey('ziel')), findsNothing);
     final picked = numbers.first;
     await station('liste');
 
-    // Nächstes Foto: Die abgehakten Karten kommen in den Ordner, die Kamera
+    // Nochmal: Das Foto wird verworfen, nichts gespeichert, die Kamera ist
+    // wieder da.
+    await tester.tap(find.byKey(const ValueKey('nochmal')));
+    await settle(12);
+    expect(find.byType(CameraPreview), findsOneWidget);
+    expect(session.count, before, reason: 'Nochmal speichert nichts');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('bisher'))).data,
+        isNot(contains(tr('übernommen', 'added'))));
+    await shoot();
+    expect(camera.pictures, 2);
+
+    // Speichern & weiter: Die abgehakten Karten kommen in den Ordner, die Kamera
     // ist wieder da, die Seite zählt mit.
     await tester.tap(find.byKey(const ValueKey('weiter')));
     await settle(12);
@@ -182,12 +197,15 @@ void main() {
     }
     await station('naechstes-foto');
 
-    // Zurück: Es wartet nichts mehr, die Seite schließt sich ohne Frage und
-    // meldet, was übernommen wurde.
+    // Noch eine Seite, dann Zurück: Das bricht ab, die Haken dieser Seite
+    // verfallen, die gespeicherte Seite bleibt.
+    await shoot();
+    expect(camera.pictures, 3);
     await tester.pageBack();
     await settle(12);
     expect(find.byType(MultiScanScreen), findsNothing);
     expect((popped as List?)?.length, picked);
+    expect(session.entries.where((e) => e.folderId == binder.id).length, picked);
     // Zurück auf das Ziel der Bibliothek, damit der nächste Lauf gleich beginnt.
     db.setMeta(ScanTarget.metaKey, const ScanTarget.library().stored);
     // ignore: avoid_print

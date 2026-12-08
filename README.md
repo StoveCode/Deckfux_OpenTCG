@@ -65,8 +65,9 @@ both. Cards that only exist in foil are always added as foil.
 nine side by side, from at least 25 cm. Zoom, flashlight and tap to focus work
 there as in the scanner. They then appear in a list: cards recognised for sure are
 ticked, the others ask for their version. The ticked cards go into the library
-only with *Next photo* or *Done*; with *Next photo* the page stays open, so a
-binder can be worked through page by page. A card whose title cannot be read
+only with *Save & next* or *Done*; with *Save & next* the page stays open, so a
+binder can be worked through page by page. *Retry* takes the photo again
+without saving, back cancels. A card whose title cannot be read
 (gold foil, for instance) stays in the list as an unknown card to search for.
 If the scanner is set to one
 game and a card of the other one is in the frame, the app offers to switch.

@@ -13,6 +13,10 @@ void main() {
 
   test('Stück aus dem Namen des Attributs fällt weg', () { // l10n-ok
     expect(YgoResolver.withoutTrailingMark('KURIBOH-SPIELMARKE INSTERNIS'), 'KURIBOH-SPIELMARKE'); // l10n-ok
+    // Verlesen (Stoves Binderseite vom 08.12.2026).
+    expect(YgoResolver.withoutTrailingMark('KURIBOH-SPIELMARKE HYSTENNIS'), 'KURIBOH-SPIELMARKE'); // l10n-ok
+    expect(YgoResolver.withoutTrailingMark('HIMMELSJĀGER-Ass-SPIELMARKE INSIENIS'), 'HIMMELSJĀGER-Ass-SPIELMARKE'); // l10n-ok
+    expect(YgoResolver.withoutTrailingMark('BLAUÄUGIGER W. DRACHE MONARCH'), isNull); // l10n-ok
     expect(YgoResolver.withoutTrailingMark('BLAUÄUGIGER W. DRACHE LIGHT'), 'BLAUÄUGIGER W. DRACHE'); // l10n-ok
     // Ein gewöhnliches letztes Wort bleibt.
     expect(YgoResolver.withoutTrailingMark('GRANMARG THE ROCK MONARCH'), isNull);

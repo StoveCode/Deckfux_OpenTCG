@@ -87,7 +87,7 @@ class _Item {
   int? preselect;
 
   /// Die Karte, die übernommen wird, sicher erkannt oder gewählt. In die
-  /// Bibliothek kommt sie erst mit dem nächsten Foto oder mit „Fertig“
+  /// Bibliothek kommt sie erst mit „Speichern & weiter“ oder mit „Fertig“
   /// (Stove, 08.12.2026): Bis dahin lässt sich die Liste prüfen.
   CardCandidate? picked;
 
@@ -118,8 +118,9 @@ class _Item {
 /// Liste. Sicher erkannte sind abgehakt, bei den übrigen fragt die Zeile
 /// nach Set und Version, wie der Einzelscan. Nichts wird vorbelegt
 /// übernommen (Stove, 01.12.2026). In die Bibliothek kommen die Karten mit
-/// dem nächsten Foto oder mit „Fertig“; die Seite bleibt offen, so lässt
-/// sich ein Binder Seite für Seite fotografieren (Stove, 08.12.2026).
+/// „Speichern & weiter“ oder mit „Fertig“; die Seite bleibt offen, so lässt
+/// sich ein Binder Seite für Seite fotografieren. „Nochmal“ verwirft ein
+/// Foto, Zurück bricht ab (Stove, 08.12.2026).
 ///
 /// Die Seite hat ihre eigene Kamera: Sie fotografiert mit voller Auflösung,
 /// der Scan liest einen Bildstrom mit kleineren Bildern. Mit [photo] liest
@@ -413,12 +414,27 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       watch
         ..reset()
         ..start();
-      for (final (i, item) in items.indexed) {
+      // Drei Karten zugleich: Die Suche wartet meist auf das Netz (Bilder,
+      // Karten, die das Gerät nicht kennt), nicht auf das Gerät.
+      var next = 0, done = 0;
+      void progress() {
         if (!mounted) return;
-        setState(() => _status = tr('Suche Karte ${i + 1} von ${items.length} …',
-            'Searching for card ${i + 1} of ${items.length} …'));
-        await _resolve(item, photo);
+        setState(() => _status = tr('Suche Karten: $done von ${items.length} …',
+            'Searching for cards: $done of ${items.length} …'));
       }
+
+      Future<void> worker() async {
+        while (next < items.length && mounted) {
+          final item = items[next++];
+          await _resolve(item, photo);
+          done++;
+          progress();
+        }
+      }
+
+      progress();
+      await Future.wait([for (var w = 0; w < 3; w++) worker()]);
+      if (!mounted) return;
       _log(photo, items, readMs, watch.elapsedMilliseconds);
     } catch (e) {
       if (mounted) setState(() => _failure = tr('Das Foto war nicht zu lesen. ($e)', 'The photo could not be read. ($e)'));
@@ -523,9 +539,6 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       if (card != null && item.entry == null) _add(item, card, chosen: item.chosen);
     }
   }
-
-  /// Abgehakt, aber noch nicht übernommen.
-  int get _waiting => _items.where((i) => i.picked != null && i.entry == null).length;
 
   /// Nimmt den Haken weg: Die Karte wird nicht übernommen.
   void _remove(_Item item) {
@@ -690,10 +703,17 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     });
   }
 
-  /// Übernimmt die abgehakten Karten und fotografiert die nächste Seite.
+  /// „Speichern & weiter“: Übernimmt die abgehakten Karten und fotografiert
+  /// die nächste Seite.
   Future<void> _again() async {
     _commit();
     if (_items.isNotEmpty) _photos++;
+    await _retake();
+  }
+
+  /// Verwirft dieses Foto samt Haken und öffnet die Kamera wieder („Nochmal“,
+  /// etwa nach einem unscharfen Foto).
+  Future<void> _retake() async {
     final old = _image;
     setState(() {
       _image = null;
@@ -705,26 +725,11 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   /// Schließt die Seite. Die Kamera ist dann schon frei: Der Scan darunter
-  /// öffnet seine gleich wieder. Mit „Fertig“ wird übernommen, was
-  /// abgehakt ist; beim Zurück fragt die Seite, wenn noch etwas wartet.
-  Future<void> _leave({bool ask = false}) async {
-    if (ask && _waiting > 0) {
-      final n = _waiting;
-      final keep = await showDialog<bool>(
-        context: _dark,
-        builder: (context) => AlertDialog(
-          title: Text(tr('$n ${n == 1 ? 'Karte' : 'Karten'} übernehmen?', 'Add $n ${n == 1 ? 'card' : 'cards'}?')),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('Verwerfen', 'Discard'))),
-            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(tr('Übernehmen', 'Add'))),
-          ],
-        ),
-      );
-      if (keep == null || !mounted) return;
-      if (keep) _commit();
-    } else {
-      _commit();
-    }
+  /// öffnet seine gleich wieder. „Fertig“ übernimmt, was abgehakt ist; Zurück
+  /// bricht ab (Stoves Wunsch vom 08.12.2026): Die Haken dieses Fotos
+  /// verfallen, was mit „Speichern & weiter“ schon übernommen ist, bleibt.
+  Future<void> _leave({bool save = true}) async {
+    if (save) _commit();
     await _closeCamera();
     if (!mounted) return;
     // Was übernommen wurde, erfährt der Scan: Die Karten liegen meist noch
@@ -766,7 +771,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         child: PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _leave(ask: true);
+            if (!didPop) _leave(save: false);
           },
           child: Scaffold(
             key: _themed,
@@ -874,8 +879,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
             _done.isEmpty
                 ? tr('Bis zu 9 Karten nebeneinander legen oder eine Binderseite von oben fotografieren, aus mindestens 25 cm.',
                     'Lay out up to 9 cards side by side or photograph a binder page from above, from at least 25 cm.')
-                : tr('${_done.length} ${_done.length == 1 ? 'Karte' : 'Karten'} aus $_photos ${_photos == 1 ? 'Foto' : 'Fotos'} übernommen. Weiter mit dem nächsten Foto.',
-                    '${_done.length} ${_done.length == 1 ? 'card' : 'cards'} from $_photos ${_photos == 1 ? 'photo' : 'photos'} added. Go on with the next photo.'),
+                : tr('${_done.length} ${_done.length == 1 ? 'Karte' : 'Karten'} aus $_photos ${_photos == 1 ? 'Foto' : 'Fotos'} übernommen. Weiter mit der nächsten Seite.',
+                    '${_done.length} ${_done.length == 1 ? 'card' : 'cards'} from $_photos ${_photos == 1 ? 'photo' : 'photos'} added. Go on with the next page.'),
             key: const ValueKey('bisher'), // l10n-ok
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
@@ -1027,12 +1032,22 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-          // Abgehakte Karten kommen mit dem nächsten Foto oder mit „Fertig“
-          // in die Bibliothek. Das nächste Foto ist der Hauptweg: Seite für
-          // Seite durch einen Binder.
+          // Abgehakte Karten kommen mit „Speichern & weiter“ oder mit
+          // „Fertig“ in die Bibliothek. „Speichern & weiter“ ist der Hauptweg:
+          // Seite für Seite durch einen Binder. „Nochmal“ verwirft das Foto.
           child: Row(
             children: [
+              if (widget.photo == null) ...[
+                IconButton.outlined(
+                  key: const ValueKey('nochmal'), // l10n-ok
+                  tooltip: tr('Nochmal', 'Retry'),
+                  onPressed: busy ? null : _retake,
+                  icon: const Icon(Icons.refresh),
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
+                flex: 2,
                 child: OutlinedButton(
                   key: const ValueKey('fertig'), // l10n-ok
                   onPressed: busy ? null : _leave,
@@ -1040,14 +1055,13 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                 ),
               ),
               if (widget.photo == null) ...[
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
-                  flex: 2,
-                  child: FilledButton.icon(
+                  flex: 3,
+                  child: FilledButton(
                     key: const ValueKey('weiter'), // l10n-ok
                     onPressed: busy ? null : _again,
-                    icon: const Icon(Icons.photo_camera_outlined),
-                    label: Text(tr('Nächstes Foto', 'Next photo')),
+                    child: Text(tr('Speichern & weiter', 'Save & next'), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
               ],

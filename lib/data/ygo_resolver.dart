@@ -124,10 +124,34 @@ class YgoResolver {
     final passcode = s.passcode?.value;
     var code = s.ygoSetCode?.value;
 
+    // Ein Abruf, der am Netz scheitert, kostet nur diesen Weg, nicht die
+    // ganze Suche: Die Daten auf dem Gerät reichen meist (seit 1.13.2).
+    var offline = false;
+    Future<T?> online<T>(Future<T?> Function() call) async {
+      try {
+        return await call();
+      } catch (_) {
+        offline = true;
+        return null;
+      }
+    }
+
+    // Kennen die Daten auf dem Gerät den gelesenen Titel, ist ein unbekannter
+    // Kartencode oder Druckcode verlesen: Er wird nicht online nachgefragt.
+    bool? knownTitle;
+    bool titleLocal() =>
+        knownTitle ??= _local && s.names.take(2).any((n) => _localByName(n.value, fuzzy: false) != null);
+
     Map<String, dynamic>? card;
     var viaPasscode = false;
     if (passcode != null) {
-      card = await _card({'id': int.parse(passcode).toString()});
+      final id = int.parse(passcode);
+      card = _local ? _localById(id) : null;
+      // Ein Kartencode, den die Daten auf dem Gerät nicht kennen, ist meist
+      // verlesen. Kennen sie den gelesenen Titel, wird nicht erst online
+      // gefragt (Stoves Binderseite vom 08.12.2026: langsam, und ohne Netz
+      // blieb die Karte unerkannt).
+      if (card == null && !titleLocal()) card = await online(() => _card({'id': id.toString()}));
       viaPasscode = card != null;
       steps.add(card != null
           ? tr('Kartencode $passcode: ${card['name']}', 'Passcode $passcode: ${card['name']}')
@@ -199,20 +223,21 @@ class YgoResolver {
         }
       }
     }
-    if (card == null && code != null) {
-      final info = await _api.getJson(
-        Uri.parse('$_base/cardsetsinfo.php').replace(queryParameters: {'setcode': code.english}),
-        nullOn400: true,
-      );
+    if (card == null && code != null && !titleLocal()) {
+      final setCode = code;
+      final info = await online(() => _api.getJson(
+            Uri.parse('$_base/cardsetsinfo.php').replace(queryParameters: {'setcode': setCode.english}),
+            nullOn400: true,
+          ));
       if (info is Map<String, dynamic> && info['error'] == null && info['id'] != null) {
-        card = await _card({'id': info['id'].toString()});
+        card = await online(() => _card({'id': info['id'].toString()}));
         steps.add(tr('Druckcode ${code.english}: ${card?['name']}', 'Set code ${code.english}: ${card?['name']}'));
       }
     }
     var similarName = false;
     if (card == null) {
       for (final n in s.names.take(2)) {
-        final hit = await _byName(n.value, steps);
+        final hit = await online(() => _byName(n.value, steps));
         if (hit != null) {
           card = hit.$1;
           similarName = !hit.$2;
@@ -224,7 +249,10 @@ class YgoResolver {
       return done(
         Confidence.nichtGefunden,
         const [],
-        tr('Weder Kartencode noch Druckcode führen zu einer Karte.', 'Neither passcode nor set code leads to a card.'),
+        offline
+            ? tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung?',
+                'The request failed. Is there an internet connection?')
+            : tr('Weder Kartencode noch Druckcode führen zu einer Karte.', 'Neither passcode nor set code leads to a card.'),
       );
     }
     final result = await _forCard(
@@ -416,9 +444,23 @@ class YgoResolver {
     if (m == null) return null;
     final rest = m.group(1)!, last = m.group(2)!;
     final word = normYgoName(last);
-    final mark = last.length <= 2 || (word.length >= 4 && _attributes.any((a) => a.contains(word)));
+    final mark = last.length <= 2 || (word.length >= 4 && _attributes.any((a) => _likePart(word, a)));
     if (!mark) return null;
     return normYgoName(rest).length < 6 ? null : rest;
+  }
+
+  /// Ist [word] ein Stück vom Ende des Attributs [a], auch verlesen
+  /// („INSIENIS“, „HYSTENNIS“ aus FINSTERNIS, Stoves Binderseite vom
+  /// 08.12.2026)? Bis acht Buchstaben ein Lesefehler auf vier, länger höchstens
+  /// drei.
+  static bool _likePart(String word, String a) {
+    if (a.contains(word)) return true;
+    if (word.length < 5) return false;
+    final allowed = word.length >= 8 ? 3 : word.length ~/ 4;
+    for (var n = word.length - 1; n <= word.length + 1 && n <= a.length; n++) {
+      if (editDistance(word, a.substring(a.length - n), max: allowed) <= allowed) return true;
+    }
+    return false;
   }
 
   /// Namen der Attribute, wie [normYgoName] sie schreibt.

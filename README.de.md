@@ -66,9 +66,10 @@ Foil.
 zu neun nebeneinander, aus mindestens 25 cm. Zoom, Licht und Scharfstellen per
 Tipp gibt es dort wie im Scan. Danach stehen sie in einer Liste: Sicher erkannte sind
 abgehakt, bei den übrigen fragt die Zeile nach der Version. In die Bibliothek
-kommen die abgehakten Karten erst mit „Nächstes Foto“ oder „Fertig“; mit
-„Nächstes Foto“ bleibt die Seite offen, so geht ein Binder Seite für Seite
-durch. Eine Karte, deren Titel nicht lesbar ist (etwa in Goldfolie), steht als
+kommen die abgehakten Karten erst mit „Speichern & weiter“ oder „Fertig“; mit
+„Speichern & weiter“ bleibt die Seite offen, so geht ein Binder Seite für
+Seite durch. „Nochmal“ macht das Foto neu, ohne zu speichern, Zurück bricht
+ab. Eine Karte, deren Titel nicht lesbar ist (etwa in Goldfolie), steht als
 unbekannte Karte zum Suchen da. Steht der Scan
 auf einem Spiel und liegt eine Karte des anderen im Rahmen, bietet die App an
 umzuschalten. Die Fotoseite findet jede Karte an ihrem Umriss und rückt sie vor
