@@ -39,8 +39,9 @@ class ScanResolve {
         game: snapshot.game ?? activeGames.first,
         confidence: Confidence.nichtGefunden,
         candidates: const [],
-        summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
-            'The request failed. Is there an internet connection? ($e)'),
+        summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung?',
+            'The request failed. Is there an internet connection?'),
+        steps: ['$e'],
       );
     }
     ArtRanking? ranking;

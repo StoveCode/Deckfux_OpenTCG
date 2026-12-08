@@ -237,6 +237,10 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   bool _sweeping = false;
   bool _sweepBusy = false;
   bool _sweepPaused = false;
+
+  /// Der Schwenk lief, als die App in den Hintergrund ging (andere App,
+  /// Sperre): Zurück in der App geht er weiter, mit dem schon Gelesenen.
+  bool _sweepResume = false;
   DateTime _sweepLast = DateTime(0);
   SweepBook _sweepBook = SweepBook();
   Timer? _sweepTimer;
@@ -262,11 +266,20 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (_image == null && widget.photo == null) _startCamera();
+      final resume = _sweepResume;
+      _sweepResume = false;
+      if (_image == null && widget.photo == null) {
+        _startCamera();
+      } else if (resume && widget.photo == null && _items.any(_sweepOpen)) {
+        _startSweep(resume: true);
+      }
     } else if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
       // Während der Berechtigungsabfrage ist die App kurz inaktiv.
       if (!_starting) _closeCamera();
-      if (state == AppLifecycleState.paused) _stopSweep();
+      if (state == AppLifecycleState.paused) {
+        _sweepResume = _sweepResume || _sweeping;
+        _stopSweep();
+      }
     }
   }
 
@@ -369,8 +382,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       ..showSnackBar(SnackBar(
         duration: const Duration(seconds: 3),
         content: Text(on
-            ? tr('Volle Auflösung: Der kleine Druckcode ist im Foto doppelt so groß. Das Lesen dauert etwas länger.',
-                'Full resolution: the small set code is twice as large in the photo. Reading takes a little longer.')
+            ? tr('Volle Auflösung: Druckcode und Sammlernummer sind im Foto doppelt so groß. Das Lesen dauert etwas länger.',
+                'Full resolution: set code and collector number are twice as large in the photo. Reading takes a little longer.')
             : tr('Fotos wieder mit 12 MP.', 'Photos back at 12 MP.')),
       ));
     await _startCamera();
@@ -514,7 +527,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         }
       }
     } catch (e) {
-      if (mounted) setState(() => _failure = tr('Das Foto war nicht zu lesen. ($e)', 'The photo could not be read. ($e)'));
+      debugPrint('Mehrfach-Scan: $e'); // l10n-ok
+      if (mounted) setState(() => _failure = tr('Das Foto war nicht zu lesen.', 'The photo could not be read.'));
     } finally {
       if (mounted) setState(() => _status = null);
     }
@@ -908,8 +922,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         game: game,
         confidence: Confidence.nichtGefunden,
         candidates: const [],
-        summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
-            'The request failed. Is there an internet connection? ($e)'),
+        summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung?',
+            'The request failed. Is there an internet connection?'),
+        steps: ['$e'],
       );
     }
     if (!mounted) return;
@@ -947,7 +962,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           if (card.game == Game.magic && card.foilChoice)
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
-              title: Text(tr('Foil oder normal wählen', 'Choose foil or non-foil')),
+              title: Text(tr('Normal oder Foil wählen', 'Choose regular or foil')),
               onTap: () => Navigator.of(context).pop('foil'), // l10n-ok
             ),
           if (versions > 1)
@@ -1045,10 +1060,12 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// Öffnet die Kamera für den Schwenk: Bildstrom statt Foto, etwas näher
   /// (die Hauptkamera des iPhones stellt ab rund 20 cm scharf, mit 2-fach
   /// ist dann gut eine Karte im Bild, der Druckcode rund 30 Bildpunkte hoch).
-  Future<void> _startSweep() async {
+  Future<void> _startSweep({bool resume = false}) async {
     if (_sweeping || _sweepCamera != null) return;
-    _sweepBook = SweepBook();
-    _sweepHits = 0;
+    if (!resume) {
+      _sweepBook = SweepBook();
+      _sweepHits = 0;
+    }
     setState(() => _sweeping = true);
     CameraController? controller;
     try {
@@ -1316,7 +1333,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                _failure ?? tr('Die Kamera lässt sich nicht öffnen.', 'The camera cannot be opened.'),
+                _failure ?? cameraMessage(_cameraError!),
                 style: const TextStyle(color: Colors.white),
                 textAlign: TextAlign.center,
               ),
@@ -1562,8 +1579,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                   : Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        tr('Die Karten flach nebeneinander legen, gut ausleuchten und so nah herangehen, dass höchstens 9 im Bild sind.',
-                            'Lay the cards flat side by side, light them well and move close enough that at most 9 are in the picture.'),
+                        tr('Die Karten flach nebeneinander legen und gut ausleuchten, höchstens 9 im Bild, aus mindestens 25 cm.',
+                            'Lay the cards flat side by side and light them well, at most 9 in the picture, from at least 25 cm.'),
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
@@ -1584,7 +1601,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
               if (widget.photo == null) ...[
                 IconButton.outlined(
                   key: const ValueKey('nochmal'), // l10n-ok
-                  tooltip: tr('Nochmal', 'Retry'),
+                  tooltip: tr('Neues Foto', 'Retake photo'),
                   onPressed: busy ? null : _retake,
                   icon: const Icon(Icons.refresh),
                 ),
@@ -1738,11 +1755,15 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       subtitle = tr('Nicht erkannt: antippen zum Suchen', 'Not recognized: tap to search');
       trailing = Icon(Icons.search, color: theme.colorScheme.error);
     } else {
+      // Wie im Blatt beim Antippen: „Version wählen“ steht fest, nur der
+      // Druck ist offen; „Nicht sicher“ ist auch die Karte zu prüfen.
       final n = result.candidates.length;
       title = (result.best ?? result.candidates.first).displayName;
-      subtitle = n > 1
+      subtitle = result.confidence == Confidence.auswahl && n > 1
           ? tr('$n Versionen: antippen und wählen', '$n versions: tap to choose')
-          : tr('Nicht sicher: antippen und bestätigen', 'Not sure: tap to confirm');
+          : n > 1
+              ? tr('Nicht sicher, $n Versionen: antippen und prüfen', 'Not sure, $n versions: tap to check')
+              : tr('Nicht sicher: antippen und bestätigen', 'Not sure: tap to confirm');
       trailing = const Icon(Icons.chevron_right, color: Color(0xFFFFC857));
     }
     return InkWell(

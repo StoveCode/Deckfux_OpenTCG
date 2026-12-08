@@ -9,6 +9,7 @@ import '../core/app_theme.dart';
 import '../core/language.dart';
 import '../data/models.dart';
 import '../data/ygo_resolver.dart';
+import 'camera_controls.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
 import 'full_photo.dart';
@@ -260,12 +261,13 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
       // Fürs Gegenüber: die Zeile, die am ehesten ein Druckcode ist.
       final shaped = lines.where((l) => RegExp(r'[A-Z0-9]{2,5}-?[A-Z]{0,2}\d{2,3}').hasMatch(l.toUpperCase()));
       setState(() => _note = shaped.isEmpty
-          ? tr('Kein Druckcode zu sehen. Etwas näher heran oder mehr Licht, dann nochmal.',
+          ? tr('Kein Druckcode zu sehen. Etwas näher heran oder mehr Licht, dann noch einmal.',
               'No set code visible. Move a little closer or add light, then try again.')
-          : tr('Gelesen: „${shaped.first}“. Das passt zu keinem Druck dieser Karte. Nochmal versuchen.',
+          : tr('Gelesen: „${shaped.first}“. Das passt zu keinem Druck dieser Karte. Bitte noch einmal.',
               'Read: “${shaped.first}”. That matches no print of this card. Try again.'));
     } catch (e) {
-      if (mounted) setState(() => _note = tr('Das Foto ging nicht. ($e)', 'The photo failed. ($e)'));
+      debugPrint('Nahfoto: $e'); // l10n-ok
+      if (mounted) setState(() => _note = tr('Das Foto ging nicht. Bitte noch einmal.', 'The photo failed. Please try again.'));
     } finally {
       if (path != null) {
         try {
@@ -302,9 +304,9 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
     }
     final read = [reading.collector?.printed, reading.setCode].whereType<String>().join(' ');
     setState(() => _note = read.isEmpty
-        ? tr('Keine Nummer zu sehen. Etwas näher heran oder mehr Licht, dann nochmal.',
+        ? tr('Keine Nummer zu sehen. Etwas näher heran oder mehr Licht, dann noch einmal.',
             'No number visible. Move a little closer or add light, then try again.')
-        : tr('Gelesen: „$read“. Das passt zu keinem Druck dieser Karte. Nochmal versuchen.',
+        : tr('Gelesen: „$read“. Das passt zu keinem Druck dieser Karte. Bitte noch einmal.',
             'Read: “$read”. That matches no print of this card. Try again.'));
   }
 
@@ -324,7 +326,7 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(Space.xl),
-                      child: Text(tr('Die Kamera lässt sich nicht öffnen.', 'The camera cannot be opened.'),
+                      child: Text(cameraMessage(_error!),
                           textAlign: TextAlign.center),
                     ),
                   )
@@ -372,9 +374,9 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
                                 ),
                                 const SizedBox(width: Space.xl),
                                 IconButton(
-                                  tooltip: _torch ? tr('Licht aus', 'Light off') : tr('Licht an', 'Light on'),
+                                  tooltip: tr('Licht', 'Flashlight'),
                                   onPressed: _toggleTorch,
-                                  icon: Icon(_torch ? Icons.flashlight_on : Icons.flashlight_off),
+                                  icon: Icon(_torch ? Icons.flashlight_on : Icons.flashlight_off_outlined),
                                   color: _torch ? theme.colorScheme.primary : Colors.white,
                                 ),
                               ],

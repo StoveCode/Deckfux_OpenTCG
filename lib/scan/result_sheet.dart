@@ -192,9 +192,9 @@ class _ResultSheetState extends State<ResultSheet> {
     final r = widget.result;
     final (label, color) = switch (r.confidence) {
       Confidence.sicher => (tr('Sicher erkannt', 'Recognized with confidence'), theme.colorScheme.primary),
-      Confidence.auswahl => (tr('Bitte Version wählen', 'Choose a version'), theme.colorScheme.primary),
-      Confidence.unsicher => (tr('Unsicher, bitte prüfen', 'Uncertain, please check'), theme.colorScheme.tertiary),
-      Confidence.nichtGefunden => (tr('Nicht gefunden', 'Not found'), theme.colorScheme.error),
+      Confidence.auswahl => (tr('Version wählen', 'Choose a version'), theme.colorScheme.primary),
+      Confidence.unsicher => (tr('Nicht sicher, bitte prüfen', 'Not sure, please check'), theme.colorScheme.tertiary),
+      Confidence.nichtGefunden => (tr('Nicht erkannt', 'Not recognized'), theme.colorScheme.error),
     };
     return SafeArea(
       child: Padding(

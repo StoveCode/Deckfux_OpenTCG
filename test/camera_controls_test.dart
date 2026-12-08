@@ -131,7 +131,7 @@ void main() {
     await tester.tap(find.text('Kontrast verstärken'));
     expect(tuning!.contrast, isTrue);
     await show();
-    await tester.tap(find.text('Nur der Streifen um den Druckcode'));
+    await tester.tap(find.textContaining('Nur der Streifen um'));
     expect(tuning!.strip, isTrue);
     await tester.tap(find.textContaining('Kamera in 4K'));
     expect(fourK, isTrue);

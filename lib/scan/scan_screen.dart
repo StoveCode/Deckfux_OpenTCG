@@ -92,7 +92,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   CameraController? _camera;
 
   /// Warum die Kamera nicht läuft: der Code der Kamera, oder 'Timeout'. Der
-  /// Text dazu entsteht erst beim Anzeigen, siehe [_cameraMessage].
+  /// Text dazu entsteht erst beim Anzeigen, siehe [cameraMessage].
   String? _cameraError;
   bool _starting = false;
   bool _busy = false;
@@ -144,12 +144,18 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// dort, nicht im Rahmen: Der ist nur die Zielhilfe.
   final CardTrack _track = CardTrack();
 
-  /// Aufbereitung des Ausschnitts für den Druckcode bei Yu-Gi-Oh, gemerkt
-  /// unter [_boostKey]. Siehe [BoostChooser].
+  /// Aufbereitung des Ausschnitts mit der kleinen Schrift, je Spiel gemerkt:
+  /// bei Yu-Gi-Oh für den Druckcode unter [_boostKey], bei Magic für die
+  /// Sammlernummer unter [_boostKeyMagic] (seit 1.19.0). Siehe [BoostChooser].
   late final BoostChooser _boost = BoostChooser(
     start: Boost.values.where((b) => b.name == widget.lookup.db.meta(_boostKey)).firstOrNull,
   );
+  late final BoostChooser _boostMagic = BoostChooser(
+    start: Boost.values.where((b) => b.name == widget.lookup.db.meta(_boostKeyMagic)).firstOrNull,
+    order: BoostChooser.magicOrder,
+  );
   static const String _boostKey = 'scan_druckcode_aufbereitung';
+  static const String _boostKeyMagic = 'scan_nummer_aufbereitung';
 
   /// Was der zweite Durchgang zuletzt mit dem Ausschnitt gemacht hat, fürs
   /// Protokoll. Leer: nichts.
@@ -626,18 +632,6 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Hinweis zu [_cameraError] in der Sprache der Oberfläche.
-  static String _cameraMessage(String code) => code == 'Timeout'
-      ? tr('Die Kamera antwortet nicht. Vielleicht benutzt sie gerade eine andere App; schließe sie und versuche es noch einmal.',
-          'The camera is not responding. Another app may be using it; close that app and try again.')
-      : code.contains('AccessDenied')
-          ? tr('Die App braucht die Kamera, um Karten zu lesen. Bitte erlaube den Zugriff in den Einstellungen.',
-              'The app needs the camera to read cards. Please allow access in Settings.')
-          : code == 'NoCamera'
-              ? tr('Dieses Gerät hat keine Kamera. Im iOS-Simulator ist das normal, die Suche von Hand geht trotzdem.',
-                  'This device has no camera. That is normal in the iOS simulator; manual search still works.')
-              : tr('Die Kamera ließ sich nicht starten ($code).', "The camera couldn't be started ($code).");
-
   Future<void> _stop() async {
     final controller = _camera;
     if (controller == null) return;
@@ -818,15 +812,26 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   /// Wie der zweite Lesedurchgang den Ausschnitt mit der kleinen Schrift
-  /// aufbereitet. Von Hand eingestellt: gilt für beide Spiele. Sonst wird
-  /// bei Yu-Gi-Oh der Ausschnitt für den Druckcode automatisch aufbereitet,
-  /// bei Magic bleibt er, wie er ist (dort ungeprüft).
-  ({ReadTuning? manual, Boost boost, bool strip, bool ygo}) _finePlan(Game? game) {
-    final manual = _tuning;
-    final ygo = game == Game.yugioh;
-    final boost = manual == null && ygo ? _boost.current : Boost.none;
-    return (manual: manual, boost: boost, strip: manual?.strip ?? boost == Boost.codeStrip, ygo: ygo);
+  /// aufbereitet. Von Hand eingestellt: gilt für beide Spiele, der Streifen
+  /// liegt je Spiel an seiner Stelle. Sonst probiert die App je Spiel selbst,
+  /// was wirkt. Steht das Spiel noch nicht fest, bleibt der Ausschnitt, wie
+  /// er ist.
+  ({ReadTuning? manual, Boost boost, bool strip, Game? game}) _finePlan(Game? game) {
+    var manual = _tuning;
+    if (manual != null && game == Game.magic) {
+      manual = ReadTuning(
+          sharpen: manual.sharpen, contrast: manual.contrast, strip: manual.strip, region: PrintCodeBoost.magicStrip);
+    }
+    final chooser = _chooserFor(game);
+    final boost = manual == null && chooser != null ? chooser.current : Boost.none;
+    return (manual: manual, boost: boost, strip: manual?.strip ?? boost == Boost.codeStrip, game: game);
   }
+
+  BoostChooser? _chooserFor(Game? game) => switch (game) {
+        Game.yugioh => _boost,
+        Game.magic => _boostMagic,
+        null => null,
+      };
 
   Future<void> _process(CameraImage image) async {
     final controller = _camera;
@@ -842,9 +847,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     // sonst im Rahmen. Danach richten sich die Ausschnitte.
     var cardInImage = _track.expected(frameInImage);
 
-    (GrayImage, Rect) cut(({ReadTuning? manual, Boost boost, bool strip, bool ygo}) plan) => plan.manual != null
+    (GrayImage, Rect) cut(({ReadTuning? manual, Boost boost, bool strip, Game? game}) plan) => plan.manual != null
         ? PrintCodeBoost.prepareTuned(luma, cardInImage, camera.imageSize, plan.manual!)
-        : PrintCodeBoost.prepare(luma, cardInImage, camera.imageSize, plan.boost);
+        : PrintCodeBoost.prepare(luma, cardInImage, camera.imageSize, plan.boost, game: plan.game);
 
     // Lag im vorigen Bild eine Karte im Rahmen, laufen beide Lesedurchgänge
     // gleichzeitig: Der zweite (unterer Kartenteil, vergrößert) wartet nicht
@@ -927,16 +932,23 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         inFrame,
         fineInFrame,
         forced: _forced,
-        // Der Streifen deckt nur den Druckcode ab: Kartencode und Titel
-        // kommen dann weiter aus dem ganzen Bild.
-        part: plan.strip ? PrintCodeBoost.codeStrip : FinePrint.part,
+        // Der Streifen deckt nur Druckcode oder Sammlernummer ab: Kartencode
+        // und Titel kommen dann weiter aus dem ganzen Bild.
+        part: plan.strip ? PrintCodeBoost.stripFor(plan.game) : FinePrint.part,
       );
-      // Fehlschläge zählen nur, solange der Code für diese Karte noch fehlt.
-      final read = reading.ygoSetCode != null;
-      if (manual == null && plan.ygo && reading.game == Game.yugioh && (read || _snapshot?.ygoSetCode == null)) {
-        final worked = _boost.report(codeRead: read);
-        if (worked != null && widget.lookup.db.meta(_boostKey) != worked.name) {
-          widget.lookup.db.setMeta(_boostKey, worked.name);
+      // Fehlschläge zählen nur, solange der Druckcode (Yu-Gi-Oh) oder die
+      // Sammlernummer (Magic) für diese Karte noch fehlt.
+      final chooser = _chooserFor(plan.game);
+      if (manual == null && chooser != null && reading.game == plan.game) {
+        final magic = plan.game == Game.magic;
+        final read = magic ? reading.collector != null : reading.ygoSetCode != null;
+        final missing = magic ? _snapshot?.collector == null : _snapshot?.ygoSetCode == null;
+        if (read || missing) {
+          final worked = chooser.report(codeRead: read);
+          final key = magic ? _boostKeyMagic : _boostKey;
+          if (worked != null && widget.lookup.db.meta(key) != worked.name) {
+            widget.lookup.db.setMeta(key, worked.name);
+          }
         }
       }
     }
@@ -1468,8 +1480,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           game: game,
           confidence: Confidence.nichtGefunden,
           candidates: const [],
-          summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung? ($e)',
-              'The request failed. Is there an internet connection? ($e)'),
+          summary: tr('Der Abruf ist fehlgeschlagen. Besteht eine Internetverbindung?',
+              'The request failed. Is there an internet connection?'),
+          steps: ['$e'],
         );
       }
       if (!mounted) return;
@@ -1935,8 +1948,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ..showSnackBar(SnackBar(
                   duration: const Duration(seconds: 3),
                   content: Text(_auto
-                      ? tr('Automatik an: Sicher erkannte Karten werden sofort übernommen. Ist Set oder Seltenheit offen, fragt die App.',
-                          'Automatic mode on: Confidently recognized cards are added right away. If the set or rarity is open, the app asks.')
+                      ? tr('Automatik an: Sicher erkannte Karten werden sofort übernommen. Ist noch etwas offen, etwa Version, Seltenheit oder Foil, fragt die App.',
+                          'Automatic mode on: Confidently recognized cards are added right away. If something is still open, such as the version, rarity or foil, the app asks.')
                       : tr('Automatik aus: Die App fragt bei jeder Karte nach.', 'Automatic mode off: The app asks for every card.')),
                 ));
             },
@@ -2064,7 +2077,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_cameraMessage(_cameraError!), style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
+              Text(cameraMessage(_cameraError!, manualSearch: true), style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
               const SizedBox(height: 16),
               FilledButton(onPressed: _start, child: Text(tr('Noch einmal versuchen', 'Try again'))),
             ],

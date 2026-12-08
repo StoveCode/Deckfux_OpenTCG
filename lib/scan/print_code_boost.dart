@@ -5,6 +5,7 @@ import 'dart:ui';
 import '../core/language.dart';
 import 'art_match.dart';
 import 'fine_print.dart';
+import 'frame_reading.dart';
 
 /// Aufbereitungen für einen Ausschnitt mit kleiner Schrift, bevor ihn die
 /// Texterkennung liest. Der Druckcode einer Yu-Gi-Oh-Karte ist gut einen
@@ -124,14 +125,19 @@ class PrintCodeBoost {
   /// unten in der Mitte, auch die liegt meist darin).
   static const Rect magicStrip = Rect.fromLTRB(-0.03, 0.86, 0.66, 1.04);
 
+  /// Der Streifen mit Druckcode oder Sammlernummer: bei Magic unten links,
+  /// sonst rechts unter dem Bild.
+  static Rect stripFor(Game? game) => game == Game.magic ? magicStrip : codeStrip;
+
   /// Der Ausschnitt aus dem Kamerabild für [boost], aufbereitet. Gibt das
   /// Bild und den Ausschnitt in Bildpunkten zurück, damit gelesene Zeilen
-  /// zurückgerechnet werden können.
-  static (GrayImage, Rect) prepare(FrameLuma luma, Rect frameInImage, Size image, Boost boost, {double maxScale = 2}) {
+  /// zurückgerechnet werden können. [game] wählt den Streifen.
+  static (GrayImage, Rect) prepare(FrameLuma luma, Rect frameInImage, Size image, Boost boost,
+      {double maxScale = 2, Game? game}) {
     final region = FinePrint.regionInImage(
       frameInImage,
       image,
-      part: boost == Boost.codeStrip ? codeStrip : FinePrint.part,
+      part: boost == Boost.codeStrip ? stripFor(game) : FinePrint.part,
     );
     // Der Streifen ist schmaler: auf rund 1600 Bildpunkte, höchstens vierfach.
     // Sonst wie bisher auf rund 1900 Bildpunkte, höchstens [maxScale]-fach.
@@ -238,8 +244,8 @@ class PrintCodeBoost {
   }
 }
 
-/// Welche Aufbereitung der Scan bei Yu-Gi-Oh gerade nimmt. Es bleibt bei
-/// der, mit der der Druckcode zuletzt gelesen wurde; die App merkt sie sich
+/// Welche Aufbereitung der Scan gerade nimmt, je Spiel. Es bleibt bei
+/// der, mit der Druckcode oder Sammlernummer zuletzt gelesen wurde; die App merkt sie sich
 /// auch über den Neustart. Kommt der Code mehrere Bilder in Folge nicht,
 /// probiert sie die nächste (so wie Stove es wollte: erst übernehmen, neu
 /// einstellen nur, wenn es wieder nicht klappt).
@@ -249,9 +255,16 @@ class PrintCodeBoost {
 /// Kontrast mit Schärfen 12, Streifen um den Code 10 (einer davon, den
 /// sonst keine las), Kontrast 9, bisher (ohne) 8, Schwarzweiß 0.
 class BoostChooser {
-  BoostChooser({Boost? start}) : current = order.contains(start) ? start! : order.first;
+  BoostChooser({Boost? start, this.order = ygoOrder}) : current = order.contains(start) ? start! : order.first;
 
-  static const List<Boost> order = [Boost.sharpen, Boost.codeStrip, Boost.contrast, Boost.none];
+  /// Reihenfolge bei Yu-Gi-Oh (Druckcode).
+  static const List<Boost> ygoOrder = [Boost.sharpen, Boost.codeStrip, Boost.contrast, Boost.none];
+
+  /// Reihenfolge bei Magic (Sammlernummer unten links), nach dem Versuch in
+  /// integration_test/magic_lesbarkeit_test.dart.
+  static const List<Boost> magicOrder = [Boost.none, Boost.sharpen, Boost.codeStrip, Boost.contrast];
+
+  final List<Boost> order;
 
   /// So viele Bilder mit Karte, aber ohne Druckcode, bevor gewechselt wird.
   static const int missLimit = 4;
@@ -259,7 +272,7 @@ class BoostChooser {
   Boost current;
   int _misses = 0;
 
-  /// Meldet ein Bild mit einer Yu-Gi-Oh-Karte. Gibt die Aufbereitung zurück,
+  /// Meldet ein Bild mit einer Karte des Spiels. Gibt die Aufbereitung zurück,
   /// die sich die App merken soll, wenn sie eben gewirkt hat, sonst null.
   Boost? report({required bool codeRead}) {
     if (codeRead) {

@@ -15,6 +15,23 @@ String exposureLabel(double v) {
   return v > 0 ? '+$text' : '−$text';
 }
 
+/// Hinweis zu einem Kamerafehler in der Sprache der Oberfläche, für alle
+/// Kameras der App gleich. [code] ist der Code der CameraException oder
+/// „Timeout“. [manualSearch]: Der Bildschirm bietet die Suche von Hand an.
+String cameraMessage(String code, {bool manualSearch = false}) => code == 'Timeout'
+    ? tr('Die Kamera antwortet nicht. Vielleicht benutzt sie gerade eine andere App; schließe sie und versuche es noch einmal.',
+        'The camera is not responding. Another app may be using it; close that app and try again.')
+    : code.contains('AccessDenied')
+        ? tr('Die App braucht die Kamera, um Karten zu lesen. Bitte erlaube den Zugriff in den Einstellungen.',
+            'The app needs the camera to read cards. Please allow access in Settings.')
+        : code == 'NoCamera'
+            ? manualSearch
+                ? tr('Dieses Gerät hat keine Kamera. Im iOS-Simulator ist das normal, die Suche von Hand geht trotzdem.',
+                    'This device has no camera. That is normal in the iOS simulator; manual search still works.')
+                : tr('Dieses Gerät hat keine Kamera. Im iOS-Simulator ist das normal.',
+                    'This device has no camera. That is normal in the iOS simulator.')
+            : tr('Die Kamera ließ sich nicht starten.', "The camera couldn't be started.");
+
 /// Feld für Zoom, Schärfe und Helligkeit über dem Kamerabild. Es liegt unten
 /// im Bild, damit die Karte oben sichtbar bleibt, während man einstellt.
 /// Auto-Zoom und Autofokus sind eigene Schalter; wer den Zoom-Regler bewegt,
@@ -88,23 +105,27 @@ class CameraPanel extends StatelessWidget {
 
   bool get _canZoom => maxZoom >= 1.4;
 
-  /// Hinweis unter der Lesbarkeit. Er nennt Yu-Gi-Oh nur, wenn beide Spiele
-  /// gewählt sind; ohne Yu-Gi-Oh gibt es zur Automatik nichts zu sagen
-  /// (bei Magic bleibt der Ausschnitt, wie er ist).
+  /// Hinweis unter der automatischen Lesbarkeit; von Hand braucht es keinen.
+  /// Er nennt, was gelesen wird: bei Yu-Gi-Oh der Druckcode, bei Magic die
+  /// Sammlernummer (seit 1.19.0 probiert die App bei beiden Spielen selbst).
   static String? _readabilityNote({required bool manual}) {
-    if (manual) {
-      return onlyGame != null
-          ? null
-          : tr('Gilt für die kleine Schrift beider Spiele. Der Streifen hilft nur bei Yu-Gi-Oh.',
-              'Applies to the small print of both games. The strip only helps with Yu-Gi-Oh.');
-    }
-    if (!activeGames.contains(Game.yugioh)) return null;
-    return onlyGame != null
-        ? tr('Die App probiert selbst, was den Druckcode lesbar macht, und merkt sich, was wirkt.',
-            'The app tries on its own what makes the set code readable and remembers what works.')
-        : tr('Bei Yu-Gi-Oh probiert die App selbst, was den Druckcode lesbar macht, und merkt sich, was wirkt.',
-            'For Yu-Gi-Oh, the app tries on its own what makes the set code readable and remembers what works.');
+    if (manual) return null;
+    return switch (onlyGame) {
+      Game.yugioh => tr('Die App probiert selbst, was den Druckcode lesbar macht, und merkt sich, was wirkt.',
+          'The app tries on its own what makes the set code readable and remembers what works.'),
+      Game.magic => tr('Die App probiert selbst, was die Sammlernummer lesbar macht, und merkt sich, was wirkt.',
+          'The app tries on its own what makes the collector number readable and remembers what works.'),
+      null => tr('Die App probiert selbst, was Druckcode und Sammlernummer lesbar macht, und merkt sich je Spiel, was wirkt.',
+          'The app tries on its own what makes set codes and collector numbers readable and remembers what works for each game.'),
+    };
   }
+
+  /// Der Schalter für den Streifen, benannt nach dem, was darin steht.
+  static String get _stripLabel => switch (onlyGame) {
+        Game.yugioh => tr('Nur der Streifen um den Druckcode', 'Only the strip around the set code'),
+        Game.magic => tr('Nur der Streifen um die Sammlernummer', 'Only the strip around the collector number'),
+        null => tr('Nur der Streifen um Druckcode oder Nummer', 'Only the strip around set code or number'),
+      };
 
   static Widget _switchRow(String title, bool on, TextStyle? style, ValueChanged<bool> changed) => MergeSemantics(
         child: InkWell(
@@ -310,10 +331,9 @@ class CameraPanel extends StatelessWidget {
                   ),
                   _switchRow(tr('Kontrast verstärken', 'Boost contrast'), tuning!.contrast, small,
                       (v) => onTuning!(tuning!.copyWith(contrast: v))),
-                  // Der Streifen hilft nur bei Yu-Gi-Oh.
-                  if (activeGames.contains(Game.yugioh))
-                    _switchRow(tr('Nur der Streifen um den Druckcode', 'Only the strip around the set code'), tuning!.strip, small,
-                        (v) => onTuning!(tuning!.copyWith(strip: v))),
+                  // Der Streifen liegt je Spiel an seiner Stelle (seit 1.19.0
+                  // auch bei Magic, unten links).
+                  _switchRow(_stripLabel, tuning!.strip, small, (v) => onTuning!(tuning!.copyWith(strip: v))),
                 ],
                 if (_readabilityNote(manual: tuning != null) case final note?)
                   Padding(

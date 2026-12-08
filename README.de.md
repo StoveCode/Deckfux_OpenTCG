@@ -245,7 +245,7 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Fokus, Lesbarkeit, 4K, Helligkeit); antippen öffnet das Feld für Zoom
   (Regler, Auto-Zoom als eigener Schalter), Schärfe (auf dem iPhone auch von
   Hand), Helligkeit und Lesbarkeit (Schärfen, Kontrast, nur der Streifen um
-  den Druckcode). Zwei Finger zoomen, Antippen stellt an der Stelle scharf
+  Druckcode oder Sammlernummer). Zwei Finger zoomen, Antippen stellt an der Stelle scharf
   (Quadrat als Rückmeldung). Solange der Scan vorn ist, bleibt der Bildschirm
   an; in anderen Reitern und in den Einstellungen gilt die Sperre des Geräts.
   Die Karte muss den Rahmen nicht genau füllen: Der Scan findet sie an ihrem
@@ -616,7 +616,17 @@ Schärfen 12, enger Streifen um den Code 10, Kontrast 9, ohne Aufbereitung 8,
 Schwarzweiß (Otsu) 0. Weich gezeichnete Bilder (wie bei Wackeln oder ohne
 Fokus) las fast keine Variante. Der Scan beginnt mit Schärfen, bleibt bei
 der Aufbereitung, die zuletzt gewirkt hat (gemerkt über den Neustart), und
-nimmt nach vier Bildern ohne Code die nächste. Magic bleibt ohne.
+nimmt nach vier Bildern ohne Code die nächste.
+
+Seit 1.19.0 macht der Scan das bei Magic genauso, für die Sammlernummer
+unten links, mit eigener Reihenfolge und eigenem Gedächtnis. Versuch an den
+neun Magic-Testfotos in neun Lichtlagen und zwei Lagen im Rahmen (162 Bilder,
+`integration_test/magic_lesbarkeit_test.dart`, richtige Nummer vor dem
+Schrägstrich): ohne Aufbereitung 79, Kontrast 80, Schärfen 88, Streifen unten
+links 89, irgendeine davon 94. Schärfen und Streifen lesen in keiner Lichtlage
+weniger als ohne. Der Scan beginnt bei Magic ohne Aufbereitung (wie bis
+1.18.0) und probiert erst nach vier Bildern ohne Nummer Schärfen, dann den
+Streifen, dann Kontrast.
 
 Ende zu Ende gemessen (seit 0.9.31, `integration_test/druckcode_test.dart`):
 je Fall fünf Kamerabilder mit Rauschen und leicht verschobenem Rahmen,

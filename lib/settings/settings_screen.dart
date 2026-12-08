@@ -503,10 +503,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Group(
           title: tr('Übernehmen', 'Adding cards'),
           footer: tr(
-              'An: Sicher erkannte Karten kommen sofort in die Bibliothek; ist Set oder Seltenheit offen, fragt '
-                  'die App. Aus: Die App fragt bei jeder Karte. Im Scan ist das der Doppelhaken.',
-              'On: confidently recognized cards go straight into the library; if the set or rarity is open, the '
-                  'app asks. Off: the app asks for every card. In the scan this is the double check mark.'),
+              'An: Sicher erkannte Karten werden sofort übernommen, in Bibliothek, Ordner oder Deck, je nach Scan-Ziel. '
+                  'Ist noch etwas offen, etwa Version, Seltenheit oder Foil, fragt die App. Aus: Die App fragt bei jeder '
+                  'Karte. Im Scan ist das der Doppelhaken.',
+              'On: confidently recognized cards are added right away, to the library, a folder or a deck, depending '
+                  'on the scan target. If something is still open, such as the version, rarity or foil, the app asks. '
+                  'Off: the app asks for every card. In the scan this is the double check mark.'),
           children: [
             GroupSwitch(
               key: const ValueKey('scan-automatik'), // l10n-ok
@@ -520,11 +522,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Group(
             title: tr('Mehrere Karten', 'Several cards'),
             footer: tr(
-                'Fotos mit der vollen Auflösung der Kamera (48 MP ab iPhone 14 Pro): Der kleine Druckcode ist im Foto '
-                    'doppelt so groß und wird öfter gelesen, das Lesen dauert etwas länger. Kann die Kamera nicht mehr '
+                'Fotos mit der vollen Auflösung der Kamera (48 MP ab iPhone 14 Pro): Druckcode und Sammlernummer sind im Foto '
+                    'doppelt so groß und werden öfter gelesen, das Lesen dauert etwas länger. Kann die Kamera nicht mehr '
                     'als 12 MP, bleibt es dabei. Auch auf der Seite selbst neben dem Licht.',
-                'Photos at the full resolution of the camera (48 MP from iPhone 14 Pro): the small set code is twice as '
-                    'large in the photo and is read more often; reading takes a little longer. If the camera cannot do '
+                'Photos at the full resolution of the camera (48 MP from iPhone 14 Pro): set code and collector number are twice as '
+                    'large in the photo and are read more often; reading takes a little longer. If the camera cannot do '
                     'more than 12 MP, nothing changes. Also on the page itself next to the flashlight.'),
             children: [
               GroupSwitch(
