@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/language.dart';
+import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
 import '../data/card_search.dart';
 import '../data/card_texts.dart';
@@ -762,6 +763,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           ocr: widget.ocr,
           title: result.candidates.firstOrNull?.displayName ?? item.card.snapshot.bestName ?? tr('Karte', 'Card'),
           lookup: (reading) => _lookupWithCode(item.card.snapshot, reading),
+          game: result.game,
         ),
       ),
     );
@@ -816,11 +818,17 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           game: result.game,
           confidence: Confidence.auswahl,
           candidates: fitting,
-          summary: tr(
-              'Druckcode ${fitting.first.setCode} gelesen. Cardmarket führt diesen Druck in ${fitting.length} '
-                  'Versionen, bitte wählen.',
-              'Set code ${fitting.first.setCode} read. Cardmarket lists this print in ${fitting.length} versions, '
-                  'please choose.'),
+          summary: fitting.first.game == Game.magic
+              ? tr(
+                  'Nummer ${fitting.first.collectorNumber} aus ${fitting.first.setCode?.toUpperCase()} gelesen. '
+                      'Cardmarket führt diesen Druck in ${fitting.length} Versionen, bitte wählen.',
+                  'Number ${fitting.first.collectorNumber} from ${fitting.first.setCode?.toUpperCase()} read. '
+                      'Cardmarket lists this print in ${fitting.length} versions, please choose.')
+              : tr(
+                  'Druckcode ${fitting.first.setCode} gelesen. Cardmarket führt diesen Druck in ${fitting.length} '
+                      'Versionen, bitte wählen.',
+                  'Set code ${fitting.first.setCode} read. Cardmarket lists this print in ${fitting.length} versions, '
+                      'please choose.'),
           steps: result.steps,
           requests: result.requests,
         )
@@ -830,8 +838,31 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   /// Schlägt eine Karte neu nach, mit dem Druckcode aus dem Nahfoto statt
-  /// dem aus dem Foto der Seite. Titel und Kartencode bleiben.
+  /// dem aus dem Foto der Seite. Titel und Kartencode bleiben. Bei Magic
+  /// Sammlernummer, Set und Sprache aus dem Nahfoto.
   Future<ScanResult?> _lookupWithCode(ScanSnapshot s, FrameReading reading) async {
+    if (reading.game == Game.magic || (s.game == Game.magic && reading.collector != null)) {
+      final collector = reading.collector;
+      try {
+        return await widget.lookup.resolve(ScanSnapshot(
+          frames: s.frames,
+          game: Game.magic,
+          names: s.names,
+          collector: collector == null ? s.collector : Voted(collector, 3),
+          copyrightYear: reading.copyrightYear ?? s.copyrightYear,
+          setCode: reading.setCode ?? s.setCode,
+          langCode: reading.setCode != null ? reading.langCode : s.langCode,
+          textLang: s.textLang ?? reading.textLang,
+          framesWithIdentifier: s.framesWithIdentifier,
+          framesWithName: s.framesWithName,
+          sinceFirstName: s.sinceFirstName,
+          sinceFirstIdentifier: s.sinceFirstIdentifier,
+          identifierSeen: s.identifierSeen,
+        ));
+      } catch (_) {
+        return null;
+      }
+    }
     final code = reading.ygoSetCode;
     final snapshot = ScanSnapshot(
       frames: s.frames,
@@ -890,8 +921,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     await _choose(item);
   }
 
-  /// Zu einer abgehakten Karte: Seltenheit wählen (Yu-Gi-Oh), eine andere
-  /// Version wählen oder sie nicht übernehmen.
+  /// Zu einer abgehakten Karte: Seltenheit wählen (Yu-Gi-Oh), Foil wählen
+  /// (Magic), eine andere Version wählen oder sie nicht übernehmen.
   Future<void> _addedMenu(_Item item) async {
     final card = item.picked;
     if (card == null) return;
@@ -913,6 +944,12 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
               title: Text(tr('Seltenheit wählen', 'Choose rarity')),
               onTap: () => Navigator.of(context).pop('rarity'), // l10n-ok
             ),
+          if (card.game == Game.magic && card.foilChoice)
+            ListTile(
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: Text(tr('Foil oder normal wählen', 'Choose foil or non-foil')),
+              onTap: () => Navigator.of(context).pop('foil'), // l10n-ok
+            ),
           if (versions > 1)
             ListTile(
               leading: const Icon(Icons.swap_horiz),
@@ -931,6 +968,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     if (!mounted) return;
     if (action == 'remove') _remove(item); // l10n-ok
     if (action == 'rarity') await _rarity(item); // l10n-ok
+    if (action == 'foil') await _foil(item); // l10n-ok
     if (action == 'version') await _choose(item); // l10n-ok
   }
 
@@ -960,7 +998,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     if (!mounted) return;
     setState(() {
       item.foilDone = true;
-      if (foil == true) item.foil = true;
+      // Aus dem Menü einer abgehakten Karte kann auch „normal“ kommen.
+      if (foil != null) item.foil = foil;
     });
   }
 
@@ -972,16 +1011,35 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     await _retake();
   }
 
-  /// Kann der Schwenk bei dieser Karte noch helfen? Eine Yu-Gi-Oh-Karte, die
-  /// weder übernommen noch sicher erkannt ist und bei der mehr als ein Druck
-  /// in Frage kommt (oder noch gar keiner feststeht). Bleibt nur die
-  /// Seltenheit zu wählen, hilft der Druckcode nicht.
+  /// Kann der Schwenk bei dieser Karte noch helfen? Eine Karte, die weder
+  /// übernommen noch sicher erkannt ist und bei der mehr als ein Druck in
+  /// Frage kommt (oder noch gar keiner feststeht). Bleibt nur die
+  /// Seltenheit oder Foil zu wählen, hilft der Druckcode nicht.
   static bool _sweepOpen(_Item item) {
     final r = item.result;
-    if (r == null || item.added || r.game != Game.yugioh) return false;
+    if (r == null || item.added) return false;
     if (r.confidence == Confidence.sicher) return false;
     if (r.confidence == Confidence.unsicher || r.candidates.isEmpty) return true;
-    return {for (final c in r.candidates) SweepSighting.keyOf(c)}.length > 1;
+    if ({for (final c in r.candidates) SweepSighting.keyOf(c)}.length > 1) return true;
+    // Ein Druck in einer Version, aber noch nicht bestätigt (bei Magic
+    // etwa Nummer gelesen, Titel nicht gegengeprüft): Titel und Nummer aus
+    // einem Bild des Schwenks sind der zweite Beleg.
+    return r.candidates.length == 1 && item.picked == null;
+  }
+
+  /// Für den Schwenk: Passt ein gelesener Titel ungefähr zu einer offenen
+  /// Karte (Name, gedruckter Name oder Titel auf dem Foto)?
+  bool _sweepWanted(String? title) {
+    if (title == null || normName(title).length < 4) return false;
+    for (final i in _items) {
+      if (!_sweepOpen(i)) continue;
+      final names = [
+        for (final c in i.result!.candidates) ...[c.name, if (c.printedName != null) c.printedName!],
+        if (i.card.snapshot.bestName != null) i.card.snapshot.bestName!,
+      ];
+      if (names.any((n) => nameSimilarity(title, n) >= 0.6)) return true;
+    }
+    return false;
   }
 
   /// Öffnet die Kamera für den Schwenk: Bildstrom statt Foto, etwas näher
@@ -1033,6 +1091,13 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   /// Der Schwenk mit Bilddateien statt Kamera (Tests).
+  /// Das Spiel der offenen Karten, oder null, wenn beide offen sind: Dann
+  /// bestimmt jedes Bild des Schwenks das Spiel selbst.
+  Game? get _sweepGame {
+    final games = {for (final i in _items) if (_sweepOpen(i)) i.result!.game};
+    return games.length == 1 ? games.first : null;
+  }
+
   Future<void> _sweepFiles(List<String> paths) async {
     _sweepBook = SweepBook();
     _sweepHits = 0;
@@ -1048,7 +1113,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           rowStride: image.width * 4,
           layout: PixelLayout.rgba);
       image.dispose();
-      final seen = await SweepReader(widget.ocr, widget.lookup).read(luma);
+      final seen = await SweepReader(widget.ocr, widget.lookup, wanted: _sweepWanted).read(luma, game: _sweepGame);
       if (!mounted || !_sweeping) return;
       for (final s in seen) {
         _sweepBook.add(s);
@@ -1097,7 +1162,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   Future<void> _readSweep(CameraFrame frame) async {
     List<SweepSighting> seen;
     try {
-      seen = await SweepReader(widget.ocr, widget.lookup).readFrame(frame);
+      seen = await SweepReader(widget.ocr, widget.lookup, wanted: _sweepWanted).readFrame(frame, game: _sweepGame);
     } catch (_) {
       return;
     }
@@ -1556,11 +1621,22 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   Widget _sweepView(ThemeData theme, ui.Image image) {
     final controller = _sweepCamera;
     final height = MediaQuery.of(context).size.height * 0.34;
+    // Was die App liest: bei Yu-Gi-Oh den Druckcode, bei Magic Set und
+    // Nummer unten links.
+    final game = _sweepGame;
     final hint = _sweepHits == 0
-        ? tr('Jetzt langsam und nah über die gelben Karten fahren. Die App liest dabei die Druckcodes.',
-            'Now move slowly and closely over the yellow cards. The app reads their set codes.')
-        : tr('Druckcodes gelesen: $_sweepHits. Weiter über die gelben Karten fahren.',
-            'Set codes read: $_sweepHits. Keep moving over the yellow cards.');
+        ? switch (game) {
+            Game.yugioh => tr('Jetzt langsam und nah über die gelben Karten fahren. Die App liest dabei die Druckcodes.',
+                'Now move slowly and closely over the yellow cards. The app reads their set codes.'),
+            Game.magic => tr(
+                'Jetzt langsam und nah über die gelben Karten fahren. Die App liest dabei Set und Nummer unten links.',
+                'Now move slowly and closely over the yellow cards. The app reads set and number at the bottom left.'),
+            null => tr(
+                'Jetzt langsam und nah über die gelben Karten fahren. Die App liest dabei Druckcode oder Set und Nummer.',
+                'Now move slowly and closely over the yellow cards. The app reads set code or set and number.'),
+          }
+        : tr('Drucke gelesen: $_sweepHits. Weiter über die gelben Karten fahren.',
+            'Prints read: $_sweepHits. Keep moving over the yellow cards.');
     return SizedBox(
       height: height,
       child: Stack(

@@ -31,12 +31,20 @@ enum Boost {
 /// Lesbarkeit von Hand: Schärfen in Stufen, Kontrast, nur der Streifen um
 /// den Druckcode. Gilt für die kleine Schrift beider Spiele.
 class ReadTuning {
-  const ReadTuning({this.sharpen = 2, this.contrast = false, this.strip = false});
+  const ReadTuning({this.sharpen = 2, this.contrast = false, this.strip = false, this.region});
 
   /// 0 aus, 1 schwach, 2 mittel (wie die Automatik), 3 stark.
   final int sharpen;
   final bool contrast;
   final bool strip;
+
+  /// Ein anderer Streifen als der um den Yu-Gi-Oh-Druckcode, als Anteile
+  /// des Rahmens (etwa [PrintCodeBoost.magicStrip]). Nur im Mehrfach-Scan,
+  /// nicht gespeichert.
+  final Rect? region;
+
+  /// Der Teil der Karte, der gelesen wird.
+  Rect get part => strip ? region ?? PrintCodeBoost.codeStrip : FinePrint.part;
 
   static List<String> get sharpenLabels =>
       [tr('aus', 'off'), tr('schwach', 'light'), tr('mittel', 'medium'), tr('stark', 'strong')];
@@ -48,6 +56,7 @@ class ReadTuning {
         sharpen: sharpen ?? this.sharpen,
         contrast: contrast ?? this.contrast,
         strip: strip ?? this.strip,
+        region: region,
       );
 
   /// Kurz in Worten, etwa „Schärfen mittel, Kontrast“.
@@ -93,7 +102,7 @@ class PrintCodeBoost {
 
   /// Wie [prepare], aber nach einer Einstellung von Hand.
   static (GrayImage, Rect) prepareTuned(FrameLuma luma, Rect frameInImage, Size image, ReadTuning t) {
-    final region = FinePrint.regionInImage(frameInImage, image, part: t.strip ? codeStrip : FinePrint.part);
+    final region = FinePrint.regionInImage(frameInImage, image, part: t.part);
     final scale = region.width <= 0
         ? 1.0
         : t.strip
@@ -109,6 +118,11 @@ class PrintCodeBoost {
   /// die Karte selten genau im Rahmen liegt (der Code steht bei 74 % der
   /// Breite und 73,5 % der Höhe der Karte).
   static const Rect codeStrip = Rect.fromLTRB(0.40, 0.66, 1.04, 0.82);
+
+  /// Streifen um Sammlernummer, Set und Sprache einer Magic-Karte unten
+  /// links (seit dem Rahmen von 2015; ältere Karten tragen die Nummer
+  /// unten in der Mitte, auch die liegt meist darin).
+  static const Rect magicStrip = Rect.fromLTRB(-0.03, 0.86, 0.66, 1.04);
 
   /// Der Ausschnitt aus dem Kamerabild für [boost], aufbereitet. Gibt das
   /// Bild und den Ausschnitt in Bildpunkten zurück, damit gelesene Zeilen

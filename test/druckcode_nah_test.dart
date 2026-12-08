@@ -34,7 +34,7 @@ void main() {
   ScanResult result(List<CardCandidate> c, Confidence confidence, {Game game = Game.yugioh}) =>
       ScanResult(game: game, confidence: confidence, candidates: c, summary: '');
 
-  test('der Knopf bei Yu-Gi-Oh mit mehr als einem Druck oder ohne sichere Erkennung', () {
+  test('der Knopf mit mehr als einem Druck oder ohne sichere Erkennung', () {
     expect(PrintCodeScreen.helps(result(cands, Confidence.auswahl)), isTrue);
     expect(PrintCodeScreen.helps(result([ruf('RA05-DE076'), ruf('RA05-DE076')], Confidence.auswahl)), isFalse);
     // Ein Vorschlag aus einem verlesenen Code, oder gar nichts erkannt
@@ -46,7 +46,9 @@ void main() {
       const CardCandidate(game: Game.magic, name: 'Karn', setName: 'A', setCode: 'DMU'),
       const CardCandidate(game: Game.magic, name: 'Karn', setName: 'B', setCode: 'BRO'),
     ];
-    expect(PrintCodeScreen.helps(result(magic, Confidence.unsicher, game: Game.magic)), isFalse);
+    // Seit 1.18.0 auch bei Magic („Nummer nah fotografieren“).
+    expect(PrintCodeScreen.helps(result(magic, Confidence.unsicher, game: Game.magic)), isTrue);
+    expect(PrintCodeScreen.helps(result(magic.take(1).toList(), Confidence.sicher, game: Game.magic)), isFalse);
   });
 
   test('neu nachgeschlagen: zählt, wenn ein Treffer den gelesenen Code trägt', () {

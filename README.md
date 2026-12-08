@@ -71,20 +71,24 @@ the iPhone merges several frames for the photo (less noise, sharper small
 print); hold the phone still for a moment when taking it. They then appear in a list: cards recognised for sure are
 ticked, the others ask for their version. Prints from sets already settled on
 the page come first, then sets you already have cards from in the library
-(this only orders the list, you still choose). The app reads the set code from
-the one photo, card by card from an enlarged crop. If Yu-Gi-Oh cards stay open
-because several prints are possible, the camera turns on again afterwards
-(since 1.17.0, *panning*): move slowly and closely over the cards marked
-yellow, and the app reads their set codes along the way. A card is only ticked
+(this only orders the list, you still choose). The app reads the set code (for
+Magic the collector number and set at the bottom left) from the one photo, card
+by card from an enlarged crop. If cards stay open because several prints are
+possible or the print is not confirmed yet, the camera turns on again afterwards
+(since 1.17.0 for Yu-Gi-Oh, since 1.18.0 for Magic too, *panning*): move slowly
+and closely over the cards marked yellow, and the app reads set code or number
+along the way. A card is only ticked
 when its print was read and it is clear which card on the page it was. If the
 same card is on the page more than once, the print read only moves to the top
 of the choice. Panning ends by itself when nothing is open any more or no code
 has been read for a minute, or with the cross. If that does not give the code
-either, the sheet of an open Yu-Gi-Oh card offers *Photograph the set code up
-close* as a fallback:
+either, the sheet of an open card offers *Photograph the set code up close*
+(for Magic *Photograph the number up close*, since 1.18.0) as a fallback:
 the code is compared with the card's prints and picks the version; if it
 matches none, the card is looked up again with the code (also for *Not sure*
-and *Not recognized*). The ticked cards go into the library
+and *Not recognized*). For Magic, a number alone only picks a print when
+exactly one print of the card carries it. The menu of a ticked card offers
+*Choose rarity* for Yu-Gi-Oh and *Choose foil or non-foil* for Magic. The ticked cards go into the library
 only with *Save & next* or *Done*; with *Save & next* the page stays open, so a
 binder can be worked through page by page. *Retry* takes the photo again
 without saving, back cancels. A card whose title cannot be read

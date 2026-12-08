@@ -13,6 +13,7 @@ import 'frame_mapper.dart';
 import 'frame_reading.dart';
 import 'full_photo.dart';
 import 'signal_parser.dart';
+import 'sweep.dart';
 import 'text_recognition_service.dart';
 
 /// Was das Foto des Druckcodes ergab: entweder der Schlüssel eines der
@@ -36,10 +37,23 @@ class PrintCodeRead {
 /// mit dem gelesenen Code neu nach: So hilft das Foto auch bei einer Karte,
 /// deren Vorschlag aus einem verlesenen Code kam (Stoves Binderseite vom
 /// 08.12.2026), und bei einer, die gar nicht erkannt war.
+///
+/// Seit 1.18.0 auch für Magic: Dort belegen Sammlernummer und Set unten
+/// links den Druck.
 class PrintCodeScreen extends StatefulWidget {
-  const PrintCodeScreen({super.key, required this.candidates, required this.ocr, required this.title, this.lookup});
+  const PrintCodeScreen({
+    super.key,
+    required this.candidates,
+    required this.ocr,
+    required this.title,
+    this.lookup,
+    this.game = Game.yugioh,
+  });
 
   final List<CardCandidate> candidates;
+
+  /// Das Spiel der Karte: Es bestimmt, was gelesen wird.
+  final Game game;
   final TextRecognitionService ocr;
 
   /// Schlägt mit dem auf dem Foto Gelesenen neu nach.
@@ -49,15 +63,11 @@ class PrintCodeScreen extends StatefulWidget {
   final String title;
 
   /// Schlüssel eines Drucks: Set-Kürzel und Nummer, ohne Sprachteil.
-  static String? printKey(CardCandidate c) {
-    final p = ygoCodeParts(c.setCode ?? '');
-    return p == null ? null : '${p.$1}#${p.$3}';
-  }
+  static String? printKey(CardCandidate c) => SweepSighting.keyOf(c);
 
-  /// Lohnt der Knopf? Bei Yu-Gi-Oh, wenn mehr als ein Druck zur Wahl steht
-  /// oder die Karte nicht sicher erkannt ist.
+  /// Lohnt der Knopf? Wenn mehr als ein Druck zur Wahl steht oder die Karte
+  /// nicht sicher erkannt ist.
   static bool helps(ScanResult result) {
-    if (result.game != Game.yugioh) return false;
     if (result.confidence == Confidence.unsicher || result.confidence == Confidence.nichtGefunden) return true;
     return {for (final c in result.candidates) printKey(c)}.whereType<String>().length > 1;
   }
@@ -73,6 +83,29 @@ class PrintCodeScreen extends StatefulWidget {
       final p = ygoCodeParts(c.setCode ?? '');
       return p != null && p.$3 == code.tail && ygoCodeShape(p.$1) == ygoCodeShape(code.prefix);
     });
+  }
+
+  /// Magic: Der Druck mit der gelesenen Sammlernummer und, wenn gelesen,
+  /// dem gelesenen Set. Nur die Nummer genügt, wenn genau ein Druck der
+  /// Karte sie trägt. Sonst null.
+  static String? matchMagic(List<CardCandidate> candidates, FrameReading reading) {
+    final number = reading.collector?.number;
+    if (number == null) return null;
+    final set = reading.setCode?.toUpperCase();
+    final keys = {
+      for (final c in candidates)
+        if (c.collectorNumber == number && (set == null || (c.setCode ?? '').toUpperCase() == set)) printKey(c),
+    }.whereType<String>();
+    return keys.length == 1 ? keys.first : null;
+  }
+
+  /// Bestätigt das neue Magic-Ergebnis die gelesene Nummer? Sicher
+  /// erkannt, oder ein Treffer trägt sie.
+  static bool confirmsMagic(ScanResult result, FrameReading reading) {
+    if (result.candidates.isEmpty) return false;
+    if (result.confidence == Confidence.sicher) return true;
+    final number = reading.collector?.number;
+    return number != null && result.candidates.any((c) => c.collectorNumber == number);
   }
 
   /// Der Druck, zu dem die gelesenen Zeilen passen, oder null.
@@ -197,6 +230,10 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
       HapticFeedback.selectionClick();
       final frame = await widget.ocr.processFile(path);
       final lines = [for (final l in frame.lines) l.text];
+      if (widget.game == Game.magic) {
+        await _magic(frame);
+        return;
+      }
       final key = PrintCodeScreen.match(widget.candidates, lines);
       if (!mounted) return;
       if (key != null) {
@@ -239,6 +276,38 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
     }
   }
 
+  /// Magic: Sammlernummer und Set aus dem Foto, dann wie bei Yu-Gi-Oh erst
+  /// unter den bisherigen Treffern, sonst neu nachgeschlagen.
+  Future<void> _magic(OcrFrame frame) async {
+    final reading = SignalParser.parse(
+      FrameMapper.linesInFrame(frame, Offset.zero & frame.imageSize, margin: 0),
+      forced: Game.magic,
+    );
+    final key = PrintCodeScreen.matchMagic(widget.candidates, reading);
+    if (!mounted) return;
+    if (key != null) {
+      HapticFeedback.mediumImpact();
+      Navigator.of(context).pop(PrintCodeRead.key(key));
+      return;
+    }
+    final lookup = widget.lookup;
+    if (lookup != null && reading.collector != null) {
+      final result = await lookup(reading);
+      if (!mounted) return;
+      if (result != null && PrintCodeScreen.confirmsMagic(result, reading)) {
+        HapticFeedback.mediumImpact();
+        Navigator.of(context).pop(PrintCodeRead.result(result));
+        return;
+      }
+    }
+    final read = [reading.collector?.printed, reading.setCode].whereType<String>().join(' ');
+    setState(() => _note = read.isEmpty
+        ? tr('Keine Nummer zu sehen. Etwas näher heran oder mehr Licht, dann nochmal.',
+            'No number visible. Move a little closer or add light, then try again.')
+        : tr('Gelesen: „$read“. Das passt zu keinem Druck dieser Karte. Nochmal versuchen.',
+            'Read: “$read”. That matches no print of this card. Try again.'));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = AppTheme.dark;
@@ -268,8 +337,11 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
                             padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, 0),
                             child: Text(
                               _note ??
-                                  tr('Den Druckcode rechts unter dem Bild in den Rahmen halten und auslösen.',
-                                      'Hold the set code (right below the artwork) inside the frame and take the photo.'),
+                                  (widget.game == Game.magic
+                                      ? tr('Nummer und Set unten links in den Rahmen halten und auslösen.',
+                                          'Hold the number and set (bottom left) inside the frame and take the photo.')
+                                      : tr('Den Druckcode rechts unter dem Bild in den Rahmen halten und auslösen.',
+                                          'Hold the set code (right below the artwork) inside the frame and take the photo.')),
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodyMedium,
                             ),

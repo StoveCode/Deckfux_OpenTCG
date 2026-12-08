@@ -254,7 +254,9 @@ class _ResultSheetState extends State<ResultSheet> {
                   key: const ValueKey('druckcode-nah'), // l10n-ok
                   onPressed: widget.onScanCode,
                   icon: const Icon(Icons.center_focus_strong, size: 18),
-                  label: Text(tr('Druckcode nah fotografieren', 'Photograph the set code up close')),
+                  label: Text(widget.result.game == Game.magic
+                      ? tr('Nummer nah fotografieren', 'Photograph the number up close')
+                      : tr('Druckcode nah fotografieren', 'Photograph the set code up close')),
                 ),
               ),
             const SizedBox(height: Space.m),

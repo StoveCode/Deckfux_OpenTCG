@@ -20,6 +20,10 @@
 // SEITEN_URL/seiten.json nennt die Fotos und die Karten darauf (englische
 // Namen), etwa {"seite1.png": ["Platinum Gadget@RA05", "Rokket Tracer"]}.
 // Mit „@“ muss ein sicherer Treffer auch das Set-Kürzel treffen.
+//
+// Magic (seit 1.18.0): Binderfotos mit Magic-Karten gibt es noch nicht.
+// Mit --dart-define=MAGIC=true kommen die aus den Magic-Testfotos
+// zusammengesetzten Seiten dazu (FOTO_URL wie im Test mehrfach_test).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -38,12 +42,28 @@ import 'package:tcg_collector/scan/multi_scan.dart';
 import 'package:tcg_collector/scan/scan_resolve.dart';
 import 'package:tcg_collector/scan/text_recognition_service.dart';
 
+import 'support/collage.dart';
 import 'support/licht.dart';
 
 const seitenUrl = String.fromEnvironment('SEITEN_URL', defaultValue: 'http://127.0.0.1:8765');
 const dbUrl = String.fromEnvironment('DB_URL');
 const lagen = String.fromEnvironment('LAGEN');
 const verbose = bool.fromEnvironment('VERBOSE');
+const magic = bool.fromEnvironment('MAGIC');
+const fotoUrl = String.fromEnvironment('FOTO_URL', defaultValue: 'http://127.0.0.1:8766');
+
+/// Englische Namen der Magic-Testfotos p01 bis p09.
+const magicNames = {
+  'p01': 'Kazandu Tuskcaller',
+  'p02': 'Goldnight Redeemer',
+  'p03': 'Wall of Omens',
+  'p04': 'Borderland Ranger',
+  'p05': 'Plains',
+  'p06': 'Wildheart Invoker',
+  'p07': 'Oran-Rief Recluse',
+  'p08': 'Kabira Crossroads',
+  'p09': 'Makindi Griffin',
+};
 
 /// Nur diese Fotos (durch Kommas getrennt), sonst alle aus seiten.json.
 const fotos = String.fromEnvironment('FOTOS');
@@ -118,15 +138,47 @@ void main() {
         as Map<String, dynamic>;
     final chosen = lagen.isEmpty ? lights.keys.toList() : lagen.split(',');
     final sums = {for (final l in chosen) l: Tally()};
-    for (final entry in index.entries) {
-      if (fotos.isNotEmpty && !fotos.split(',').contains(entry.key)) continue;
-      final r = await http.get(Uri.parse('$seitenUrl/${entry.key}'));
-      expect(r.statusCode, 200, reason: 'Foto ${entry.key} nicht erreichbar');
-      final file = File(p.join((await getTemporaryDirectory()).path, 'seite'));
-      await file.writeAsBytes(r.bodyBytes, flush: true);
-      final image = await MultiScan.decode(file.path);
+    // Die Seiten: Fotos aus seiten.json, mit MAGIC dazu die zusammengesetzten.
+    final pages = <(String, Future<ui.Image> Function(), List<String>)>[
+      for (final entry in index.entries)
+        if (fotos.isEmpty || fotos.split(',').contains(entry.key))
+          (
+            entry.key,
+            () async {
+              final r = await http.get(Uri.parse('$seitenUrl/${entry.key}'));
+              expect(r.statusCode, 200, reason: 'Foto ${entry.key} nicht erreichbar');
+              final file = File(p.join((await getTemporaryDirectory()).path, 'seite'));
+              await file.writeAsBytes(r.bodyBytes, flush: true);
+              return MultiScan.decode(file.path);
+            },
+            [for (final e in entry.value as List) e as String],
+          ),
+    ];
+    if (magic) {
+      final photos = <String, ui.Image>{};
+      for (final f in magic9) {
+        final r = await http.get(Uri.parse('$fotoUrl/$f.jpg'));
+        expect(r.statusCode, 200, reason: 'Foto $f nicht erreichbar');
+        photos[f] = (await (await ui.instantiateImageCodec(r.bodyBytes)).getNextFrame()).image;
+      }
+      for (final (name, w, h, placed) in collages) {
+        if (name != 'magic3x3' && name != 'magic3x3_4k') continue;
+        pages.add((
+          name,
+          () async {
+            final c = await composeCollage(photos, placed, w, h);
+            final buffer = await ui.ImmutableBuffer.fromUint8List(c.rgba);
+            final d = ui.ImageDescriptor.raw(buffer, width: w, height: h, pixelFormat: ui.PixelFormat.rgba8888);
+            return (await (await d.instantiateCodec()).getNextFrame()).image;
+          },
+          [for (final f in magic9) magicNames[f]!],
+        ));
+      }
+    }
+    for (final (pageName, load, expected) in pages) {
+      final entry = MapEntry(pageName, expected);
+      final image = await load();
       final w = image.width, h = image.height;
-      final expected = [for (final e in entry.value as List) e as String];
       for (final light in chosen) {
         // Auf der Grafikkarte: Die Schleifen in [lights] brauchen für ein
         // ganzes Foto im Simulator rund eine Minute.

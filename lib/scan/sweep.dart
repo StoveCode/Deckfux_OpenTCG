@@ -13,7 +13,9 @@ import 'scan_aggregator.dart';
 import 'signal_parser.dart';
 import 'text_recognition_service.dart';
 
-/// Schwenk über die Seite nach dem Foto „Mehrere Karten“ (seit 1.17.0).
+/// Schwenk über die Seite nach dem Foto „Mehrere Karten“ (seit 1.17.0, für
+/// Magic seit 1.18.0: dort belegen Set-Kürzel und Sammlernummer unten links
+/// den Druck).
 ///
 /// Stove am 08.12.2026: nur ein Vorgang, der Rest automatisch, aber nichts
 /// raten. Auf dem Foto der ganzen Seite ist der Druckcode oft zu klein. Nach
@@ -33,7 +35,7 @@ class SweepSighting {
   /// genau eines Drucks.
   final ScanResult result;
 
-  /// Set-Kürzel und Nummer des Drucks ('RA05#097').
+  /// Set-Kürzel und Nummer des Drucks ('RA05#097', bei Magic 'MKM#123').
   final String printKey;
 
   /// Gelesener Titel und Kartencode, falls vorhanden.
@@ -42,8 +44,13 @@ class SweepSighting {
 
   CardCandidate get card => result.best ?? result.candidates.first;
 
-  /// Schlüssel eines Yu-Gi-Oh-Drucks ohne Sprachteil.
+  /// Schlüssel eines Drucks ohne Sprachteil: Yu-Gi-Oh Set-Kürzel und
+  /// Nummer aus dem Druckcode, Magic Set und Sammlernummer.
   static String? keyOf(CardCandidate c) {
+    if (c.game == Game.magic) {
+      final set = c.setCode ?? '', number = c.collectorNumber ?? '';
+      return set.isEmpty || number.isEmpty ? null : '${set.toUpperCase()}#$number';
+    }
     final p = ygoCodeParts(c.setCode ?? '');
     return p == null ? null : '${p.$1}#${p.$3}';
   }
@@ -52,7 +59,7 @@ class SweepSighting {
   /// belegt ist: nur sicher, oder eine Auswahl, deren Versionen alle zu
   /// einem Druck gehören. Nie aus einem gedeuteten Code (unsicher).
   static SweepSighting? from(ScanResult r, ScanSnapshot s) {
-    if (r.game != Game.yugioh || r.candidates.isEmpty) return null;
+    if (r.candidates.isEmpty) return null;
     if (r.confidence != Confidence.sicher && r.confidence != Confidence.auswahl) return null;
     final keys = {for (final c in r.candidates) keyOf(c)};
     if (keys.length != 1 || keys.first == null) return null;
@@ -161,9 +168,10 @@ class SweepBook {
       }
     }
     final rest = [for (final c in current?.candidates ?? const <CardCandidate>[]) if (seenIds.add(id(c))) c];
-    final read = order.map((k) => k.replaceFirst('#', '-')).join(', ');
+    final game = current?.game ?? mine.first.result.game;
+    final read = order.map((k) => k.replaceFirst('#', game == Game.magic ? ' ' : '-')).join(', ');
     return SweepVerdict.sorted(ScanResult(
-      game: Game.yugioh,
+      game: game,
       confidence: Confidence.auswahl,
       candidates: [...front, ...rest],
       summary: others.isNotEmpty
@@ -179,15 +187,20 @@ class SweepBook {
 /// Liest ein Bild des Schwenks: jede Karte darin wie auf einem kleinen Foto,
 /// dann nachgeschlagen. Gibt die Sichtungen zurück.
 class SweepReader {
-  SweepReader(this.ocr, this.lookup);
+  SweepReader(this.ocr, this.lookup, {this.wanted});
 
   final TextRecognitionService ocr;
   final CardLookup lookup;
 
-  Future<List<SweepSighting>> read(FrameLuma luma) async {
+  /// Kann ein gelesener Titel zu einer offenen Karte gehören? Ohne Angabe
+  /// wird jeder nachgeschlagen.
+  final bool Function(String? title)? wanted;
+
+  /// [game]: das Spiel der offenen Karten, null bei beiden.
+  Future<List<SweepSighting>> read(FrameLuma luma, {Game? game}) async {
     // Ohne Umrisse: Im nahen Bild ist der Text groß genug, und es geht
     // schneller.
-    final photo = await MultiScan(ocr, outlines: false).read(luma, forced: Game.yugioh);
+    final photo = await MultiScan(ocr, outlines: false).read(luma, forced: game);
     return _sightings([for (final c in photo.cards) c.snapshot]);
   }
 
@@ -196,23 +209,31 @@ class SweepReader {
   /// eine Karte. Liest es dabei Teile zweier Karten, passen Druckcode und
   /// Titel nicht zusammen: Das Nachschlagen fragt dann nach, und eine
   /// Rückfrage ist keine Sichtung.
-  Future<List<SweepSighting>> readFrame(CameraFrame frame) async {
-    final photo = await MultiScan(ocr, outlines: false).read(frame.luma, forced: Game.yugioh);
+  Future<List<SweepSighting>> readFrame(CameraFrame frame, {Game? game}) async {
+    final photo = await MultiScan(ocr, outlines: false).read(frame.luma, forced: game);
     final out = await _sightings([for (final c in photo.cards) c.snapshot]);
     if (out.isNotEmpty || photo.cards.length > 1) return out;
     final whole = await ocr.read(frame);
     final reading = SignalParser.parse(
       FrameMapper.linesInFrame(whole, Offset.zero & whole.imageSize, margin: 0),
-      forced: Game.yugioh,
+      forced: game,
     );
-    return _sightings([(ScanAggregator(minVotes: 1)..add(reading)).snapshot(forced: Game.yugioh)]);
+    return _sightings([(ScanAggregator(minVotes: 1)..add(reading)).snapshot(forced: game)]);
   }
 
   Future<List<SweepSighting>> _sightings(List<ScanSnapshot> snapshots) async {
     final out = <SweepSighting>[];
     for (final s in snapshots) {
+      // Nur Bilder, die den Druck zeigen: bei Yu-Gi-Oh der Druckcode, bei
+      // Magic die Sammlernummer.
       final code = s.ygoSetCode != null || s.ygoSetCodesSeen.isNotEmpty || s.ygoCodeLines.isNotEmpty;
-      if (!code || (s.names.isEmpty && s.passcode == null)) continue;
+      if (!code && s.collector == null) continue;
+      if (s.names.isEmpty && s.passcode == null) continue;
+      // Magic: Ein Titel, der zu keiner offenen Karte passt (im nahen Bild
+      // oft eine Zeile Kartentext), würde über das Netz gesucht, Bild für
+      // Bild. Er kann keiner offenen Karte helfen.
+      final want = wanted;
+      if (s.game == Game.magic && want != null && !want(s.bestName)) continue;
       try {
         final sighting = SweepSighting.from(await lookup.resolve(s), s);
         if (sighting != null) out.add(sighting);

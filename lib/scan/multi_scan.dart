@@ -457,8 +457,7 @@ class MultiScan {
     (GrayImage, ui.Rect) fine(ui.Rect cardInView, ReadTuning t) {
       // Der Streifen um den Druckcode ist schmaler und wird stärker
       // vergrößert, wie in PrintCodeBoost.prepareTuned.
-      final region =
-          FinePrint.regionInImage(cardInView, viewSize, part: t.strip ? PrintCodeBoost.codeStrip : FinePrint.part);
+      final region = FinePrint.regionInImage(cardInView, viewSize, part: t.part);
       final part = CardWarp.toCard(region, _margin, view);
       final src = part.width * width;
       final out = t.strip ? src * (1600 / src).clamp(1.0, 4.0) : src * (1900 / src).clamp(1.0, 2.0);
@@ -585,6 +584,27 @@ class MultiScan {
             FrameMapper.linesInFrame(OcrFrame(strip, size), rect, margin: 0.06),
             forced: Game.yugioh,
             part: PrintCodeBoost.codeStrip,
+          ));
+        } catch (_) {
+          // Dann die nächste Art.
+        }
+      }
+    } else if ((forced ?? reading.game ?? first.game) == Game.magic) {
+      // Bei Magic dasselbe für Sammlernummer und Set unten links, solange
+      // die Nummer fehlt: Ohne sie bleibt offen, welcher Druck es ist.
+      for (final t in _stripTunings) {
+        if (votes.snapshot(forced: forced).collector != null) break;
+        final tuning = ReadTuning(sharpen: t.sharpen, contrast: t.contrast, strip: true, region: PrintCodeBoost.magicStrip);
+        try {
+          final (gray, part) =
+              finePart != null ? finePart(rect, tuning) : PrintCodeBoost.prepareTuned(luma, rect, size, tuning);
+          final strip = await ocr.readGray(gray, part, slot: slot);
+          lines.addAll(strip);
+          votes.add(FinePrint.read(
+            inFrame,
+            FrameMapper.linesInFrame(OcrFrame(strip, size), rect, margin: 0.06),
+            forced: Game.magic,
+            part: PrintCodeBoost.magicStrip,
           ));
         } catch (_) {
           // Dann die nächste Art.

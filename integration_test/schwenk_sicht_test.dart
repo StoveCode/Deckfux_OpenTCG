@@ -1,8 +1,8 @@
-// Sichttest für den Schwenk nach dem Foto „Mehrere Karten“ (seit 1.17.0).
-// Der Simulator hat keine Kamera: Das Foto der Seite wird aus den
-// Yu-Gi-Oh-Testfotos klein zusammengesetzt (der Druckcode ist darin zu
-// klein), die Bilder des Schwenks sind die Testfotos selbst (nah, der
-// Druckcode lesbar). Geprüft wird, dass der Schwenk offene Karten nur dann
+// Sichttest für den Schwenk nach dem Foto „Mehrere Karten“ (seit 1.17.0,
+// Magic seit 1.18.0 mit --dart-define=SPIEL=magic). Der Simulator hat keine
+// Kamera: Das Foto der Seite wird aus den Testfotos eines Spiels klein
+// zusammengesetzt (Druckcode oder Nummer sind darin zu klein), die Bilder
+// des Schwenks sind die Testfotos selbst (nah, gut lesbar). Geprüft wird, dass der Schwenk offene Karten nur dann
 // abhakt, wenn ihr Druck belegt ist, und dass er danach endet. An jeder
 // Station wartet der Test für ein Bildschirmfoto von außen.
 //
@@ -36,6 +36,9 @@ const dbUrl = String.fromEnvironment('DB_URL');
 /// mehr lesbar ist, der Titel aber noch.
 const width = int.fromEnvironment('BREITE', defaultValue: 1100);
 
+/// 'magic' für die Magic-Testfotos, sonst Yu-Gi-Oh.
+const spiel = String.fromEnvironment('SPIEL');
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -53,7 +56,8 @@ void main() {
 
     final photos = <String, ui.Image>{};
     final frames = <String>[];
-    for (final f in ygo7) {
+    final cards = spiel == 'magic' ? magic9 : ygo7;
+    for (final f in cards) {
       final r = await http.get(Uri.parse('$base/$f.jpg'));
       expect(r.statusCode, 200, reason: 'Foto $f nicht erreichbar');
       final path = p.join(temp, 'schwenk_$f.jpg');
@@ -63,7 +67,7 @@ void main() {
       photos[f] = (await codec.getNextFrame()).image;
     }
     final height = width * 4 ~/ 3;
-    final collage = await composeCollage(photos, grid(ygo7, 3), width, height);
+    final collage = await composeCollage(photos, grid(cards, 3), width, height);
     final buffer = await ui.ImmutableBuffer.fromUint8List(collage.rgba);
     final descriptor = ui.ImageDescriptor.raw(buffer, width: width, height: height, pixelFormat: ui.PixelFormat.rgba8888);
     final image = (await (await descriptor.instantiateCodec()).getNextFrame()).image;

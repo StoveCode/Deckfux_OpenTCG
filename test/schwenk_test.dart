@@ -3,6 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/print_code_screen.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
 import 'package:tcg_collector/scan/sweep.dart';
 
@@ -102,5 +103,55 @@ void main() {
   test('Schlüssel eines Drucks ohne Sprachteil', () {
     expect(SweepSighting.keyOf(eldlichRa), 'RA05#097');
     expect(const YgoSetCode('RA05', 'DE', '097').key, 'RA05#097');
+  });
+
+  group('Magic (seit 1.18.0)', () {
+    CardCandidate mtg(String set, String number) => CardCandidate(
+        game: Game.magic, name: 'Kazandu Tuskcaller', setName: set, setCode: set, collectorNumber: number,
+        cardmarketId: '$set$number'.hashCode);
+    ScanResult mtgResult(List<CardCandidate> c, Confidence confidence) =>
+        ScanResult(game: Game.magic, confidence: confidence, candidates: c, summary: '');
+    final znr = mtg('znr', '191'), roe = mtg('roe', '206');
+    final snapM = ScanSnapshot(frames: 1, game: Game.magic, names: [Voted('Kazandu Tuskcaller', 1)]);
+
+    test('Schlüssel aus Set und Sammlernummer', () {
+      expect(SweepSighting.keyOf(znr), 'ZNR#191');
+      expect(SweepSighting.keyOf(mtg('znr', '')), isNull);
+    });
+
+    test('belegt nur ein sicherer Treffer oder Versionen eines Drucks', () {
+      expect(SweepSighting.from(mtgResult([znr], Confidence.sicher), snapM)?.printKey, 'ZNR#191');
+      expect(SweepSighting.from(mtgResult([znr, roe], Confidence.auswahl), snapM), isNull);
+      expect(SweepSighting.from(mtgResult([znr], Confidence.unsicher), snapM), isNull);
+    });
+
+    test('der gelesene Druck gilt für die offene Karte, die Auswahl bleibt Magic', () {
+      final slots = [
+        SweepSlot.of(mtgResult([znr, roe], Confidence.auswahl), snapM, open: true),
+      ];
+      final book = SweepBook()..add(SweepSighting.from(mtgResult([znr], Confidence.sicher), snapM)!);
+      final v = book.verdict(slots, 0, null)!;
+      expect(v.decided, isTrue);
+      expect(v.result.best!.collectorNumber, '191');
+      // Zweimal auf der Seite: nur sortiert, als Magic-Auswahl.
+      final twice = [...slots, SweepSlot.of(mtgResult([znr, roe], Confidence.auswahl), snapM, open: true)];
+      final sorted = book.verdict(twice, 0, mtgResult([roe, znr], Confidence.auswahl))!;
+      expect(sorted.decided, isFalse);
+      expect(sorted.result.game, Game.magic);
+      expect(sorted.result.candidates.first, znr);
+      expect(sorted.result.summary, contains('ZNR 191'));
+    });
+
+    test('Nahfoto: Nummer und Set wählen den Druck, eine Nummer allein nur, wenn eindeutig', () {
+      FrameReading read(String number, [String? set]) =>
+          FrameReading(game: Game.magic, collector: CollectorInfo(number), setCode: set);
+      final cands = [znr, roe, mtg('m21', '191')];
+      expect(PrintCodeScreen.matchMagic(cands, read('191', 'ZNR')), 'ZNR#191');
+      expect(PrintCodeScreen.matchMagic(cands, read('191')), isNull, reason: 'zwei Drucke mit 191');
+      expect(PrintCodeScreen.matchMagic(cands, read('206')), 'ROE#206');
+      expect(PrintCodeScreen.matchMagic(cands, read('999')), isNull);
+      expect(PrintCodeScreen.helps(mtgResult([znr, roe], Confidence.auswahl)), isTrue);
+      expect(PrintCodeScreen.helps(mtgResult([znr], Confidence.sicher)), isFalse);
+    });
   });
 }

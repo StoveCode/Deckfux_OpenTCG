@@ -73,19 +73,24 @@ Schrift); dafür das Handy beim Auslösen kurz ruhig halten. Danach stehen sie i
 abgehakt, bei den übrigen fragt die Zeile nach der Version. Drucke aus Sets,
 die auf der Seite schon feststehen, stehen dabei vorn, danach Sets, aus denen
 schon Karten in der Bibliothek liegen (das ordnet nur, gewählt wird von Hand).
-Den Druckcode liest die App aus dem einen Foto, Karte für Karte aus einem
-vergrößerten Ausschnitt. Bleiben Yu-Gi-Oh-Karten offen, weil mehrere Drucke in
-Frage kommen, geht danach die Kamera wieder an (seit 1.17.0, „Schwenk“): Langsam
-und nah über die gelb markierten Karten fahren, die App liest dabei die
-Druckcodes mit. Abgehakt wird eine Karte nur, wenn ihr Druck gelesen ist und
+Den Druckcode (bei Magic Sammlernummer und Set unten links) liest die App aus
+dem einen Foto, Karte für Karte aus einem vergrößerten Ausschnitt. Bleiben
+Karten offen, weil mehrere Drucke in Frage kommen oder der Druck noch nicht
+bestätigt ist, geht danach die Kamera wieder an (seit 1.17.0 für Yu-Gi-Oh, seit
+1.18.0 auch für Magic, „Schwenk“): Langsam und nah über die gelb markierten
+Karten fahren, die App liest dabei Druckcode oder Nummer mit. Abgehakt wird eine
+Karte nur, wenn ihr Druck gelesen ist und
 klar ist, welche Karte der Seite es war. Liegt dieselbe Karte mehrfach auf der
 Seite, rückt der gelesene Druck nur in der Auswahl nach vorn. Der Schwenk endet
 von selbst, wenn nichts mehr offen ist oder eine Minute lang kein Code
-dazukommt, oder mit dem Kreuz. Gibt auch das den Code nicht her, steht bei
-Yu-Gi-Oh im Blatt einer offenen Karte als Rückfall
-„Druckcode nah fotografieren“: Der Code wird mit den Drucken der Karte
+dazukommt, oder mit dem Kreuz. Gibt auch das den Code nicht her, steht im Blatt
+einer offenen Karte als Rückfall „Druckcode nah fotografieren“ (bei Magic
+„Nummer nah fotografieren“, seit 1.18.0): Der Code wird mit den Drucken der Karte
 verglichen und wählt die Version; passt er zu keinem, wird die Karte mit dem
-Code neu gesucht (auch bei „Nicht sicher“ und „Nicht erkannt“). In die Bibliothek
+Code neu gesucht (auch bei „Nicht sicher“ und „Nicht erkannt“). Bei Magic wählt
+eine Nummer allein nur, wenn genau ein Druck der Karte sie trägt. Im Menü einer
+abgehakten Karte steht bei Yu-Gi-Oh „Seltenheit wählen“, bei Magic „Foil oder
+normal wählen“. In die Bibliothek
 kommen die abgehakten Karten erst mit „Speichern & weiter“ oder „Fertig“; mit
 „Speichern & weiter“ bleibt die Seite offen, so geht ein Binder Seite für
 Seite durch. „Nochmal“ macht das Foto neu, ohne zu speichern, Zurück bricht
@@ -493,7 +498,7 @@ einer Version führen:
   8), gelten als gelesen, nicht als verlesen: „RAOS-DE018“ ist RA05-DE018.
   Seit 1.17.0 auch bei Karten mit mehreren Drucken (davor fragte die App dort
   seit 1.14 nach).
-- Im Schwenk (seit 1.17.0) gilt ein gelesener Druck nur, wenn er belegt ist
+- Im Schwenk (seit 1.17.0, Magic seit 1.18.0) gilt ein gelesener Druck nur, wenn er belegt ist
   (sicher oder Versionen genau eines Drucks), alle Bilder denselben Druck
   zeigten und keine andere Karte der Seite dieselbe sein könnte. Sonst rückt
   er in der Auswahl nur nach vorn.
