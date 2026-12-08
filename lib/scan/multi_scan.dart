@@ -187,6 +187,13 @@ class MultiScan {
         } catch (_) {
           // Diese Karte zählt nicht, die übrigen schon.
         }
+        // Gibt der Umriss nichts her, die Karte wie früher an ihrem Text.
+        final text = job.text;
+        if (results[i] == null && job.quad != null && text != null) {
+          try {
+            results[i] = await _readCard(luma, size, text, forced, slot);
+          } catch (_) {}
+        }
       }
     }
 
@@ -279,7 +286,7 @@ class MultiScan {
       final q = matched[t];
       if (q != null) used[q] = true;
       if (q != null && hits[q] == 1 && _agrees(text.rect, quads[q])) {
-        jobs.add(_Job.quad(quads[q], upright: !quads[q].sideways));
+        jobs.add(_Job.quad(quads[q], upright: !quads[q].sideways, text: text.rect));
         continue;
       }
       // Umriss an der Stelle der Textkarte suchen.
@@ -290,14 +297,14 @@ class MultiScan {
         refined = null;
       }
       if (refined != null && refined.score >= 0.55 && _agrees(text.rect, refined)) {
-        jobs.add(_Job.quad(refined, upright: !refined.sideways));
+        jobs.add(_Job.quad(refined, upright: !refined.sideways, text: text.rect));
         continue;
       }
       // Nur vom Titel her geschätzt (Größe von den anderen Karten), aber auf
       // einem Umriss, der allein ihr gehört: Der Umriss ist gemessen, die
       // Schätzung nicht (etwa bei schräg fotografierten Karten).
       if (q != null && hits[q] == 1 && !text.anchored) {
-        jobs.add(_Job.quad(quads[q], upright: !quads[q].sideways));
+        jobs.add(_Job.quad(quads[q], upright: !quads[q].sideways, text: text.rect));
         continue;
       }
       // Halb über einem Umriss, ohne eigenen und nur vom Titel her
@@ -524,13 +531,17 @@ typedef _FineSource = (GrayImage, ui.Rect) Function(ui.Rect card, Boost boost);
 /// Eine Karte, die gelesen werden soll: über ihren Umriss ([quad]) oder,
 /// wenn nur der Text sie zeigt, im Foto bei [rect].
 class _Job {
-  _Job.quad(CardQuad this.quad, {required this.upright}) : rect = quad.bounds;
+  _Job.quad(CardQuad this.quad, {required this.upright, this.text}) : rect = quad.bounds;
   _Job.text(this.rect)
       : quad = null,
+        text = null,
         upright = true;
 
   final CardQuad? quad;
   final ui.Rect rect;
+
+  /// Wo der Text die Karte zeigt, falls der Umriss nichts hergibt.
+  final ui.Rect? text;
 
   /// Die Karte liegt sicher aufrecht: Der Text wurde aufrecht gelesen.
   final bool upright;

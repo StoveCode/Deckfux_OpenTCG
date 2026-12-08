@@ -11,6 +11,13 @@ void main() {
     expect(YgoResolver.withoutTrailingMark('Himmelsjäger-Ass-Spielmarke FA '), 'Himmelsjäger-Ass-Spielmarke'); // l10n-ok
   });
 
+  test('Stück aus dem Namen des Attributs fällt weg', () { // l10n-ok
+    expect(YgoResolver.withoutTrailingMark('KURIBOH-SPIELMARKE INSTERNIS'), 'KURIBOH-SPIELMARKE'); // l10n-ok
+    expect(YgoResolver.withoutTrailingMark('BLAUÄUGIGER W. DRACHE LIGHT'), 'BLAUÄUGIGER W. DRACHE'); // l10n-ok
+    // Ein gewöhnliches letztes Wort bleibt.
+    expect(YgoResolver.withoutTrailingMark('GRANMARG THE ROCK MONARCH'), isNull);
+  });
+
   test('sonst nichts', () {
     // Drei Zeichen sind schon Teil des Namens.
     expect(YgoResolver.withoutTrailingMark('KEWL-EMPFANG B2B'), isNull);

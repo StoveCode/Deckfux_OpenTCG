@@ -390,14 +390,28 @@ class YgoResolver {
     return card == null ? null : (card, false);
   }
 
-  /// Der Titel ohne ein letztes Wort aus höchstens zwei Zeichen, wie es das
-  /// Attributsymbol rechts neben dem Titel ergibt. Null, wenn es keines gibt.
+  /// Der Titel ohne das, was das Attributsymbol rechts neben dem Titel
+  /// ergibt: ein letztes Wort aus höchstens zwei Zeichen oder ein Stück
+  /// (ab vier Buchstaben) aus dem Namen eines Attributs („… INSTERNIS“ aus
+  /// FINSTERNIS). Null, wenn es keines gibt.
   static String? withoutTrailingMark(String name) {
-    final m = RegExp(r'^(.*\S)\s+\S{1,2}$').firstMatch(name.trim());
+    final m = RegExp(r'^(.*\S)\s+(\S+)$').firstMatch(name.trim());
     if (m == null) return null;
-    final rest = m.group(1)!;
+    final rest = m.group(1)!, last = m.group(2)!;
+    final word = normYgoName(last);
+    final mark = last.length <= 2 || (word.length >= 4 && _attributes.any((a) => a.contains(word)));
+    if (!mark) return null;
     return normYgoName(rest).length < 6 ? null : rest;
   }
+
+  /// Namen der Attribute, wie [normYgoName] sie schreibt.
+  static final _attributes = [
+    for (final a in const [
+      'DARK', 'LIGHT', 'EARTH', 'WATER', 'FIRE', 'WIND', 'DIVINE', // l10n-ok
+      'FINSTERNIS', 'LICHT', 'ERDE', 'WASSER', 'FEUER', 'GÖTTLICH', // l10n-ok
+    ])
+      normYgoName(a),
+  ];
 
   /// Karte über den Titel, deutsch oder englisch. Rückgabe: (Karte, exakt).
   Future<(Map<String, dynamic>, bool)?> _byName(String name, List<String> steps) async {
