@@ -860,6 +860,46 @@ void main() {
       expect(ygoCodeShape('RA03'), isNot(ygoCodeShape('RA05')));
     });
 
+    // Seit 1.16.3: auch bei einer Karte mit mehreren Drucken (Stoves
+    // Binderseite um 15:44: „RAOS-DE018“ auf DoSolfakkord Coolia war seit
+    // 1.14 nur noch „Nicht sicher“).
+    test('gleich aussehende Zeichen bei einer Karte mit mehreren Drucken: gelesen, nicht verlesen', () async {
+      final json = {
+        'id': 80776622,
+        'name': 'DoSolfachord Coolia',
+        'card_sets': [
+          {'set_name': 'Rise of Destiny', 'set_code': 'RA05-EN018', 'set_rarity': 'Common'},
+          {'set_name': 'Other Set', 'set_code': 'DUNE-EN099', 'set_rarity': 'Common'},
+        ],
+        'card_images': [
+          {'image_url_small': 'https://example.invalid/80776622.jpg'},
+        ],
+      };
+      db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [80776622, 'DoSolfachord Coolia', normYgoName('DoSolfachord Coolia'), jsonEncode(json)]);
+      db.db.execute('INSERT INTO ygo_ids VALUES (?,?)', [80776622, 80776622]);
+      db.db.execute('INSERT INTO ygo_prints VALUES (?,?,?)', [80776622, 'Rise of Destiny', 'RA05-EN018']);
+      db.db.execute('INSERT INTO ygo_prints VALUES (?,?,?)', [80776622, 'Other Set', 'DUNE-EN099']);
+      db.db.execute("INSERT INTO ygo_names (name_norm, id, name) VALUES (?,?,?)",
+          [normYgoName('DoSolfakkord Coolia'), 80776622, 'DoSolfakkord Coolia']);
+      db.db.execute('INSERT INTO products VALUES (?,3,?,?,?,?,?)',
+          [9010, 'DoSolfachord Coolia', normYgoName('DoSolfachord Coolia'), 80776622, 500, '2005-01-01']);
+      db.db.execute('INSERT INTO prices (id_product, game, trend) VALUES (?,3,0.5)', [9010]);
+      // Mit Kartencode, wie auf dem Foto von 10:13.
+      final r = await lookup.resolve(ygo('DOSOLFAKKORD COOLIA', code: const YgoSetCode('RAOS', 'EN', '018'), passcode: '80776622'));
+      expect(r.confidence, Confidence.sicher, reason: r.steps.join('; '));
+      expect(r.best!.setCode, 'RA05-EN018');
+      expect(r.steps.join('; '), isNot(contains('nur verlesen')));
+      // Ohne Kartencode (um 15:44 verlesen): Druckcode und Titel.
+      lookup.clearCache();
+      final noPasscode = await lookup.resolve(ygo('DOSOLFAKKORD COOLIA', code: const YgoSetCode('RAOS', 'EN', '018')));
+      expect(noPasscode.confidence, Confidence.sicher, reason: noPasscode.steps.join('; '));
+      expect(noPasscode.best!.setCode, 'RA05-EN018');
+      // Ein wirklich anderes Kürzel bleibt verlesen.
+      lookup.clearCache();
+      final off = await lookup.resolve(ygo('DOSOLFAKKORD COOLIA', code: const YgoSetCode('WA0S', 'EN', '018'), passcode: '80776622'));
+      expect(off.confidence, isNot(Confidence.sicher));
+    });
+
     // Seit 1.13.1: Ist nur die Nummer verlesen (MAMS-D1028 statt MAMS-DE028),
     // das Set-Kürzel aber gelesen, gilt die Regel „nur ein Set“ wie ohne Code.
     test('nur ein Set, Set-Kürzel gelesen, Nummer verlesen: Kartencode und Titel genügen', () async {

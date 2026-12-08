@@ -301,7 +301,14 @@ class YgoResolver {
     // RA05-DE043, Stoves Binderseite vom 08.12.2026), ist verlesen: Er zählt
     // wie eine verlesene Zeile.
     final own = _printsOf(card);
-    final offCode = code != null && own.length > 1 && !own.containsKey(code.key);
+    // Gleich aussehende Zeichen („RAOS-DE018“ für RA05-DE018) sind gelesen,
+    // nicht verlesen. Seit 1.14 galt so ein Code hier als verlesen, sobald die
+    // Karte mehr als einen Druck hat: DoSolfakkord Coolia war auf Stoves
+    // Binderseite (10:13 sicher) um 15:44 nur noch „Nicht sicher“.
+    bool ownPrint(YgoSetCode c) =>
+        own.containsKey(c.key) ||
+        own.values.where((p) => p.$3 == c.tail && ygoCodeShape(p.$1) == ygoCodeShape(c.prefix)).length == 1;
+    final offCode = code != null && own.length > 1 && !ownPrint(code);
     final lines = [...codeLines, if (offCode) code.printed, ?misreadCode];
     final prints = (code == null || offCode) && lines.isNotEmpty ? own : const <String, (String, String, String)>{};
     final distances = prints.isEmpty ? const <String, int>{} : printDistances(prints, lines);

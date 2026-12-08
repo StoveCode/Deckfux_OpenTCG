@@ -1,0 +1,165 @@
+// Seiten-Lichttest (seit 1.16.3): liest echte Fotos ganzer Binderseiten in
+// mehreren Lichtlagen, so wie die Seite „Mehrere Karten“ ein Foto liest, und
+// zählt je Lage: sicher erkannt (davon falsch), Auswahl, Rückfrage, nicht
+// erkannt. Stove am 08.12.2026: Scan-Änderungen immer unter verschiedenen
+// Lichtverhältnissen testen. Vor jeder Scan-Version läuft der Test mit dem
+// alten und dem neuen Stand: Die neue Version soll in keiner Lage weniger
+// sicher erkennen und nie eine Karte falsch als sicher melden.
+//
+// Die Fotos bleiben lokal (fototest/fotos/seiten, nicht im Repository).
+// Echtes Licht ersetzt das nicht: Die Kamera regelt Belichtung und Schärfe
+// selbst, Folie und Hüllen spiegeln je nach Winkel anders.
+//
+//   python3 -m http.server 8765 --bind 127.0.0.1 --directory fototest/fotos/seiten
+//   flutter test integration_test/seiten_licht_test.dart -d <gerät>
+//       --dart-define=SEITEN_URL=http://127.0.0.1:8765
+//       --dart-define=DB_URL=<Adresse einer Datenbank mit Kartendaten>
+//       [--dart-define=LAGEN=normal,wenig Licht] [--dart-define=FOTOS=seite1.png]
+//       [--dart-define=VERBOSE=true]
+//
+// SEITEN_URL/seiten.json nennt die Fotos und die Karten darauf (englische
+// Namen), etwa {"seite1.png": ["Platinum Gadget@RA05", "Rokket Tracer"]}.
+// Mit „@“ muss ein sicherer Treffer auch das Set-Kürzel treffen.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:integration_test/integration_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:tcg_collector/data/app_db.dart';
+import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/scan/art_match.dart';
+import 'package:tcg_collector/scan/art_matcher.dart';
+import 'package:tcg_collector/scan/multi_scan.dart';
+import 'package:tcg_collector/scan/scan_resolve.dart';
+import 'package:tcg_collector/scan/text_recognition_service.dart';
+
+import 'support/licht.dart';
+
+const seitenUrl = String.fromEnvironment('SEITEN_URL', defaultValue: 'http://127.0.0.1:8765');
+const dbUrl = String.fromEnvironment('DB_URL');
+const lagen = String.fromEnvironment('LAGEN');
+const verbose = bool.fromEnvironment('VERBOSE');
+
+/// Nur diese Fotos (durch Kommas getrennt), sonst alle aus seiten.json.
+const fotos = String.fromEnvironment('FOTOS');
+
+/// Zählt die Ergebnisse einer Seite in einer Lage.
+class Tally {
+  int cards = 0, sure = 0, wrong = 0, choice = 0, ask = 0, none = 0;
+  final wrongNames = <String>[];
+
+  void add(ScanResult r, List<String> expected) {
+    cards++;
+    switch (r.confidence) {
+      case Confidence.sicher:
+        sure++;
+        final best = r.best;
+        if (best != null && !fits(best, expected)) {
+          wrong++;
+          wrongNames.add('${best.name} ${best.setCode ?? ''}');
+        }
+      case Confidence.auswahl:
+        choice++;
+      case Confidence.unsicher:
+        ask++;
+      case Confidence.nichtGefunden:
+        none++;
+    }
+  }
+
+  void addAll(Tally t) {
+    cards += t.cards;
+    sure += t.sure;
+    wrong += t.wrong;
+    choice += t.choice;
+    ask += t.ask;
+    none += t.none;
+    wrongNames.addAll(t.wrongNames);
+  }
+
+  /// Passt der sichere Treffer zu einer Karte der Seite?
+  static bool fits(CardCandidate c, List<String> expected) {
+    for (final e in expected) {
+      final at = e.indexOf('@');
+      final name = at < 0 ? e : e.substring(0, at);
+      if (name.toLowerCase() != c.name.toLowerCase()) continue;
+      if (at < 0 || (c.setCode ?? '').toUpperCase().startsWith(e.substring(at + 1).toUpperCase())) return true;
+    }
+    return false;
+  }
+
+  @override
+  String toString() => 'sicher $sure von $cards (falsch $wrong) · Auswahl $choice · Rückfrage $ask · '
+      'nicht erkannt $none${wrongNames.isEmpty ? '' : ' · FALSCH: ${wrongNames.join(', ')}'}';
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Binderseiten in Lichtlagen', (tester) async {
+    final support = await getApplicationSupportDirectory();
+    await support.create(recursive: true);
+    final res = await http.get(Uri.parse(dbUrl));
+    expect(res.statusCode, 200, reason: 'Datenbank nicht erreichbar');
+    await File(p.join(support.path, 'tcg_collector.sqlite')).writeAsBytes(res.bodyBytes, flush: true);
+    final lookup = CardLookup(await AppDb.open());
+    final ocr = TextRecognitionService();
+    final art = ArtMatcher();
+    final index = jsonDecode(utf8.decode((await http.get(Uri.parse('$seitenUrl/seiten.json'))).bodyBytes))
+        as Map<String, dynamic>;
+    final chosen = lagen.isEmpty ? lights.keys.toList() : lagen.split(',');
+    final sums = {for (final l in chosen) l: Tally()};
+    for (final entry in index.entries) {
+      if (fotos.isNotEmpty && !fotos.split(',').contains(entry.key)) continue;
+      final r = await http.get(Uri.parse('$seitenUrl/${entry.key}'));
+      expect(r.statusCode, 200, reason: 'Foto ${entry.key} nicht erreichbar');
+      final file = File(p.join((await getTemporaryDirectory()).path, 'seite'));
+      await file.writeAsBytes(r.bodyBytes, flush: true);
+      final image = await MultiScan.decode(file.path);
+      final w = image.width, h = image.height;
+      final plain = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List();
+      image.dispose();
+      final expected = [for (final e in entry.value as List) e as String];
+      final whole = ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
+      for (final light in chosen) {
+        final rgba = lights[light]!(plain, w, h, whole);
+        final luma = FrameLuma(bytes: rgba, width: w, height: h, rowStride: w * 4, layout: PixelLayout.rgba);
+        final watch = Stopwatch()..start();
+        final photo = await MultiScan(ocr).read(luma);
+        final t = Tally();
+        for (final card in photo.cards) {
+          var (result, _) = await ScanResolve.withArt(lookup, art, card.snapshot,
+              luma: card.art ?? photo.luma, cardInImage: card.artRect ?? card.rect, lines: card.lines);
+          if (result.candidates.isEmpty) {
+            result = await ScanResolve.byTitleInOtherGame(lookup, card.snapshot, result.game) ?? result;
+          }
+          t.add(result, expected);
+          if (verbose) {
+            // ignore: avoid_print
+            print('    "${card.snapshot.bestName}" -> ${result.confidence.name}'
+                '${result.best == null ? '' : ' ${result.best!.name} ${result.best!.setCode ?? ''}'}');
+          }
+        }
+        sums[light]!.addAll(t);
+        // ignore: avoid_print
+        print('LICHT ${entry.key} | $light | $t | ${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} s');
+      }
+    }
+    for (final light in chosen) {
+      // ignore: avoid_print
+      print('SUMME $light | ${sums[light]}');
+    }
+    final all = Tally();
+    for (final t in sums.values) {
+      all.addAll(t);
+    }
+    // ignore: avoid_print
+    print('GESAMT | $all');
+    await ocr.dispose();
+  }, timeout: const Timeout(Duration(minutes: 60)));
+}
