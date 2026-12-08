@@ -70,9 +70,18 @@ as large in the photo and the version is recognised more often. Since 1.16.2
 the iPhone merges several frames for the photo (less noise, sharper small
 print); hold the phone still for a moment when taking it. They then appear in a list: cards recognised for sure are
 ticked, the others ask for their version. Prints from sets already settled on
-the page come first. The app reads the set code from the one photo,
-card by card from an enlarged crop. If the photo does not give it, the sheet of
-an open Yu-Gi-Oh card offers *Photograph the set code up close* as a fallback:
+the page come first, then sets you already have cards from in the library
+(this only orders the list, you still choose). The app reads the set code from
+the one photo, card by card from an enlarged crop. If Yu-Gi-Oh cards stay open
+because several prints are possible, the camera turns on again afterwards
+(since 1.17.0, *panning*): move slowly and closely over the cards marked
+yellow, and the app reads their set codes along the way. A card is only ticked
+when its print was read and it is clear which card on the page it was. If the
+same card is on the page more than once, the print read only moves to the top
+of the choice. Panning ends by itself when nothing is open any more or no code
+has been read for a minute, or with the cross. If that does not give the code
+either, the sheet of an open Yu-Gi-Oh card offers *Photograph the set code up
+close* as a fallback:
 the code is compared with the card's prints and picks the version; if it
 matches none, the card is looked up again with the code (also for *Not sure*
 and *Not recognized*). The ticked cards go into the library

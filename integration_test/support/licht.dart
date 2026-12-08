@@ -115,3 +115,122 @@ final lights = <String, Light>{
   'warmes Licht': (p, w, h, f) => tone(p, gain: 0.9, color: const [1.0, 0.82, 0.55]),
 };
 
+
+/// Dieselben Lichtlagen auf der Grafikkarte, für ganze Fotos (12 bis 48 MP):
+/// Die Schleifen oben brauchen dafür im Simulator rund eine Minute je Bild.
+/// Kleine Abweichungen: Die Unschärfe ist eine Gaußsche (Sigma 0,82 statt
+/// Mittel über 3 x 3), das Rauschen kommt aus einer sich wiederholenden
+/// Kachel von 256 x 256 Bildpunkten.
+Future<Uint8List> lightOnGpu(String name, ui.Image src) async {
+  final w = src.width.toDouble(), h = src.height.toDouble();
+  final frame = ui.Rect.fromLTWH(0, 0, w, h);
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder, frame);
+
+  ui.ColorFilter tone({double gain = 1, double lift = 0, List<double> color = const [1, 1, 1]}) =>
+      ui.ColorFilter.matrix(<double>[
+        gain * color[0], 0, 0, 0, lift, //
+        0, gain * color[1], 0, 0, lift, //
+        0, 0, gain * color[2], 0, lift, //
+        0, 0, 0, 1, 0,
+      ]);
+
+  void draw({ui.ColorFilter? filter, bool soft = false}) {
+    final paint = ui.Paint()..filterQuality = ui.FilterQuality.none;
+    if (filter != null) paint.colorFilter = filter;
+    if (soft) paint.imageFilter = ui.ImageFilter.blur(sigmaX: 0.82, sigmaY: 0.82);
+    canvas.drawImage(src, ui.Offset.zero, paint);
+  }
+
+  Future<void> noise(double sigma) async {
+    // Rauschen um null: Das Bild ist vorher um [sigma] abgesenkt, die
+    // Kachel hebt um 0 bis 2·sigma.
+    const n = 256;
+    final bytes = Uint8List(n * n * 4);
+    final rnd = Noise();
+    for (var i = 0; i < bytes.length; i += 4) {
+      for (var c = 0; c < 3; c++) {
+        bytes[i + c] = _clip(rnd.next(sigma) + sigma);
+      }
+      bytes[i + 3] = 255;
+    }
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final descriptor = ui.ImageDescriptor.raw(buffer, width: n, height: n, pixelFormat: ui.PixelFormat.rgba8888);
+    final tile = (await (await descriptor.instantiateCodec()).getNextFrame()).image;
+    canvas.drawRect(
+      frame,
+      ui.Paint()
+        ..blendMode = ui.BlendMode.plus
+        ..shader = ui.ImageShader(tile, ui.TileMode.repeated, ui.TileMode.repeated, Matrix4Identity.storage),
+    );
+  }
+
+  void glareAt(ui.Offset at, double radius) {
+    final c = ui.Offset(at.dx * w, at.dy * h);
+    final r = radius * w;
+    // 300 · exp(-(d/r)²) bis 2,5 r.
+    final stops = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0];
+    final colors = [
+      for (final s in stops)
+        () {
+          final v = _clip(300 * math.exp(-(2.5 * s) * (2.5 * s)));
+          return ui.Color.fromARGB(255, v, v, v);
+        }(),
+    ];
+    canvas.drawRect(
+      frame,
+      ui.Paint()
+        ..blendMode = ui.BlendMode.plus
+        ..shader = ui.Gradient.radial(c, 2.5 * r, colors, stops),
+    );
+  }
+
+  switch (name) {
+    case 'normal':
+      draw();
+    case 'wenig Licht':
+      draw(filter: tone(gain: 0.6, lift: -10), soft: true);
+      await noise(10);
+    case 'sehr wenig Licht':
+      draw(filter: tone(gain: 0.35, lift: -18), soft: true);
+      await noise(18);
+    case 'überbelichtet':
+      draw(filter: tone(gain: 1.6));
+    case 'Schleier':
+      draw(filter: tone(gain: 0.55, lift: 90));
+    case 'Schlagschatten':
+      draw();
+      // Die Kante läuft von oben Mitte schräg nach unten links; rechts davon
+      // fällt nur 35 % des Lichts auf die Seite.
+      final c = frame.center;
+      const nx = 1.0, ny = 0.25;
+      const k = 24 / (nx * nx + ny * ny);
+      const dark = 0.35;
+      final gray = ui.Color.fromARGB(255, (255 * dark).round(), (255 * dark).round(), (255 * dark).round());
+      canvas.drawRect(
+        frame,
+        ui.Paint()
+          ..blendMode = ui.BlendMode.multiply
+          ..shader = ui.Gradient.linear(c, c + const ui.Offset(nx * k, ny * k), [const ui.Color(0xFFFFFFFF), gray]),
+      );
+    case 'Spiegelung Mitte':
+      draw();
+      glareAt(const ui.Offset(0.62, 0.42), 0.22);
+    case 'Spiegelung unten':
+      draw();
+      glareAt(const ui.Offset(0.35, 0.90), 0.16);
+    case 'warmes Licht':
+      draw(filter: tone(gain: 0.9, color: const [1.0, 0.82, 0.55]));
+    default:
+      throw ArgumentError('Unbekannte Lichtlage: $name');
+  }
+  final image = await recorder.endRecording().toImage(src.width, src.height);
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  return data!.buffer.asUint8List();
+}
+
+/// Einheitsmatrix für [ui.ImageShader] (ohne vector_math).
+abstract final class Matrix4Identity {
+  static final Float64List storage = Float64List.fromList([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+}

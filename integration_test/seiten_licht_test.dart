@@ -48,6 +48,10 @@ const verbose = bool.fromEnvironment('VERBOSE');
 /// Nur diese Fotos (durch Kommas getrennt), sonst alle aus seiten.json.
 const fotos = String.fromEnvironment('FOTOS');
 
+/// Ordner, in den die nachgestellten Bilder als PNG kommen (zum Ansehen;
+/// im Simulator auch ein Ordner des Macs).
+const bilder = String.fromEnvironment('BILDER');
+
 /// Zählt die Ergebnisse einer Seite in einer Lage.
 class Tally {
   int cards = 0, sure = 0, wrong = 0, choice = 0, ask = 0, none = 0;
@@ -122,12 +126,22 @@ void main() {
       await file.writeAsBytes(r.bodyBytes, flush: true);
       final image = await MultiScan.decode(file.path);
       final w = image.width, h = image.height;
-      final plain = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List();
-      image.dispose();
       final expected = [for (final e in entry.value as List) e as String];
-      final whole = ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
       for (final light in chosen) {
-        final rgba = lights[light]!(plain, w, h, whole);
+        // Auf der Grafikkarte: Die Schleifen in [lights] brauchen für ein
+        // ganzes Foto im Simulator rund eine Minute.
+        final rgba = await lightOnGpu(light, image);
+        if (bilder.isNotEmpty) {
+          final buffer = await ui.ImmutableBuffer.fromUint8List(rgba);
+          final descriptor = ui.ImageDescriptor.raw(buffer, width: w, height: h, pixelFormat: ui.PixelFormat.rgba8888);
+          final lit = (await (await descriptor.instantiateCodec()).getNextFrame()).image;
+          final png = await lit.toByteData(format: ui.ImageByteFormat.png);
+          lit.dispose();
+          final out = File(p.join(bilder, 'licht_${entry.key}_${light.replaceAll(' ', '_')}.png'));
+          await out.writeAsBytes(png!.buffer.asUint8List(), flush: true);
+          // ignore: avoid_print
+          print('BILD ${out.path}');
+        }
         final luma = FrameLuma(bytes: rgba, width: w, height: h, rowStride: w * 4, layout: PixelLayout.rgba);
         final watch = Stopwatch()..start();
         final photo = await MultiScan(ocr).read(luma);
@@ -149,6 +163,7 @@ void main() {
         // ignore: avoid_print
         print('LICHT ${entry.key} | $light | $t | ${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} s');
       }
+      image.dispose();
     }
     for (final light in chosen) {
       // ignore: avoid_print

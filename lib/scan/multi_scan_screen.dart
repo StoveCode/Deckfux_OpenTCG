@@ -19,6 +19,7 @@ import '../data/models.dart';
 import '../library/rarity_picker.dart';
 import 'camera_controls.dart';
 import '../trade/trade_store.dart';
+import 'art_match.dart';
 import 'art_matcher.dart';
 import 'foil_picker.dart';
 import 'frame_reading.dart';
@@ -33,6 +34,7 @@ import 'scan_prefs.dart';
 import 'scan_resolve.dart';
 import 'scan_session.dart';
 import 'scan_target.dart';
+import 'sweep.dart';
 import 'text_recognition_service.dart';
 
 /// Der Knopf im Kamerabild des Scans, der das Foto mit mehreren Karten
@@ -143,6 +145,7 @@ class MultiScanScreen extends StatefulWidget {
     this.trade,
     this.auto = true,
     this.photo,
+    this.sweepPhotos,
   });
 
   final CardLookup lookup;
@@ -157,6 +160,10 @@ class MultiScanScreen extends StatefulWidget {
   /// Die Automatik des Scans: Ohne sie fragt jede Zeile nach.
   final bool auto;
   final String? photo;
+
+  /// Nur für Tests: Bilddateien, die nach [photo] als Bilder des Schwenks
+  /// gelesen werden (der Simulator hat keine Kamera).
+  final List<String>? sweepPhotos;
 
   @override
   State<MultiScanScreen> createState() => _MultiScanScreenState();
@@ -219,6 +226,23 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   String? _status;
   String? _failure;
 
+  /// Schwenk nach dem Foto (seit 1.17.0, Stove am 08.12.2026: ein Foto,
+  /// der Rest automatisch, aber nichts raten). Bleiben Yu-Gi-Oh-Karten mit
+  /// mehreren möglichen Drucken offen, geht die Kamera wieder an. Fährt das
+  /// Handy nah über die Karten, liest jedes Bild die Druckcodes darin mit
+  /// (siehe [SweepBook]: übernommen wird nur, was belegt und eindeutig
+  /// zuzuordnen ist).
+  CameraController? _sweepCamera;
+  bool _sweeping = false;
+  bool _sweepBusy = false;
+  bool _sweepPaused = false;
+  DateTime _sweepLast = DateTime(0);
+  SweepBook _sweepBook = SweepBook();
+  Timer? _sweepTimer;
+
+  /// Gelesene Drucke im Schwenk, für die Anzeige.
+  int _sweepHits = 0;
+
   bool get _askRarity => widget.lookup.db.meta('ygo_ask_version') == '1';
   bool get _askFoil => widget.lookup.db.meta(AppSettings.mtgAskFoilKey) == '1';
 
@@ -241,6 +265,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     } else if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
       // Während der Berechtigungsabfrage ist die App kurz inaktiv.
       if (!_starting) _closeCamera();
+      if (state == AppLifecycleState.paused) _stopSweep();
     }
   }
 
@@ -248,7 +273,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _focusMarkTimer?.cancel();
+    _sweepTimer?.cancel();
     _camera?.dispose();
+    _sweepCamera?.dispose();
     _image?.dispose();
     super.dispose();
   }
@@ -477,6 +504,14 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       if (!mounted) return;
       _arrange(items);
       _log(photo, items, readMs, watch.elapsedMilliseconds);
+      if (_items.any(_sweepOpen)) {
+        final frames = widget.sweepPhotos;
+        if (widget.photo == null) {
+          unawaited(_startSweep());
+        } else if (frames != null) {
+          unawaited(_sweepFiles(frames));
+        }
+      }
     } catch (e) {
       if (mounted) setState(() => _failure = tr('Das Foto war nicht zu lesen. ($e)', 'The photo could not be read. ($e)'));
     } finally {
@@ -525,23 +560,45 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     _setsSeen[sets.first] = (_setsSeen[sets.first] ?? 0) + 1;
   }
 
+  /// Sets, aus denen schon Karten in der Bibliothek liegen, mit der Zahl
+  /// der Exemplare.
+  Map<String, int> _ownedSets() {
+    final owned = <String, int>{};
+    for (final e in widget.session.everything) {
+      final k = _setOf(e.card);
+      owned[k] = (owned[k] ?? 0) + e.quantity;
+    }
+    return owned;
+  }
+
   /// Nach dem Nachschlagen aller Karten eines Fotos: Die Sets der Karten,
   /// deren Set feststeht, kommen bei den übrigen in der Auswahl nach vorn
   /// (Stoves Binderseite vom 08.12.2026: Ruf der Gejagten mit 53 Versionen,
-  /// daneben zwei Karten aus Rarity Collection 5).
+  /// daneben zwei Karten aus Rarity Collection 5). Dahinter die Sets, aus
+  /// denen schon Karten in der Bibliothek liegen (seit 1.17.0). Das ordnet
+  /// nur die Auswahl: Gewählt wird weiter von Hand (Stove: nichts raten).
   void _arrange(List<_Item> items) {
     for (final i in items) {
       final r = i.result;
       if (r != null && r.candidates.isNotEmpty) _noteSet(r.candidates);
     }
-    if (_setsSeen.isEmpty) return;
+    final owned = _ownedSets();
+    if (_setsSeen.isEmpty && owned.isEmpty) return;
     for (final i in items) {
       final r = i.result;
       if (r == null || i.added || i.preselect != null || r.candidates.length < 2) continue;
-      int rank(CardCandidate c) => -(_setsSeen[_setOf(c)] ?? 0);
+      int byPage(CardCandidate c) => -(_setsSeen[_setOf(c)] ?? 0);
+      // Die Bibliothek ordnet nur, wenn die Karte selbst keinen Hinweis auf
+      // den Druck gab: Verlesene Druckcode-Zeilen ordnen schon das
+      // Nachschlagen (die passenderen Drucke vorn).
+      final s = i.card.snapshot;
+      final hint = s.ygoSetCode != null || s.ygoSetCodesSeen.isNotEmpty || s.ygoCodeLines.isNotEmpty ||
+          s.setCode != null || s.collector != null;
+      int byLibrary(CardCandidate c) => hint ? 0 : -(owned[_setOf(c)] ?? 0);
       final sorted = [for (final (n, c) in r.candidates.indexed) (n, c)]
         ..sort((a, b) {
-          final d = rank(a.$2).compareTo(rank(b.$2));
+          var d = byPage(a.$2).compareTo(byPage(b.$2));
+          if (d == 0) d = byLibrary(a.$2).compareTo(byLibrary(b.$2));
           return d != 0 ? d : a.$1.compareTo(b.$1);
         });
       if ([for (final (n, _) in sorted) n].indexed.every((e) => e.$1 == e.$2)) continue;
@@ -643,6 +700,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     final known = widget.session.remembered(result.candidates);
     final initial = known == null ? item.preselect : result.candidates.indexOf(known);
     var manual = false, scanCode = false;
+    _sweepPaused = true;
     final picked = await showModalBottomSheet<CardCandidate>(
       context: _dark,
       useSafeArea: true,
@@ -666,6 +724,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
             : null,
       ),
     );
+    _sweepPaused = false;
     if (!mounted) return;
     if (picked != null) {
       _noteSet([picked]);
@@ -693,6 +752,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   Future<void> _scanCode(_Item item) async {
     final result = item.result;
     if (result == null) return;
+    // Die Seite für den Druckcode hat ihre eigene Kamera.
+    await _stopSweep();
+    if (!mounted) return;
     final read = await Navigator.of(context).push<PrintCodeRead>(
       MaterialPageRoute(
         builder: (_) => PrintCodeScreen(
@@ -910,9 +972,183 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     await _retake();
   }
 
+  /// Kann der Schwenk bei dieser Karte noch helfen? Eine Yu-Gi-Oh-Karte, die
+  /// weder übernommen noch sicher erkannt ist und bei der mehr als ein Druck
+  /// in Frage kommt (oder noch gar keiner feststeht). Bleibt nur die
+  /// Seltenheit zu wählen, hilft der Druckcode nicht.
+  static bool _sweepOpen(_Item item) {
+    final r = item.result;
+    if (r == null || item.added || r.game != Game.yugioh) return false;
+    if (r.confidence == Confidence.sicher) return false;
+    if (r.confidence == Confidence.unsicher || r.candidates.isEmpty) return true;
+    return {for (final c in r.candidates) SweepSighting.keyOf(c)}.length > 1;
+  }
+
+  /// Öffnet die Kamera für den Schwenk: Bildstrom statt Foto, etwas näher
+  /// (die Hauptkamera des iPhones stellt ab rund 20 cm scharf, mit 2-fach
+  /// ist dann gut eine Karte im Bild, der Druckcode rund 30 Bildpunkte hoch).
+  Future<void> _startSweep() async {
+    if (_sweeping || _sweepCamera != null) return;
+    _sweepBook = SweepBook();
+    _sweepHits = 0;
+    setState(() => _sweeping = true);
+    CameraController? controller;
+    try {
+      final cameras = await availableCameras().timeout(const Duration(seconds: 8));
+      final backs = cameras.where((c) => c.lensDirection == CameraLensDirection.back).toList();
+      if (backs.isEmpty) throw CameraException('NoCamera', 'Keine Kamera gefunden.'); // l10n-ok
+      final back = backs.firstWhere((c) => c.lensType == CameraLensType.wide, orElse: () => backs.first);
+      final format = Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888;
+      controller = CameraController(back, ResolutionPreset.ultraHigh, enableAudio: false, fps: 15, imageFormatGroup: format);
+      try {
+        await controller.initialize().timeout(const Duration(seconds: 8));
+      } on CameraException {
+        await controller.dispose();
+        controller = CameraController(back, ResolutionPreset.veryHigh, enableAudio: false, imageFormatGroup: format);
+        await controller.initialize().timeout(const Duration(seconds: 8));
+      }
+      await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      try {
+        await controller.setFlashMode(FlashMode.off);
+      } catch (_) {}
+      try {
+        final max = await controller.getMaxZoomLevel();
+        final zoom = math.min(Platform.isIOS ? 2.0 : 1.5, max);
+        if (zoom > 1) await controller.setZoomLevel(zoom);
+      } catch (_) {}
+      if (!mounted || !_sweeping) {
+        await controller.dispose();
+        return;
+      }
+      await controller.startImageStream(_onSweepImage);
+      setState(() => _sweepCamera = controller);
+      _armSweepTimer();
+    } catch (_) {
+      // Ohne Schwenk bleibt die Liste, wie sie ist.
+      try {
+        await controller?.dispose();
+      } catch (_) {}
+      if (mounted) setState(() => _sweeping = false);
+    }
+  }
+
+  /// Der Schwenk mit Bilddateien statt Kamera (Tests).
+  Future<void> _sweepFiles(List<String> paths) async {
+    _sweepBook = SweepBook();
+    _sweepHits = 0;
+    setState(() => _sweeping = true);
+    for (final path in paths) {
+      if (!mounted || !_sweeping) return;
+      final image = await MultiScan.decode(path);
+      final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      final luma = FrameLuma(
+          bytes: rgba.buffer.asUint8List(),
+          width: image.width,
+          height: image.height,
+          rowStride: image.width * 4,
+          layout: PixelLayout.rgba);
+      image.dispose();
+      final seen = await SweepReader(widget.ocr, widget.lookup).read(luma);
+      if (!mounted || !_sweeping) return;
+      for (final s in seen) {
+        _sweepBook.add(s);
+      }
+      _sweepHits += seen.length;
+      _applySweep();
+    }
+    await _stopSweep();
+  }
+
+  /// Der Schwenk endet von selbst, wenn eine Minute lang kein Druckcode
+  /// mehr dazukommt.
+  void _armSweepTimer() {
+    _sweepTimer?.cancel();
+    _sweepTimer = Timer(const Duration(seconds: 60), _stopSweep);
+  }
+
+  Future<void> _stopSweep() async {
+    _sweepTimer?.cancel();
+    _sweepTimer = null;
+    final controller = _sweepCamera;
+    _sweepCamera = null;
+    if (_sweeping && mounted) setState(() => _sweeping = false);
+    _sweeping = false;
+    if (controller == null) return;
+    try {
+      await controller.stopImageStream();
+    } catch (_) {}
+    try {
+      await controller.dispose();
+    } catch (_) {}
+  }
+
+  void _onSweepImage(CameraImage image) {
+    final controller = _sweepCamera;
+    if (!mounted || !_sweeping || _sweepBusy || _sweepPaused || controller == null) return;
+    final now = DateTime.now();
+    if (now.difference(_sweepLast) < const Duration(milliseconds: 250)) return;
+    final frame = widget.ocr.prepare(image, controller.description, controller.value.deviceOrientation);
+    if (frame == null) return;
+    _sweepLast = now;
+    _sweepBusy = true;
+    unawaited(_readSweep(frame).whenComplete(() => _sweepBusy = false));
+  }
+
+  Future<void> _readSweep(CameraFrame frame) async {
+    List<SweepSighting> seen;
+    try {
+      seen = await SweepReader(widget.ocr, widget.lookup).readFrame(frame);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || !_sweeping || seen.isEmpty) return;
+    for (final s in seen) {
+      _sweepBook.add(s);
+    }
+    _sweepHits += seen.length;
+    _armSweepTimer();
+    _applySweep();
+  }
+
+  /// Wendet an, was der Schwenk bisher gelesen hat. Von Hand gewählte oder
+  /// übernommene Karten bleiben, wie sie sind.
+  void _applySweep() {
+    final slots = [for (final i in _items) SweepSlot.of(i.result, i.card.snapshot, open: _sweepOpen(i))];
+    var decided = false;
+    for (final (n, item) in _items.indexed) {
+      if (!slots[n].open) continue;
+      final verdict = _sweepBook.verdict(slots, n, item.result);
+      if (verdict == null) continue;
+      final r = verdict.result;
+      final best = r.best;
+      // Ohne die Automatik des Scans fragt jede Zeile nach, auch hier.
+      if (verdict.decided && r.confidence == Confidence.sicher && best != null && widget.auto) {
+        _noteSet([best]);
+        item
+          ..result = r
+          ..preselect = null
+          ..picked = best
+          ..chosen = false
+          ..rarity = null
+          ..foil = false
+          ..rarityDone = false
+          ..foilDone = false;
+        decided = true;
+      } else {
+        item
+          ..result = r
+          ..preselect = null;
+      }
+    }
+    if (decided) HapticFeedback.mediumImpact();
+    setState(() {});
+    if (!_items.any(_sweepOpen)) _stopSweep();
+  }
+
   /// Verwirft dieses Foto samt Haken und öffnet die Kamera wieder („Nochmal“,
   /// etwa nach einem unscharfen Foto).
   Future<void> _retake() async {
+    await _stopSweep();
     final old = _image;
     setState(() {
       _image = null;
@@ -929,6 +1165,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// verfallen, was mit „Speichern & weiter“ schon übernommen ist, bleibt.
   Future<void> _leave({bool save = true}) async {
     if (save) _commit();
+    await _stopSweep();
     await _closeCamera();
     if (!mounted) return;
     // Was übernommen wurde, erfährt der Scan: Die Karten liegen meist noch
@@ -1215,7 +1452,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (image != null)
+        if (_sweeping && image != null)
+          _sweepView(theme, image)
+        else if (image != null)
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.28),
             child: Center(
@@ -1309,6 +1548,78 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           ),
         ),
       ],
+    );
+  }
+
+  /// Der Schwenk: oben das Kamerabild, darin klein das Foto der Seite mit
+  /// den farbigen Rahmen (gelb ist noch offen), darunter der Hinweis.
+  Widget _sweepView(ThemeData theme, ui.Image image) {
+    final controller = _sweepCamera;
+    final height = MediaQuery.of(context).size.height * 0.34;
+    final hint = _sweepHits == 0
+        ? tr('Jetzt langsam und nah über die gelben Karten fahren. Die App liest dabei die Druckcodes.',
+            'Now move slowly and closely over the yellow cards. The app reads their set codes.')
+        : tr('Druckcodes gelesen: $_sweepHits. Weiter über die gelben Karten fahren.',
+            'Set codes read: $_sweepHits. Keep moving over the yellow cards.');
+    return SizedBox(
+      height: height,
+      child: Stack(
+        key: const ValueKey('schwenk'), // l10n-ok
+        fit: StackFit.expand,
+        children: [
+          if (controller != null && controller.value.isInitialized)
+            ClipRect(
+              child: FittedBox(
+                fit: BoxFit.cover,
+                child: SizedBox(
+                  // Die Kamera meldet die Größe im Querformat.
+                  width: controller.value.previewSize!.height,
+                  height: controller.value.previewSize!.width,
+                  child: CameraPreview(controller),
+                ),
+              ),
+            )
+          else
+            const Center(child: CircularProgressIndicator()),
+          Positioned(
+            left: 10,
+            top: 10,
+            height: height * 0.42,
+            child: AspectRatio(
+              aspectRatio: image.width / image.height,
+              child: DecoratedBox(
+                decoration: BoxDecoration(border: Border.all(color: Colors.white54)),
+                child: CustomPaint(
+                  painter: _PhotoPainter(image, [
+                    for (final i in _items) (i.card, _color(theme, i)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 4,
+            top: 4,
+            child: IconButton(
+              key: const ValueKey('schwenk-ende'), // l10n-ok
+              tooltip: tr('Schwenk beenden', 'Stop panning'),
+              style: IconButton.styleFrom(backgroundColor: Colors.black45),
+              onPressed: _stopSweep,
+              icon: const Icon(Icons.close, color: Colors.white),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              color: Colors.black54,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: Text(hint, style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

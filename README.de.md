@@ -71,9 +71,18 @@ dann doppelt so groß, die Version wird öfter erkannt. Seit 1.16.2 legt das
 iPhone dabei mehrere Bilder übereinander (weniger Rauschen, schärfere kleine
 Schrift); dafür das Handy beim Auslösen kurz ruhig halten. Danach stehen sie in einer Liste: Sicher erkannte sind
 abgehakt, bei den übrigen fragt die Zeile nach der Version. Drucke aus Sets,
-die auf der Seite schon feststehen, stehen dabei vorn. Den Druckcode liest die App aus dem
-einen Foto, Karte für Karte aus einem vergrößerten Ausschnitt. Gibt das Foto
-ihn nicht her, steht bei Yu-Gi-Oh im Blatt einer offenen Karte als Rückfall
+die auf der Seite schon feststehen, stehen dabei vorn, danach Sets, aus denen
+schon Karten in der Bibliothek liegen (das ordnet nur, gewählt wird von Hand).
+Den Druckcode liest die App aus dem einen Foto, Karte für Karte aus einem
+vergrößerten Ausschnitt. Bleiben Yu-Gi-Oh-Karten offen, weil mehrere Drucke in
+Frage kommen, geht danach die Kamera wieder an (seit 1.17.0, „Schwenk“): Langsam
+und nah über die gelb markierten Karten fahren, die App liest dabei die
+Druckcodes mit. Abgehakt wird eine Karte nur, wenn ihr Druck gelesen ist und
+klar ist, welche Karte der Seite es war. Liegt dieselbe Karte mehrfach auf der
+Seite, rückt der gelesene Druck nur in der Auswahl nach vorn. Der Schwenk endet
+von selbst, wenn nichts mehr offen ist oder eine Minute lang kein Code
+dazukommt, oder mit dem Kreuz. Gibt auch das den Code nicht her, steht bei
+Yu-Gi-Oh im Blatt einer offenen Karte als Rückfall
 „Druckcode nah fotografieren“: Der Code wird mit den Drucken der Karte
 verglichen und wählt die Version; passt er zu keinem, wird die Karte mit dem
 Code neu gesucht (auch bei „Nicht sicher“ und „Nicht erkannt“). In die Bibliothek
@@ -480,6 +489,14 @@ einer Version führen:
   klar zu einer anderen (kein ähnlicher Name, kein Anfang davon), ist der
   Code verlesen. Der Titel gilt, der Code zählt nur noch als verlesene Zeile,
   und die App fragt nach.
+- Zeichen, die sich im Druckcode gleichen (O und 0, S und 5, I und 1, B und
+  8), gelten als gelesen, nicht als verlesen: „RAOS-DE018“ ist RA05-DE018.
+  Seit 1.17.0 auch bei Karten mit mehreren Drucken (davor fragte die App dort
+  seit 1.14 nach).
+- Im Schwenk (seit 1.17.0) gilt ein gelesener Druck nur, wenn er belegt ist
+  (sicher oder Versionen genau eines Drucks), alle Bilder denselben Druck
+  zeigten und keine andere Karte der Seite dieselbe sein könnte. Sonst rückt
+  er in der Auswahl nur nach vorn.
 
 Immer eine Auswahl bleiben:
 
