@@ -88,8 +88,14 @@ page, so a binder page goes straight into a folder.
 
 ### Library
 
-Quantity, condition, language, foil, purchase price, rarity (Yu-Gi-Oh, set by
-hand), trend price and total value. The card view shows the image, the card
+Quantity, condition, language, foil, purchase price, rarity (Yu-Gi-Oh), trend
+price and total value. A Yu-Gi-Oh card that exists in only one rarity in its
+set gets that rarity right away; otherwise you set it by hand or when
+scanning. Cardmarket lists each rarity as its own product but does not say
+which is which in its files. So the price is that of your rarity once the
+version is known: when you open a version in the Cardmarket tab, Deckfux reads
+the rarity from the page address, or you assign the version yourself under
+*Cardmarket version*. Until then the cheapest version counts. The card view shows the image, the card
 text in German or English and every version you own, each one expandable for
 editing. Search in German and English, list or album, share the collection
 as a read-only HTML file.

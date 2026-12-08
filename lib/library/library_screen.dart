@@ -39,6 +39,7 @@ import 'folder_sheet.dart';
 import 'import_export.dart';
 import 'library_filter.dart';
 import 'price_history.dart';
+import 'price_version_sheet.dart';
 import 'rarity_picker.dart';
 import 'value_history.dart';
 import 'value_screen.dart';
@@ -705,6 +706,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       save();
                     },
                   ),
+                // Yu-Gi-Oh: Führt Cardmarket die Karte im Set mehrfach (je
+                // Seltenheit ein Produkt), steht hier, welche Version gilt.
+                if (!magic) ?_priceVersionRow(context, e),
                 GroupRow(
                   key: ValueKey('ordner-zeile-${e.id ?? identityHashCode(e)}'),
                   title: tr('Ordner', 'Folder'),
@@ -981,8 +985,54 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ));
       case 'cardmarket':
         widget.cardmarket.open(CardmarketUrls.product(e.card.game, e.card.cardmarketId!));
+      case 'price':
+        await _choosePriceVersion(e);
       case 'add':
         await _addVersion(e);
+    }
+  }
+
+  /// Zeile „Cardmarket-Version“ eines Yu-Gi-Oh-Exemplars, wenn Cardmarket
+  /// die Karte im Set in mehreren Versionen führt: deren Seltenheit, sonst
+  /// die Stelle nach Preis. Offen (bernsteinfarben) ist es, wenn das
+  /// Exemplar eine Seltenheit hat, der Preis aber noch keiner Version
+  /// zugeordnet ist.
+  Widget? _priceVersionRow(BuildContext context, SessionEntry e) {
+    final rarities = _lib.rarities;
+    final id = e.card.cardmarketId;
+    if (rarities == null || id == null) return null;
+    final versions = priceVersions(rarities, id, (p) => widget.lookup.cardmarket.price(Game.yugioh, p));
+    if (versions.length < 2) return null;
+    final known = rarities.rarityOf(id);
+    final place = versions.indexWhere((v) => v.$1 == id) + 1;
+    return GroupRow(
+      key: ValueKey('preisversion-zeile-${e.id ?? identityHashCode(e)}'),
+      title: tr('Cardmarket-Version', 'Cardmarket version'),
+      value: known ?? tr('$place von ${versions.length}', '$place of ${versions.length}'),
+      subtitle: known == null && e.rarity != null
+          ? tr('Preis von ${e.rarity} noch offen', 'Price of ${e.rarity} still open')
+          : null,
+      subtitleColor: Theme.of(context).colorScheme.tertiary,
+      onTap: () => Navigator.pop(context, ('price', e)),
+    );
+  }
+
+  Future<void> _choosePriceVersion(SessionEntry e) async {
+    final rarities = _lib.rarities;
+    if (rarities == null || e.card.cardmarketId == null) return;
+    final pick = await pickPriceVersion(
+      context,
+      entry: e,
+      rarities: rarities,
+      price: (p) => widget.lookup.cardmarket.price(Game.yugioh, p),
+    );
+    if (pick == null || !mounted) return;
+    switch (pick) {
+      case PriceVersionOpen(:final idProduct):
+        widget.cardmarket.open(CardmarketUrls.product(Game.yugioh, idProduct));
+      case PriceVersionChosen(:final idProduct):
+        final now = _lib.choosePriceVersion(e, idProduct);
+        await _openCard(now, open: now);
     }
   }
 

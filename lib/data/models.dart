@@ -237,6 +237,25 @@ class CardCandidate {
         finishes: finishes,
       );
 
+  /// Derselbe Druck als andere Version bei Cardmarket (Yu-Gi-Oh: eine
+  /// andere Seltenheit). Preis und Beschriftung der Version fallen weg, den
+  /// Preis ergänzt, wer die Karte ablegt.
+  CardCandidate withProduct(int idProduct) => CardCandidate(
+        game: game,
+        name: name,
+        printedName: printedName,
+        setName: setName,
+        setCode: setCode,
+        collectorNumber: collectorNumber,
+        cardmarketId: idProduct,
+        imageUrl: imageUrl,
+        releasedAt: releasedAt,
+        note: note,
+        language: language,
+        germanName: germanName,
+        finishes: finishes,
+      );
+
   /// Dieselbe Karte mit dem Namen aus den Daten. [printed] darf null sein:
   /// Dann wird nur der englische Name gezeigt.
   CardCandidate withPrintedName(String? printed) => CardCandidate(

@@ -7,6 +7,7 @@ import '../scan/scan_session.dart';
 import 'api_client.dart';
 import 'app_db.dart';
 import 'models.dart';
+import 'ygo_rarity.dart';
 
 /// Was eine Karte macht: Typ, Werte und Kartentext.
 class CardText {
@@ -109,12 +110,9 @@ class CardTexts {
   Future<List<String>> setRarities(CardCandidate c) async {
     if (c.game != Game.yugioh) return const [];
     final key = 'rar|${normYgoName(c.name)}|${c.setName}';
-    final rows = _db.db.select('SELECT json FROM card_texts WHERE k = ?', [key]);
-    if (rows.isNotEmpty) {
-      try {
-        return [for (final r in jsonDecode(rows.first['json'] as String) as List) r.toString()];
-      } catch (_) {}
-    }
+    // Gemerkt oder aus den Kartendaten auf dem Gerät, ohne Abruf.
+    final local = YgoRarity(_db).localSetRarities(c);
+    if (local.isNotEmpty) return local;
     List<String> of(Map<String, dynamic>? card) {
       final out = <String>[];
       for (final s in ((card?['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
@@ -124,19 +122,17 @@ class CardTexts {
       return out;
     }
 
-    var found = of(_localYgo(c.name));
-    if (found.isEmpty) {
-      try {
-        final res = await _api.getJson(
-          Uri.https('db.ygoprodeck.com', '/api/v7/cardinfo.php', {'name': c.name}),
-          nullOn400: true,
-        ) as Map<String, dynamic>?;
-        final card = ((res?['data'] as List?)?.firstOrNull as Map?)?.cast<String, dynamic>();
-        if (card != null) decodeYgoSetNames(card);
-        found = of(card);
-      } catch (_) {
-        return const [];
-      }
+    final List<String> found;
+    try {
+      final res = await _api.getJson(
+        Uri.https('db.ygoprodeck.com', '/api/v7/cardinfo.php', {'name': c.name}),
+        nullOn400: true,
+      ) as Map<String, dynamic>?;
+      final card = ((res?['data'] as List?)?.firstOrNull as Map?)?.cast<String, dynamic>();
+      if (card != null) decodeYgoSetNames(card);
+      found = of(card);
+    } catch (_) {
+      return const [];
     }
     if (found.isNotEmpty) {
       _db.db.execute('INSERT OR REPLACE INTO card_texts (k, json) VALUES (?, ?)', [key, jsonEncode(found)]);

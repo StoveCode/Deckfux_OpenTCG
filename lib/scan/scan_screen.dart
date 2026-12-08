@@ -1397,6 +1397,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Seltenheit. Überspringen lässt alles, wie es ist.
   Future<SessionEntry> _withRarity(SessionEntry entry, CardCandidate card) async {
     if (card.game != Game.yugioh || widget.lookup.db.meta('ygo_ask_version') != '1' || !mounted) return entry;
+    // Gibt es die Karte im Set nur in einer Seltenheit, steht sie schon fest.
+    if (entry.rarity != null) return entry;
     final picked = await pickRarity(
       _dark,
       card: card,

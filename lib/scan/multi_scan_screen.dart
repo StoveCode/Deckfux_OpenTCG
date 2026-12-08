@@ -107,6 +107,10 @@ class _Item {
   /// Die Seltenheit ist gewählt oder übersprungen.
   bool rarityDone = false;
 
+  /// Die einzige Seltenheit der Karte im Set, wenn es nur eine gibt; dann
+  /// fragt die App nicht. Gemerkt je Karte, weil die Liste oft neu baut.
+  (CardCandidate, String?)? only;
+
   /// Normal oder Foil ist gewählt oder übersprungen.
   bool foilDone = false;
 
@@ -1158,10 +1162,13 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       title = card.displayName;
       final deck = _goal.deckOf(widget.trade);
       final elsewhere = deck != null && deck.game != card.game;
+      // Gibt es die Karte im Set nur in einer Seltenheit, steht sie fest.
+      if (item.only?.$1 != card) item.only = (card, widget.session.rarities?.only(card));
+      final only = item.only?.$2;
       subtitle = elsewhere
           ? tr('Nur in der Bibliothek: anderes Spiel als das Deck', 'Library only: different game than the deck')
-          : [_details(card), ?item.rarity, if (item.foil) 'Foil'].where((p) => p.isNotEmpty).join(' · ');
-      trailing = card.game == Game.yugioh && _askRarity && !item.rarityDone
+          : [_details(card), item.rarity ?? only, if (item.foil) 'Foil'].whereType<String>().where((p) => p.isNotEmpty).join(' · ');
+      trailing = card.game == Game.yugioh && _askRarity && !item.rarityDone && only == null
           ? TextButton(onPressed: () => _rarity(item), child: Text(tr('Seltenheit', 'Rarity')))
           : _askFoil && card.foilChoice && !item.foil && !item.foilDone
               ? TextButton(onPressed: () => _foil(item), child: const Text('Foil?'))

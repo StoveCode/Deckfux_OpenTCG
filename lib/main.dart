@@ -168,6 +168,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // Zeigt Cardmarket zu einer Yu-Gi-Oh-Version die Seltenheit, merkt sich
+    // die App sie; Einträge dieser Seltenheit tragen dann ihren Preis.
+    _cardmarket.onProductLanded = (id, url) {
+      final name = widget.db.db.select('SELECT name FROM products WHERE id_product = ? AND game = 3', [id]);
+      if (name.isEmpty) return;
+      final seen = CardmarketUrls.versionOf(url, name.first['name'] as String);
+      if (seen == null) return;
+      _session.rarities?.learn(id, seen.$1, seen.$2);
+      _session.matchRarities();
+    };
     _cardmarket.onShowTab = () {
       // Seiten über den Reitern (etwa „Wert“) würden den Cardmarket-Tab verdecken.
       Navigator.of(context).popUntil((route) => route.isFirst);

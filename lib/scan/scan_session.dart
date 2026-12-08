@@ -8,6 +8,7 @@ import '../data/app_db.dart';
 import '../data/cardmarket_data.dart';
 import '../data/local_names.dart';
 import '../data/models.dart';
+import '../data/ygo_rarity.dart';
 import '../scan/frame_reading.dart';
 
 /// Zustände nach der Skala von Cardmarket.
@@ -84,8 +85,9 @@ class SessionEntry {
   /// Einkaufspreis pro Stück in Euro.
   double? buyPrice;
 
-  /// Seltenheit, von Hand gewählt (Yu-Gi-Oh). Der Scan fragt sie nicht ab;
-  /// sie ändert den Preis nicht, der bleibt der des Drucks.
+  /// Seltenheit (Yu-Gi-Oh): von Hand oder beim Scan gewählt, oder gesetzt,
+  /// weil es die Karte im Set nur in einer gibt. Ist bekannt, welche
+  /// Cardmarket-Version sie ist, trägt der Eintrag deren Preis ([YgoRarity]).
   String? rarity;
 
   /// Der Ordner, in dem das Exemplar liegt; null heißt in keinem.
@@ -128,10 +130,14 @@ class ScanSession extends ChangeNotifier {
   ScanSession([this._db, this._cm]) {
     _load();
     _repairNames();
+    _fillRarities();
   }
 
   final AppDb? _db;
   final CardmarketData? _cm;
+
+  /// Seltenheit und Preis bei Yu-Gi-Oh, siehe [YgoRarity].
+  late final YgoRarity? rarities = _db == null ? null : YgoRarity(_db);
   final List<SessionEntry> _entries = [];
 
   /// Die Einträge, die angezeigt werden: ohne die eines ausgeblendeten
@@ -349,9 +355,15 @@ class ScanSession extends ChangeNotifier {
     String condition = 'NM',
     bool foil = false,
     double? buyPrice,
+    String? rarity,
   }) {
     // Ein Ordner, den es nicht mehr gibt, gilt als keiner.
     if (folder(folderId) == null) folderId = null;
+    // Gibt es die Karte im Set nur in einer Seltenheit, steht sie gleich am
+    // Exemplar (Stove, 08.12.2026); ist die Version dieser Seltenheit
+    // bekannt, gilt ihr Preis.
+    rarity ??= rarities?.only(card);
+    if (rarity != null) card = _forRarity(card, rarity);
     if (card.price == null) card = _priced(card);
     final lang = language ?? card.language ?? (card.printedName != null ? 'DE' : 'EN');
     card = _named(card);
@@ -369,7 +381,7 @@ class ScanSession extends ChangeNotifier {
           // Ein Druck, den es nur als Foil gibt, ist immer Foil, gleich wie
           // er eingetragen wird.
           e.isFoil == (foil || card.foilOnly) &&
-          e.rarity == null &&
+          e.rarity == rarity &&
           e.folderId == folderId) {
         // Ein älterer Eintrag ohne deutschen Namen übernimmt ihn von der
         // eben gescannten Karte.
@@ -396,11 +408,99 @@ class ScanSession extends ChangeNotifier {
       condition: condition,
       foil: foil,
       buyPrice: buyPrice,
+      rarity: rarity,
     );
     _entries.insert(0, entry);
     _save(entry);
     notifyListeners();
     return entry;
+  }
+
+  /// Die Version, deren Preis zur Seltenheit gehört: die eindeutig
+  /// zugeordnete, sonst bleibt die Karte, wie sie ist. Ist ihre Version
+  /// einer anderen Seltenheit zugeordnet, gilt die günstigste freie.
+  CardCandidate _forRarity(CardCandidate card, String? rarity) {
+    final r = rarities;
+    final id = card.cardmarketId;
+    // Ohne Seltenheit bleibt die Version, wie sie gewählt ist.
+    if (r == null || card.game != Game.yugioh || id == null || rarity == null) return card;
+    var want = r.productFor(id, rarity);
+    if (want == null) {
+      final own = r.rarityOf(id);
+      if (own == null || YgoRarity.key(own) == YgoRarity.key(rarity)) return card;
+      want = r.fallback(id, rarity, (p) => _cm?.price(Game.yugioh, p)?.value);
+    }
+    return want == null || want == id ? card : _priced(card.withProduct(want));
+  }
+
+  /// Bringt alle Yu-Gi-Oh-Einträge auf die Version ihrer Seltenheit, etwa
+  /// nachdem Cardmarket eine Seltenheit gezeigt hat. Gleiche Einträge
+  /// gehen danach ineinander auf.
+  void matchRarities() {
+    var changed = false;
+    for (final e in [..._entries]) {
+      if (e.card.game != Game.yugioh || !_entries.contains(e)) continue;
+      final card = _forRarity(e.card, e.rarity);
+      if (identical(card, e.card)) continue;
+      e.card = card;
+      _merge(e);
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// Der Nutzer legt fest, welche Cardmarket-Version ein Yu-Gi-Oh-Exemplar
+  /// ist. Kennt die App die Seltenheit der Version, übernimmt das Exemplar
+  /// sie; sonst gilt die Version künftig für die Seltenheit des Exemplars,
+  /// auch bei allen anderen Exemplaren dieses Drucks. Gibt den Eintrag
+  /// zurück, in dem das Exemplar danach liegt.
+  SessionEntry choosePriceVersion(SessionEntry entry, int idProduct) {
+    final r = rarities;
+    final known = r?.rarityOf(idProduct);
+    if (known != null) {
+      entry.rarity = known;
+    } else if (entry.rarity != null) {
+      r?.assign(idProduct, entry.rarity!);
+    }
+    entry.card = _priced(entry.card.withProduct(idProduct));
+    final now = _merge(entry);
+    matchRarities();
+    notifyListeners();
+    return now;
+  }
+
+  /// Speichert [entry]; gibt es schon einen gleichen Eintrag, geht es in
+  /// diesem auf. Gibt den Eintrag zurück, in dem die Karten danach liegen.
+  SessionEntry _merge(SessionEntry entry) {
+    final twin = _entries
+        .where((e) => !identical(e, entry) && sameCard(e.card, entry.card) && _sameCopy(e, entry))
+        .firstOrNull;
+    if (twin == null) {
+      _save(entry);
+      return entry;
+    }
+    twin.quantity += entry.quantity;
+    _save(twin);
+    _delete(entry);
+    return twin;
+  }
+
+  /// Einmalig nach dem Update auf 1.15.0: Yu-Gi-Oh-Einträge ohne
+  /// Seltenheit bekommen sie, wenn es die Karte im Set nur in einer gibt.
+  /// Danach setzt [add] sie; wer sie von Hand entfernt, behält das.
+  void _fillRarities() {
+    final db = _db;
+    final r = rarities;
+    if (db == null || r == null || db.meta('einzige_seltenheit') == '1') return;
+    if (db.db.select('SELECT 1 FROM ygo_cards LIMIT 1').isEmpty) return;
+    for (final e in [..._entries]) {
+      if (e.card.game != Game.yugioh || e.rarity != null || !_entries.contains(e)) continue;
+      final only = r.only(e.card);
+      if (only == null) continue;
+      e.rarity = only;
+      _merge(e);
+    }
+    db.setMeta('einzige_seltenheit', '1');
   }
 
   /// Legt ein Exemplar von [entry] in der Seltenheit [rarity] ab: Bei
@@ -435,6 +535,7 @@ class ScanSession extends ChangeNotifier {
       folderId: entry.folderId,
     );
     change(copy);
+    copy.card = _forRarity(copy.card, copy.rarity);
     // Gibt es den Eintrag mit diesen Angaben schon, kommt das Exemplar dazu.
     final twin = _entries.where((e) => sameCard(e.card, copy.card) && _sameCopy(e, copy)).firstOrNull;
     if (twin != null) {
@@ -653,6 +754,7 @@ class ScanSession extends ChangeNotifier {
 
   /// Speichert geänderte Angaben (Zustand, Sprache, Foil, Einkaufspreis).
   void update(SessionEntry entry) {
+    entry.card = _forRarity(entry.card, entry.rarity);
     final twin = _entries
         .where((e) => !identical(e, entry) && sameCard(e.card, entry.card) && _sameCopy(e, entry))
         .firstOrNull;
@@ -675,6 +777,12 @@ class ScanSession extends ChangeNotifier {
       _db?.setMeta(_key(entry.alternatives), '${card.cardmarketId}');
     }
     entry.versionOpen = false;
+    // Anderes Set: Gibt es die Karte dort nur in einer Seltenheit, gilt
+    // diese. Bei mehreren Versionen gilt die der Seltenheit, wenn bekannt.
+    if (card.game == Game.yugioh && card.setName != entry.card.setName) {
+      entry.rarity = rarities?.only(card) ?? entry.rarity;
+    }
+    card = _forRarity(card, entry.rarity);
     final other = _entries
         .where((e) => !identical(e, entry) && sameCard(e.card, card) && _sameCopy(e, entry))
         .firstOrNull;
