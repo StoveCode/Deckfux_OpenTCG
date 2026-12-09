@@ -440,8 +440,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final hidden = widget.settings.hidesOtherGames;
     return [
       Group(
-        footer: tr('Die App zeigt nur, was dazugehört: Auswahl, Filter, Kartendaten und Preise.',
-            'The app shows only what belongs to it: choices, filters, card data and prices.'),
+        footer: tr('Die App zeigt nur, was zu den gewählten Spielen gehört.',
+            'The app shows only what belongs to the chosen games.'),
         children: [
           for (final (label, games) in gameChoices)
             GroupCheck(
@@ -497,89 +497,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _scan() {
     final prefs = ScanPrefs(widget.lookup.db);
-    final images = widget.images;
     final log = ScanLog.instance.entries;
+    // Jede Zeile sagt in wenigen Worten, was sie tut; lange Erklärungen
+    // unter den Gruppen machten die Seite unruhig (Stove, 09.12.2026:
+    // „cleane aufgeräumte ui“).
     return [
         Group(
-          title: tr('Übernehmen', 'Adding cards'),
-          footer: tr(
-              'An: Sicher erkannte Karten werden sofort übernommen, in Bibliothek, Ordner oder Deck, je nach Scan-Ziel. '
-                  'Ist noch etwas offen, etwa Version, Seltenheit oder Foil, fragt die App. Aus: Die App fragt bei jeder '
-                  'Karte. Im Scan ist das der Doppelhaken.',
-              'On: confidently recognized cards are added right away, to the library, a folder or a deck, depending '
-                  'on the scan target. If something is still open, such as the version, rarity or foil, the app asks. '
-                  'Off: the app asks for every card. In the scan this is the double check mark.'),
+          title: tr('Nach dem Scan', 'After scanning'),
+          footer: tr('„Sofort übernehmen“ schaltet im Scan auch der Doppelhaken oben.',
+              '“Add instantly” can also be toggled with the double check mark in the scan.'),
           children: [
             GroupSwitch(
               key: const ValueKey('scan-automatik'), // l10n-ok
-              title: tr('Automatik', 'Automatic mode'),
+              title: tr('Sofort übernehmen', 'Add instantly'),
+              subtitle: tr('Sicher erkannte Karten ohne Rückfrage', 'Confident matches without asking'),
               value: widget.settings.scanAuto,
               onChanged: (v) => widget.settings.scanAuto = v,
             ),
-          ],
-        ),
-        if (activeGames.contains(Game.magic))
-        Group(
-          title: 'Magic',
-          footer: tr(
-              'An: Nach dem Scan einer Magic-Karte, die es normal und als Foil gibt, fragt die App, welches von beiden '
-                  'du hast. Aus: keine Frage, die Karte gilt als normal. Karten, die es nur als Foil gibt, sind immer '
-                  'Foil. Von Hand lässt sich Foil in der Bibliothek jederzeit setzen.',
-              'On: after scanning a Magic card that exists in regular and in foil, the app asks which one you have. '
-                  'Off: no question, the card counts as regular. Cards that only exist in foil are always foil. '
-                  'You can set foil by hand in the library at any time.'),
-          children: [
-            GroupSwitch(
-              title: tr('Foil abfragen', 'Ask for foil'),
-              value: widget.settings.mtgAskFoil,
-              onChanged: (v) => widget.settings.mtgAskFoil = v,
-            ),
-          ],
-        ),
-        if (activeGames.contains(Game.yugioh))
-        Group(
-          title: 'Yu-Gi-Oh',
-          footer: tr(
-              'Die Seltenheit steht nicht auf der Karte. Gibt es nur eine im Set, setzt die App sie selbst. An: Sonst '
-                  'fragt die App nach jedem Yu-Gi-Oh-Scan, bei mehreren Cardmarket-Versionen vorher nach der Version. Aus: '
-                  'keine Frage. Es gilt der Preis deiner Seltenheit, sobald bekannt ist, welche Version sie ist, sonst der '
-                  'der günstigsten.',
-              'The rarity is not printed on the card. If the set has only one, the app sets it itself. On: otherwise the '
-                  'app asks after every Yu-Gi-Oh scan, first for the version if Cardmarket lists several. Off: no question. '
-                  'The price of your rarity applies once it is known which version it is, otherwise that of the cheapest.'),
-          children: [
-            GroupSwitch(
-              title: tr('Seltenheit abfragen', 'Ask for rarity'),
-              value: widget.settings.ygoAskVersion,
-              onChanged: (v) => widget.settings.ygoAskVersion = v,
-            ),
+            if (activeGames.contains(Game.magic))
+              GroupSwitch(
+                key: const ValueKey('scan-foil'), // l10n-ok
+                title: tr('Foil abfragen', 'Ask for foil'),
+                subtitle: tr('Magic: normal oder Foil', 'Magic: regular or foil'),
+                value: widget.settings.mtgAskFoil,
+                onChanged: (v) => widget.settings.mtgAskFoil = v,
+              ),
+            if (activeGames.contains(Game.yugioh))
+              GroupSwitch(
+                key: const ValueKey('scan-seltenheit'), // l10n-ok
+                title: tr('Seltenheit abfragen', 'Ask for rarity'),
+                subtitle: tr('Yu-Gi-Oh: wenn das Set mehrere hat', 'Yu-Gi-Oh: if the set has several'),
+                value: widget.settings.ygoAskVersion,
+                onChanged: (v) => widget.settings.ygoAskVersion = v,
+              ),
           ],
         ),
         Group(
           title: tr('Mehrere Karten', 'Several cards'),
-          footer: tr(
-              'Selbst auslösen: Foto, sobald das Bild ruhig ist, danach erst wieder bei einer anderen Seite. '
-                  'Fokusreihe: zwei Fotos mehr, oben und unten scharf, für Karten, die im ersten unscharf waren. '
-                  'Volle Auflösung (48 MP ab iPhone 14 Pro): Codes doppelt so groß, Lesen etwas langsamer.',
-              'Shoot by itself: photo as soon as the image is steady, then only again for a different page. '
-                  'Focus series: two more photos, sharp at the top and the bottom, for cards that were blurry in the first. '
-                  'Full resolution (48 MP from iPhone 14 Pro): codes twice as large, reading a little slower.'),
           children: [
             GroupSwitch(
               key: const ValueKey('mehrfach-selbst'), // l10n-ok
               title: tr('Selbst auslösen', 'Shoot by itself'),
+              subtitle: tr('Foto, sobald das Bild ruhig ist', 'Photo as soon as the image is steady'),
               value: prefs.autoShoot,
               onChanged: (v) => setState(() => prefs.autoShoot = v),
             ),
             GroupSwitch(
               key: const ValueKey('mehrfach-fokusreihe'), // l10n-ok
               title: tr('Fokusreihe', 'Focus series'),
+              subtitle: tr('Zwei Fotos mehr für unscharfe Karten', 'Two more photos for blurry cards'),
               value: prefs.focusSeries,
               onChanged: (v) => setState(() => prefs.focusSeries = v),
             ),
             if (FullPhoto.supported)
               GroupSwitch(
                 title: tr('Volle Auflösung', 'Full resolution'),
+                subtitle: tr('48 MP: liest kleinere Codes, etwas langsamer', '48 MP: reads smaller codes, a little slower'),
                 value: prefs.fullResolution,
                 onChanged: (v) => setState(() => prefs.fullResolution = v),
               ),
@@ -587,15 +560,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         Group(
           title: tr('Kamera', 'Camera'),
-          footer: tr(
-              'Die Regler für Zoom, Fokus, Helligkeit und Lesbarkeit stehen im Scan unter dem Kamera-Symbol. '
-                  'Autofokus und Helligkeit gelten auch für „Mehrere Karten“ und den Schwenk. '
-                  '4K liest sehr kleine Schrift besser, macht das Handy aber warm; wird es zu warm, schaltet die '
-                  'App selbst zurück.',
-              'The sliders for zoom, focus, brightness and readability are in the scan under the camera icon. '
-                  'Autofocus and brightness also apply to "Several cards" and panning. '
-                  '4K reads very small print better but makes the phone warm; if it gets too warm, the app '
-                  'switches back by itself.'),
+          footer: tr('Von Hand einstellen: im Scan über das Kamera-Symbol.',
+              'Manual settings: in the scan via the camera icon.'),
           children: [
             GroupSwitch(
               key: const ValueKey('scan-autozoom'), // l10n-ok
@@ -627,24 +593,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             GroupSwitch(
               title: tr('Kamera in 4K', 'Camera in 4K'),
+              subtitle: tr('Liest kleinere Schrift, wird wärmer', 'Reads smaller print, runs warmer'),
               value: widget.settings.scanHighRes,
               onChanged: (v) => widget.settings.scanHighRes = v,
-            ),
-          ],
-        ),
-        if (images != null)
-        Group(
-          footer: tr(
-              'Um das Motiv zu vergleichen, braucht der Scan das Bild der Karte. Vorgabe: Er lädt es, wenn die '
-                  'Karte gescannt wird. Wer mag, lädt die Bilder vorab.',
-              'To compare the artwork, the scan needs the image of the card. Default: it downloads it when the '
-                  'card is scanned. If you like, download the images in advance.'),
-          children: [
-            GroupRow(
-              key: const ValueKey('scan-kartenbilder'), // l10n-ok
-              title: tr('Kartenbilder', 'Card images'),
-              value: imagesSummary(images),
-              onTap: _openImages,
             ),
           ],
         ),
@@ -790,8 +741,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final theme = Theme.of(context);
     return [
       Group(
-        footer: tr('Die letzten Scans mit Lesezeit und Zuordnung. War ein Scan falsch: kopieren und weitergeben.',
-            'The latest scans with reading time and match. If a scan was wrong: copy and pass it on.'),
+        footer: log.isEmpty
+            ? tr('Noch kein Scan seit dem Start der App.', 'No scan since the app started.')
+            : tr('War ein Scan falsch: kopieren und weitergeben.', 'If a scan was wrong: copy it and pass it on.'),
         children: [
           GroupRow(
             title: tr('Kopieren', 'Copy'),
@@ -811,10 +763,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: tr('Leeren', 'Clear'), destructive: true, onTap: log.isEmpty ? null : ScanLog.instance.clear),
         ],
       ),
-      if (log.isEmpty)
-        Text(tr('Noch kein Scan seit dem Start der App.', 'No scan since the app started.'),
-            style: theme.textTheme.bodySmall)
-      else
+      if (log.isNotEmpty)
         Group(
           title: tr('Zuletzt', 'Recent'),
           children: [

@@ -315,7 +315,11 @@ class _DecksScreenState extends State<DecksScreen> {
         // Der gewählte Ordner kann inzwischen gelöscht sein.
         if (_folder case final id? when id != LibraryFilter.noFolder && store.deckFolder(id) == null) _folder = null;
         final folders = {for (final f in store.deckFolders) f.id: f.name};
-        final showColors = _game != Game.yugioh && decks.any((d) => d.game == Game.magic);
+        // Die Farben gelten nur Magic-Decks: Stehen beide Spiele zur Wahl,
+        // erscheint die Zeile erst unter „Magic“, sonst wären es unter „Alle“
+        // zwei Reihen Filter übereinander.
+        final showColors = decks.any((d) => d.game == Game.magic) && (_game == Game.magic || games.length < 2);
+        if (!showColors) _colors.clear();
         final shown = [
           for (final d in decks)
             if (_inFolder(d) &&
@@ -394,7 +398,7 @@ class _DecksScreenState extends State<DecksScreen> {
                                   selected: _game == g,
                                   onSelected: (_) => setState(() {
                                     _game = g;
-                                    if (g == Game.yugioh) _colors.clear();
+                                    if (g != Game.magic) _colors.clear();
                                     if (g != null && DeckFormat.byKey(_format)?.game != g) _format = null;
                                   }),
                                 ),
@@ -1614,7 +1618,7 @@ class _DeckScreenState extends State<DeckScreen> {
                   itemCount: items.length + 1,
                   // Trennlinien nur zwischen zwei Karten, nicht an Überschriften.
                   separatorBuilder: (_, i) => i > 0 && items[i - 1] is DeckLine && i < items.length && items[i] is DeckLine
-                      ? const Divider(height: 1, indent: 72)
+                      ? const Divider(height: 1, indent: 72, endIndent: Space.l)
                       : const SizedBox.shrink(),
                   itemBuilder: (context, i) {
                     if (i == 0) {
@@ -1731,7 +1735,7 @@ class GameChangerScreen extends StatelessWidget {
             )
           : ListView.separated(
               itemCount: sorted.length + 1,
-              separatorBuilder: (_, i) => i == 0 ? const SizedBox.shrink() : const Divider(height: 1, indent: 72),
+              separatorBuilder: (_, i) => i == 0 ? const SizedBox.shrink() : const Divider(height: 1, indent: 72, endIndent: Space.l),
               itemBuilder: (context, i) {
                 if (i == 0) {
                   return Padding(

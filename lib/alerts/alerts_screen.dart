@@ -162,11 +162,10 @@ class _AlertsScreenState extends State<AlertsScreen> with WidgetsBindingObserver
           body: empty
               ? EmptyState(
                   tr(
-                    'Noch kein Preisalarm. Stelle einen Wunschpreis für eine Karte, und Deckfux meldet sich, '
-                        'sobald Cardmarket ihn erreicht. Das geht hier über das Plus oder in der Bibliothek an '
-                        'jeder Karte unter „Preisalarm“.',
+                    'Noch kein Preisalarm. Lege für eine Karte einen Wunschpreis fest, und Deckfux meldet sich, '
+                        'sobald Cardmarket ihn erreicht.',
                     'No price alerts yet. Set a target price for a card and Deckfux lets you know once Cardmarket '
-                        'reaches it. Use the plus here, or “Price alert” on any card in the library.',
+                        'reaches it.',
                   ),
                   action: widget.search != null && widget.store != null ? tr('Karte suchen', 'Search card') : null,
                   onAction: _add,

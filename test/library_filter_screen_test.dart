@@ -103,11 +103,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(summary(tester), '4 Karten · ${formatEuro(2 * 1.5 + 9 + 0.25)}');
     expect(requests, 0, reason: 'alle Farben sind bekannt');
-    // Nur was es gibt: zwei Zustände, eine Sprache, zwei Seltenheiten.
-    for (final shown in ['NM', 'EX', 'EN', 'Common', 'Rare', 'Farblos', 'Nur Foil']) {
+    // Nur was es gibt: zwei Zustände, zwei Seltenheiten. Eine einzige Sprache
+    // und Foil ohne Foil-Karten filtern nichts und bleiben weg.
+    for (final shown in ['NM', 'EX', 'Common', 'Rare', 'Farblos']) {
       expect(find.widgetWithText(RawChip, shown), findsOneWidget, reason: shown);
     }
-    for (final hidden in ['PO', 'DE', 'Mythic']) {
+    for (final hidden in ['PO', 'DE', 'Mythic', 'EN', 'Nur Foil']) {
       expect(find.widgetWithText(RawChip, hidden), findsNothing, reason: hidden);
     }
 
@@ -304,8 +305,12 @@ void main() {
     expect(find.textContaining('NM · EN · Box 1'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('filter-knopf')));
     await tester.pumpAndSettle();
-    for (final text in ['Value per card', '€5 and up', 'Custom range', 'Condition', 'Language', 'Color', 'Colorless', 'Foil only', 'Reset filters']) {
+    for (final text in ['Value per card', '€5 and up', 'Custom range', 'Color', 'Colorless', 'Reset filters']) {
       expect(find.text(text), findsOneWidget, reason: text);
+    }
+    // Nur eine Karte: Zustand, Sprache und Foil hätten nur eine Wahl.
+    for (final text in ['Condition', 'Language', 'Foil only']) {
+      expect(find.text(text), findsNothing, reason: text);
     }
     expect(summary(tester), '2 cards · €3.00');
     await tester.tap(find.text('€1 and up'));

@@ -44,8 +44,9 @@ void main() {
     expect(find.text('Sheoldred, the Apocalypse'), findsOneWidget);
     expect(find.textContaining('2 × 60,00 €'), findsOneWidget);
     // Die Stationen des Einkaufs als Chips mit Zahlen.
-    expect(find.text('Bestellt 0'), findsOneWidget);
-    expect(find.text('Zu verschicken 0'), findsNothing, reason: 'das sind Stationen des Verkaufs');
+    expect(find.text('Vorgemerkt 1'), findsOneWidget);
+    expect(find.text('Bestellt 0'), findsNothing, reason: 'leere Stationen bleiben weg');
+    expect(find.textContaining('Zu verschicken'), findsNothing, reason: 'das sind Stationen des Verkaufs');
     await tester.tap(find.text('Alle 1'));
     await tester.pumpAndSettle();
 

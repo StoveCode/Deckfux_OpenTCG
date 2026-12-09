@@ -277,7 +277,7 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xs),
             child: TextField(
               decoration: InputDecoration(
-                hintText: tr('Name suchen, deutsch oder englisch', 'Search name, German or English'),
+                hintText: tr('Karte suchen', 'Search cards'),
                 prefixIcon: const Icon(Icons.search),
                 isDense: true,
               ),

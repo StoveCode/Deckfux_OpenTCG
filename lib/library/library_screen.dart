@@ -943,7 +943,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
                 Group(
                   title: magic ? tr('Versionen', 'Versions') : tr('Drucke', 'Prints'),
-                  footer: tr('Antippen zum Bearbeiten.', 'Tap to edit.'),
                   children: [for (final e in entries) entry(e)],
                 ),
                 Group(
@@ -1280,7 +1279,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 child: TextField(
                   controller: _search,
                   decoration: InputDecoration(
-                    hintText: tr('Name suchen, deutsch oder englisch', 'Search name, German or English'),
+                    // Kurz, damit nichts abgeschnitten wird; gesucht wird in
+                    // beiden Sprachen.
+                    hintText: tr('Karte suchen', 'Search cards'),
                     prefixIcon: const Icon(Icons.search),
                     // Alle weiteren Filter liegen hinter einem Knopf, damit die
                     // Seite ruhig bleibt; die Zahl zeigt, wie viele gelten.

@@ -602,9 +602,9 @@ class _SalesScreenState extends State<SalesScreen> {
                   child: TextField(
                     controller: _query,
                     decoration: InputDecoration(
-                      hintText: _buying
-                          ? tr('Suchen oder Karte zum Kauf vormerken', 'Search, or plan a card to buy')
-                          : tr('Suchen oder Karte zum Verkauf vormerken', 'Search, or plan a card to sell'),
+                      // Kurz, damit nichts abgeschnitten wird. Was „vormerken“
+                      // heißt, zeigt die Zeile unter dem Feld beim Tippen.
+                      hintText: tr('Suchen oder Karte vormerken', 'Search or plan a card'),
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: q.isEmpty
                           ? null
@@ -619,12 +619,15 @@ class _SalesScreenState extends State<SalesScreen> {
                   ),
                 ),
                 // Status als Chips mit Zahlen, wie die Filter der Bibliothek.
+                // Leere Status bleiben weg, damit die Zeile ruhig bleibt; der
+                // gewählte steht immer da.
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: Space.l),
                   child: Row(
                     children: [
                       for (final (v, l) in [(null, tr('Alle', 'All')), ..._statuses])
+                        if (v == null || v == _filter || n(v) > 0)
                         Padding(
                           padding: const EdgeInsets.only(right: Space.s),
                           child: ChoiceChip(
@@ -703,7 +706,8 @@ class _SalesScreenState extends State<SalesScreen> {
                             onStatus: (v) => _setStatus(x, v),
                           ),
                         ),
-                      if (list.isNotEmpty && !_selecting)
+                      // Der Hinweis lohnt sich erst, wenn es mehreres zu wählen gibt.
+                      if (list.length > 1 && !_selecting)
                         Padding(
                           padding: const EdgeInsets.only(top: Space.xs),
                           child: Text(

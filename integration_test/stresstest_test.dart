@@ -247,7 +247,7 @@ void main() {
       }
       await tapIf(find.text('Auto'));
       for (var i = 0; i < 6; i++) {
-        await tapIf(find.byTooltip('Automatik'), wait: 30);
+        await tapIf(find.byTooltip('Sofort übernehmen'), wait: 30);
         await tapIf(find.byTooltip('Licht'), wait: 30);
       }
       // Das Feld für Zoom und Schärfe, wenn die Kamera läuft. Nach dem

@@ -243,7 +243,9 @@ class _FilterSheetState extends State<_FilterSheet> {
                   },
                 ),
               ]),
-            if (rarities.isNotEmpty)
+            // Ein Abschnitt mit nur einer Wahl filtert nichts: Er bleibt weg,
+            // solange nichts darin gewählt ist.
+            if (rarities.length > 1 || _f.rarities.isNotEmpty)
               _section(tr('Seltenheit', 'Rarity'), [
                 for (final r in rarities)
                   _multi(_f.rarities, r, r == LibraryFilter.noRarity ? tr('Keine Angabe', 'Not specified') : r),
@@ -267,11 +269,13 @@ class _FilterSheetState extends State<_FilterSheet> {
                                 'They load the next time you open this with a connection.',
                           ),
               ),
-            if (conditions.isNotEmpty)
+            if (conditions.length > 1 || _f.conditions.isNotEmpty)
               _section(tr('Zustand', 'Condition'), [for (final c in conditions) _multi(_f.conditions, c, c)]),
-            if (languages.isNotEmpty)
+            if (languages.length > 1 || _f.languages.isNotEmpty)
               _section(tr('Sprache', 'Language'), [for (final l in languages) _multi(_f.languages, l, l)]),
-            if (magic)
+            if (_f.foil != null ||
+                (scope.any((e) => e.card.game == Game.magic && e.isFoil) &&
+                    scope.any((e) => e.card.game == Game.magic && !e.isFoil)))
               _section(magicTitle('Foil'), [
                 for (final (value, label) in [
                   (null, tr('Alle', 'All')),
