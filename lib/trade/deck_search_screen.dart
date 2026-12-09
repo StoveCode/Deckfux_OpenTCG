@@ -12,6 +12,7 @@ import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
 import '../scan/scan_session.dart';
 import 'trade_store.dart';
+import '../core/text_fields.dart';
 
 /// Zeigt eine Seite von Cardmarket: wechselt auf den Cardmarket-Tab und
 /// schließt alle Seiten, die über der Startseite liegen. Die App kauft dort
@@ -213,6 +214,8 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: TextField(
+          cursorHeight: Caret.height(context),
+          selectionHeightStyle: Caret.selection,
           controller: _text,
           focusNode: _focus,
           autofocus: true,

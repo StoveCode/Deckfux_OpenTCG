@@ -202,6 +202,79 @@ class ValueHistory {
     return out;
   }
 
+  /// Der Wert der Karten [entries], wie sie heute in der Bibliothek liegen, an
+  /// jedem Tag, an dem die App lief (Spiele [games]), zu den Preisen dieses
+  /// Tages. Karten, die man hinzufügt oder entfernt, ändern den Verlauf also
+  /// nicht, nur Preise tun es (Stove, 09.12.2026: „manuell aus der Bibliothek
+  /// entfernte Karten sollen keine Auswirkung auf den Wertverlauf haben“).
+  ///
+  /// Kennt der Verlauf für eine Karte an einem Tag noch keinen Preis (sie kam
+  /// erst später dazu), gilt ihr erster bekannter; ganz ohne Verlauf der von
+  /// heute. Der letzte Punkt ist heute und passt zum Wert oben auf der Seite.
+  /// [from] wie bei [series].
+  List<ValuePoint> holdingsSeries(
+    Iterable<SessionEntry> entries,
+    Iterable<Game> games, {
+    DateTime? from,
+    DateTime? now,
+  }) {
+    final wanted = {for (final g in games) g.name};
+    final today = dayKey(now ?? DateTime.now());
+    final start = from == null ? null : dayKey(from);
+    final held = entries.toList();
+    final cards = held.fold<int>(0, (n, e) => n + e.quantity);
+    if (wanted.isEmpty) return const [];
+    final days = [
+      for (final r in _db.db.select(
+          'SELECT DISTINCT day FROM value_history WHERE day < ? AND game IN (${List.filled(wanted.length, '?').join(',')}) '
+          'ORDER BY day',
+          [today, ...wanted]))
+        r['day'] as String,
+    ];
+    // Die Reihe beginnt an [from]; gab es davor einen Tag, steht sein Stand dort.
+    var shown = days;
+    if (start != null) {
+      final before = days.where((d) => d.compareTo(start) < 0).toList();
+      shown = [
+        if (before.isNotEmpty && !days.contains(start)) start,
+        ...days.where((d) => d.compareTo(start) >= 0),
+      ];
+    }
+    final ids = {for (final e in held) ?e.card.cardmarketId};
+    final known = <int, List<(String, PriceInfo)>>{};
+    if (ids.isNotEmpty && shown.isNotEmpty) {
+      for (final r in _db.db.select(
+          'SELECT id_product, day, trend, trend_foil FROM price_history '
+          'WHERE id_product IN (${List.filled(ids.length, '?').join(',')}) AND day < ? ORDER BY day',
+          [...ids, today])) {
+        known.putIfAbsent(r['id_product'] as int, () => []).add((
+          r['day'] as String,
+          PriceInfo(trend: (r['trend'] as num?)?.toDouble(), trendFoil: (r['trend_foil'] as num?)?.toDouble()),
+        ));
+      }
+    }
+    double unitOn(SessionEntry e, String day) {
+      final list = known[e.card.cardmarketId];
+      final now = e.unitValue ?? 0;
+      if (list == null || list.isEmpty) return now;
+      // Der letzte Stand bis zu diesem Tag, sonst der erste danach.
+      var stand = list.first.$2;
+      for (final (d, p) in list) {
+        if (d.compareTo(day) > 0) break;
+        stand = p;
+      }
+      // Wie der Wert eines Exemplars: bei Foil der Foil-Preis, sonst der normale.
+      final price = e.isFoil ? (stand.foilValue ?? stand.value) : stand.value;
+      return price == null || price <= 0 ? now : price;
+    }
+
+    return [
+      for (final day in shown)
+        ValuePoint(_day(day), held.fold<double>(0, (sum, e) => sum + unitOn(e, day) * e.quantity), cards),
+      ValuePoint(_day(today), held.fold<double>(0, (sum, e) => sum + (e.unitValue ?? 0) * e.quantity), cards),
+    ];
+  }
+
   /// Schreibt Preise von heute mit, die nicht aus der App kommen: Die Prüfung
   /// der Preisalarme im Hintergrund liest die neuen Preise ihrer Karten auch
   /// an Tagen, an denen die App zu bleibt. Je Produkt der Trend und der

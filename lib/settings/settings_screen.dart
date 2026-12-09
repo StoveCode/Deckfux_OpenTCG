@@ -42,7 +42,12 @@ class SettingsScreen extends StatefulWidget {
     required this.updates,
     this.alerts,
     this.images,
+    this.onEraseAll,
   });
+
+  /// Alle Daten löschen; danach beginnt die App wie beim ersten Start. Ohne
+  /// Angabe fehlt die Zeile (Tests).
+  final Future<void> Function()? onEraseAll;
 
   /// Der Download der Kartenbilder vorab. Ohne ihn fehlt der Bereich
   /// „Kartenbilder“ (Tests).
@@ -725,16 +730,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ];
 
-  List<Widget> _backup() => [
+  List<Widget> _backup() {
+    final busy = widget.lookup.cards.busy || _pricesBusy || _allStep != null;
+    return [
+      Group(
+        footer: tr('Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
+            'Library, decks and trade in one file, for example for a new phone.'),
+        children: [
+          GroupRow(title: tr('Sicherung exportieren', 'Export backup'), action: true, onTap: _exportBackup),
+          GroupRow(title: tr('Sicherung einlesen', 'Import backup'), action: true, onTap: _importBackup),
+        ],
+      ),
+      if (widget.onEraseAll != null)
         Group(
-          footer: tr('Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
-              'Library, decks and trade in one file, for example for a new phone.'),
+          footer: busy
+              ? tr('Geht, sobald die App nichts mehr lädt.', 'Available once the app has finished downloading.')
+              : tr('Danach beginnt die App wie beim ersten Start.', 'Afterwards the app starts as if new.'),
           children: [
-            GroupRow(title: tr('Sicherung exportieren', 'Export backup'), action: true, onTap: _exportBackup),
-            GroupRow(title: tr('Sicherung einlesen', 'Import backup'), action: true, onTap: _importBackup),
+            GroupRow(
+              key: const ValueKey('alles-loeschen'), // l10n-ok
+              title: tr('Alle Daten löschen', 'Erase all data'),
+              destructive: true,
+              onTap: busy ? null : _confirmErase,
+            ),
           ],
         ),
-      ];
+    ];
+  }
+
+  /// Fragt nach, sagt, was verloren geht, und bietet die Sicherung vorher an.
+  Future<void> _confirmErase() async {
+    final cards = widget.session.count;
+    final decks = widget.trade.decks.length;
+    final what = [
+      if (cards > 0) tr('$cards ${cards == 1 ? 'Karte' : 'Karten'} in der Bibliothek', '$cards ${cards == 1 ? 'card' : 'cards'} in the library'),
+      if (decks > 0) tr('$decks ${decks == 1 ? 'Deck' : 'Decks'}', '$decks ${decks == 1 ? 'deck' : 'decks'}'),
+      tr('Handel, Preisalarme und Einstellungen', 'trade, price alerts and settings'),
+      tr('Kartendaten, Bilder und die Anmeldung bei Cardmarket', 'card data, images and the Cardmarket login'),
+    ];
+    final s = Theme.of(context).colorScheme;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('Alle Daten löschen?', 'Erase all data?')),
+        content: Text(tr(
+          'Gelöscht werden ${what.join(', ')}. Das lässt sich nicht rückgängig machen.',
+          'This erases ${what.join(', ')}. It cannot be undone.',
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
+          if (cards > 0 || decks > 0)
+            TextButton(
+              key: const ValueKey('erst-sichern'), // l10n-ok
+              onPressed: () => Navigator.pop(context, 'sichern'), // l10n-ok
+              child: Text(tr('Erst sichern', 'Back up first')),
+            ),
+          FilledButton(
+            key: const ValueKey('alles-loeschen-ja'), // l10n-ok
+            style: FilledButton.styleFrom(backgroundColor: s.error, foregroundColor: s.onError),
+            onPressed: () => Navigator.pop(context, 'loeschen'), // l10n-ok
+            child: Text(tr('Löschen', 'Erase')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'sichern') await _exportBackup(); // l10n-ok
+    if (choice == 'loeschen') await widget.onEraseAll?.call(); // l10n-ok
+  }
 
   List<Widget> _log() {
     final log = ScanLog.instance.entries;
@@ -1014,8 +1077,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               Group(
                 children: [
-                  category(Icons.inventory_2_outlined, const Color(0xFF4A5D7A), tr('Sicherung', 'Backup'), null,
-                      () => _open(() => tr('Sicherung', 'Backup'), _backup)),
+                  category(
+                      Icons.inventory_2_outlined,
+                      const Color(0xFF4A5D7A),
+                      widget.onEraseAll == null ? tr('Sicherung', 'Backup') : tr('Sicherung und Löschen', 'Backup and reset'),
+                      null,
+                      () => _open(
+                          () => widget.onEraseAll == null
+                              ? tr('Sicherung', 'Backup')
+                              : tr('Sicherung und Löschen', 'Backup and reset'),
+                          _backup)),
                 ],
               ),
               Group(

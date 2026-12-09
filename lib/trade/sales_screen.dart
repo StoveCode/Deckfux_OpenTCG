@@ -20,6 +20,7 @@ import 'deck_search_screen.dart';
 import 'sell_suggestions_screen.dart';
 import 'trade_search_screen.dart';
 import 'trade_store.dart';
+import '../core/text_fields.dart';
 
 /// Handel in zwei Listen. Verkauf: vorgemerkte Karten mit Preisvorschlag und
 /// das Protokoll (verkauft, zu verschicken, verschickt, angekommen). Einkauf:
@@ -600,6 +601,8 @@ class _SalesScreenState extends State<SalesScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                   child: TextField(
+                    cursorHeight: Caret.height(context),
+                    selectionHeightStyle: Caret.selection,
                     controller: _query,
                     decoration: InputDecoration(
                       // Kurz, damit nichts abgeschnitten wird. Was „vormerken“

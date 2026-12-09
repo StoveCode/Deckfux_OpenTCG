@@ -15,6 +15,7 @@ import '../scan/scan_session.dart';
 import '../trade/trade_store.dart';
 import 'collection_share.dart';
 import 'shared_store.dart';
+import '../core/text_fields.dart';
 
 /// „Sammlung von Alex“.
 String _title(SharedCollection c) => tr('Sammlung von ${c.owner}', "${c.owner}'s collection");
@@ -276,6 +277,8 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xs),
             child: TextField(
+              cursorHeight: Caret.height(context),
+              selectionHeightStyle: Caret.selection,
               decoration: InputDecoration(
                 hintText: tr('Karte suchen', 'Search cards'),
                 prefixIcon: const Icon(Icons.search),

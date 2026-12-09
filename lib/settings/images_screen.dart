@@ -9,6 +9,7 @@ import '../core/language.dart';
 import '../data/card_data.dart';
 import '../data/image_download.dart';
 import '../scan/frame_reading.dart';
+import '../core/text_fields.dart';
 
 /// Kurzer Stand der Kartenbilder für die Zeile in den Einstellungen.
 String imagesSummary(CardImageDownload images) {
@@ -455,6 +456,8 @@ class _ImageSetsScreenState extends State<ImageSetsScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.s),
             child: TextField(
+              cursorHeight: Caret.height(context),
+              selectionHeightStyle: Caret.selection,
               key: const ValueKey('set-suche'), // l10n-ok
               controller: _text,
               textInputAction: TextInputAction.search,

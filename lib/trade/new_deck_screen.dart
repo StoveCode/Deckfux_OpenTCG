@@ -9,6 +9,7 @@ import 'deck_formats.dart';
 import 'deck_list.dart';
 import 'edh_brackets.dart';
 import 'trade_store.dart';
+import '../core/text_fields.dart';
 
 /// Was auf der Seite „Neues Deck“ gewählt wurde.
 class NewDeck {
@@ -176,6 +177,8 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
                 child: TextField(
+                  cursorHeight: Caret.height(context, theme.textTheme.bodyMedium),
+                  selectionHeightStyle: Caret.selection,
                   key: const ValueKey('deckliste'),
                   controller: _list,
                   minLines: 5,

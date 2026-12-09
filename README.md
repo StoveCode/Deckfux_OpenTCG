@@ -172,7 +172,9 @@ condition, language and foil.
 Tap the collection value to open the Value page: the history as a line, the
 winners and losers among your cards and, for cards with a purchase price, gain
 and loss since you bought them. The app records the history itself, on every
-day it runs, so it starts when version 1.5.0 is installed. On every card,
+day it runs, so it starts when version 1.5.0 is installed. The line shows the
+cards in your library today at each day's prices, so adding or removing cards
+does not count as gain or loss. On every card,
 "Price history" shows how its price has moved since then; cards with a price
 alert are recorded too, even if you do not own them.
 
@@ -229,7 +231,8 @@ can show a single folder.
 - **Network use:** the About page lists every connection the app makes:
   what it sends, when and where.
 - **Light and dark mode**, or as the device.
-- **Backup** of library, decks, trades and value history as a file.
+- **Backup** of library, decks, trades and value history as a file. “Backup and reset” can also erase all app
+  data; the app then starts as if new.
 - **Updates** from this repository, checked once a day (Android).
 - **Scan tower:** a 3D-printable stand for scanning, see [below](#scan-tower).
 

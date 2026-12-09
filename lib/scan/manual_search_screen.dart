@@ -7,6 +7,7 @@ import '../core/cached_image.dart';
 import '../core/language.dart';
 import '../data/card_search.dart';
 import 'frame_reading.dart';
+import '../core/text_fields.dart';
 
 /// Karte von Hand suchen, wenn der Scan nicht weiterkommt. Beim Tippen
 /// erscheinen Vorschläge aus den Kartendaten auf dem Gerät: Namen, die die
@@ -109,6 +110,8 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
           Padding(
             padding: EdgeInsets.fromLTRB(Space.l, onlyGame == null ? 0 : Space.xs, Space.l, Space.s),
             child: TextField(
+              cursorHeight: Caret.height(context),
+              selectionHeightStyle: Caret.selection,
               controller: _text,
               autofocus: true,
               textInputAction: TextInputAction.search,

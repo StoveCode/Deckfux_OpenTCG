@@ -12,6 +12,7 @@ import '../data/card_search.dart';
 import '../data/magic_colors.dart';
 import '../scan/frame_reading.dart';
 import 'trade_store.dart';
+import '../core/text_fields.dart';
 
 /// Die Wahl auf der Commander-Seite: Namen (bei Partnern zwei) und die
 /// Bilder der Karten, die aus der Suche kommen.
@@ -185,6 +186,8 @@ class _CommanderPickerScreenState extends State<CommanderPickerScreen> {
           Padding(
             padding: const EdgeInsets.only(top: Space.xs, bottom: Space.m),
             child: TextField(
+              cursorHeight: Caret.height(context),
+              selectionHeightStyle: Caret.selection,
               controller: _text,
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
