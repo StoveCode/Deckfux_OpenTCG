@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
@@ -849,6 +851,53 @@ class MagicResolver {
       steps.add(tr('${prints.length} nach Jahr $year', '${prints.length} matching year $year'));
     }
 
+    // Nummer oder Gesamtzahl nur zum Teil oder mit einem Lesefehler gelesen
+    // („69/244“ für 169/244, „191/24“ für 191/248, „79/249“ für 173/249):
+    // Die Drucke der Karte sind bekannt, also wird locker gegen sie
+    // abgeglichen (Stoves Vorschlag vom 09.12.2026, seit 1.20.2). Passt genau
+    // einer, ist er gemeint. Ohne Rückfrage nur, wenn dazu Nummer oder
+    // Gesamtzahl genau stimmt oder das gelesene Jahr passt.
+    var looseStrong = false, looseWeak = false;
+    if (collector != null && local.isNotEmpty && !(numberMatched && (collector.total == null || totalMatched))) {
+      final sizes = await _sizes();
+      final own = local.where((p) => !_reprintSets.contains(p['set'])).toList();
+      final fits = [
+        for (final p in own)
+          if (looseNumber(collector.number, p['collector_number'] as String? ?? '',
+                  sameSetVersions: own.where((o) => o['set'] == p['set']).length > 1) &&
+              (collector.total == null || looseTotal(collector.total!, sizes[p['set']])))
+            p,
+      ];
+      // Das Set-Kürzel ist gelesen, und die Karte hat in diesem Set genau
+      // einen Druck: Karte und Set stehen fest (Stove am 09.12.2026: „1 karte
+      // immer 1 set = sicher“). Die Nummer darf dann verlesen sein, solange
+      // sie dem Druck nicht widerspricht.
+      final inSet = readSet == null ? const <Map<String, dynamic>>[] : own.where((p) => p['set'] == readSet.toLowerCase()).toList();
+      final setNumber = inSet.length == 1 ? inSet.first['collector_number'] as String? ?? '' : null;
+      if (setNumber != null &&
+          (collector.number.replaceAll(RegExp('[^0-9]'), '').length < 2 || looseNumber(collector.number, setNumber))) {
+        prints = inSet;
+        looseStrong = exactName;
+        looseWeak = !looseStrong;
+        steps.add(tr('Set ${readSet!.toUpperCase()} gelesen, die Karte hat dort nur den Druck $setNumber',
+            'Set ${readSet.toUpperCase()} read, the card has only print $setNumber there'));
+      } else if (fits.length == 1) {
+        final p = fits.first;
+        // Ein gelesenes Set-Kürzel, das zu einem anderen Set gehört, nimmt dem
+        // lockeren Treffer die Sicherheit.
+        final setAgrees = readSet == null || p['set'] == readSet.toLowerCase();
+        final numberExact = p['collector_number'] == collector.number;
+        final totalExact = collector.total != null && sizes[p['set']] == collector.total;
+        final yearFits = year != null && (p['released_at'] as String? ?? '').startsWith('$year');
+        prints = fits;
+        looseStrong = exactName && setAgrees && collector.total != null && (numberExact || totalExact || yearFits);
+        looseWeak = !looseStrong;
+        final at = '${(p['set'] as String).toUpperCase()} ${p['collector_number']}/${sizes[p['set']] ?? '?'}';
+        steps.add(tr('Nummer ${collector.printed} passt locker nur zu $at${looseStrong ? '' : ', bitte prüfen'}',
+            'Number ${collector.printed} loosely matches only $at${looseStrong ? '' : ', please check'}'));
+      }
+    }
+
     final cands = [
       for (final p in prints.take(limit)) _candidate(p, printed: printed, language: language),
     ];
@@ -859,7 +908,7 @@ class MagicResolver {
         tr('Zu „$english“ gibt es keinen gedruckten englischen Druck.', 'There is no English paper print of “$english”.'),
       );
     }
-    final identified = numberMatched && (collector!.total == null || totalMatched);
+    final identified = numberMatched && (collector!.total == null || totalMatched) || looseStrong;
     // Fassungen mit derselben gedruckten Zeile wie die übrig gebliebenen
     // Drucke: Die Kamera kann sie nicht unterscheiden, sie gehören zur Wahl.
     void addTwins() {
@@ -947,6 +996,14 @@ class MagicResolver {
         tr('Der Titel wurde nur ähnlich gefunden. Bitte prüfen.', 'Only a similar title was found. Please check.'),
       );
     }
+    if (collector != null && looseWeak && cands.length == 1) {
+      return done(
+        Confidence.unsicher,
+        cands,
+        tr('Die gelesene Nummer ${collector.printed} passt am ehesten zu diesem Druck. Bitte prüfen.',
+            'The number ${collector.printed} that was read fits this print best. Please check.'),
+      );
+    }
     if (collector != null && !identified) {
       return done(
         Confidence.unsicher,
@@ -968,6 +1025,35 @@ class MagicResolver {
           : tr('Mehrere Versionen tragen die Nummer ${collector.printed}. Bitte wählen.',
               'Several versions carry the number ${collector.printed}. Please choose.'),
     );
+  }
+
+  /// Passt die gelesene Sammlernummer [read] locker zu [real]? Gleich, ohne
+  /// die vorderen Ziffern („69“ für 169) oder mit einer verlesenen Ziffer
+  /// („79“ für 173, „191“ für 197). Hat die Karte im Set mehrere Nummern
+  /// (Standardländer), zählt nur genau oder ohne vordere Ziffern, ab zwei.
+  @visibleForTesting
+  static bool looseNumber(String read, String real, {bool sameSetVersions = false}) {
+    String trim(String v) => v.replaceFirst(RegExp('^0+(?=.)'), '');
+    final r = trim(read), n = trim(real);
+    if (r.isEmpty || n.isEmpty) return false;
+    if (r == n) return true;
+    final suffix = n.length > r.length && n.endsWith(r);
+    if (sameSetVersions) return suffix && r.length >= 2;
+    if (suffix) return true;
+    if (r.length < 2) return false;
+    final tail = n.length > r.length ? n.substring(n.length - r.length) : n;
+    return tail.length == r.length && editDistance(r, tail, max: 1) <= 1 && (n.length - r.length) <= 1;
+  }
+
+  /// Passt die gelesene Gesamtzahl [read] locker zu [real]? Gleich, ohne die
+  /// letzte Ziffer („24“ für 248) oder mit einer verlesenen Ziffer („245“).
+  @visibleForTesting
+  static bool looseTotal(int read, int? real) {
+    if (real == null) return false;
+    if (read == real) return true;
+    final r = '$read', n = '$real';
+    if (r.length >= 2 && n.length == r.length + 1 && n.startsWith(r)) return true;
+    return r.length >= 2 && r.length == n.length && editDistance(r, n, max: 1) <= 1;
   }
 
   /// Sucht eine Karte über den Namen und liefert ihre Versionen. Der Scan

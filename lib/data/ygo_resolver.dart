@@ -105,13 +105,14 @@ class YgoResolver {
   Future<ScanResult> resolve(ScanSnapshot s) async {
     final before = _api.requests;
     final steps = <String>[];
-    ScanResult done(Confidence c, List<CardCandidate> cands, String summary) => ScanResult(
+    ScanResult done(Confidence c, List<CardCandidate> cands, String summary, {bool firstFits = false}) => ScanResult(
           game: Game.yugioh,
           confidence: c,
           candidates: cands,
           summary: summary,
           steps: steps,
           requests: _api.requests - before,
+          firstFits: firstFits,
         );
     await _cm.ensure(Game.yugioh);
     final passcode = s.passcode?.value;
@@ -334,6 +335,22 @@ class YgoResolver {
         ));
       }
     }
+    // Über den wörtlich gelesenen Titel gefunden, der Druckcode kam nur als
+    // Bruchstück an: Beginnt eine Zeile mit dem Set-Kürzel genau eines Drucks
+    // dieser Karte (gleich aussehende Zeichen zählen als gelesen), gilt er
+    // wie beim Kartencode (seit 1.20.2, Stove am 09.12.2026: „wenn jetzt
+    // RA-O5 gelesen wird … kann man das ja eig eindeutig wissen“). Der Titel
+    // muss den Druck dann noch bestätigen.
+    if (code == null && !viaPasscode && !similarName && !titleOverCode && !s.titleReadOnce && s.ygoCodeLines.isNotEmpty) {
+      final hit = _printFromLines(card, [for (final v in s.ygoCodeLines) v.value], s.bestName, s.textLang);
+      if (hit != null) {
+        code = hit.$1;
+        steps.add(tr(
+          'Zeile „${hit.$2}“ beginnt mit dem Set-Kürzel ${code.prefix} und passt nur zum Druck ${code.printed}',
+          'Line “${hit.$2}” starts with the set code ${code.prefix} and matches only the print ${code.printed}',
+        ));
+      }
+    }
     // Kein Druckcode, aber verlesene Zeilen, wo er steht: Passt eine
     // deutlich am besten zu einem Druck der Karte, wird der vorgeschlagen,
     // nie ohne Rückfrage. Sonst stehen die passenderen Drucke in der Auswahl
@@ -401,6 +418,8 @@ class YgoResolver {
         steps: result.steps,
         requests: result.requests,
         needsSecondProof: result.needsSecondProof,
+        // Ein Druck liegt näher am Gelesenen als alle anderen: vorgewählt.
+        firstFits: sorted.length > 1 && rank(sorted[0].$2) < rank(sorted[1].$2),
       );
     }
     if ((guessedCode || similarName || nearCode || titleOverCode) && result.candidates.isNotEmpty) {
@@ -414,6 +433,7 @@ class YgoResolver {
                 'The set code was not clearly readable. Is this the card?')
             : tr('Der Titel wurde nur ähnlich gelesen. Ist das die Karte?',
                 'Only a similar title was read. Is this the card?'),
+        firstFits: result.firstFits,
       );
     }
     return result;
@@ -455,16 +475,31 @@ class YgoResolver {
   (YgoSetCode, String)? _printFromLines(Map<String, dynamic> card, List<String> lines, String? ocrName, String? textLang) {
     final prints = _printsOf(card);
     final hits = <String, String>{};
+    // Nur das Set-Kürzel gelesen („RA-O5“): Druck dieses Sets, wenn die Karte
+    // dort genau einen hat (Stove am 09.12.2026, seit 1.20.2).
+    final bare = <String, String>{};
     for (final line in lines) {
+      // Strich und Lücken zählen nicht, gleich aussehende Zeichen gelten
+      // als gelesen (seit 1.20.2: „RA-O5“, „MAMS O6“).
+      final flat = line.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
       for (final e in prints.entries) {
         final (prefix, _, tail) = e.value;
+        final starts = flat.length >= prefix.length && ygoCodeShape(flat.substring(0, prefix.length)) == ygoCodeShape(prefix);
         // Seit 1.20.1 auch ein Kürzel aus vier Zeichen mit einem verlesenen
         // („RALSD054“, „RAIS054“ für RA05-DE054 auf Stoves Binderseite),
         // dann aber nur mit der ganzen Nummer dahinter.
-        final loose = !line.startsWith(prefix) && _loosePrefix(line, prefix);
-        if (!line.startsWith(prefix) && !loose) continue;
-        final read = line.substring(prefix.length).replaceAll('O', '0').replaceAll(RegExp('[^0-9]'), '');
-        if (read.isEmpty) continue;
+        final loose = !starts && _loosePrefix(flat, prefix);
+        if (!starts && !loose) continue;
+        final rest = flat.substring(prefix.length);
+        final read = rest.replaceAll('O', '0').replaceAll(RegExp('[^0-9]'), '');
+        if (read.isEmpty) {
+          // Hinter dem Kürzel höchstens die Sprache: Bei drei Zeichen nur
+          // wörtlich gelesen, ohne gleich aussehende Zeichen.
+          if (!loose && (prefix.length >= 4 || flat.startsWith(prefix)) && RegExp(r'^[A-Z]{0,2}$').hasMatch(rest)) {
+            bare.putIfAbsent(e.key, () => line);
+          }
+          continue;
+        }
         final digits = tail.replaceAll(RegExp('[^0-9]'), '');
         if (loose && (digits.length < 3 || read != digits)) continue;
         var at = 0;
@@ -494,10 +529,20 @@ class YgoResolver {
         }
       }
     }
+    if (hits.isEmpty && bare.isNotEmpty && bare.keys.map((k) => prints[k]!.$1).toSet().length == 1) {
+      // Ein Kürzel ist ein Set. Steht die Karte darin mehrmals (anderes
+      // Motiv, alte europäische Nummer), unterscheidet das bei Yu-Gi-Oh nur
+      // die Version wie eine Seltenheit (Stove am 09.12.2026); es gilt der
+      // erste Druck.
+      final first = bare.keys.first;
+      hits[first] = bare[first]!;
+    }
     if (hits.length != 1) return null;
     final print = prints[hits.keys.single]!;
     final line = hits.values.single;
-    final code = _codeFor(card, print, _lineLang.firstMatch(line.substring(print.$1.length))?.group(1) ?? textLang, ocrName);
+    final flatLine = line.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
+    final after = flatLine.length >= print.$1.length ? flatLine.substring(print.$1.length) : '';
+    final code = _codeFor(card, print, _lineLang.firstMatch(after)?.group(1) ?? textLang, ocrName);
     return code == null ? null : (code, line);
   }
 
@@ -903,7 +948,10 @@ class YgoResolver {
     // Die Sprache steht im Druckcode (MAMS-DE028, LOB-G001, LOB-F001). Ohne
     // Druckcode entscheidet der Kartentext zwischen Deutsch und Englisch,
     // und wenn von ihm zu wenig lesbar war, der Titel.
-    final language = code != null
+    // Ein Code ohne Sprachteil (MAMS-D02, „DE028“ nur halb gelesen) sagt
+    // nichts über die Sprache; dann gilt der Kartentext (seit 1.20.2, vorher
+    // wurde eine deutsche Karte so als englische übernommen).
+    final language = code != null && code.lang.isNotEmpty
         ? languageOfCode(code.lang)
         : textLang ??
             (ocrName != null && nameSimilarity(ocrName, name) < 0.8 ? 'DE' : 'EN');

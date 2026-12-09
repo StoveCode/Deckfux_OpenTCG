@@ -53,7 +53,13 @@ class ScanResolve {
         ranking = null;
       }
       if (ranking != null) {
+        final fit = result.firstFits ? result.best : null;
         result = ArtDecision.ranked(result, ranking, listLimit: MagicResolver.maxCandidates);
+        // Der Druckcode sprach für einen Druck, das Motiv entscheidet nicht:
+        // Er bleibt vorn und vorgewählt (seit 1.20.2).
+        if (fit != null && !ranking.unique && result.confidence != Confidence.sicher && result.candidates.contains(fit)) {
+          result = result.withFirst(result.candidates.firstWhere((c) => c == fit));
+        }
       }
     } else if (luma != null && ArtDecision.wantsSingle(result)) {
       onStep?.call(tr('Prüfe Bild …', 'Checking image …'));

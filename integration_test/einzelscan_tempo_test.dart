@@ -43,6 +43,7 @@ import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/multi_scan.dart';
+import 'package:tcg_collector/scan/scan_aggregator.dart';
 import 'package:tcg_collector/scan/scan_log.dart';
 import 'package:tcg_collector/scan/scan_screen.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
@@ -83,7 +84,9 @@ const nur = String.fromEnvironment('NUR');
 const schritte = bool.fromEnvironment('SCHRITTE', defaultValue: true);
 const grenze = int.fromEnvironment('GRENZE', defaultValue: 30);
 
-const width = 1080, height = 1920;
+/// Größe der Kamerabilder: 1080 wie der Scan in Full HD, 2160 wie in 4K
+/// (BREITE=2160). Zeigt, wie viel die Auflösung beim Druckcode ausmacht.
+const width = int.fromEnvironment('BREITE', defaultValue: 1080), height = width * 16 ~/ 9;
 
 /// Eine Kamera, die dem Scan 15-mal in der Sekunde eines der Bilder aus
 /// [frames] liefert, der Reihe nach. Ohne Bilder kommt nichts.
@@ -225,6 +228,17 @@ bool fits(CardCandidate c, List<String> expected) {
   return false;
 }
 
+/// Merkt sich das letzte Suchergebnis, damit der Test bei Auswahl und
+/// Rückfrage sieht, ob und wo die richtige Karte unter den Vorschlägen stand.
+class _Recording extends CardLookup {
+  _Recording(super.db);
+
+  ScanResult? last;
+
+  @override
+  Future<ScanResult> resolve(ScanSnapshot s) async => last = await super.resolve(s);
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -236,7 +250,7 @@ void main() {
     await File(p.join(support.path, 'tcg_collector.sqlite')).writeAsBytes(res.bodyBytes, flush: true);
     final db = await AppDb.open();
     appLanguage = AppLanguage.de;
-    final lookup = CardLookup(db);
+    final lookup = _Recording(db);
     final session = ScanSession(db, lookup.cardmarket);
     final trade = TradeStore(db, lookup.cardmarket, session);
     final ocr = TextRecognitionService();
@@ -259,7 +273,12 @@ void main() {
         final sx = image.width / 1512, sy = image.height / 2016;
         final rect = Rect.fromLTRB(c.$2[0] * sx, c.$2[1] * sy, c.$2[2] * sx, c.$2[3] * sy);
         final ok = products[c.$1] ?? const <int>[];
-        cards.add((c.$1, image, rect.inflate(rect.width * 0.03), (x) => ok.contains(x.cardmarketId)));
+        final ygo = c.$4.startsWith('MAMS');
+        final lang = ygo ? (c.$4.contains('-DE') ? 'DE' : 'EN') : (c.$3 == 'Kazandu Tuskcaller' ? 'EN' : 'DE');
+        bool langOk(CardCandidate x) => ygo
+            ? (x.setCode ?? '').contains('-$lang')
+            : x.language == null || x.language == lang;
+        cards.add((c.$1, image, rect.inflate(rect.width * 0.03), (x) => ok.contains(x.cardmarketId) && langOk(x)));
       }
     } else {
       for (final name in fotos.split(',')) {
@@ -315,9 +334,14 @@ void main() {
       }
     }
 
-    Map<String, (int, CardCandidate)> owned() => {
-          for (final e in session.everything) '${e.card.name}|${e.card.setCode}': (e.quantity, e.card),
-        };
+    Map<String, (int, CardCandidate)> owned() {
+      final out = <String, (int, CardCandidate)>{};
+      for (final e in session.everything) {
+        final key = '${e.card.name}|${e.card.setCode}|${e.card.language}';
+        out[key] = ((out[key]?.$1 ?? 0) + e.quantity, e.card);
+      }
+      return out;
+    }
 
     final totals = <String, List<int>>{};
     final ocrSum = <String, int>{}, ocrFrames = <String, int>{};
@@ -325,7 +349,10 @@ void main() {
     final gameMs = <String, int>{}, gameN = <String, int>{}, gameWrong = <String, int>{}, gameNone = <String, int>{};
     final gameStep = RegExp(r'^(?:Spiel erkannt|Game detected): (\S+) (?:nach|after) (\d+) ms');
     for (final lage in lagen.split(',')) {
-      final t = totals[lage] = [0, 0, 0, 0, 0, 0, 0]; // sicher, falsch, auswahl, rückfrage, nicht, ms, ohne Ergebnis
+      // sicher, falsch, auswahl, rückfrage, nicht, ms, ohne Ergebnis,
+      // sicher mit offener Seltenheit, richtig unter den Vorschlägen,
+      // richtig an erster Stelle (beides bei Auswahl und Rückfrage)
+      final t = totals[lage] = List.filled(10, 0);
       for (final (page, image, rect, right) in cards) {
         final rnd = math.Random(rect.left.round() * 31 + rect.top.round());
         camera.frames = [
@@ -334,6 +361,7 @@ void main() {
                 1 + rnd.nextDouble() * 0.03 - 0.015),
         ];
         final before = owned();
+        lookup.last = null;
         final logged = ScanLog.instance.entries.length;
         final firstEntry = ScanLog.instance.entries.firstOrNull;
         final watch = Stopwatch()..start();
@@ -393,9 +421,24 @@ void main() {
             gameText = ', Spiel ${m.group(1)} nach ${m.group(2)} ms${ok ? '' : ' FALSCHES SPIEL'}';
           }
         }
+        final offered = got ? lookup.last?.candidates ?? const <CardCandidate>[] : const <CardCandidate>[];
+        final place = offered.indexWhere(right);
+        final where = !got || outcome == 'nichtGefunden'
+            ? ''
+            : place < 0
+                ? ' | richtige Karte nicht dabei (${offered.length} Vorschläge)'
+                : ' | richtig auf Platz ${place + 1} von ${offered.length}';
+        if (outcome == 'auswahl' || outcome == 'unsicher') {
+          if (place >= 0) t[8]++;
+          if (place == 0) t[9]++;
+        }
         if (added.isNotEmpty) {
           t[0]++;
           if (wrong) t[1]++;
+        } else if (outcome == 'sicher') {
+          // Sicher, aber nichts übernommen.
+          t[7]++;
+          if (place < 0) t[1]++;
         } else if (outcome == 'auswahl') {
           t[2]++;
         } else if (outcome == 'unsicher') {
@@ -410,7 +453,7 @@ void main() {
         print('EINZEL "$lage" $page ${got ? '"${entry.readout}"' : '-'} -> $outcome'
             '${added.isEmpty ? '' : ' übernommen $added${wrong ? ' FALSCH' : ''}'} | $ms ms, '
             '${got ? '${entry.frames} Bilder, Lesen ${entry.readMs} ms, Suche ${entry.lookupMs} ms, je Bild ${entry.ocrMs} ms' : ''}'
-            '$gameText');
+            '$gameText$where');
         if (got && entry.frames > 0) {
           ocrSum[lage] = (ocrSum[lage] ?? 0) + entry.ocrMs * entry.frames;
           ocrFrames[lage] = (ocrFrames[lage] ?? 0) + entry.frames;
@@ -425,16 +468,17 @@ void main() {
         }
       }
       // ignore: avoid_print
-      print('EINZEL-LAGE "$lage" karten ${cards.length} | sicher ${t[0]} (falsch ${t[1]}) · Auswahl ${t[2]} · '
-          'Rückfrage ${t[3]} · nicht erkannt ${t[4]} · ohne Ergebnis ${t[6]} | im Mittel ${t[5] ~/ cards.length} ms, '
+      print('EINZEL-LAGE "$lage" karten ${cards.length} | sicher ${t[0]} + ${t[7]} ohne Übernahme (falsch ${t[1]}) · Auswahl ${t[2]} · '
+          'Rückfrage ${t[3]} · nicht erkannt ${t[4]} · ohne Ergebnis ${t[6]} | richtig unter Vorschlägen ${t[8]}, davon vorn ${t[9]} | im Mittel ${t[5] ~/ cards.length} ms, '
           'Lesen je Bild ${(ocrSum[lage] ?? 0) ~/ math.max(1, ocrFrames[lage] ?? 0)} ms'
           '${modus == 'auto' ? ' | Spiel erkannt ${gameN[lage] ?? 0}× nach im Mittel ${(gameMs[lage] ?? 0) ~/ math.max(1, gameN[lage] ?? 0)} ms, '
               'falsch ${gameWrong[lage] ?? 0}, offen ${gameNone[lage] ?? 0}' : ''}');
     }
-    final all = totals.values.fold(<int>[0, 0, 0, 0, 0, 0, 0], (a, t) => [for (var i = 0; i < 7; i++) a[i] + t[i]]);
+    final all = totals.values.fold(List.filled(10, 0), (a, t) => [for (var i = 0; i < 10; i++) a[i] + t[i]]);
     // ignore: avoid_print
-    print('EINZEL-SUMME ${Platform.operatingSystem} $modus | sicher ${all[0]} (falsch ${all[1]}) · Auswahl ${all[2]} · '
-        'Rückfrage ${all[3]} · nicht erkannt ${all[4]} · ohne Ergebnis ${all[6]} | '
+    print('EINZEL-SUMME ${Platform.operatingSystem} $modus | sicher ${all[0]} + ${all[7]} ohne Übernahme (falsch ${all[1]}) · '
+        'Auswahl ${all[2]} · Rückfrage ${all[3]} · nicht erkannt ${all[4]} · ohne Ergebnis ${all[6]} | '
+        'richtig unter Vorschlägen ${all[8]}, davon vorn ${all[9]} | '
         'im Mittel ${all[5] ~/ math.max(1, cards.length * totals.length)} ms');
   }, timeout: const Timeout(Duration(minutes: 120)));
 }

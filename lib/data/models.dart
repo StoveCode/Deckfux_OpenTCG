@@ -300,6 +300,7 @@ class ScanResult {
     this.steps = const [],
     this.requests = 0,
     this.needsSecondProof = false,
+    this.firstFits = false,
   });
 
   final Game game;
@@ -323,7 +324,23 @@ class ScanResult {
   /// Motiv sagt nichts über das Set.
   final bool needsSecondProof;
 
+  /// Der erste Vorschlag passt am besten zum gelesenen Druckcode, deutlich
+  /// besser als die übrigen: In der Auswahl ist er vorgewählt (seit 1.20.2).
+  final bool firstFits;
+
   CardCandidate? get best => candidates.isEmpty ? null : candidates.first;
+
+  /// Dasselbe Ergebnis mit [card] als erstem Vorschlag, vorgewählt.
+  ScanResult withFirst(CardCandidate card) => ScanResult(
+        game: game,
+        confidence: confidence,
+        candidates: [card, for (final c in candidates) if (!identical(c, card)) c],
+        summary: summary,
+        steps: steps,
+        requests: requests,
+        needsSecondProof: needsSecondProof,
+        firstFits: true,
+      );
 
   /// Dasselbe Ergebnis mit dem Vermerk, dass ein passendes Motiv als zweiter
   /// Beleg zählt. Siehe [needsSecondProof].
@@ -335,5 +352,6 @@ class ScanResult {
         steps: steps,
         requests: requests,
         needsSecondProof: confidence == Confidence.auswahl && candidates.length == 1,
+        firstFits: firstFits,
       );
 }

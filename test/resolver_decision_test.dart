@@ -11,6 +11,7 @@ import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/card_search.dart';
+import 'package:tcg_collector/data/magic_resolver.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
@@ -155,6 +156,56 @@ void main() {
       );
 
   group('Magic', () {
+    // Seit 1.20.2 (Stoves Vorschlag vom 09.12.2026): Nummer und Gesamtzahl
+    // werden locker gegen die bekannten Drucke der Karte abgeglichen.
+    test('lockerer Abgleich von Nummer und Gesamtzahl', () {
+      expect(MagicResolver.looseNumber('69', '169'), isTrue, reason: 'Anfang fehlt');
+      expect(MagicResolver.looseNumber('79', '173'), isTrue, reason: 'eine Ziffer verlesen, eine fehlt');
+      expect(MagicResolver.looseNumber('191', '191'), isTrue);
+      expect(MagicResolver.looseNumber('24', '248'), isFalse);
+      expect(MagicResolver.looseNumber('1', '301', sameSetVersions: true), isFalse,
+          reason: 'zwei Fassungen im Set: eine Ziffer genügt nicht');
+      expect(MagicResolver.looseNumber('31', '301', sameSetVersions: true), isFalse);
+      expect(MagicResolver.looseTotal(24, 248), isTrue, reason: 'letzte Ziffer fehlt');
+      expect(MagicResolver.looseTotal(245, 248), isTrue);
+      expect(MagicResolver.looseTotal(31, 281), isFalse);
+      expect(MagicResolver.looseTotal(281, null), isFalse);
+    });
+
+    test('Nummer halb gelesen: genau ein passender Druck, mit Set oder Gesamtzahl sicher', () async {
+      answers['/sets'] = {
+        'data': [
+          {'code': 'dmu', 'printed_size': 281, 'card_count': 281, 'set_type': 'expansion'},
+        ],
+      };
+      ScanSnapshot read(String title, CollectorInfo c, {String? set}) => ScanSnapshot(
+            frames: 3,
+            game: Game.magic,
+            names: [Voted(title, 3)],
+            collector: Voted(c, 3),
+            setCode: set,
+            langCode: 'EN',
+          );
+      // „70/281“ für 170/281: Die Karte hat im Set DMU nur diesen Druck.
+      final set = await lookup.resolve(read('Llanowar Loamspeaker', const CollectorInfo('70', 281), set: 'DMU'));
+      expect(set.confidence, Confidence.sicher, reason: set.steps.join('; '));
+      expect(set.best!.collectorNumber, '170');
+      // Ohne Set: Die Gesamtzahl stimmt genau, die Nummer passt locker.
+      lookup.clearCache();
+      final total = await lookup.resolve(read('Llanowar Loamspeaker', const CollectorInfo('70', 281)));
+      expect(total.confidence, Confidence.sicher, reason: total.steps.join('; '));
+      // Karn steht zweimal im Set (1 und 301): „1/28“ ist DMU 1, „31/281“
+      // passt zu keinem und bleibt eine Wahl.
+      lookup.clearCache();
+      final karn = await lookup.resolve(read('Karn, Living Legacy', const CollectorInfo('1', 28), set: 'DMU'));
+      expect(karn.confidence, Confidence.sicher, reason: karn.steps.join('; '));
+      expect(karn.best!.collectorNumber, '1');
+      lookup.clearCache();
+      final open = await lookup.resolve(read('Karn, Living Legacy', const CollectorInfo('31', 281), set: 'DMU'));
+      expect(open.confidence, isNot(Confidence.sicher), reason: open.steps.join('; '));
+      expect(open.candidates.length, greaterThan(1));
+    });
+
     test('Set, Nummer und englischer Name: sicher, mit Seltenheit', () async {
       final r = await lookup.resolve(magic('Karn, Living Legacy', '1'));
       expect(r.confidence, Confidence.sicher);
@@ -674,6 +725,22 @@ void main() {
       expect(old.best!.printedName, 'Harpyie 1');
     });
 
+    // Seit 1.20.2: „MAMS-D02“ statt MAMS-DE028 hat keinen Sprachteil. Die
+    // deutsche Karte wurde so als englische übernommen (Stoves Perfektron im
+    // Einzelscan-Test vom 09.12.2026).
+    test('Druckcode ohne Sprachteil: Sprache aus dem Kartentext', () async {
+      db.db.execute("INSERT INTO ygo_prints_de VALUES (91932350, 'RDS-DE017', 'Rise of Destiny', 'Common')");
+      final r = await lookup.resolve(ScanSnapshot(
+        frames: 4,
+        game: Game.yugioh,
+        names: const [Voted('HARPYIE 1', 3)],
+        ygoSetCode: const Voted(YgoSetCode('RDS', '', 'D01'), 3),
+        textLang: 'DE',
+      ));
+      expect(r.best!.language, 'DE');
+      expect(r.best!.setCode, isNot(contains('-EN')));
+    });
+
     test('Druckcode nur einmal gelesen: zählt, wenn er zu einem Druck der Karte des Kartencodes passt', () async {
       ScanSnapshot seen(List<YgoSetCode> codes) => ScanSnapshot(
             frames: 8,
@@ -818,11 +885,17 @@ void main() {
       });
 
       test('Ziffern einer anderen Nummer oder ein fremdes Kürzel zählen nicht', () async {
-        for (final read in const ['RDS 18', 'LOB O7', 'RDS', 'RDA O17']) {
+        for (final read in const ['RDS 18', 'LOB O7', 'RDA O17']) {
           lookup.clearCache();
           final r = await lookup.resolve(lines([read], textLang: 'EN'));
           expect(r.confidence, isNot(Confidence.sicher), reason: read);
         }
+        // Seit 1.20.2: Das Set-Kürzel allein bestimmt den Druck, wenn die
+        // Karte in diesem Set nur einmal steht (Stove am 09.12.2026).
+        lookup.clearCache();
+        final set = await lookup.resolve(lines(const ['RDS'], textLang: 'EN'));
+        expect(set.confidence, Confidence.sicher, reason: set.steps.join('; '));
+        expect(set.best!.setCode, 'RDS-EN017');
       });
     });
 
@@ -1060,6 +1133,65 @@ void main() {
       ));
       expect(variants.steps.join('; '), contains('Titel lokal gefunden: DoSolfachord Coolia'));
       expect(variants.steps.join('; '), isNot(contains('ähnlich')));
+      // Seit 1.20.2 (Stove am 09.12.2026: „wenn jetzt RA-O5 gelesen wird …
+      // kann man das ja eig eindeutig wissen“): Vom Druckcode kam nur das
+      // Set-Kürzel an, der Titel ist wörtlich gelesen, und die Karte steht in
+      // diesem Set einmal. Karte und Set erkannt: sicher.
+      ScanSnapshot prefix(String title, List<String> lines) => ScanSnapshot(
+            frames: 8,
+            game: Game.yugioh,
+            names: [Voted(title, 4)],
+            textLang: 'DE',
+            ygoCodeLines: [for (final l in lines) Voted(l, 1)],
+          );
+      lookup.clearCache();
+      final bare = await lookup.resolve(prefix('DOSOLFAKKORD COOLIA', ['RA-O5']));
+      expect(bare.confidence, Confidence.sicher, reason: bare.steps.join('; '));
+      expect(bare.best!.setCode, startsWith('RA05-DE'));
+      // Ein Kürzel, das zu keinem Set der Karte gehört, bestimmt nichts.
+      lookup.clearCache();
+      expect((await lookup.resolve(prefix('DOSOLFAKKORD COOLIA', ['XYZW']))).confidence, isNot(Confidence.sicher));
+      // Nur ähnlich gelesener Titel: Rückfrage, auch mit Set-Kürzel.
+      lookup.clearCache();
+      expect((await lookup.resolve(prefix('DOSOLFAKORD COLIA', ['RA-O5']))).confidence, isNot(Confidence.sicher));
+    });
+
+    // Bei Yu-Gi-Oh unterscheidet ein zweiter Eintrag derselben Karte im
+    // selben Set (anderes Motiv, alte europäische Nummer) nur die Version
+    // wie eine Seltenheit (Stove am 09.12.2026). Ohne „Seltenheit abfragen“
+    // ist die Karte mit dem Set sicher.
+    test('Set-Kürzel gelesen, Karte zweimal im selben Set: sicher wie eine Seltenheit', () async {
+      final json = {
+        'id': 1546123,
+        'name': 'Cyber End Dragon',
+        'card_sets': [
+          {'set_name': 'Legendary Collection 2', 'set_code': 'LCGX-EN181', 'set_rarity': 'Ultra Rare'},
+          {'set_name': 'Legendary Collection 2', 'set_code': 'LCGX-EN182', 'set_rarity': 'Ultra Rare'},
+          {'set_name': 'Other Set', 'set_code': 'SDCR-EN040', 'set_rarity': 'Common'},
+        ],
+        'card_images': [
+          {'image_url_small': 'https://example.invalid/1546123.jpg'},
+        ],
+      };
+      db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [1546123, 'Cyber End Dragon', normYgoName('Cyber End Dragon'), jsonEncode(json)]);
+      db.db.execute('INSERT INTO ygo_ids VALUES (?,?)', [1546123, 1546123]);
+      for (final (set, code) in [('Legendary Collection 2', 'LCGX-EN181'), ('Legendary Collection 2', 'LCGX-EN182'), ('Other Set', 'SDCR-EN040')]) {
+        db.db.execute('INSERT INTO ygo_prints VALUES (?,?,?)', [1546123, set, code]);
+      }
+      db.db.execute('INSERT INTO products VALUES (?,3,?,?,?,?,?)',
+          [9020, 'Cyber End Dragon', normYgoName('Cyber End Dragon'), 1546123, 500, '2005-01-01']);
+      db.db.execute('INSERT INTO prices (id_product, game, trend) VALUES (?,3,4.0)', [9020]);
+      final catalogue = db.db.select("SELECT catalogue FROM ygo_set_map WHERE set_name = 'Rise of Destiny'").first['catalogue'];
+      db.db.execute('INSERT INTO ygo_set_map VALUES (?,?,?,?)', ['Legendary Collection 2', 500, 1, catalogue]);
+      final r = await lookup.resolve(ScanSnapshot(
+        frames: 8,
+        game: Game.yugioh,
+        names: const [Voted('CYBER END DRAGON', 4)],
+        textLang: 'EN',
+        ygoCodeLines: const [Voted('LCGX', 1)],
+      ));
+      expect(r.confidence, Confidence.sicher, reason: r.steps.join('; '));
+      expect(r.best!.setCode, startsWith('LCGX-EN18'));
     });
 
     // Seit 1.13.1: Ist nur die Nummer verlesen (MAMS-D1028 statt MAMS-DE028),

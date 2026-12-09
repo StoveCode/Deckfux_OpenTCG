@@ -176,13 +176,23 @@ class ResultSheet extends StatefulWidget {
 class _ResultSheetState extends State<ResultSheet> {
   int? _selected;
 
+  /// Die Vorschläge, der vorgewählte ganz oben (Stove am 09.12.2026: „das
+  /// vorausgewählte soll dann oben sein das man nicht unnötig scrollen muss“).
+  late final List<CardCandidate> _cands;
+
   @override
   void initState() {
     super.initState();
-    if (widget.result.candidates.length == 1) {
+    final all = widget.result.candidates;
+    final at = widget.initialIndex;
+    if (all.length == 1) {
+      _cands = all;
       _selected = 0;
-    } else if (widget.initialIndex != null && widget.initialIndex! < widget.result.candidates.length) {
-      _selected = widget.initialIndex;
+    } else if (at != null && at < all.length) {
+      _cands = [all[at], for (final (i, c) in all.indexed) if (i != at) c];
+      _selected = 0;
+    } else {
+      _cands = all;
     }
   }
 
@@ -228,19 +238,19 @@ class _ResultSheetState extends State<ResultSheet> {
             const SizedBox(height: Space.s),
             // Trennlinie über der Liste: Scrollt sie, verschwinden die Treffer
             // sichtbar darunter, statt mitten in der Zeile abgeschnitten zu wirken.
-            if (r.candidates.length > 2) const Divider(height: 1),
-            if (r.candidates.isNotEmpty)
+            if (_cands.length > 2) const Divider(height: 1),
+            if (_cands.isNotEmpty)
               Flexible(
                 child: ListView.separated(
                   shrinkWrap: true,
-                  itemCount: r.candidates.length,
+                  itemCount: _cands.length,
                   separatorBuilder: (_, _) => const SizedBox(height: Space.xs),
                   itemBuilder: (context, i) => CandidateTile(
-                    card: r.candidates[i],
+                    card: _cands[i],
                     selected: _selected == i,
                     onTap: () => setState(() => _selected = i),
                     onOpenCardmarket:
-                        widget.onOpenCardmarket == null ? null : () => widget.onOpenCardmarket!(r.candidates[i]),
+                        widget.onOpenCardmarket == null ? null : () => widget.onOpenCardmarket!(_cands[i]),
                   ),
                 ),
               ),
@@ -268,7 +278,7 @@ class _ResultSheetState extends State<ResultSheet> {
                 const SizedBox(width: Space.s),
                 Expanded(
                   child: FilledButton(
-                    onPressed: _selected == null ? null : () => Navigator.of(context).pop(r.candidates[_selected!]),
+                    onPressed: _selected == null ? null : () => Navigator.of(context).pop(_cands[_selected!]),
                     child: Text(tr('Übernehmen', 'Add')),
                   ),
                 ),

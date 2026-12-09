@@ -1314,7 +1314,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // Rahmen: verwackelt neu gelesen, nicht noch einmal zählen.
       final top = result.best ?? result.candidates.firstOrNull;
       if (_held != null && top != null && _held == _heldKey(top)) return;
-      await _present(result, _readout(snapshot), preselect: ranking != null && ranking.unique ? 0 : null);
+      await _present(result, _readout(snapshot), preselect: ranking != null && ranking.unique || result.firstFits ? 0 : null);
     } finally {
       _aggregator.reset();
       _otherAgg.reset();

@@ -880,7 +880,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           _noteSet([best]);
           item
             ..result = result
-            ..preselect = ranking != null && ranking.unique ? 0 : null;
+            ..preselect = ranking != null && ranking.unique || result.firstFits ? 0 : null;
           if (widget.auto) {
             item
               ..picked = best
@@ -1012,7 +1012,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     if (!mounted) return;
     item
       ..result = result
-      ..preselect = ranking != null && ranking.unique ? 0 : null;
+      ..preselect = ranking != null && ranking.unique || result.firstFits ? 0 : null;
     if (widget.auto && result.confidence == Confidence.sicher && result.best != null) {
       item
         ..picked = result.best
