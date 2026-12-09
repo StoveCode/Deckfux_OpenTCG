@@ -746,6 +746,16 @@ class YgoResolver {
 
   List<(String, int)>? _nameIndex;
   String? _nameIndexStamp;
+  List<(String, int)>? _flatIndex;
+  List<(String, int)>? _flatOf;
+
+  /// [_names] ohne Leerzeichen.
+  List<(String, int)> _flatNames() {
+    final names = _names();
+    if (_flatIndex != null && identical(_flatOf, names)) return _flatIndex!;
+    _flatOf = names;
+    return _flatIndex = [for (final (n, id) in names) (n.replaceAll(' ', ''), id)];
+  }
 
   /// Alle bekannten Namen, englisch und deutsch, für die unscharfe Suche.
   List<(String, int)> _names() {
@@ -782,21 +792,27 @@ class YgoResolver {
     }
     if (!fuzzy || exact.length > 1 || norm.length < 6) return null;
     final limit = norm.length <= 12 ? 1 : (norm.length <= 24 ? 2 : 3);
-    var best = limit + 1;
-    final ids = <int>{};
-    for (final (candidate, id) in _names()) {
-      if ((candidate.length - norm.length).abs() > limit) continue;
-      final d = editDistance(norm, candidate, max: limit);
-      if (d < best) {
-        best = d;
-        ids
-          ..clear()
-          ..add(id);
-      } else if (d == best && d <= limit) {
-        ids.add(id);
-      }
+    // Leerzeichen zählen nicht (seit 1.21.3): Zusammengezogene Wörter sind
+    // ein häufiger Lesefehler. Lange Titel dürfen einen Fehler mehr haben,
+    // wenn kein anderer Name auch nur in die Nähe kommt (Stoves Dogmatika
+    // Fleurdelis vom 09.12.2026: „DOGMATIKALEURDELIS, DIE RTTERLIOHE“, drei
+    // Fehler ohne Leerzeichen, vier mit, der nächste andere Name elf).
+    final flat = norm.replaceAll(' ', '');
+    final reach = flat.length >= 20 ? limit + 1 : limit;
+    final apart = reach + 3;
+    final near = <int, int>{};
+    for (final (candidate, id) in _flatNames()) {
+      if ((candidate.length - flat.length).abs() > apart) continue;
+      final d = editDistance(flat, candidate, max: apart);
+      if (d <= apart && d < (near[id] ?? apart + 1)) near[id] = d;
     }
-    if (best > limit && norm.length >= 10) {
+    final order = near.values.toList()..sort();
+    final best = order.isEmpty ? apart + 1 : order.first;
+    final ids = {for (final e in near.entries) if (e.value == best) e.key};
+    final second = order.length > ids.length ? order[ids.length] : apart + 1;
+    final accepted = ids.length == 1 && (best <= limit || (best <= reach && second >= best + 3));
+    if (!accepted && best > limit && norm.length >= 10) {
+      ids.clear();
       // Der Anfang des Titels fehlt oder ist verlesen („ANKO- VERSPRECHEN“,
       // „IANKO-VERSPRECHEN“ für Mikanko-Versprechen, Stoves Binderseite vom
       // 09.12.2026): Der Rest gleicht dem Ende genau eines Namens, bis auf
@@ -809,7 +825,7 @@ class YgoResolver {
         if (ids.length > 1) return null;
       }
       if (ids.length != 1) return null;
-    } else if (best > limit || ids.length != 1) {
+    } else if (!accepted) {
       return null;
     }
     final card = _localById(ids.first);

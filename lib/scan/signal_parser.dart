@@ -362,12 +362,41 @@ class SignalParser {
       // Karte mit halb gelesenem Druckcode, und er wartete länger.
       if (_notCodeWord.hasMatch(text)) continue;
       if (_textWord.hasMatch(text) && _digit.allMatches(text).length < 2) continue;
+      if (_editionLine(text)) continue;
       final flat = text.replaceAll(' ', '');
       if (!RegExp('[A-Z]').hasMatch(flat.substring(0, math.min(4, flat.length)))) continue;
       if (!out.contains(text)) out.add(text);
       if (out.length == 4) break;
     }
     return out;
+  }
+
+  /// „1. AUFLAGE“ oder „1ST EDITION“ neben dem Kartencode, auch verlesen
+  /// und mit Ziffern des Kartencodes davor („11AUFIAGE“, „PE0524HANFAGE“,
+  /// „H0S2NNANFLAGL“, Stoves Mikanko-Versprechen vom 09.12.2026): kein
+  /// Druckcode (seit 1.21.3). Sonst wartete der Scan auf einen Druckcode, der
+  /// nur „verlesen“ schien.
+  static bool _editionLine(String text) {
+    for (final m in RegExp('[A-Z]{6,}').allMatches(text)) {
+      for (final word in const ['AUFLAGE', 'EDITION']) {
+        if (_nearIn(word, m.group(0)!) <= 2) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Kleinster Editierabstand von [pattern] zu einem Stück von [text].
+  static int _nearIn(String pattern, String text) {
+    var prev = List<int>.filled(text.length + 1, 0);
+    for (var i = 1; i <= pattern.length; i++) {
+      final cur = List<int>.filled(text.length + 1, i);
+      for (var j = 1; j <= text.length; j++) {
+        final same = pattern.codeUnitAt(i - 1) == text.codeUnitAt(j - 1);
+        cur[j] = math.min(math.min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + (same ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev.reduce(math.min);
   }
 
   /// Sprache des Kartentexts in der unteren Kartenhälfte. Zählt nur, wenn

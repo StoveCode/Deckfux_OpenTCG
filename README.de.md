@@ -56,7 +56,9 @@ Sammlernummer wird locker gegen die Drucke der erkannten Karte abgeglichen
 („RA-O5“ genügt bei Yu-Gi-Oh, wenn die Karte in diesem Set steht; dieselbe
 Karte mehrmals im Set zählt wie eine Seltenheit; „69/244“ findet bei Magic
 169/244). Bei einer Rückfrage steht der passendste Druck oben und ist
-vorgewählt. „Auto“ erkennt das Spiel am
+vorgewählt. Seit 1.21.3 findet ein verlesener Titel die Karte auch mit
+zusammengezogenen Wörtern („DOGMATIKALEURDELIS“), und „1. Auflage“ neben
+dem Kartencode gilt nicht mehr als Bruchstück des Druckcodes. „Auto“ erkennt das Spiel am
 Kartentext (Typzeile in Klammern, Monster und Beschwörung bei Yu-Gi-Oh;
 Kreatur, Bibliothek, Schlachtfeld, Mana bei Magic), sonst am Titel, und liest
 und sucht dann wie der feste Modus. Ein Titel, dessen erste Buchstaben fehlen,

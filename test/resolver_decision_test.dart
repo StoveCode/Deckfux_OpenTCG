@@ -113,6 +113,8 @@ void main() {
     ygo(65961304, 'Kewl Tune B2B', 'RDS-EN060', 9007, german: 'Kewl-Empfang B2B');
     ygo(74644400, 'Psi-Reflector', 'RDS-EN013', 9008, german: 'Psi-Reflektor');
     ygo(66975205, 'Yummyusment☆Mignon', 'RDS-EN073', 9009, german: 'Leckernügen☆Mignon');
+    ygo(69680031, 'Dogmatika Fleurdelis, the Knighted', 'RDS-EN080', 9030, german: 'Dogmatika Fleurdelis, die Ritterliche');
+    ygo(73355772, 'Dogmatika Fleurdelis, the Thunderbolt', 'RDS-EN081', 9031, german: 'Dogmatika Fleurdelis, der Blitzschlag');
     // Zwei Seltenheiten, zwei Produkte: Es gilt das günstigste, eine Seltenheit zeigt die App nicht.
     ygo(22222222, 'Silent Swordsman LV7', 'RDS-EN010', 9004, rarities: ['Ultra Rare', 'Ultimate Rare']);
     db.db.execute("INSERT INTO products VALUES (9005,3,'Silent Swordsman LV7','silent swordsman lv7',22222222,500,'2005-01-01')");
@@ -1049,6 +1051,22 @@ void main() {
       expect(r.confidence, Confidence.unsicher);
       lookup.clearCache();
       expect((await lookup.resolve(ygo('NG AUF E4'))).candidates, isEmpty, reason: 'zu kurz');
+    });
+
+    // Seit 1.21.3 (Stoves Dogmatika Fleurdelis vom 09.12.2026): Leerzeichen
+    // zählen beim ähnlichen Titel nicht, lange Titel dürfen einen Fehler
+    // mehr haben, wenn kein anderer Name in die Nähe kommt.
+    test('Ähnlicher Titel: zusammengezogene Wörter und ein Fehler mehr bei langen Titeln', () async {
+      for (final read in ['DOGMATIKALEURDELIS, DIE RTTERLIOHE', 'DOGMATLKALEURDELIS, DIE RTTERLIOHE']) {
+        lookup.clearCache();
+        final r = await lookup.resolve(ygo(read));
+        expect(r.candidates.map((c) => c.cardmarketId), [9030], reason: '$read: ${r.steps.join('; ')}');
+        expect(r.confidence, isNot(Confidence.sicher), reason: read);
+      }
+      // Gleich weit von zwei Namen: keine Karte.
+      lookup.clearCache();
+      final far = await lookup.resolve(ygo('DOGMATIKAFLEURDELIS DERITTZSCHLCHE'));
+      expect(far.candidates, isEmpty, reason: far.steps.join('; '));
     });
 
     test('Set-Kürzel mit gleich aussehenden Zeichen gilt als gelesen', () async {

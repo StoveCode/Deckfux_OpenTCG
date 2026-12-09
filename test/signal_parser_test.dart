@@ -315,6 +315,11 @@ void main() {
       l('ATK/ 500 LINK', 0.6, 0.92, w: 0.3),
     ], forced: Game.yugioh);
     expect(noise.ygoCodeLines, ['CHORDD5']);
+    // „1. Auflage“ neben dem Kartencode, verlesen (Stoves Mikanko-Versprechen
+    // vom 09.12.2026), ist kein Bruchstück des Druckcodes (seit 1.21.3).
+    for (final edition in ['11AUFIAGE', 'H0S2NNANFLAGL', 'PE0524HANFAGE', '057 AUTLAGE', '1ST EDITION', '05 1ST EDITLON']) {
+      expect(SignalParser.parse([l(edition, 0.05, 0.95, w: 0.3)], forced: Game.yugioh).ygoCodeLines, isEmpty, reason: edition);
+    }
     // Auf Folie kommen Ziffern und Strich als Buchstaben an: Mit seiner
     // Nummer bleibt das ein Bruchstück (Stoves Binderseiten, Lichttest).
     for (final code in ['BAUSPDE120', 'BOSHEDED85', 'LEHDDEA21', 'SBC1DEF10']) {
