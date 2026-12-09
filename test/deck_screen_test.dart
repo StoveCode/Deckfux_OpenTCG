@@ -279,6 +279,10 @@ void main() {
     // Unter „Alle“ stehen die Spiele getrennt: Chip und Abschnittsüberschrift.
     expect(find.text('Magic'), findsNWidgets(2));
     expect(find.text('Yu-Gi-Oh'), findsNWidgets(2));
+    // Unter „Alle“ keine Farbzeile: Sie gilt nur Magic-Decks.
+    expect(find.byTooltip('Rot'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Magic'));
+    await tester.pump();
     // Rot: beide Magic-Decks, kein Yu-Gi-Oh.
     await tester.tap(find.byTooltip('Rot'));
     await tester.pump();
@@ -297,6 +301,14 @@ void main() {
     await tester.pump();
     expect(find.text('Orcust'), findsOneWidget);
     expect(find.byTooltip('Rot'), findsNothing);
+    // Zurück auf „Alle“: Die Farben sind zurückgesetzt, alle Decks da.
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Alle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Alle'));
+    await tester.pump();
+    for (final t in ['Burn', 'Gruul', 'Orcust']) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
     expect(red.game, Game.magic);
     expect(gruul.game, Game.magic);
     expect(tester.takeException(), isNull);

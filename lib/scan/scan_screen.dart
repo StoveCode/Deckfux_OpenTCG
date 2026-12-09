@@ -2038,7 +2038,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             ),
           ),
           IconButton(
-            tooltip: tr('Automatik', 'Automatic mode'),
+            tooltip: tr('Sofort übernehmen', 'Add instantly'),
             visualDensity: VisualDensity.compact,
             color: _auto ? theme.colorScheme.primary : Colors.white54,
             // Doppelhaken statt Blitz: Neben dem Licht sah ein Blitz wie ein
@@ -2052,9 +2052,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ..showSnackBar(SnackBar(
                   duration: const Duration(seconds: 3),
                   content: Text(_auto
-                      ? tr('Automatik an: Sicher erkannte Karten werden sofort übernommen. Ist noch etwas offen, etwa Version, Seltenheit oder Foil, fragt die App.',
-                          'Automatic mode on: Confidently recognized cards are added right away. If something is still open, such as the version, rarity or foil, the app asks.')
-                      : tr('Automatik aus: Die App fragt bei jeder Karte nach.', 'Automatic mode off: The app asks for every card.')),
+                      ? tr('Sofort übernehmen an: Sicher erkannte Karten kommen ohne Rückfrage dazu.',
+                          'Add instantly on: confidently recognized cards are added without asking.')
+                      : tr('Sofort übernehmen aus: Die App fragt bei jeder Karte.', 'Add instantly off: the app asks for every card.')),
                 ));
             },
           ),

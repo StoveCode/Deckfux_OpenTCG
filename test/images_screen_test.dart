@@ -74,7 +74,7 @@ void main() {
     expect(find.text('Vorab laden'), findsNothing, reason: 'ohne Wahl kein Fortschritt');
     expect(find.text('3 Bilder, rund 41 KB'), findsOneWidget, reason: 'was „Alle“ bei Magic kostet');
     // Yu-Gi-Oh hat keine Kartendaten: Der Schalter ist gesperrt, der Hinweis sagt, warum.
-    expect(find.textContaining('Lade sie zuerst unter „Kartendaten“'), findsOneWidget);
+    expect(find.text('Erst die Kartendaten laden'), findsOneWidget);
     expect(asked, isEmpty);
 
     // Einzelne Sets: Die Suche findet nach Name und nach Kürzel.
@@ -106,7 +106,9 @@ void main() {
     expect(imagesSummary(images), 'geladen');
 
     // Nur im WLAN lässt sich abschalten.
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('bilder-wlan')), 200);
+    // Bis ans Ende scrollen: Unten am Rand läge der Schalter unter der Meldung.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('bilder-loeschen')), 200);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('bilder-wlan')));
     await tester.pump();
     expect(images.wifiOnly, isFalse);

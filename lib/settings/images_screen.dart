@@ -203,10 +203,10 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
               children: [
                 Group(
                   footer: tr(
-                      'Vorgabe: Die App lädt ein Bild erst, wenn eine Karte gescannt oder angezeigt wird, und '
-                          'behält es dann. Wer Bilder vorab lädt, braucht dafür beim Scan kein Netz mehr.',
-                      'Default: the app downloads an image only when a card is scanned or shown, and then keeps '
-                          'it. With images downloaded in advance, scanning no longer needs the network for them.'),
+                      'Vorgabe: Ein Bild lädt, sobald seine Karte gescannt oder gezeigt wird. Vorab geladen braucht '
+                          'der Scan dafür kein Netz.',
+                      'Default: an image downloads once its card is scanned or shown. Downloaded in advance, the '
+                          'scan needs no network for it.'),
                   children: [
                     GroupRow(
                       key: const ValueKey('bilder-bestand'), // l10n-ok
@@ -245,8 +245,7 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
                   ),
                 for (final g in activeGames) _game(g, stock?[g]),
                 Group(
-                  footer: tr('Gilt für das Laden vorab. Einzelne Bilder beim Scannen kommen wie bisher über jedes Netz.',
-                      'Applies to downloading in advance. Single images while scanning still come over any network.'),
+                  footer: tr('Gilt nur fürs Laden vorab.', 'Only for downloading in advance.'),
                   children: [
                     GroupSwitch(
                       key: const ValueKey('bilder-wlan'), // l10n-ok
@@ -277,12 +276,16 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
   Widget _game(Game g, ImageStock? stock) {
     final loaded = widget.cards.loaded(g);
     if (!loaded) {
+      // Welche Bilder es gibt, steht in den Kartendaten.
       return Group(
         title: g.label,
-        footer: tr('Welche Bilder es gibt, steht in den Kartendaten. Lade sie zuerst unter „Kartendaten“.',
-            'The card data says which images exist. Download it first under “Card data”.'),
         children: [
-          GroupSwitch(title: tr('Alle Bilder vorab laden', 'Download all images in advance'), value: false, onChanged: null),
+          GroupSwitch(
+            title: tr('Alle Bilder vorab laden', 'Download all images in advance'),
+            subtitle: tr('Erst die Kartendaten laden', 'Download the card data first'),
+            value: false,
+            onChanged: null,
+          ),
         ],
       );
     }

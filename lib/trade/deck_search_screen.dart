@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
+import '../core/app_theme.dart';
 import '../core/cached_image.dart';
 import '../core/language.dart';
 import '../data/card_search.dart';
@@ -563,7 +564,8 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
             ),
           ),
           body: ListView.builder(
-            padding: const EdgeInsets.all(8),
+            // Rand wie auf jeder Seite der App.
+            padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.l),
             itemCount: 1 + (versions == null || versions.isEmpty ? 1 : versions.length),
             itemBuilder: (context, i) {
               if (i == 0) {
@@ -572,13 +574,13 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                   children: [
                     if (_choosing)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        padding: const EdgeInsets.only(bottom: Space.s),
                         child: Text(tr('Tippe auf die Version, die im Deck stehen soll.',
                             'Tap the version that should be in the deck.')),
                       ),
                     if (_renames)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        padding: const EdgeInsets.only(bottom: Space.s),
                         child: Text(
                           tr(
                             'Unter „${widget.line!.name}“ wurde die Karte „$_name“ gefunden. Mit deiner Wahl '
@@ -591,7 +593,7 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                       ),
                     if (_partial)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        padding: const EdgeInsets.only(bottom: Space.s),
                         child: Text(_partialHint, style: theme.textTheme.bodySmall),
                       ),
                     _anyTile(

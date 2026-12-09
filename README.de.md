@@ -402,12 +402,15 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks, Handel,
   Preisalarme und Wertverlauf).
 - **Einstellungen, Scan:** alles, was der Scan an Schaltern hat, an einem
-  Ort: Automatik (sicher erkannte Karten sofort übernehmen; derselbe
-  Schalter wie der Doppelhaken im Scan, bleibt seit 1.14.0 über einen
-  Neustart), „Foil abfragen“ und „Seltenheit abfragen“, Auto-Zoom, Autofokus,
-  automatische Helligkeit, Lesbarkeit automatisch, Kamera in 4K, dazu
-  Kartenbilder, Scan-Protokoll und Scan-Halter. Die Regler selbst stehen
-  weiter im Scan unter dem Kamera-Symbol.
+  Ort, jeder Schalter mit einer kurzen Zeile statt langer Erklärung (seit
+  1.21.0): „Nach dem Scan“ mit „Sofort übernehmen“ (sicher erkannte Karten
+  ohne Rückfrage; derselbe Schalter wie der Doppelhaken im Scan, bis 1.20.1
+  „Automatik“ genannt), „Foil abfragen“ und „Seltenheit abfragen“; „Mehrere
+  Karten“ mit Selbst auslösen, Fokusreihe und voller Auflösung; „Kamera“ mit
+  Auto-Zoom, Autofokus, automatischer Helligkeit, Lesbarkeit automatisch und
+  Kamera in 4K; dazu Scan-Protokoll und Scan-Halter. Die Regler selbst stehen
+  weiter im Scan unter dem Kamera-Symbol, die Kartenbilder in der Übersicht
+  der Einstellungen.
 - **Einstellungen, Kartenbilder:** Vorgabe ist „bei Bedarf“: Ein Bild kommt
   erst, wenn die Karte gescannt oder angezeigt wird. Vorab laden lassen sich
   alle Bilder eines Spiels (Magic rund 1,5 GB, mit deutschen Drucken rund
