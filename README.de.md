@@ -157,7 +157,9 @@ Ein Tippen auf den Wert der Sammlung öffnet die Seite „Wert“: der Verlauf a
 Linie, die Gewinner und Verlierer unter deinen Karten und, für Karten mit
 Einkaufspreis, Gewinn und Verlust seit dem Kauf. Den Verlauf schreibt die App
 selbst mit, an jedem Tag, an dem sie läuft; er beginnt deshalb mit der
-Installation von Version 1.5.0. Im Blatt jeder Karte zeigt „Preisverlauf“,
+Installation von Version 1.5.0. Die Linie zeigt die Karten, die heute in der
+Bibliothek liegen, zu den Preisen des jeweiligen Tages: Hinzufügen und
+Entfernen zählen nicht als Gewinn oder Verlust. Im Blatt jeder Karte zeigt „Preisverlauf“,
 wie sich ihr Preis seitdem bewegt hat.
 
 <p align="center">
@@ -211,7 +213,8 @@ Deckliste zeigt auf Wunsch nur einen Ordner.
 - **Datenverkehr:** „Über Deckfux“ nennt jede Verbindung der App: was sie
   wann wohin sendet.
 - **Hell und dunkel**, oder wie das Gerät.
-- **Sicherung** von Bibliothek, Decks, Handel und Wertverlauf als Datei.
+- **Sicherung** von Bibliothek, Decks, Handel und Wertverlauf als Datei. Unter „Sicherung und Löschen“ lassen
+  sich auch alle Daten der App löschen; danach beginnt sie wie beim ersten Start.
 - **Updates** aus diesem Repository, einmal am Tag geprüft (Android).
 - **Scan-Turm:** ein Ständer zum Scannen aus dem 3D-Drucker, siehe [unten](#scan-turm).
 

@@ -31,6 +31,7 @@ import 'edh_brackets.dart';
 import 'new_deck_screen.dart';
 import 'sample_hand.dart';
 import 'trade_store.dart';
+import '../core/text_fields.dart';
 
 /// Version einer Deckzeile in einer Zeile: Set, Code mit Nummer, Seltenheit.
 String deckVersionText(DeckLine line) {
@@ -335,6 +336,8 @@ class _DecksScreenState extends State<DecksScreen> {
             title: _query == null
                 ? const Text('Decks')
                 : TextField(
+                    cursorHeight: Caret.height(context),
+                    selectionHeightStyle: Caret.selection,
                     controller: _search,
                     autofocus: true,
                     decoration: InputDecoration(
@@ -1425,6 +1428,8 @@ class _DeckScreenState extends State<DeckScreen> {
       builder: (context) => AlertDialog(
         title: Text(tr('Liste einfügen', 'Paste list')),
         content: TextField(
+          cursorHeight: Caret.height(context),
+          selectionHeightStyle: Caret.selection,
           controller: list,
           maxLines: 6,
           autofocus: true,
@@ -1457,6 +1462,8 @@ class _DeckScreenState extends State<DeckScreen> {
       builder: (context) => AlertDialog(
         title: Text(tr('Deck umbenennen', 'Rename deck')),
         content: TextField(
+          cursorHeight: Caret.height(context),
+          selectionHeightStyle: Caret.selection,
           controller: name,
           autofocus: true,
           decoration: InputDecoration(labelText: tr('Name des Decks', 'Deck name')),

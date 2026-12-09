@@ -107,7 +107,10 @@ class _ValueScreenState extends State<ValueScreen> {
     final now = DateTime.now();
     final days = _range.days;
     final from = days == null ? null : DateTime(now.year, now.month, now.day - days);
-    _points = widget.history.series(
+    // Der Verlauf der Karten, die heute da sind: Hinzufügen und Entfernen
+    // zählen nicht als Gewinn oder Verlust.
+    _points = widget.history.holdingsSeries(
+      _entries,
       _game != null ? [_game!] : Game.values.where(gameShown),
       from: from,
     );
@@ -192,7 +195,7 @@ class _ValueScreenState extends State<ValueScreen> {
     final young = _firstDay == null || today.difference(_firstDay!).inDays < 7;
     return Scaffold(
       appBar: AppBar(title: Text(tr('Wert', 'Value'))),
-      body: _entries.isEmpty && _points.length < 2 && widget.library.entries.isEmpty
+      body: widget.library.entries.isEmpty
           ? EmptyState(tr(
               'Noch keine Karte in der Bibliothek.\nSobald Karten da sind, steht hier ihr Wert im Verlauf.',
               'No cards in the library yet.\nOnce there are cards, their value over time appears here.',

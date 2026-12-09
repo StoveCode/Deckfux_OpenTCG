@@ -6,6 +6,7 @@ import '../core/language.dart';
 import '../data/models.dart';
 import '../scan/scan_session.dart';
 import 'library_filter.dart';
+import '../core/text_fields.dart';
 
 /// Stückzahl und Wert in einer Zeile: „120 Karten · 310,00 €“, ohne Karten
 /// [empty] (Vorgabe „Leer“).
@@ -145,6 +146,8 @@ Future<String?> _askName(
         return AlertDialog(
           title: Text(title),
           content: TextField(
+            cursorHeight: Caret.height(context),
+            selectionHeightStyle: Caret.selection,
             controller: name,
             autofocus: true,
             textCapitalization: TextCapitalization.sentences,

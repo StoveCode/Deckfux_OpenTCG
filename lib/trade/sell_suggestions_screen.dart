@@ -12,6 +12,7 @@ import '../scan/scan_session.dart';
 import 'copy_dialogs.dart';
 import 'sell_suggestions.dart';
 import 'trade_store.dart';
+import '../core/text_fields.dart';
 
 /// Die Seite „Verkaufsvorschlag“: was aus der Bibliothek ab einem Betrag
 /// wert ist und sich zu verkaufen lohnt. Ein Tipp wählt eine Karte aus, der
@@ -94,6 +95,8 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
         return AlertDialog(
           title: Text(tr('Ab welchem Betrag?', 'From which amount?')),
           content: TextField(
+            cursorHeight: Caret.height(context),
+            selectionHeightStyle: Caret.selection,
             key: const ValueKey('vorschlag-betrag'), // l10n-ok
             controller: field,
             autofocus: true,

@@ -115,8 +115,11 @@ void main() {
     final opened = <SessionEntry>[];
     await openValue(tester, onOpenEntry: opened.add);
     expect(amount(tester), '14,00 €');
-    // 30 Tage sind vorgewählt: Vergleich mit dem ältesten Stand.
-    expect(change(tester), '+6,00 € (+75\u00A0%) seit ${formatDate(ago(20))}');
+    // 30 Tage sind vorgewählt: Vergleich mit dem ältesten Stand, und zwar der
+    // Karten von heute zu den Preisen von damals (2 × 2 + 4 + 1, der
+    // Chamäleon mit seinem ersten bekannten Preis). Die 8 € im Tagesstand
+    // zählen nicht: Hinzufügen ist kein Gewinn.
+    expect(change(tester), '+5,00 € (+56\u00A0%) seit ${formatDate(ago(20))}');
     expect(find.text('Gewinner'), findsOneWidget);
     expect(find.text('Verlierer'), findsNothing);
     // Adler: 2 Stück, 2,00 → 3,00; Bär: 4,00 → 7,00. Der größere Betrag oben.
@@ -127,11 +130,11 @@ void main() {
     expect(find.text('+75\u00A0%'), findsOneWidget);
     expect(find.textContaining('Preis je Karte am ${formatDate(ago(20))} und heute'), findsOneWidget);
 
-    // 7 Tage: Vor 7 Tagen galt der Stand von vor 10 Tagen, der Bär ist
-    // seitdem gefallen.
+    // 7 Tage: Vor 7 Tagen galten die Preise von vor 10 Tagen (2 × 2,50 + 9 +
+    // 1 = 15 €), der Bär ist seitdem gefallen.
     await tester.tap(find.text('7 Tage'));
     await tester.pumpAndSettle();
-    expect(change(tester), '+2,00 € (+17\u00A0%) seit ${formatDate(ago(7))}');
+    expect(change(tester), '−1,00 € (−6,7\u00A0%) seit ${formatDate(ago(7))}');
     expect(find.text('Verlierer'), findsOneWidget);
     expect(find.text('9,00 € → 7,00 € · TST'), findsOneWidget);
     expect(find.text('−2,00 €'), findsOneWidget);
@@ -152,10 +155,31 @@ void main() {
     expect(opened.single.card.name, 'Adler');
   });
 
+  testWidgets('Entfernte und neue Karten ändern den Verlauf nicht, nur Preise (Stove, 09.12.2026)', (tester) async {
+    // Vor 2 Tagen lagen 100 € in der Bibliothek, dann wurde fast alles
+    // entfernt und eine Karte neu gescannt. Geblieben ist der Adler.
+    lib.add(card('Adler', 1, 5));
+    lib.add(card('Neu', 2, 3));
+    total(2, 100, 50);
+    total(1, 60, 30);
+    price(2, 1, 4);
+    price(1, 1, 4.5);
+    price(1, 9, 95); // eine entfernte Karte
+    await openValue(tester);
+    expect(amount(tester), '8,00 €');
+    // Vorher 4 + 3 (die neue Karte mit ihrem Preis von heute), heute 5 + 3.
+    expect(change(tester), '+1,00 € (+14\u00A0%) seit ${formatDate(ago(2))}');
+    final points = history.holdingsSeries(lib.entries, Game.values);
+    expect([for (final p in points) p.value], [7, 7.5, 8]);
+    expect(find.text('Verlierer'), findsNothing);
+  });
+
   testWidgets('Finger auf dem Verlauf zeigt Datum und Wert des Tages', (tester) async {
     lib.add(card('Adler', 1, 14));
     total(20, 8, 1);
     total(5, 12, 1);
+    price(20, 1, 8);
+    price(5, 1, 12);
     await openValue(tester);
     final chart = tester.getRect(find.byType(ValueChart));
     final gesture = await tester.startGesture(Offset(chart.left + 2, chart.top + 40));
@@ -197,6 +221,8 @@ void main() {
     lib.add(card('Drache', 2, 10, game: Game.yugioh));
     total(3, 3, 1);
     total(3, 8, 1, game: Game.yugioh);
+    price(3, 1, 3);
+    price(3, 2, 8);
     await openValue(tester);
     expect(amount(tester), '14,00 €');
     expect(change(tester), startsWith('+3,00 €'));

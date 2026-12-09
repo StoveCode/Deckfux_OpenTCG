@@ -43,6 +43,7 @@ import 'price_version_sheet.dart';
 import 'rarity_picker.dart';
 import 'value_history.dart';
 import 'value_screen.dart';
+import '../core/text_fields.dart';
 
 /// Minus, Stückzahl, Plus.
 class QuantityStepper extends StatelessWidget {
@@ -391,6 +392,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
             const SizedBox(height: Space.m),
             TextField(
+              cursorHeight: Caret.height(context),
+              selectionHeightStyle: Caret.selection,
               controller: name,
               autofocus: true,
               textCapitalization: TextCapitalization.words,
@@ -521,6 +524,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const SizedBox(height: 8),
                 ],
                 TextField(
+                  cursorHeight: Caret.height(context),
+                  selectionHeightStyle: Caret.selection,
                   controller: text,
                   minLines: 4,
                   maxLines: 7,
@@ -1277,6 +1282,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                 child: TextField(
+                  cursorHeight: Caret.height(context),
+                  selectionHeightStyle: Caret.selection,
                   controller: _search,
                   decoration: InputDecoration(
                     // Kurz, damit nichts abgeschnitten wird; gesucht wird in

@@ -9,11 +9,13 @@ import 'alerts/alert_service.dart';
 import 'alerts/alerts_screen.dart';
 import 'alerts/price_alerts.dart';
 import 'cardmarket/cardmarket_tab.dart';
+import 'core/app_reset.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
 import 'core/keep_awake.dart';
 import 'core/language.dart';
 import 'core/tab_switch_log.dart';
+import 'core/text_fields.dart';
 import 'core/update_check.dart';
 import 'data/app_db.dart';
 import 'data/card_lookup.dart';
@@ -54,11 +56,41 @@ class TcgCollectorApp extends StatefulWidget {
 }
 
 class _TcgCollectorAppState extends State<TcgCollectorApp> {
-  late final AppSettings _settings = AppSettings(widget.db);
+  late AppSettings _settings = AppSettings(widget.db);
   final _SnackBarOnPageChange _snacks = _SnackBarOnPageChange();
+  final CloseKeyboardOnReturn _keyboard = CloseKeyboardOnReturn();
+
+  /// Während „Alle Daten löschen“ steht nur eine leere Fläche da.
+  bool _erasing = false;
+
+  /// Alle Daten löschen: Erst baut sich die ganze Oberfläche ab, damit kein
+  /// Dienst mehr in die Datenbank schreibt, dann wird geleert, dann beginnt
+  /// die App wie beim ersten Start mit der Frage nach der Sprache.
+  Future<void> _eraseAll() async {
+    setState(() => _erasing = true);
+    await SchedulerBinding.instance.endOfFrame;
+    try {
+      await eraseAllData(widget.db);
+    } finally {
+      final old = _settings;
+      _settings = AppSettings(widget.db);
+      old.dispose();
+      if (mounted) setState(() => _erasing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_erasing) {
+      final dark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+      return ColoredBox(
+        color: (dark ? AppTheme.dark : AppTheme.light).colorScheme.surface,
+        child: const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
     return ListenableBuilder(
       listenable: _settings,
       builder: (context, _) => MaterialApp(
@@ -67,7 +99,9 @@ class _TcgCollectorAppState extends State<TcgCollectorApp> {
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: _settings.themeMode,
-        navigatorObservers: [_snacks],
+        navigatorObservers: [_snacks, _keyboard],
+        // Ein Tippen neben ein Feld schließt die Tastatur.
+        builder: (context, child) => CloseKeyboardOnTapOutside(child: child!),
         // Die Sprache der Oberfläche wählt man in der App, nicht am Gerät.
         // Die Texte von Flutter selbst (Zurück, Einfügen …) ziehen mit.
         locale: _settings.language.locale,
@@ -78,7 +112,12 @@ class _TcgCollectorAppState extends State<TcgCollectorApp> {
             ? LanguageScreen(onChosen: (l) => _settings.language = l)
             : !_settings.gamesChosen
                 ? GamesScreen(onChosen: (g) => _settings.games = g)
-                : HomeShell(db: widget.db, settings: _settings, alertDevice: widget.alertDevice),
+                : HomeShell(
+                    db: widget.db,
+                    settings: _settings,
+                    alertDevice: widget.alertDevice,
+                    onEraseAll: _eraseAll,
+                  ),
       ),
     );
   }
@@ -111,11 +150,14 @@ class _SnackBarOnPageChange extends NavigatorObserver {
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.db, required this.settings, this.alertDevice});
+  const HomeShell({super.key, required this.db, required this.settings, this.alertDevice, this.onEraseAll});
 
   final AppDb db;
   final AppSettings settings;
   final AlertDevice? alertDevice;
+
+  /// „Alle Daten löschen“ in den Einstellungen.
+  final Future<void> Function()? onEraseAll;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -364,6 +406,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               updates: _updates,
               alerts: _alerts,
               images: _images,
+              onEraseAll: widget.onEraseAll,
             ),
           ),
         )

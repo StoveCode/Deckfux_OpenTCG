@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
 import 'language.dart';
+import 'text_fields.dart';
 
 /// Gruppierte Liste, wie die Einstellungen von iOS und neuen Android-Geräten:
 /// eine leise Überschrift, darunter eine helle Fläche mit Zeilen, darunter
@@ -242,6 +243,8 @@ class _GroupFieldState extends State<GroupField> {
     final theme = Theme.of(context);
     final GroupField(:label, :controller, :hint, :suffix, :prefix, :subtitle, :number, :onChanged) = widget;
     final field = TextField(
+      cursorHeight: Caret.height(context),
+      selectionHeightStyle: Caret.selection,
       controller: controller,
       focusNode: _focus,
       textAlign: TextAlign.end,
@@ -249,28 +252,53 @@ class _GroupFieldState extends State<GroupField> {
       textCapitalization: number ? TextCapitalization.none : TextCapitalization.sentences,
       style: theme.textTheme.bodyLarge,
       decoration: InputDecoration.collapsed(
-        hintText: hint,
-        hintStyle: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-      ).copyWith(suffixText: suffix == null ? null : ' $suffix'),
+        hintText: null,
+        // Der Vorschlag endet etwas vor dem Rand: Dort steht die Schreibmarke,
+        // sonst stand sie auf seinem letzten Buchstaben.
+        hint: hint == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(right: Space.xs + 2),
+                child: Text(
+                  hint,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
+      ).copyWith(
+        suffixText: suffix == null ? null : ' $suffix',
+        // Kein Rahmen beim Schreiben: Das Feld hat keinen Innenabstand, ein
+        // Rahmen läge direkt an der Schrift, und die Schreibmarke stand auf
+        // ihm. Die Zeile zeigt schon, wo man schreibt, wie in den Formularen
+        // von iOS.
+        focusedBorder: InputBorder.none,
+        enabledBorder: InputBorder.none,
+      ),
       onChanged: onChanged,
     );
-    return GroupRow(
-      title: label,
-      subtitle: subtitle,
-      chevron: false,
-      onTap: _focus.requestFocus,
-      trailing: SizedBox(
-        width: number ? 110 : 180,
-        child: prefix == null
-            ? field
-            // Das Zeichen davor steht direkt am Wert, nicht am linken Rand.
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Text('$prefix ', style: theme.textTheme.bodyLarge),
-                  Flexible(child: IntrinsicWidth(child: field)),
-                ],
-              ),
+    // Die ganze Zeile zählt zum Feld: Ein Tippen auf die Beschriftung schließt
+    // die Tastatur nicht (siehe CloseKeyboardOnTapOutside).
+    return TextFieldTapRegion(
+      child: GroupRow(
+        title: label,
+        subtitle: subtitle,
+        chevron: false,
+        onTap: _focus.requestFocus,
+        trailing: SizedBox(
+          width: number ? 110 : 180,
+          child: prefix == null
+              ? field
+              // Das Zeichen davor steht direkt am Wert, nicht am linken Rand.
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text('$prefix ', style: theme.textTheme.bodyLarge),
+                    Flexible(child: IntrinsicWidth(child: field)),
+                  ],
+                ),
+        ),
       ),
     );
   }

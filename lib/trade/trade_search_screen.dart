@@ -13,6 +13,7 @@ import '../scan/result_sheet.dart';
 import '../scan/scan_session.dart';
 import 'deck_search_screen.dart';
 import 'trade_store.dart';
+import '../core/text_fields.dart';
 
 /// Die Suche wählt eine Karte nur aus, statt sie im Handel vorzumerken, etwa
 /// für einen Preisalarm.
@@ -197,6 +198,8 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: TextField(
+          cursorHeight: Caret.height(context),
+          selectionHeightStyle: Caret.selection,
           controller: _text,
           focusNode: _focus,
           autofocus: true,
