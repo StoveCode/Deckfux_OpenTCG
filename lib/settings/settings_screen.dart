@@ -766,8 +766,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         Group(
-          footer: tr('Der Code ist öffentlich (Apache 2.0 mit Commons Clause): Nutzen und Ändern ist erlaubt, Verkaufen nicht. Fehler und Ideen gern als Issue auf GitHub.',
-              'The code is public (Apache 2.0 with Commons Clause): you may use and change it, but not sell it. Bugs and ideas are welcome as issues on GitHub.'),
+          footer: tr('Der Code ist öffentlich (PolyForm Noncommercial 1.0.0): Nutzen und Ändern ist für nicht-kommerzielle Zwecke erlaubt, Verkaufen nicht. Fehler und Ideen gern als Issue auf GitHub.',
+              'The code is public (PolyForm Noncommercial 1.0.0): you may use and change it for noncommercial purposes, but not sell it. Bugs and ideas are welcome as issues on GitHub.'),
           children: [
             GroupRow(
               key: const ValueKey('github'),
