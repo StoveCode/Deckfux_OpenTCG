@@ -2,8 +2,8 @@
 
 ## Deutsch
 
-Der Name „Deckfux“ und das Fuchs-Logo (App-Symbol, Quellen in `assets_src/`,
-Bilder wie `docs/icon.png` und `assets/fuchs.png`) kennzeichnen die App von
+Der Name „Deckfux“ und das Fuchs-Logo (App-Symbol
+und Symbol der Web-Seite) kennzeichnen die App von
 StoveCode. Die Lizenz des Codes (PolyForm Noncommercial 1.0.0, siehe `LICENSE`)
 gibt keine Rechte an Name oder Logo.
 
@@ -21,8 +21,8 @@ Fragen über [github.com/StoveCode](https://github.com/StoveCode).
 
 ## English
 
-The name "Deckfux" and the fox logo (app icon, sources in `assets_src/`,
-images such as `docs/icon.png` and `assets/fuchs.png`) identify StoveCode's
+The name "Deckfux" and the fox logo (app icon and web
+page icon) identify StoveCode's
 app. The code license (PolyForm Noncommercial 1.0.0, see `LICENSE`) grants no
 rights to the name or the logo.
 
