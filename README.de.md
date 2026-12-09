@@ -50,7 +50,13 @@ Ist sie sicher erkannt, liegt sie sofort in der Bibliothek, sonst fragt die
 App nach der Version. Auto-Zoom, Fokus, Helligkeit und Lesbarkeit helfen beim
 winzigen Druckcode. Seit 1.20.1 zählen verlesene Titel und gleich aussehende
 Druckcodes (RAOS und RA05) zusammen, so entscheidet der Scan früher, und er
-wartet nie länger als etwa sechseinhalb Sekunden. „Auto“ erkennt das Spiel am
+wartet nie länger als etwa sechseinhalb Sekunden. Seit 1.21.1 gilt: Karte und
+Druck erkannt heißt sicher. Ein halb oder verlesener Druckcode bzw. eine
+Sammlernummer wird locker gegen die Drucke der erkannten Karte abgeglichen
+(„RA-O5“ genügt bei Yu-Gi-Oh, wenn die Karte in diesem Set steht; dieselbe
+Karte mehrmals im Set zählt wie eine Seltenheit; „69/244“ findet bei Magic
+169/244). Bei einer Rückfrage steht der passendste Druck oben und ist
+vorgewählt. „Auto“ erkennt das Spiel am
 Kartentext (Typzeile in Klammern, Monster und Beschwörung bei Yu-Gi-Oh;
 Kreatur, Bibliothek, Schlachtfeld, Mana bei Magic), sonst am Titel, und liest
 und sucht dann wie der feste Modus. Ein Titel, dessen erste Buchstaben fehlen,

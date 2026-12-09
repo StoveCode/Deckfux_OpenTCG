@@ -50,7 +50,13 @@ card that is recognised for sure goes straight into the library; otherwise the
 app asks which version it is. Auto zoom, focus, brightness and readability
 tuning help with the tiny print code. Since 1.20.1 misread titles and
 look-alike print codes (RAOS and RA05) count together, so the scanner decides
-sooner, and it never waits longer than about six and a half seconds. *Auto*
+sooner, and it never waits longer than about six and a half seconds. Since
+1.21.1 a recognised card plus a recognised print means sure: a half-read or
+misread print code or collector number is matched loosely against the prints
+of the recognised card ("RA-O5" is enough for Yu-Gi-Oh when the card is in
+that set; the same card more than once in a set counts like a rarity;
+"69/244" finds 169/244 for Magic). When the app asks, the best fitting print
+is at the top and preselected. *Auto*
 recognises the game from the card text (bracketed type line, monster and
 summon wording for Yu-Gi-Oh; creature, library, battlefield, mana for Magic)
 or else from the title, and then reads and searches like the fixed mode. A
