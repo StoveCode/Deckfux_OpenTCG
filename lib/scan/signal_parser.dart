@@ -52,7 +52,7 @@ class SignalParser {
   /// gelesen), Monster, Beschwörung, Extra Deck. Magic kennt diese Wörter im
   /// Regeltext nicht.
   static final List<RegExp> _ygoCues = [
-    RegExp(r'\[[A-ZÄÖÜ]{3,} ?/|[A-ZÄÖÜ]{3,} ?/ ?[A-ZÄÖÜ]{3,} ?\]'),
+    RegExp(r'\[[A-ZÄÖÜ]{3,} ?/|[A-ZÄÖÜ]{3,} ?/ ?[A-ZÄÖÜ]{3,} ?\]'), // l10n-ok
     RegExp('MONSTER'), // l10n-ok
     RegExp('BESCHW[OÖ0]R|SUMMON'), // l10n-ok
     RegExp('EXTRA ?DECK'), // l10n-ok
