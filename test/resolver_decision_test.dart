@@ -1207,6 +1207,19 @@ void main() {
       lookup.clearCache();
       final once = await lookup.resolve(seen(const [Voted(YgoSetCode('RDS', 'EN', '017'), 1)]));
       expect(once.candidates, isEmpty, reason: 'einmal gelesen genügt nicht');
+      // Bruchstücke stimmen mit: „RDSNO17“×4 schlägt den zweimal gelesenen
+      // Code einer anderen Karte.
+      lookup.clearCache();
+      final frags = await lookup.resolve(ScanSnapshot(
+        frames: 20,
+        game: Game.yugioh,
+        names: const [],
+        textLang: 'EN',
+        ygoSetCodesSeen: const [Voted(YgoSetCode('RDS', 'EN', '018'), 2)],
+        ygoCodeLines: const [Voted('RDSNO17', 4)],
+      ));
+      expect(frags.candidates.map((c) => c.cardmarketId), [9001], reason: frags.steps.join('; '));
+      expect(frags.confidence, isNot(Confidence.sicher));
       lookup.clearCache();
       final tie = await lookup.resolve(seen(const [
         Voted(YgoSetCode('RDS', 'EN', '017'), 2),

@@ -193,31 +193,56 @@ class YgoResolver {
       }
     }
     var guessedCode = false;
-    // Weder Kartencode noch ein gültiger Druckcode, aber unter den gelesenen
-    // Druckcodes steht mindestens zweimal einer, den es genau so gibt
-    // (Stoves Einzelfoto bei wenig Licht: „NANS-EN184“×3 verlesen, daneben
-    // „MAMS-EN034“×2): Seine Karte wird vorgeschlagen, nie ohne Rückfrage
-    // (seit 1.21.1; vorher „nicht erkannt“).
-    if (card == null && code == null && !viaPasscode && _local) {
+    // Weder Kartencode noch gültiger Druckcode noch ein bekannter Titel:
+    // Gelesene Druckcodes und Bruchstücke stimmen ab. Jede Zeile, deren
+    // Anfang (gleich aussehende Zeichen zählen gleich) und letzte drei
+    // Ziffern einen Druckcode ergeben, den es gibt, zählt für dessen Karte.
+    // Liegt eine Karte mit mindestens zwei Stimmen vorn, wird sie
+    // vorgeschlagen, nie ohne Rückfrage (seit 1.21.1; Stoves Einzelfoto bei
+    // wenig Licht: „NANS-EN184“×3 und „MAMS-EN054“×2 verlesen, „MAMSNO34“×4
+    // zeigt auf MAMS-EN034; vorher „nicht erkannt“).
+    if (card == null && code == null && !viaPasscode && _local && !titleLocal()) {
       final votes = <int, int>{};
       final codeOf = <int, YgoSetCode>{};
+      final byNumber = <String, List<(int, String)>>{};
+      void count(String raw, int n) {
+        final flat = raw.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '').replaceFirst(RegExp('^[0-9]+(?=[A-Z])'), '');
+        final end = RegExp(r'[0-9OQDIL]+$').firstMatch(flat)?.group(0) ?? '';
+        if (end.length < 3) return;
+        final number = end.substring(end.length - 3).replaceAll(RegExp('[OQD]'), '0').replaceAll(RegExp('[IL]'), '1');
+        final known = byNumber[number] ??= [
+          for (final r in _db.db.select('SELECT DISTINCT id, set_code FROM ygo_prints WHERE set_code LIKE ?', ['%-EN$number']))
+            (r['id'] as int, r['set_code'] as String),
+        ];
+        final ids = <int>{};
+        String? prefix;
+        for (final (id, setCode) in known) {
+          final k = ygoCodeKey(setCode);
+          if (k == null || flat.length < k.$1.length + 3) continue;
+          if (ygoCodeShape(flat.substring(0, k.$1.length)) != ygoCodeShape(k.$1)) continue;
+          ids.add(id);
+          prefix = k.$1;
+        }
+        if (ids.length != 1) return;
+        votes[ids.single] = (votes[ids.single] ?? 0) + n;
+        codeOf.putIfAbsent(ids.single, () => YgoSetCode(prefix!, '', number));
+      }
+
       for (final v in s.ygoSetCodesSeen) {
-        if (v.votes < 2) continue;
-        final rows = _db.db.select('SELECT DISTINCT id FROM ygo_prints WHERE set_code = ?', [v.value.english]);
-        if (rows.length != 1) continue;
-        final id = rows.first['id'] as int;
-        votes[id] = (votes[id] ?? 0) + v.votes;
-        codeOf.putIfAbsent(id, () => v.value);
+        count(v.value.printed, v.votes);
+      }
+      for (final v in s.ygoCodeLines) {
+        count(v.value, v.votes);
       }
       final ranked = votes.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-      if (ranked.isNotEmpty && (ranked.length == 1 || ranked[0].value > ranked[1].value)) {
+      if (ranked.isNotEmpty && ranked.first.value >= 2 && (ranked.length == 1 || ranked[0].value > ranked[1].value)) {
         final id = ranked.first.key;
         card = _localById(id);
         if (card != null) {
           code = codeOf[id];
           guessedCode = true;
-          steps.add(tr('Druckcode ${code!.printed} ${ranked.first.value}× gelesen, den gibt es: ${card['name']}',
-              'Set code ${code.printed} read ${ranked.first.value}×, it exists: ${card['name']}'));
+          steps.add(tr('Druckcode und Bruchstücke zeigen ${ranked.first.value}× auf ${code!.english}: ${card['name']}',
+              'Set code and fragments point ${ranked.first.value}× to ${code.english}: ${card['name']}'));
         }
       }
     }
