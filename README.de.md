@@ -50,8 +50,12 @@ Ist sie sicher erkannt, liegt sie sofort in der Bibliothek, sonst fragt die
 App nach der Version. Auto-Zoom, Fokus, Helligkeit und Lesbarkeit helfen beim
 winzigen Druckcode. Seit 1.20.1 zählen verlesene Titel und gleich aussehende
 Druckcodes (RAOS und RA05) zusammen, so entscheidet der Scan früher, und er
-wartet nie länger als etwa sechseinhalb Sekunden. „Auto“ liest eine Karte, sobald
-ihr Spiel erkannt ist, so wie der feste Modus. Die Suche von Hand verzeiht
+wartet nie länger als etwa sechseinhalb Sekunden. „Auto“ erkennt das Spiel am
+Kartentext (Typzeile in Klammern, Monster und Beschwörung bei Yu-Gi-Oh;
+Kreatur, Bibliothek, Schlachtfeld, Mana bei Magic), sonst am Titel, und liest
+und sucht dann wie der feste Modus. Ein Titel, dessen erste Buchstaben fehlen,
+findet die Karte trotzdem, zur Rückfrage. Das Scan-Protokoll zeigt die Zeit je
+Bild und wann das Spiel erkannt war. Die Suche von Hand verzeiht
 Tippfehler. Solange der Scan offen ist, sperrt sich der Bildschirm nicht von
 selbst.
 

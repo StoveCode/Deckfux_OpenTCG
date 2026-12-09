@@ -51,7 +51,11 @@ app asks which version it is. Auto zoom, focus, brightness and readability
 tuning help with the tiny print code. Since 1.20.1 misread titles and
 look-alike print codes (RAOS and RA05) count together, so the scanner decides
 sooner, and it never waits longer than about six and a half seconds. *Auto*
-reads a card like the fixed mode as soon as its game is recognised. Manual
+recognises the game from the card text (bracketed type line, monster and
+summon wording for Yu-Gi-Oh; creature, library, battlefield, mana for Magic)
+or else from the title, and then reads and searches like the fixed mode. A
+title whose first letters were lost still finds the card, for confirmation.
+The scan log shows the time per frame and when the game was recognised. Manual
 search forgives typos. While the scanner is open, the screen does not lock by
 itself.
 
