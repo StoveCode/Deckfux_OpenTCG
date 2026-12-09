@@ -268,7 +268,9 @@ class YgoResolver {
         }
         if (ids.length != 1) return;
         votes[ids.single] = (votes[ids.single] ?? 0) + n;
-        codeOf.putIfAbsent(ids.single, () => YgoSetCode(prefix!, '', number));
+        // Die Sprache sagt der Kartentext, nicht das Bruchstück.
+        final lang = s.textLang == 'DE' || s.textLang == 'EN' ? s.textLang! : '';
+        codeOf.putIfAbsent(ids.single, () => YgoSetCode(prefix!, lang, number));
       }
 
       for (final v in s.ygoSetCodesSeen) {
@@ -1129,7 +1131,8 @@ class YgoResolver {
       final english = ofSet.isEmpty ? null : ofSet.first['set_code'] as String?;
       final key = english == null ? null : ygoCodeKey(english);
       // Gedeutet: Am Treffer steht der Code aus den Daten, nicht der verlesene.
-      final setCode = code != null && codeExact
+      // Ohne gelesenen Sprachteil („MAMS-009“) ebenso (seit 1.21.1).
+      final setCode = code != null && codeExact && code.lang.isNotEmpty
           ? code.printed
           : (key == null ? null : germanCodes['${key.$1}#${key.$2}']) ?? germanBySet[setName] ?? english;
       final map = metas.isEmpty ? null : await _expansion(setName, steps);

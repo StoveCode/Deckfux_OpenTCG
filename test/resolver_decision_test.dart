@@ -1232,6 +1232,7 @@ void main() {
         ygoSetCodesSeen: const [Voted(YgoSetCode('RDS', '', 'N017'), 3)],
       ));
       expect(voted.candidates.map((c) => c.cardmarketId), [9001], reason: voted.steps.join('; '));
+      expect(voted.best!.setCode, 'RDS-EN017');
       expect(voted.confidence, isNot(Confidence.sicher));
       lookup.clearCache();
       final tie = await lookup.resolve(seen(const [
