@@ -556,11 +556,31 @@ class MultiScan {
     } catch (_) {
       fine = const [];
     }
-    final reading = FinePrint.read(
-      inFrame,
-      FrameMapper.linesInFrame(OcrFrame(fine, size), rect, margin: 0.06),
-      forced: forced,
-    );
+    final fineInFrame = FrameMapper.linesInFrame(OcrFrame(fine, size), rect, margin: 0.06);
+    final reading = FinePrint.read(inFrame, fineInFrame, forced: forced);
+    // Geschärft kam der Kartencode nur zum Teil an (eine Ziffer verloren,
+    // an „1st Edition“ geklebt): dieselbe Stelle noch einmal ungeschärft.
+    // Seit 1.20.1; „Auto“ erkennt Yu-Gi-Oh jetzt öfter schon am Kartentext
+    // und schärft dann, und auf Stoves Binderseite ging so ein Kartencode
+    // verloren, den die Seite vorher ungeschärft las.
+    List<RawLine> plain = const [];
+    FrameReading? again;
+    if (ygo && reading.passcode == null && SignalParser.passcodeBroken([...inFrame, ...fineInFrame])) {
+      try {
+        const tuning = ReadTuning(sharpen: 0);
+        final (gray, part) =
+            finePart != null ? finePart(rect, tuning) : PrintCodeBoost.prepareTuned(luma, rect, size, tuning);
+        plain = await ocr.readGray(gray, part, slot: slot);
+        final read = FinePrint.read(
+          inFrame,
+          FrameMapper.linesInFrame(OcrFrame(plain, size), rect, margin: 0.06),
+          forced: forced,
+        );
+        if (read.passcode != null) again = read;
+      } catch (_) {
+        // Dann ohne.
+      }
+    }
     // Weder Name noch Nummer, aber Yu-Gi-Oh-Text (etwa ein Titel in Gold-
     // oder Silberfolie, Stoves Binderseite vom 08.12.2026): Der Streifen um
     // den Druckcode wird trotzdem gelesen.
@@ -570,7 +590,8 @@ class MultiScan {
     // nichts Falsches ohne Rückfrage übernommen wird, sichert wie im
     // Einzelscan die Zuordnung, die zwei unabhängige Belege verlangt.
     final votes = ScanAggregator(minVotes: 1)..add(reading);
-    final lines = [...own, ...fine];
+    if (again != null) votes.add(again);
+    final lines = [...own, ...fine, ...plain];
     // Ohne Druckcode bleibt bei Yu-Gi-Oh offen, welcher Druck es ist: Dann
     // der schmale Streifen um den Code, stärker vergrößert und auf einige
     // Arten aufbereitet (wie der Einzelscan von Bild zu Bild), bis der Code

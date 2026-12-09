@@ -261,6 +261,15 @@ class SignalParser {
 
   // --- Yu-Gi-Oh -----------------------------------------------------------
 
+  /// Unten links steht eine Ziffernfolge, aber kein lesbarer Kartencode
+  /// („3068112Hbdition“ für 13068112, eine Ziffer verloren und an „1st
+  /// Edition“ geklebt). Dann lohnt es, die Stelle noch einmal anders
+  /// aufbereitet zu lesen (seit 1.20.1).
+  static bool passcodeBroken(List<OcrLine> lines) =>
+      _findPasscode(lines) == null &&
+      lines.any((l) => l.cy > 0.86 && l.left < 0.45 && _digitRun.hasMatch(l.text));
+  static final RegExp _digitRun = RegExp('[0-9]{5,}');
+
   static String? _findPasscode(List<OcrLine> lines) {
     // Der Kartencode steht unten links.
     final cands = lines.where((l) => l.cy > 0.86 && l.left < 0.45).toList()
