@@ -106,4 +106,26 @@ class ArtDecision {
     }
     return changed(r.confidence, r.summary, tr('Bildprüfung: $shown', 'Image check: $shown'));
   }
+
+  /// Ein Treffer über eine Kennung, dem der zweite Beleg fehlt
+  /// ([ScanResult.needsSecondProof]): Hat der Bild-Hash unter allen Karten
+  /// genau diese gefunden ([found]), ist das der zweite Beleg (seit 1.21.6).
+  /// [step] ist der Schritt des Hashs fürs Protokoll.
+  static ScanResult byHash(ScanResult r, String step, bool found) {
+    if (r.confidence != Confidence.auswahl || !r.needsSecondProof || r.candidates.length != 1) return r;
+    return ScanResult(
+      game: r.game,
+      confidence: found ? Confidence.sicher : r.confidence,
+      candidates: r.candidates,
+      summary: found
+          ? tr('Die Kennung führt zu genau dieser Version, und das Motiv im Bild gehört zu dieser Karte.',
+              'The identifier leads to exactly this version, and the artwork in the picture belongs to this card.')
+          : r.summary,
+      // Ohne Treffer nur als Prüfung im Protokoll: Die Karte kam nicht übers Bild.
+      steps: [...r.steps, found ? step : tr('Zweiter Beleg fehlt. $step', 'Second proof missing. $step')],
+      requests: r.requests,
+      needsSecondProof: !found,
+      firstFits: r.firstFits,
+    );
+  }
 }

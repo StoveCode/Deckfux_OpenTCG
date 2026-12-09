@@ -35,6 +35,7 @@ class ScanSnapshot {
     this.identifierSeen = false,
     this.codeTraceSeen = false,
     this.titleReadOnce = false,
+    this.titleBeforeIdentifier = false,
   });
 
   /// Zahl der ausgewerteten Bilder im Fenster.
@@ -89,6 +90,14 @@ class ScanSnapshot {
   /// kann der Name einer anderen Karte sein („WIND-UP RAT“ für Wind-Up Bat).
   final bool titleReadOnce;
 
+  /// Der Titel kam nur in Bildern an, bevor die Kennung zu lesen war, und
+  /// in keinem Bild seitdem (seit 1.21.6). Das ist beim Zoom auf die kleine
+  /// Schrift üblich, kann aber auch der Titel der vorigen Karte sein, wenn
+  /// der neue unscharf bleibt (Stoves Gebirge vom 09.12.2026, gelesen als
+  /// „Zorn der Nachfahren“). Passt er nicht zur Kennung, zählt er dann
+  /// nicht, wenn das Motiv die Karte der Kennung bestätigt.
+  final bool titleBeforeIdentifier;
+
   String? get bestName => names.isEmpty ? null : names.first.value;
 
   /// Derselbe Stand mit festgelegtem Spiel: Im Modus „Auto“ ergibt sich das
@@ -113,6 +122,74 @@ class ScanSnapshot {
         identifierSeen: identifierSeen,
         codeTraceSeen: codeTraceSeen,
         titleReadOnce: titleReadOnce,
+      );
+
+  /// [r] ohne das, was zu dieser Karte gehört (seit 1.21.6). Nach einer
+  /// Übernahme liegt die Karte oft noch kurz im Bild, während die nächste
+  /// schon kommt; ihr Titel ging sonst an die nächste Karte (Stoves
+  /// Scan-Protokoll vom 09.12.2026: „Arkanes Petschaft · Nr. 55“ sicher,
+  /// danach „Arkanes Petschaft · Nr. 165“). Trägt [r] ihren Titel, gehört
+  /// das ganze Bild zu ihr, außer es trägt auch eine andere Kennung; sonst
+  /// fallen nur ihre Nummer mit Set, ihr Kartencode und ihr Druckcode weg.
+  /// Gibt [r] selbst zurück, wenn nichts wegfällt.
+  FrameReading strip(FrameReading r) {
+    final read = r.name;
+    // Eine andere Kennung im selben Bild: eine andere Karte mit ähnlichem
+    // Titel (Harpie Lady 1 und 2). Dann bleibt ihr Titel.
+    final otherId = (r.collector != null && collector != null && r.collector != collector!.value) ||
+        (r.passcode != null && passcode != null && r.passcode != passcode!.value) ||
+        (r.ygoSetCode != null && ygoSetCode != null && r.ygoSetCode!.shapeKey != ygoSetCode!.value.shapeKey);
+    if (!otherId &&
+        read != null &&
+        names.indexed.any((e) => (e.$1 == 0 || e.$2.votes >= 2) && _sameCardTitle(read, e.$2.value))) {
+      return FrameReading(game: r.game);
+    }
+    final dropNumber = r.collector != null && collector != null && r.collector == collector!.value && (r.setCode == null || r.setCode == setCode);
+    final dropPass = r.passcode != null && r.passcode == passcode?.value;
+    final dropCode = r.ygoSetCode != null && ygoSetCode != null && r.ygoSetCode!.shapeKey == ygoSetCode!.value.shapeKey;
+    if (!dropNumber && !dropPass && !dropCode) return r;
+    return FrameReading(
+      game: r.game,
+      name: r.name,
+      collector: dropNumber ? null : r.collector,
+      copyrightYear: r.copyrightYear,
+      setCode: dropNumber ? null : r.setCode,
+      langCode: r.langCode,
+      passcode: dropPass ? null : r.passcode,
+      ygoSetCode: dropCode ? null : r.ygoSetCode,
+      ygoCodeLines: dropCode ? const [] : r.ygoCodeLines,
+      textLang: r.textLang,
+    );
+  }
+
+  /// Zwei Lesungen desselben Titels, auch wenn eine hinten mehr trägt
+  /// („ROTER NOVA-DRACHE- BRENNENDE SELE V INSTERNIS“ mit dem Attribut
+  /// dahinter, „… BRENNENDE SEELE VF“).
+  static bool _sameCardTitle(String a, String b) {
+    if (sameTitleRead(a, b)) return true;
+    final x = normName(a), y = normName(b);
+    final n = x.length < y.length ? x.length : y.length;
+    return n >= 12 && nameSimilarity(x.substring(0, n), y.substring(0, n)) >= 0.85;
+  }
+
+  /// Derselbe Stand ohne Titel ([titleBeforeIdentifier]).
+  ScanSnapshot withoutNames() => ScanSnapshot(
+        frames: frames,
+        game: game,
+        names: const [],
+        collector: collector,
+        copyrightYear: copyrightYear,
+        setCode: setCode,
+        langCode: langCode,
+        passcode: passcode,
+        ygoSetCode: ygoSetCode,
+        ygoSetCodesSeen: ygoSetCodesSeen,
+        ygoCodeLines: ygoCodeLines,
+        textLang: textLang,
+        framesWithIdentifier: framesWithIdentifier,
+        sinceFirstIdentifier: sinceFirstIdentifier,
+        identifierSeen: identifierSeen,
+        codeTraceSeen: codeTraceSeen,
       );
 
   /// Derselbe Stand mit [passcode] als Kartencode, für eine übers Bild
@@ -325,10 +402,20 @@ class ScanAggregator {
     });
 
     var framesWithId = 0;
+    int? firstId;
+    var i = 0;
     for (final f in _frames) {
       if (f.collector != null || f.setCode != null || f.passcode != null || f.ygoSetCode != null) {
         framesWithId++;
+        firstId ??= i;
       }
+      i++;
+    }
+    // Kam der häufigste Titel nur vor der ersten Kennung an?
+    var titleBefore = false;
+    if (names.isNotEmpty && firstId != null) {
+      final title = names.first.value;
+      titleBefore = !_frames.skip(firstId).any((f) => f.name != null && sameTitleRead(f.name!, title));
     }
 
     return ScanSnapshot(
@@ -354,6 +441,7 @@ class ScanAggregator {
       identifierSeen: _firstIdentifierAt != null,
       codeTraceSeen: _codeTrace,
       titleReadOnce: names.isNotEmpty && readOnce.contains(names.first.value),
+      titleBeforeIdentifier: titleBefore,
     );
   }
 
@@ -435,7 +523,11 @@ class LookupGate {
   /// sonst ohne Ende.
   final Duration deadline;
 
-  bool ready(ScanSnapshot s) {
+  /// [withoutTitle]: Darf eine Magic-Karte ohne lesbaren Titel über Set und
+  /// Nummer gesucht werden? Nicht, solange die eben behandelte Karte noch im
+  /// Bild sein kann: Eine verlesene Nummer von ihr zeigte sonst auf eine
+  /// andere Karte.
+  bool ready(ScanSnapshot s, {bool withoutTitle = true}) {
     final name = s.names.isNotEmpty && s.names.first.votes >= minVotes;
     if (s.names.isNotEmpty && s.names.first.votes >= 2 && s.sinceFirstName >= deadline) return true;
     switch (s.game) {
@@ -451,7 +543,16 @@ class LookupGate {
         // geht es los wie bei Magic (seit 1.20.1, vorher immer 4,5 s).
         return name && s.sinceFirstName >= (s.identifierSeen || s.codeTraceSeen ? extended : patience);
       case Game.magic:
-        if (!name) return false;
+        // Kein Titel lesbar (verwackelt, Folie): Set und Nummer reichen nach
+        // der längeren Wartezeit, das Motiv muss sie dann bestätigen (seit
+        // 1.21.6; vorher wartete der Scan ohne Ende).
+        if (!name) {
+          return withoutTitle &&
+              s.names.isEmpty &&
+              (s.collector?.votes ?? 0) >= minVotes &&
+              s.setCode != null &&
+              s.sinceFirstIdentifier >= extended;
+        }
         if ((s.collector?.votes ?? 0) >= minVotes) return true;
         return s.sinceFirstName >= (s.identifierSeen ? extended : patience);
       case null:

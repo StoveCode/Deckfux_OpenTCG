@@ -67,6 +67,11 @@ Since 1.21.5 the scanner finds a card whose title and passcode it cannot read
 by its artwork: every card artwork has a short checksum (image hash, pHash with
 256 bits), and the app downloads the files for this from GitHub (Yu-Gi-Oh about
 0.5 MB, Magic about 2.6 MB). A card found this way always comes as a question.
+Since 1.21.6 what was read from a card just added no longer carries over to
+the next one (scanning a stack without an empty frame in between), a card
+that was discarded is read again right away, and the image hash also counts
+as the second proof when only an identifier was read. A Yu-Gi-Oh card that
+Cardmarket does not list yet is added anyway and gets its product later.
 The scan log shows the time per frame and when the game was recognised. Manual
 search forgives typos. While the scanner is open, the screen does not lock by
 itself.

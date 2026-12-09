@@ -608,6 +608,23 @@ class MagicResolver {
                 : tr('Set, Nummer und der deutsche Name passen zusammen.', 'Set, number and German name match.'),
           );
         }
+        // Kein Titel gelesen (unscharf, Folie): Set und Nummer legen die
+        // Version fest. Mit gelesener Sprache zählt ein passendes Motiv im
+        // Bild als zweiter Beleg (seit 1.21.6; vorher hieß es hier „der
+        // Titel passt nicht dazu“).
+        if (ocrName == null && !strangeLanguage) {
+          final result = done(
+            Confidence.auswahl,
+            versions,
+            twins == null
+                ? _twinsUnknownText
+                : twins.isNotEmpty
+                    ? _twinText
+                    : tr('Über Set und Nummer gefunden, der Titel war nicht lesbar. Bitte kurz bestätigen.',
+                        'Found via set and number, the title was not readable. Please confirm.'),
+          );
+          return read.isNotEmpty && twins != null && twins.isEmpty ? result.awaitingSecondProof() : result;
+        }
         // Ohne deutschen Namen in den Daten lässt sich der Titel hier nicht
         // gegenprüfen.
         final lang = read.isEmpty ? 'EN' : read;

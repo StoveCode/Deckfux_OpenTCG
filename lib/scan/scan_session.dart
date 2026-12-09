@@ -456,6 +456,32 @@ class ScanSession extends ChangeNotifier {
     return out.toList();
   }
 
+  /// Yu-Gi-Oh-Einträge, die ohne Cardmarket-Produkt übernommen wurden,
+  /// bekommen es nachträglich, sobald der Katalog die Karte im Set kennt
+  /// (seit 1.21.6). [productsOf] ist [YgoResolver.productsOf]: die Produkte
+  /// der Karte im Set, das günstigste zuerst.
+  Future<void> mapMissingProducts(Future<List<int>> Function(String name, String setName) productsOf) async {
+    if (!activeGames.contains(Game.yugioh)) return;
+    var changed = false;
+    for (final e in [..._entries]) {
+      if (e.card.game != Game.yugioh || e.card.cardmarketId != null || e.card.setName.isEmpty) continue;
+      final List<int> ids;
+      try {
+        ids = await productsOf(e.card.name, e.card.setName);
+      } catch (_) {
+        continue;
+      }
+      if (ids.isEmpty || !_entries.contains(e) || e.card.cardmarketId != null) continue;
+      e.card = _priced(e.card.withProduct(ids.first));
+      _merge(e);
+      changed = true;
+    }
+    if (changed) {
+      matchRarities();
+      notifyListeners();
+    }
+  }
+
   void matchRarities() {
     var changed = false;
     for (final e in [..._entries]) {

@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import '../core/language.dart';
+import '../core/text_norm.dart';
 import '../data/art_hash_index.dart';
 import '../data/card_lookup.dart';
 import '../data/magic_resolver.dart';
@@ -12,6 +13,47 @@ import 'art_matcher.dart';
 import 'frame_mapper.dart';
 import 'frame_reading.dart';
 import 'scan_aggregator.dart';
+
+/// Die nächste Karte zum Motiv im Bild laut Bild-Hash
+/// ([ScanResolve.artHit]).
+class ArtHashMatch {
+  const ArtHashMatch(this.game, this.key, this.name, this.distance, this.gap, {this.print});
+
+  final Game game;
+
+  /// Yu-Gi-Oh: Kartencode. Magic: Scryfall-Kennung des Drucks mit dem Motiv.
+  final String key;
+
+  /// Englischer Name der Karte (leer, wenn die Kartendaten sie nicht kennen).
+  final String name;
+
+  /// Verschiedene Bits zum Motiv im Bild, und wie viele mehr die nächste
+  /// andere Karte hat.
+  final int distance, gap;
+
+  /// Magic: Set und Nummer des Drucks mit dem Motiv.
+  final (String, String)? print;
+
+  /// Deutlich genug, um die Karte vorzuschlagen oder als Beleg zu zählen.
+  bool get clear => distance <= ScanResolve.hashMax && gap >= ScanResolve.hashGap;
+
+  String get step => tr('Bild-Hash: ${game.name} $key mit $distance Bit Abstand, nächste andere Karte $gap Bit dahinter',
+      'Image hash: ${game.name} $key at $distance bits, next other card $gap bits behind');
+
+  /// Ist [c] die Karte, die der Hash gefunden hat?
+  bool sameCard(CardCandidate c) {
+    if (c.game != game || name.isEmpty) return false;
+    if (game == Game.yugioh) return normYgoName(c.name) == normYgoName(name);
+    // Bei Magic zeigen die Drucke einer Karte verschiedene Motive (etwa die
+    // Standardländer): Das Motiv belegt nur den Druck, zu dem es gehört.
+    String face(String n) => normName(n.split(' // ').first);
+    final p = print;
+    return face(c.name) == face(name) &&
+        p != null &&
+        p.$1.toLowerCase() == c.setCode?.toLowerCase() &&
+        p.$2 == c.collectorNumber;
+  }
+}
 
 /// Schlägt nach, was von einer Karte gelesen wurde, und vergleicht danach
 /// das Bild der Karte mit den Abbildungen der Treffer: mehrere Versionen
@@ -57,7 +99,8 @@ class ScanResolve {
       } catch (_) {}
     }
     ArtRanking? ranking;
-    if (luma != null && result.candidates.length > 1 && result.confidence != Confidence.nichtGefunden) {
+    final ranks = luma != null && result.candidates.length > 1 && result.confidence != Confidence.nichtGefunden;
+    if (ranks) {
       onStep?.call(tr('Vergleiche Bilder …', 'Comparing images …'));
       try {
         ranking = await art.rank(luma, cardInImage, result.candidates, lines: lines);
@@ -73,7 +116,31 @@ class ScanResolve {
           result = result.withFirst(result.candidates.firstWhere((c) => c == fit));
         }
       }
-    } else if (luma != null && ArtDecision.wantsSingle(result)) {
+    }
+    // Prerelease-Karten tragen dieselbe Nummer wie die normale Karte, dazu
+    // einen Datumsstempel unten links im Motiv („20“ über „23“). Liest der
+    // Scan ihn, steht die Prerelease-Fassung vorn und vorgewählt, immer als
+    // Rückfrage (seit 1.21.6, Stoves Ovika vom 09.12.2026).
+    if (result.game == Game.magic && result.confidence != Confidence.sicher && result.candidates.length > 1) {
+      final pre = dateStamped(result.candidates, cardInImage, lines);
+      if (pre != null) {
+        result = ScanResult(
+          game: result.game,
+          confidence: result.confidence,
+          candidates: [pre, for (final c in result.candidates) if (!identical(c, pre)) c],
+          summary: result.summary,
+          steps: [
+            ...result.steps,
+            tr('Datumsstempel ${pre.releasedAt!.substring(0, 4)} im Motiv gelesen: Prerelease-Fassung vorn',
+                'Date stamp ${pre.releasedAt!.substring(0, 4)} read in the artwork: Prerelease version first'),
+          ],
+          requests: result.requests,
+          needsSecondProof: result.needsSecondProof,
+          firstFits: true,
+        );
+      }
+    }
+    if (!ranks && luma != null && ArtDecision.wantsSingle(result)) {
       onStep?.call(tr('Prüfe Bild …', 'Checking image …'));
       double? score;
       try {
@@ -82,6 +149,52 @@ class ScanResolve {
         score = null;
       }
       result = ArtDecision.single(result, score);
+    }
+    // Nur eine Kennung führte zu genau einer Version, und der Bildvergleich
+    // mit dem kleinen Vergleichsbild war nicht deutlich genug (Stoves
+    // Nova-Drache am 09.12.2026: Titel verlesen, nur der Druckcode). Findet
+    // der Bild-Hash unter allen Karten genau diese, ist das der zweite Beleg.
+    if (luma != null &&
+        result.confidence == Confidence.auswahl &&
+        result.needsSecondProof &&
+        result.candidates.length == 1 &&
+        result.best != null) {
+      try {
+        final hit = artHit(lookup, [result.game], luma, cardInImage, lines);
+        if (hit != null) result = ArtDecision.byHash(result, hit.step, hit.clear && hit.sameCard(result.best!));
+      } catch (_) {}
+    }
+    // Der Titel kam nur in Bildern vor der Kennung an und passt nicht zu
+    // ihr: Er kann von der vorigen Karte stammen (Stoves Gebirge und
+    // Verbundenheit am 09.12.2026). Bestätigt das Motiv die Karte der
+    // Kennung, gilt sie ohne diesen Titel; sonst bleibt die Rückfrage.
+    if (luma != null &&
+        resolve == null &&
+        snapshot.titleBeforeIdentifier &&
+        snapshot.names.isNotEmpty &&
+        result.confidence != Confidence.sicher) {
+      try {
+        final (bare, bareRanking) =
+            await withArt(lookup, art, snapshot.withoutNames(), luma: luma, cardInImage: cardInImage, lines: lines, onStep: onStep);
+        if (bare.confidence == Confidence.sicher) {
+          return (
+            ScanResult(
+              game: bare.game,
+              confidence: bare.confidence,
+              candidates: bare.candidates,
+              summary: bare.summary,
+              steps: [
+                tr('Titel „${snapshot.names.first.value}“ nur vor der Kennung gelesen und passt nicht: zählt nicht (vorige Karte?)',
+                    'Title “${snapshot.names.first.value}” read only before the identifier and does not match: ignored (previous card?)'),
+                ...bare.steps,
+              ],
+              requests: result.requests + bare.requests,
+              firstFits: bare.firstFits,
+            ),
+            bareRanking,
+          );
+        }
+      } catch (_) {}
     }
     return (result, ranking);
   }
@@ -108,6 +221,30 @@ class ScanResolve {
     List<RawLine> lines,
   ) async {
     final games = s.game != null && activeGames.contains(s.game) ? [s.game!] : activeGames;
+    final hit = artHit(lookup, games, luma, cardInImage, lines);
+    if (hit == null || !hit.clear) return null;
+    if (hit.game == Game.yugioh) {
+      final r = await lookup.yugioh.resolve(s.withPasscode(hit.key));
+      if (r.candidates.isEmpty) return null;
+      return ScanResult(
+        game: Game.yugioh,
+        confidence: Confidence.unsicher,
+        candidates: r.candidates,
+        summary: _byArtSummary(r.candidates.first.name),
+        steps: [hit.step, ...r.steps],
+        requests: r.requests,
+        firstFits: true,
+      );
+    }
+    final r = await lookup.magic.byPrint(s, hit.key, _byArtSummary(hit.name), [hit.step]);
+    if (r.candidates.isEmpty) return null;
+    return r.withFirst(r.candidates.first);
+  }
+
+  /// Die Karte, deren Motiv im Bild am nächsten liegt, unter allen Karten
+  /// der Spiele [games] mit Hash-Datei ([ArtHash]), in den Lagen, in denen
+  /// auch der Bildvergleich sucht. Null ohne Hash-Datei.
+  static ArtHashMatch? artHit(CardLookup lookup, List<Game> games, FrameLuma luma, Rect cardInImage, List<RawLine> lines) {
     final positions = ArtMatcher.cardPositions(cardInImage, lines);
     final hits = <(Game, ArtHashHit)>[];
     for (final g in games) {
@@ -124,59 +261,68 @@ class ScanResolve {
     final magicKeys = [for (final (g, h) in hits) if (g == Game.magic) h.key];
     final oracle = <String, String>{};
     final names = <String, String>{};
+    final prints = <String, (String, String)>{};
     if (magicKeys.isNotEmpty) {
       for (final r in lookup.db.db.select(
-        'SELECT id, oracle_id, name FROM mtg_prints WHERE id IN (${List.filled(magicKeys.length, '?').join(',')})',
+        'SELECT id, oracle_id, name, set_code, collector_number FROM mtg_prints WHERE id IN (${List.filled(magicKeys.length, '?').join(',')})',
         magicKeys,
       )) {
         oracle[r['id'] as String] = (r['oracle_id'] as String?) ?? r['id'] as String;
         names[r['id'] as String] = r['name'] as String;
+        prints[r['id'] as String] = (r['set_code'] as String, r['collector_number'] as String);
       }
     }
     // Bei Yu-Gi-Oh tragen Skill-Karten das Motiv einer normalen Karte
     // („Call of the Haunted (Skill Card)“): Sie zählen als diese.
     final ygoKeys = [for (final (g, h) in hits) if (g == Game.yugioh) h.key];
-    final ygoName = <String, String>{};
     if (ygoKeys.isNotEmpty) {
       for (final r in lookup.db.db.select(
         'SELECT id, name FROM ygo_cards WHERE id IN (${List.filled(ygoKeys.length, '?').join(',')})',
         ygoKeys,
       )) {
-        ygoName['${r['id']}'] = (r['name'] as String).replaceFirst(_skillCard, '');
+        names['${r['id']}'] = (r['name'] as String).replaceFirst(_skillCard, '');
       }
     }
     String cardOf((Game, ArtHashHit) h) =>
-        h.$1 == Game.yugioh ? 'y${ygoName[h.$2.key] ?? h.$2.key}' : 'm${oracle[h.$2.key] ?? h.$2.key}';
+        h.$1 == Game.yugioh ? 'y${names[h.$2.key] ?? h.$2.key}' : 'm${oracle[h.$2.key] ?? h.$2.key}';
     var (game, best) = hits.first;
-    if (game == Game.yugioh && ygoName[best.key] != null) {
-      final plain = lookup.db.db.select('SELECT id FROM ygo_cards WHERE name = ? LIMIT 1', [ygoName[best.key]]);
+    final name = names[best.key] ?? '';
+    if (game == Game.yugioh && name.isNotEmpty) {
+      final plain = lookup.db.db.select('SELECT id FROM ygo_cards WHERE name = ? LIMIT 1', [name]);
       if (plain.isNotEmpty && '${plain.first['id']}' != best.key) best = ArtHashHit('${plain.first['id']}', best.distance);
     }
     final other = hits.skip(1).where((h) => cardOf(h) != cardOf(hits.first)).firstOrNull;
     final gap = (other?.$2.distance ?? ArtHash.bits) - best.distance;
-    final step = tr('Bild-Hash: ${game.name} ${best.key} mit ${best.distance} Bit Abstand, nächste andere Karte $gap Bit dahinter',
-        'Image hash: ${game.name} ${best.key} at ${best.distance} bits, next other card $gap bits behind');
-    if (best.distance > hashMax || gap < hashGap) return null;
-    if (game == Game.yugioh) {
-      final r = await lookup.yugioh.resolve(s.withPasscode(best.key));
-      if (r.candidates.isEmpty) return null;
-      final name = r.candidates.first.name;
-      return ScanResult(
-        game: Game.yugioh,
-        confidence: Confidence.unsicher,
-        candidates: r.candidates,
-        summary: _byArtSummary(name),
-        steps: [step, ...r.steps],
-        requests: r.requests,
-        firstFits: true,
-      );
-    }
-    final r = await lookup.magic.byPrint(s, best.key, _byArtSummary(names[best.key] ?? ''), [step]);
-    if (r.candidates.isEmpty) return null;
-    return r.withFirst(r.candidates.first);
+    return ArtHashMatch(game, best.key, name, best.distance, gap, print: prints[best.key]);
   }
 
   static final RegExp _skillCard = RegExp(r' \(Skill Card\)$');
+  static final RegExp _prereleaseNumber = RegExp(r'^\d+s$');
+
+  /// Die Prerelease-Fassung unter [candidates], wenn in [lines] ihr
+  /// Datumsstempel steht: unten links im Motiv der Karte [card], die zweite
+  /// Hälfte ihres Jahres („23“, auch „238“ mit dem Stern dahinter) oder das
+  /// ganze Jahr. Die erste Hälfte („20“) allein genügt nicht.
+  static CardCandidate? dateStamped(List<CardCandidate> candidates, Rect card, List<RawLine> lines) {
+    if (card.width <= 0 || card.height <= 0) return null;
+    final pre = candidates
+        .where((c) =>
+            (c.setCode?.length ?? 0) > 3 &&
+            c.setCode!.toLowerCase().startsWith('p') &&
+            _prereleaseNumber.hasMatch(c.collectorNumber ?? '') &&
+            (c.releasedAt?.length ?? 0) >= 4)
+        .toList();
+    if (pre.length != 1) return null;
+    final year = pre.first.releasedAt!.substring(0, 4);
+    for (final l in lines) {
+      final x = (l.box.center.dx - card.left) / card.width, y = (l.box.center.dy - card.top) / card.height;
+      if (x < 0 || x > 0.3 || y < 0.38 || y > 0.62) continue;
+      final digits = l.text.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.length > 4 || l.text.replaceAll(RegExp(r'[0-9\s*★✶]'), '').length > 1) continue;
+      if (digits == year || (digits.length >= 2 && digits.startsWith(year.substring(2)))) return pre.first;
+    }
+    return null;
+  }
 
   static String _byArtSummary(String name) => tr('Titel nicht lesbar. Übers Bild gefunden: $name. Stimmt die Karte?',
       'Title not readable. Found by its image: $name. Is this the card?');

@@ -270,6 +270,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _refreshing ??= _lookup
         .warmUp()
         .then((_) => _session.reload())
+        .then((_) => _session.mapMissingProducts(_lookup.yugioh.productsOf))
         .then((_) => _checkAlerts())
         .whenComplete(() {
       _refreshing = null;

@@ -382,6 +382,73 @@ void main() {
       expect(s.frames, 2);
     });
 
+    // Seit 1.21.6, Stoves Gebirge vom 09.12.2026: Die neue Karte bleibt
+    // unscharf, nur Set und Nummer kommen an; der Titel stammt aus Bildern davor.
+    test('Titel nur vor der Kennung gelesen: vermerkt, liest ihn ein Bild danach, nicht', () {
+      final a = ScanAggregator();
+      var t = DateTime(2026, 12, 9, 18, 32);
+      for (var i = 0; i < 3; i++) {
+        a.add(const FrameReading(game: Game.magic, name: 'Zorn der Nachfahren'), at: t = t.add(const Duration(milliseconds: 150)));
+      }
+      for (var i = 0; i < 3; i++) {
+        a.add(const FrameReading(game: Game.magic, collector: CollectorInfo('272'), setCode: 'ECL'),
+            at: t = t.add(const Duration(milliseconds: 150)));
+      }
+      final s = a.snapshot();
+      expect(s.bestName, 'Zorn der Nachfahren');
+      expect(s.collector?.value, const CollectorInfo('272'));
+      expect(s.titleBeforeIdentifier, isTrue);
+      expect(s.withoutNames().names, isEmpty);
+      expect(s.withoutNames().collector?.value, const CollectorInfo('272'));
+      a.add(const FrameReading(game: Game.magic, name: 'Zorn der Nachfahren'), at: t = t.add(const Duration(milliseconds: 150)));
+      expect(a.snapshot().titleBeforeIdentifier, isFalse);
+    });
+
+    test('Lesungen der eben übernommenen Karte zählen nicht für die nächste', () {
+      const handled = ScanSnapshot(
+        frames: 5,
+        game: Game.magic,
+        names: [Voted('Arkanes Petschaft', 5)],
+        collector: Voted(CollectorInfo('55'), 4),
+        setCode: 'ECC',
+      );
+      // Ihr Titel im Bild: Das ganze Bild gehört zu ihr.
+      expect(handled.strip(const FrameReading(game: Game.magic, name: 'Arkanes Petschalt', setCode: 'ECC')).isEmpty, isTrue);
+      // Mit einer anderen Nummer bleibt es ganz (ähnlich heißende Karte).
+      const similar = FrameReading(game: Game.magic, name: 'Arkanes Petschaft', collector: CollectorInfo('56'), setCode: 'ECC');
+      expect(identical(handled.strip(similar), similar), isTrue);
+      // Die neue Karte, Titel noch nicht lesbar: ihre Nummer bleibt.
+      const next = FrameReading(game: Game.magic, collector: CollectorInfo('165'), setCode: 'ECC');
+      expect(identical(handled.strip(next), next), isTrue);
+      // Ohne Titel, aber mit ihrer Nummer: fällt weg.
+      expect(handled.strip(const FrameReading(game: Game.magic, collector: CollectorInfo('55'), setCode: 'ECC')).isEmpty, isTrue);
+      // Nur die alte Karte: nichts bleibt.
+      expect(handled.strip(const FrameReading(game: Game.magic, name: 'Arkanes Petschaft', collector: CollectorInfo('55'), setCode: 'ECC')).isEmpty,
+          isTrue);
+      // Derselbe Titel mit mehr dahinter (Attribut in der Titelzeile).
+      const nova = ScanSnapshot(frames: 4, game: Game.yugioh, names: [Voted('ROTER NOVA-DRACHE- BRENNENDE SEELE VF', 4)]);
+      expect(nova.strip(const FrameReading(game: Game.yugioh, name: 'ROTER NOVA-DRACHE- BRENNENDE SELE V INSTERNIS')).isEmpty, isTrue);
+      expect(nova.strip(const FrameReading(game: Game.yugioh, name: 'ROTER DRACHE-ERZUNTERWELTLER')).name, isNotNull);
+      // Eine andere Karte bleibt, wie sie ist.
+      const other = FrameReading(game: Game.magic, name: 'Herrscher des Frühlings', collector: CollectorInfo('135'), setCode: 'ECC');
+      expect(identical(handled.strip(other), other), isTrue);
+      // Yu-Gi-Oh: Kartencode und Druckcode der alten Karte.
+      const ygo = ScanSnapshot(
+          frames: 5, game: Game.yugioh, names: [], passcode: Voted('65541655', 3), ygoSetCode: Voted(YgoSetCode('MAMS', 'DE', '008'), 3));
+      final mixed = ygo.strip(const FrameReading(game: Game.yugioh, passcode: '65541655', ygoSetCode: YgoSetCode('MAMS', 'DE', '036')));
+      expect(mixed.passcode, isNull);
+      expect(mixed.ygoSetCode, const YgoSetCode('MAMS', 'DE', '036'));
+    });
+
+    test('Magic ohne lesbaren Titel: Set und Nummer nach der längeren Wartezeit', () {
+      const gate = LookupGate();
+      ScanSnapshot s(Duration since) => ScanSnapshot(
+          frames: 6, game: Game.magic, names: const [], collector: const Voted(CollectorInfo('272'), 3), setCode: 'ECL', sinceFirstIdentifier: since);
+      expect(gate.ready(s(const Duration(seconds: 2))), isFalse, reason: 'erst auf den Titel warten');
+      expect(gate.ready(s(const Duration(seconds: 5))), isTrue);
+      expect(gate.ready(s(const Duration(seconds: 5)), withoutTitle: false), isFalse, reason: 'die vorige Karte kann noch im Bild sein');
+    });
+
     test('Alte Bilder stimmen nach fünf Sekunden nicht mehr mit', () {
       final a = ScanAggregator();
       var t = DateTime(2026, 12, 1, 23, 25);

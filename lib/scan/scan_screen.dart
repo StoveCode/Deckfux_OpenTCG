@@ -294,6 +294,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// karte doppelt eingescannt wird“).
   String? _held;
 
+  /// Die übernommene Karte liegt noch im Rahmen ([_held]); der Hinweis
+  /// unter dem Rahmen sagt es.
+  bool _sameAsLast = false;
+
   /// So lange muss der Rahmen leer sein, bis dieselbe Karte wieder zählt.
   static const Duration _releaseAfter = Duration(milliseconds: 1000);
 
@@ -1054,6 +1058,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         if (now.difference(_emptySince!) >= _releaseAfter) {
           _suppressed = null;
           _held = null;
+          _sameAsLast = false;
         }
       }
     } else {
@@ -1073,7 +1078,17 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _stageFrames++;
     }
     _watchLoad(ocrMs);
-    _aggregator.add(reading);
+    // Was zur eben behandelten Karte gehört, zählt nicht für die nächste.
+    final handled = _suppressed;
+    final kept = handled == null ? reading : handled.strip(reading);
+    if (!identical(kept, reading) && kept.isEmpty) {
+      // Nur die eben behandelte Karte im Bild. Ist sie übernommen, sagt der
+      // Hinweis, warum nichts geschieht.
+      if ((_held != null) != _sameAsLast) setState(() => _sameAsLast = _held != null);
+      _resetTiming();
+      return;
+    }
+    _aggregator.add(kept);
     final snapshot = _aggregator.snapshot(forced: _forced);
     setState(() => _snapshot = snapshot);
     if (_forced == null && snapshot.game != null && _firstReadingAt != null) {
@@ -1094,7 +1109,20 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         snapshot.names.first.votes >= _gate.minVotes &&
         snapshot.sinceFirstName >= const Duration(milliseconds: 600) &&
         widget.lookup.magic.printsWithoutNumber(snapshot.names.first.value);
-    if (_sameCard(snapshot, _suppressed)) return;
+    final same = _sameCard(snapshot, _suppressed);
+    // Schon übernommen und nicht aus dem Rahmen gewesen: Der Hinweis sagt,
+    // warum nichts geschieht (Stove am 09.12.2026: „wird ggf garnich
+    // gescannt“), etwa beim zweiten Gebirge aus demselben Stapel.
+    if ((same && _held != null) != _sameAsLast) setState(() => _sameAsLast = same && _held != null);
+    if (same) {
+      // Die eben behandelte Karte liegt noch im Rahmen. Was von ihr gelesen
+      // wird, gehört nicht zur nächsten Karte (seit 1.21.6): Sonst trug die
+      // nächste Karte noch ihren Titel (Stoves Gebirge, gelesen als „Zorn
+      // der Nachfahren“, am 09.12.2026).
+      _aggregator.reset();
+      _resetTiming();
+      return;
+    }
     // Steht der Umschalter auf einem Spiel: Liegt eine Karte des anderen im
     // Rahmen? Dazu dasselbe Bild noch einmal ohne Festlegung gelesen.
     final forced = _forced;
@@ -1105,7 +1133,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _otherAgg.add(free.game == null || free.game == forced ? const FrameReading() : free);
       if (await _offerOtherGame(snapshot)) return;
     }
-    if (oldCard || _gate.ready(snapshot) || await _probe(snapshot)) {
+    if (oldCard || _gate.ready(snapshot, withoutTitle: _suppressed == null) || await _probe(snapshot)) {
       await _lookup(snapshot, frame, cardInImage, [...frame.lines, ...fineLines]);
     }
   }
@@ -1509,6 +1537,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _confirmAdded(await _withDetails(placed, picked), deck);
     } else if (manual) {
       await _manualSearch(initial: result.game);
+    } else {
+      // Verworfen: Dieselbe Karte darf gleich noch einmal gelesen werden,
+      // ohne dass sie erst aus dem Rahmen muss (Stove am 09.12.2026: „wird
+      // ggf garnich gescannt“).
+      _suppressed = null;
     }
   }
 
@@ -2323,6 +2356,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Hinweis unter dem Rahmen: wie die Karte zu halten ist und was gelesen wurde.
   String _aimHint() {
+    if (_sameAsLast) {
+      return tr('Diese Karte ist schon übernommen. Noch ein Exemplar: unten + tippen oder die Karte kurz aus dem Rahmen nehmen.',
+          'This card has already been added. Another copy: tap + below or take the card out of the frame for a moment.');
+    }
     final cm = (_zoom * 10).round();
     final aim = _autoZoom && _maxZoom > 1.05
         ? tr('Karte in den Rahmen halten, der Zoom stellt sich selbst ein',

@@ -20,6 +20,7 @@ import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/art_hash.dart';
 import 'package:tcg_collector/scan/art_match.dart';
 import 'package:tcg_collector/scan/art_matcher.dart';
+import 'package:tcg_collector/scan/frame_mapper.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
 import 'package:tcg_collector/scan/scan_resolve.dart';
@@ -475,6 +476,31 @@ void main() {
       }
     });
 
+    // Seit 1.21.6, Stoves Ovika vom 09.12.2026: Der Buchstabe s/p steht nicht
+    // auf der Karte, nur der Datumsstempel unten links im Motiv.
+    test('Datumsstempel im Motiv gelesen: Prerelease vorn und vorgewählt, weiter Rückfrage', () async {
+      const card = Rect.fromLTWH(100, 200, 300, 420);
+      Future<ScanResult> scan(List<RawLine> lines) async =>
+          (await ScanResolve.withArt(lookup, ArtMatcher(), magic('Sheoldred, the Apocalypse', '107'),
+                  luma: null, cardInImage: card, lines: lines))
+              .$1;
+      // Unten links im Motiv: „22“ (mit Stern als 8 gelesen) für 2022.
+      final stamped = await scan(const [RawLine('228', Rect.fromLTWH(140, 410, 30, 15))]);
+      expect(stamped.confidence, Confidence.auswahl);
+      expect(stamped.best!.cardmarketId, 302);
+      expect(stamped.firstFits, isTrue);
+      // Ohne Stempel, nur „20“, an anderer Stelle oder ein anderes Jahr: wie bisher.
+      for (final lines in [
+        const <RawLine>[],
+        const [RawLine('20', Rect.fromLTWH(140, 395, 30, 15))],
+        const [RawLine('228', Rect.fromLTWH(330, 410, 30, 15))],
+        const [RawLine('238', Rect.fromLTWH(140, 410, 30, 15))],
+        const [RawLine('Flying 22', Rect.fromLTWH(140, 410, 60, 15))],
+      ]) {
+        expect((await scan(lines)).best!.cardmarketId, 301, reason: '$lines');
+      }
+    });
+
     test('doppelseitige und Abenteuer-Karten: englischer Titel einer Seite bestätigt, Sprache bleibt Englisch', () async {
       final giant = await lookup.resolve(magic('Bonecrusher Giant', '115', set: 'ELD'));
       expect(giant.confidence, Confidence.sicher);
@@ -724,6 +750,63 @@ void main() {
       final r = await lookup.resolve(ygo(null, code: lady1));
       expect(r.confidence, Confidence.auswahl);
       expect(r.needsSecondProof, isTrue);
+    });
+
+    // Stoves Feuerroter Drache vom 09.12.2026: Cardmarket schreibt
+    // „Quetzacoatl“, YGOPRODeck „Quetzalcoatl“.
+    void card(int id, String name, String code) {
+      final json = {
+        'id': id,
+        'name': name,
+        'card_sets': [
+          {'set_name': 'Rise of Destiny', 'set_code': code, 'set_rarity': 'Common'},
+        ],
+        'card_images': [
+          {'image_url_small': 'https://example.invalid/$id.jpg'},
+        ],
+      };
+      db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [id, name, normYgoName(name), jsonEncode(json)]);
+      db.db.execute('INSERT INTO ygo_ids VALUES (?,?)', [id, id]);
+      db.db.execute('INSERT INTO ygo_prints VALUES (?,?,?)', [id, 'Rise of Destiny', code]);
+    }
+
+    test('Cardmarket schreibt den Namen anders: Produkt über ein Zeichen Unterschied', () async {
+      card(29053656, 'Crimson Dragon Quetzalcoatl', 'RDS-EN090');
+      db.db.execute("INSERT INTO products VALUES (9040,3,'Crimson Dragon Quetzacoatl','crimson dragon quetzacoatl',461148,500,'2026-03-24')");
+      final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'EN', '090'), passcode: '29053656'));
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.cardmarketId, 9040);
+      expect(r.steps.join('\n'), contains('Quetzacoatl'));
+    });
+
+    test('Ein Zeichen Unterschied zählt nicht, wenn der Name einer anderen Karte gehört', () async {
+      card(29053656, 'Crimson Dragon Quetzalcoatl', 'RDS-EN090');
+      card(29053657, 'Crimson Dragon Quetzacoatl', 'RDS-EN091');
+      db.db.execute("INSERT INTO products VALUES (9040,3,'Crimson Dragon Quetzacoatl','crimson dragon quetzacoatl',461148,500,'2026-03-24')");
+      final r = await lookup.resolve(ygo(null, code: const YgoSetCode('RDS', 'EN', '090'), passcode: '29053656'));
+      expect(r.best!.cardmarketId, isNull);
+    });
+
+    // Stove am 09.12.2026: „hier auch einfach übernehmen“. Karte und Druck
+    // stehen fest, nur Cardmarket kennt das Produkt (noch) nicht.
+    test('Kein Cardmarket-Produkt: Karte und Druck eindeutig, also sicher; Produkt kommt später', () async {
+      card(33333333, 'Brand New Dragon', 'RDS-EN092');
+      final r = await lookup.resolve(ygo('BRAND NEW DRAGON', code: const YgoSetCode('RDS', 'EN', '092')));
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.cardmarketId, isNull);
+      expect(r.best!.note, isNull, reason: 'die Preiszeile sagt es schon');
+      expect(await lookup.yugioh.productsOf('Brand New Dragon', 'Rise of Destiny'), isEmpty);
+      db.db.execute("INSERT INTO products VALUES (9041,3,'Brand New Dragon','brand new dragon',33333333,500,'2026-12-09')");
+      db.db.execute("INSERT INTO products VALUES (9042,3,'Brand New Dragon','brand new dragon',33333333,500,'2026-12-09')");
+      db.db.execute('INSERT INTO prices (id_product, game, trend) VALUES (9041,3,4.0), (9042,3,1.0)');
+      expect(await lookup.yugioh.productsOf('Brand New Dragon', 'Rise of Destiny'), [9042, 9041]);
+    });
+
+    test('Produkt aus unsicherer Set-Zuordnung bleibt eine Rückfrage', () async {
+      db.db.execute("UPDATE ygo_set_map SET ok = 0 WHERE set_name = 'Rise of Destiny'");
+      final r = await lookup.resolve(ygo('HARPIE LADY 1', code: lady1));
+      expect(r.confidence, Confidence.unsicher);
+      expect(await lookup.yugioh.productsOf('Harpie Lady 1', 'Rise of Destiny'), isEmpty);
     });
 
     // Stoves Vorgabe vom 02.12.2026: Gibt es die Karte nur in einem Set, wird
@@ -1441,6 +1524,30 @@ void main() {
       expect(r.candidates.first.name, 'Harpie Lady 1');
     });
 
+    // Seit 1.21.6, Stoves Nova-Drache vom 09.12.2026: Titel verlesen, nur der
+    // Druckcode gelesen, nur eine Version. Der Hash ist der zweite Beleg.
+    test('Nur der Druckcode: Findet der Hash genau diese Karte, ist sie sicher', () async {
+      hashes(Game.yugioh, {'91932350': 1, '27927359': 2, '11111111': 3});
+      final s = ygo('BAENNENDE SEFIE', code: const YgoSetCode('RDS', 'EN', '017'));
+      final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), s, luma: picture(1), cardInImage: card, lines: const []);
+      expect(r.confidence, Confidence.sicher);
+      expect(r.best!.name, 'Harpie Lady 1');
+      expect(r.steps.last, contains('Bild-Hash'));
+    });
+
+    test('Nur der Druckcode: Zeigt das Motiv eine andere Karte, bleibt die Rückfrage', () async {
+      hashes(Game.yugioh, {'91932350': 2, '27927359': 1, '11111111': 3});
+      final s = ygo(null, code: const YgoSetCode('RDS', 'EN', '017'));
+      final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), s, luma: picture(1), cardInImage: card, lines: const []);
+      expect(r.confidence, Confidence.auswahl);
+      expect(r.best!.name, 'Harpie Lady 1');
+      // Zwei Karten mit gleichem Motiv: kein Beleg.
+      hashes(Game.yugioh, {'91932350': 1, '27927359': 1});
+      final lookup2 = CardLookup(db, api: lookup.api);
+      final (r2, _) = await ScanResolve.withArt(lookup2, ArtMatcher(), s, luma: picture(1), cardInImage: card, lines: const []);
+      expect(r2.confidence, Confidence.auswahl);
+    });
+
     test('Zwei Karten mit fast demselben Motiv: kein Vorschlag', () async {
       hashes(Game.yugioh, {'91932350': 1, '27927359': 1});
       final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), noTitle, luma: picture(1), cardInImage: card, lines: const []);
@@ -1456,6 +1563,55 @@ void main() {
       hashes(Game.yugioh, {'27927359': 1});
       final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), ygo('Harpie Lady 1'), luma: picture(1), cardInImage: card, lines: const []);
       expect(r.candidates.first.name, 'Harpie Lady 1');
+    });
+
+    // Seit 1.21.6, Stoves Gebirge vom 09.12.2026.
+    group('Titel der vorigen Karte', () {
+      const m272 = '22222222-0000-4000-8000-000000000272', m273 = '22222222-0000-4000-8000-000000000273';
+      setUp(() {
+        for (final (id, number) in [(m272, '272'), (m273, '273')]) {
+          db.db.execute(
+            'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            [id, 'o-mountain', 'Mountain', normName('Mountain'), 'en', 'ecl', 'Lorwyn Eclipsed', number, '2026-01-23', 0, 1, 1, 0.1, 0.2, 'common', null],
+          );
+        }
+        // Der deutsche Name ist bekannt: „Zorn der Nachfahren“ widerspricht ihm.
+        db.db.execute("INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES ('gebirge', 'o-mountain', 'Mountain', 'Gebirge')");
+      });
+      ScanSnapshot read({required bool before}) => ScanSnapshot(
+            frames: 6,
+            game: Game.magic,
+            names: const [Voted('Zorn der Nachfahren', 3)],
+            collector: const Voted(CollectorInfo('272'), 3),
+            setCode: 'ECL',
+            langCode: 'DE',
+            titleBeforeIdentifier: before,
+          );
+
+      test('Ohne Titel: Set und Nummer, das Motiv darf bestätigen', () async {
+        final r = await lookup.resolve(read(before: true).withoutNames());
+        expect(r.confidence, Confidence.auswahl);
+        expect(r.needsSecondProof, isTrue);
+        final unread = await lookup.resolve(const ScanSnapshot(
+            frames: 3, game: Game.magic, names: [], collector: Voted(CollectorInfo('272'), 3), setCode: 'ECL'));
+        expect(unread.needsSecondProof, isFalse, reason: 'Sprache nicht gelesen');
+      });
+
+      test('Titel nur vor der Kennung, Motiv zeigt genau diesen Druck: sicher', () async {
+        hashes(Game.magic, {m272: 1, m273: 2, 'bb000000-0000-4000-8000-000000000003': 3});
+        final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), read(before: true), luma: picture(1), cardInImage: card, lines: const []);
+        expect(r.confidence, Confidence.sicher);
+        expect(r.best!.collectorNumber, '272');
+        expect(r.steps.first, contains('Zorn der Nachfahren'));
+      });
+
+      test('Titel auch danach gelesen, oder das Motiv zeigt einen anderen Druck: Rückfrage', () async {
+        hashes(Game.magic, {m272: 1, m273: 2, 'bb000000-0000-4000-8000-000000000003': 3});
+        final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), read(before: false), luma: picture(1), cardInImage: card, lines: const []);
+        expect(r.confidence, Confidence.unsicher);
+        final (other, _) = await ScanResolve.withArt(lookup, ArtMatcher(), read(before: true), luma: picture(2), cardInImage: card, lines: const []);
+        expect(other.confidence, isNot(Confidence.sicher), reason: 'das Motiv gehört zu 273');
+      });
     });
 
     test('Magic: der Druck mit dem gefundenen Motiv steht oben', () async {

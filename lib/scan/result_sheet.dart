@@ -101,7 +101,7 @@ class CandidateTile extends StatelessWidget {
                               // Nur mit dem Namen vorgemerkt (Einkauf aus einem Deck): keine Version, kein Fehler.
                               ? (card.setName.isEmpty
                                   ? tr('beliebige Version', 'any version')
-                                  : tr('kein Cardmarket-Produkt', 'no Cardmarket product'))
+                                  : tr('noch kein Cardmarket-Produkt', 'no Cardmarket product yet'))
                               : foilShown
                                   ? tr('Foil-Trend ${formatEuro(price!.foilValue)}', 'Foil trend ${formatEuro(price.foilValue)}')
                                   : price?.value == null

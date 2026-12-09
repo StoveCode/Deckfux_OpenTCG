@@ -1033,10 +1033,7 @@ class YgoResolver {
     final germanName = printed ?? _germanName(card['id'] as int);
     final sets = ((card['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>();
     final image = ((card['card_images'] as List?)?.firstOrNull as Map?)?['image_url_small'] as String?;
-    final metas = _db.db
-        .select('SELECT DISTINCT id_metacard FROM products WHERE game = 3 AND name_norm = ?', [normYgoName(name)])
-        .map((r) => r['id_metacard'] as int)
-        .toList();
+    final metas = _metasOf(name, steps);
     if (metas.isEmpty) steps.add(tr('Name nicht im Cardmarket-Katalog', 'Name not in the Cardmarket catalog'));
 
     // Einträge des gescannten Drucks. Ohne Druckcode kommen alle Sets in Frage.
@@ -1163,7 +1160,11 @@ class YgoResolver {
               .map((r) => r['id_product'] as int)
               .toList();
       final ok = map != null && map.$2 && products.isNotEmpty;
-      if (!ok) uncertain = true;
+      // Unsicher ist nur ein Produkt aus einer unsicheren Zuordnung des Sets.
+      // Kennt Cardmarket die Karte im Set (noch) nicht, hält das die
+      // Übernahme nicht auf (Stove am 09.12.2026: „hier auch einfach
+      // übernehmen“); das Produkt holt [productsOf] später nach.
+      if (products.isNotEmpty && !ok) uncertain = true;
       final priced = [for (final id in products) (id, _cm.price(Game.yugioh, id))]
         ..sort((a, b) => _sortValue(a.$2).compareTo(_sortValue(b.$2)));
       // Mit der Einstellung „Seltenheit abfragen“ stehen alle Versionen zur
@@ -1190,9 +1191,9 @@ class YgoResolver {
           cardmarketId: priced.elementAtOrNull(i)?.$1,
           price: priced.elementAtOrNull(i)?.$2,
           imageUrl: image,
-          note: priced.isEmpty
-              ? tr('Kein Cardmarket-Produkt zugeordnet', 'No Cardmarket product assigned')
-              : (ok ? null : tr('Zuordnung des Sets unsicher', 'Set assignment uncertain')),
+          // Ohne Produkt sagt es die Preiszeile; die App holt es nach,
+          // sobald Cardmarket die Karte im Set führt.
+          note: priced.isEmpty || ok ? null : tr('Zuordnung des Sets unsicher', 'Set assignment uncertain'),
         ));
       }
     }
@@ -1584,6 +1585,57 @@ class YgoResolver {
 
   /// Ordnet ein YGOPRODeck-Set einer Cardmarket-Erweiterung zu.
   /// Rückgabe: (Erweiterung, sicher).
+  /// Die Cardmarket-Karten (id_metacard) zum Namen [name]. Cardmarket
+  /// schreibt manche Namen anders als YGOPRODeck (Stoves Feuerroter Drache am
+  /// 09.12.2026: „Crimson Dragon Quetzacoatl“ statt „Quetzalcoatl“). Fehlt der
+  /// Name, gilt ein Cardmarket-Name mit genau einem Zeichen Unterschied,
+  /// wenn der Name lang ist, nur eine Cardmarket-Karte so nah liegt und
+  /// dieser Name keiner anderen Karte gehört.
+  List<int> _metasOf(String name, List<String> steps) {
+    final norm = normYgoName(name);
+    final exact = _db.db
+        .select('SELECT DISTINCT id_metacard FROM products WHERE game = 3 AND name_norm = ?', [norm])
+        .map((r) => r['id_metacard'] as int)
+        .toList();
+    if (exact.isNotEmpty || norm.length < 12) return exact;
+    final near = <int, String>{};
+    for (final r in _db.db.select(
+      'SELECT DISTINCT id_metacard, name, name_norm FROM products WHERE game = 3 AND id_metacard IS NOT NULL '
+      'AND length(name_norm) BETWEEN ? AND ? AND (name_norm LIKE ? OR name_norm LIKE ?)',
+      [norm.length - 1, norm.length + 1, '${norm.substring(0, 8)}%', '%${norm.substring(norm.length - 8)}'],
+    )) {
+      final other = r['name_norm'] as String;
+      if (editDistance(norm, other, max: 1) > 1) continue;
+      if (_db.db.select('SELECT 1 FROM ygo_cards WHERE name_norm = ? LIMIT 1', [other]).isNotEmpty) continue;
+      near[r['id_metacard'] as int] = r['name'] as String;
+    }
+    if (near.length != 1) return const [];
+    steps.add(tr('Bei Cardmarket heißt die Karte „${near.values.first}“', 'On Cardmarket the card is called “${near.values.first}”'));
+    return [near.keys.first];
+  }
+
+  /// Die Cardmarket-Produkte der Karte [name] im Set [setName], das
+  /// günstigste zuerst; leer, wenn die Zuordnung des Sets unsicher ist. Für
+  /// Einträge, die ohne Produkt übernommen wurden (seit 1.21.6).
+  Future<List<int>> productsOf(String name, String setName) async {
+    final steps = <String>[];
+    final metas = _metasOf(name, steps);
+    if (metas.isEmpty) return const [];
+    final map = await _expansion(setName, steps);
+    if (map == null || map.$1 == null || !map.$2) return const [];
+    final products = _db.db
+        .select(
+          'SELECT id_product FROM products WHERE game = 3 AND id_expansion = ? '
+          'AND id_metacard IN (${metas.join(',')}) ORDER BY id_product',
+          [map.$1],
+        )
+        .map((r) => r['id_product'] as int)
+        .toList();
+    final priced = [for (final id in products) (id, _cm.price(Game.yugioh, id))]
+      ..sort((a, b) => _sortValue(a.$2).compareTo(_sortValue(b.$2)));
+    return [for (final p in priced) p.$1];
+  }
+
   Future<(int?, bool)?> _expansion(String setName, List<String> steps) async {
     final catalogue = _cm.createdAt(CmFile.singles, Game.yugioh);
     final cached = _db.db.select('SELECT id_expansion, ok, catalogue FROM ygo_set_map WHERE set_name = ?', [setName]);
