@@ -9,6 +9,7 @@ import 'alerts/alert_service.dart';
 import 'alerts/alerts_screen.dart';
 import 'alerts/price_alerts.dart';
 import 'cardmarket/cardmarket_tab.dart';
+import 'cardmarket/rarity_probe.dart';
 import 'core/app_reset.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
@@ -174,7 +175,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final ValueHistory _history = ValueHistory(widget.db, _lookup.cardmarket);
   late final PriceAlerts _alerts = PriceAlerts(widget.db);
   late final AlertDevice _device = widget.alertDevice ?? SystemAlertDevice();
-  int _tab = 0;
+  int _tabIndex = 0;
+  int get _tab => _tabIndex;
+  set _tab(int i) {
+    if (i == 4 && _tabIndex != 4) _cardmarketVisits++;
+    _tabIndex = i;
+  }
+
+  /// Wie oft der Cardmarket-Tab geöffnet wurde: Danach ist die
+  /// Browserprüfung von Cardmarket meist bestätigt ([RarityProbe]).
+  int _cardmarketVisits = 0;
 
   /// Wie viele Einstellungs-Seiten gerade über den Reitern liegen.
   int _settingsOpen = 0;
@@ -212,14 +222,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     // Zeigt Cardmarket zu einer Yu-Gi-Oh-Version die Seltenheit, merkt sich
     // die App sie; Einträge dieser Seltenheit tragen dann ihren Preis.
-    _cardmarket.onProductLanded = (id, url) {
-      final name = widget.db.db.select('SELECT name FROM products WHERE id_product = ? AND game = 3', [id]);
-      if (name.isEmpty) return;
-      final seen = CardmarketUrls.versionOf(url, name.first['name'] as String);
-      if (seen == null) return;
-      _session.rarities?.learn(id, seen.$1, seen.$2);
-      _session.matchRarities();
-    };
+    _cardmarket.onProductLanded = (id, url, title) => RarityProbe.learn(widget.db, _session, id, url, title);
     _cardmarket.onShowTab = () {
       // Seiten über den Reitern (etwa „Wert“) würden den Cardmarket-Tab verdecken.
       Navigator.of(context).popUntil((route) => route.isFirst);
@@ -438,7 +441,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (mounted) setState(() => _tab = 0);
       },
       child: Scaffold(
-      body: IndexedStack(
+      body: Stack(
+        children: [
+          // Unter den Seiten, ein Pixel groß: fragt Cardmarket nach der
+          // Seltenheit von Yu-Gi-Oh-Versionen (seit 1.21.4).
+          Positioned(
+            left: 0,
+            top: 0,
+            width: 1,
+            height: 1,
+            child: RarityProbe(
+              db: widget.db,
+              session: _session,
+              paused: _tab == 0 || _tab == 4,
+              cardmarketVisits: _cardmarketVisits,
+              onLanded: (id, url, title) => RarityProbe.learn(widget.db, _session, id, url, title),
+            ),
+          ),
+          Positioned.fill(
+            child: IndexedStack(
         index: _tab,
         children: [
           _screen(
@@ -501,6 +522,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             ),
           ),
           _screen(4, depends: _tab == 4, () => CardmarketTab(navigator: _cardmarket, active: _tab == 4)),
+        ],
+      ),
+          ),
         ],
       ),
       // Der Scan ist immer dunkel, wie eine Kamera. Die Leiste zieht dort mit.

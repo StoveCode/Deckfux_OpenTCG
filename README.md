@@ -155,7 +155,10 @@ scanning. Cardmarket lists each rarity as its own product but does not say
 which is which in its files. So the price is that of your rarity once the
 version is known: when you open a version in the Cardmarket tab, Deckfux reads
 the rarity from the page address, or you assign the version yourself under
-*Cardmarket version*. Until then the cheapest version counts. The card view shows the image, the card
+*Cardmarket version*. Since 1.21.4 Deckfux also opens the pages of these
+versions once, invisibly in the background, when a copy gets a rarity; if
+Cardmarket shows its browser check there, it waits until you have opened the
+Cardmarket tab again. Until then the cheapest version counts. The card view shows the image, the card
 text in German or English and every version you own, each one expandable for
 editing. Search in German and English, list or album, share the collection
 as a read-only HTML file.

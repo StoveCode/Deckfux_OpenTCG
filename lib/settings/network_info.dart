@@ -144,14 +144,18 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
     Group(
       title: 'Cardmarket',
       footer: tr(
-          'Wann: wenn du den Reiter Cardmarket öffnest oder von einer Karte dorthin springst.\n'
+          'Wann: wenn du den Reiter Cardmarket öffnest oder von einer Karte dorthin springst. Außerdem '
+              'einmal im Hintergrund, wenn eine Yu-Gi-Oh-Karte eine Seltenheit bekommt und Cardmarket sie in '
+              'mehreren Versionen führt: Dann öffnet $appName unsichtbar die Seiten dieser Versionen, um zu '
+              'erfahren, welche Version welche Seltenheit ist.\n'
               'Was: alles, was ein Browser auf dieser Seite auch sendet, samt deiner Anmeldung und den Cookies '
-              'der Seite. Das geht direkt an Cardmarket; $appName liest davon nur die Adresse der gezeigten '
-              'Seite.',
-          'When: when you open the Cardmarket tab or jump there from a card.\n'
+              'der Seite. Das geht direkt an Cardmarket; $appName liest davon nur Adresse und Titel der Seite.',
+          'When: when you open the Cardmarket tab or jump there from a card. Also once in the background when '
+              'a Yu-Gi-Oh card gets a rarity and Cardmarket lists it in several versions: $appName then opens '
+              'the pages of these versions invisibly to learn which version is which rarity.\n'
               'What: everything a browser would send on this site too, including your login and the cookies '
-              'of the site. This goes straight to Cardmarket; $appName only reads the address of the page '
-              'shown.'),
+              'of the site. This goes straight to Cardmarket; $appName only reads the address and title of the '
+              'page.'),
       children: [
         host('www.cardmarket.com', tr('Die Webseite, in der App angezeigt', 'The website, shown inside the app')),
       ],

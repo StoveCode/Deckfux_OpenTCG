@@ -153,7 +153,13 @@ Seit 1.20.1 stehen dort auch die Modi Auto, Magic und Yu-Gi-Oh wie im Scan
 ### Bibliothek
 
 Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Seltenheit (Yu-Gi-Oh, von
-Hand), Trendpreis und Gesamtwert. Die Kartenansicht zeigt Bild, Kartentext
+Hand), Trendpreis und Gesamtwert. Bei Yu-Gi-Oh führt Cardmarket jede
+Seltenheit als eigene Version; welche welche ist, steht nur auf der Webseite.
+Bekommt ein Exemplar eine Seltenheit, öffnet Deckfux seit 1.21.4 die Seiten
+dieser Versionen einmal unsichtbar im Hintergrund und liest die Seltenheit aus
+Adresse und Titel; danach gilt der Preis deiner Seltenheit. Zeigt Cardmarket
+dabei seine Browserprüfung, wartet die App, bis du den Cardmarket-Tab wieder
+geöffnet hast. Die Kartenansicht zeigt Bild, Kartentext
 auf Deutsch oder Englisch und jede Version, die du hast, zum Aufklappen und
 Bearbeiten. Suche auf Deutsch und Englisch, Liste oder Album, als Text
 kopieren, Liste einfügen, Sammlung als HTML-Datei teilen.

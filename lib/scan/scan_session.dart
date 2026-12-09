@@ -436,6 +436,26 @@ class ScanSession extends ChangeNotifier {
   /// Bringt alle Yu-Gi-Oh-Einträge auf die Version ihrer Seltenheit, etwa
   /// nachdem Cardmarket eine Seltenheit gezeigt hat. Gleiche Einträge
   /// gehen danach ineinander auf.
+  /// Cardmarket-Versionen, deren Seltenheit die App noch nicht von
+  /// Cardmarket kennt: bei Yu-Gi-Oh-Einträgen mit Seltenheit, deren Version
+  /// deshalb offen ist (seit 1.21.4). [RarityProbe] fragt sie einmal ab.
+  List<int> unknownVersions() {
+    final r = rarities;
+    if (r == null) return const [];
+    final out = <int>{};
+    for (final e in _entries) {
+      final id = e.card.cardmarketId;
+      final rarity = e.rarity;
+      if (e.card.game != Game.yugioh || id == null || rarity == null) continue;
+      final all = r.versions(id);
+      if (all.length < 2 || r.productFor(id, rarity) != null) continue;
+      for (final v in all) {
+        if (!r.fromCardmarket(v)) out.add(v);
+      }
+    }
+    return out.toList();
+  }
+
   void matchRarities() {
     var changed = false;
     for (final e in [..._entries]) {

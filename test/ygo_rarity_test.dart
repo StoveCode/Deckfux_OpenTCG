@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
+import 'package:tcg_collector/cardmarket/rarity_probe.dart';
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
@@ -171,6 +172,90 @@ void main() {
     final s = ScanSession(db, cm);
     s.rarities!.learn(20, 3, 'Collectors Rare');
     expect(s.rarities!.rarityOf(20), "Collector's Rare");
+  });
+
+  test('Seitentitel nennt die Version, wenn die Adresse es nicht tut (1.21.4)', () {
+    Uri u(String p) => Uri.parse('https://www.cardmarket.com/de/$p');
+    const title = 'Rarity Collection 5 - Infinitrack River Stormer (V.4 - Platinum Secret Rare) - Einzelkarten';
+    // Die Adresse nennt sie: sie gilt.
+    expect(
+      CardmarketUrls.versionOf(
+        u('YuGiOh/Products/Singles/Rarity-Collection-5/Infinitrack-River-Stormer-V4-Platinum-Secret-Rare'),
+        'Infinitrack River Stormer',
+        title: title,
+      ),
+      (4, 'Platinum Secret Rare'),
+    );
+    // Adresse ohne Version, dieselbe Karte: der Titel gilt.
+    expect(
+      CardmarketUrls.versionOf(
+        u('YuGiOh/Products/Singles/Rarity-Collection-5/Infinitrack-River-Stormer'),
+        'Infinitrack River Stormer',
+        title: title,
+      ),
+      (4, 'Platinum Secret Rare'),
+    );
+    // Eine andere Karte oder ein Titel ohne Version: nichts.
+    expect(
+      CardmarketUrls.versionOf(u('YuGiOh/Products/Singles/Set/Other-Card'), 'Infinitrack River Stormer', title: title),
+      isNull,
+    );
+    expect(
+      CardmarketUrls.versionOf(
+        u('YuGiOh/Products/Singles/Set/Infinitrack-River-Stormer'),
+        'Infinitrack River Stormer',
+        title: 'Set - Infinitrack River Stormer - Einzelkarten',
+      ),
+      isNull,
+    );
+    expect(
+      CardmarketUrls.versionOf(u('Magic/Products/Singles/Set/Infinitrack-River-Stormer'), 'Infinitrack River Stormer',
+          title: title),
+      isNull,
+    );
+  });
+
+  test('offene Versionen: nur bei Seltenheit und mehreren Versionen, bis Cardmarket sie nennt', () {
+    final s = ScanSession(db, cm);
+    s.add(c('Einzel', 10));
+    final e = s.add(c('Mehrfach', 20));
+    // Ohne Seltenheit wird nichts abgefragt.
+    expect(s.unknownVersions(), isEmpty);
+    s.splitRarity(e, 'Quarter Century Secret Rare');
+    expect(s.unknownVersions()..sort(), [20, 21]);
+    // Cardmarket leitet Produkt 21 auf die Version mit Seltenheit weiter.
+    final learned = RarityProbe.learn(
+      db,
+      s,
+      21,
+      Uri.parse('https://www.cardmarket.com/de/YuGiOh/Products/Singles/Test-Set/Mehrfach-V2-Quarter-Century-Secret-Rare'),
+      'Test Set - Mehrfach (V.2 - Quarter Century Secret Rare) - Einzelkarten',
+    );
+    expect(learned, isTrue);
+    expect(e.card.cardmarketId, 21);
+    expect(e.unitValue, 25.00);
+    expect(s.unknownVersions(), isEmpty);
+    // Ein Exemplar einer anderen Seltenheit: nur die noch unbekannte Version.
+    s.splitRarity(s.add(c('Mehrfach', 20), language: 'DE'), 'Ultra Rare');
+    expect(s.unknownVersions(), [20]);
+    // Eine Seite, die nicht zum Produkt passt, lehrt nichts.
+    expect(
+      RarityProbe.learn(db, s, 20, Uri.parse('https://www.cardmarket.com/de/YuGiOh/Products/Singles/Set/Other-V1-Rare'),
+          null),
+      isFalse,
+    );
+  });
+
+  testWidgets('Abfrage im Hintergrund stört ohne Browser nicht', (tester) async {
+    final s = ScanSession(db, cm);
+    s.splitRarity(s.add(c('Mehrfach', 20)), 'Ultra Rare');
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: RarityProbe(db: db, session: s, onLanded: (_, _, _) => false),
+    ));
+    await tester.pump(const Duration(seconds: 10));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('Bibliothek: Zeile „Cardmarket-Version“ ordnet die Version der Seltenheit zu', (tester) async {

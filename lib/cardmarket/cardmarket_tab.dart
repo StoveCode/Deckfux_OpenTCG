@@ -7,8 +7,8 @@ import '../core/language.dart';
 import '../scan/frame_reading.dart';
 
 /// Adressen der Cardmarket-Webseite. Die App steuert dort nichts und liest
-/// vom Inhalt nichts, sie zeigt die Seite nur an. Gelesen wird allein die
-/// Adresse, zu der eine Produktseite führt ([versionOf]).
+/// vom Inhalt nichts, sie zeigt die Seite nur an. Gelesen werden allein die
+/// Adresse, zu der eine Produktseite führt, und deren Titel ([versionOf]).
 class CardmarketUrls {
   const CardmarketUrls._();
 
@@ -30,17 +30,26 @@ class CardmarketUrls {
   /// beides an den Namen: `…/YuGiOh/Products/Singles/Set/Name-V1-Ultra-Rare`.
   /// Die Adresse zählt nur, wenn ihr Name zu [name] passt, dem Namen des
   /// geöffneten Produkts; sonst ist der Nutzer inzwischen woanders.
-  static (int, String)? versionOf(Uri url, String name) {
+  ///
+  /// Dasselbe steht im [title] der Seite: „Set - Name (V.4 - Platinum Secret
+  /// Rare) - Singles“ (seit 1.21.4). Er gilt, wenn die Adresse die Version
+  /// nicht nennt, aber dieselbe Karte zeigt.
+  static (int, String)? versionOf(Uri url, String name, {String? title}) {
     final segs = url.pathSegments;
     final i = segs.indexOf('Singles');
     if (i < 2 || segs[i - 1] != 'Products' || segs[i - 2] != Game.yugioh.cardmarketPath || segs.length != i + 3) {
       return null;
     }
-    final m = RegExp(r'^(.+)-V(\d{1,2})-([A-Za-z0-9][A-Za-z0-9-]*)$').firstMatch(segs.last);
-    if (m == null) return null;
     String plain(String s) => s.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
-    if (plain(m[1]!) != plain(name)) return null;
-    return (int.parse(m[2]!), m[3]!.split('-').where((w) => w.isNotEmpty).join(' '));
+    final m = RegExp(r'^(.+)-V(\d{1,2})-([A-Za-z0-9][A-Za-z0-9-]*)$').firstMatch(segs.last);
+    if (m != null) {
+      if (plain(m[1]!) != plain(name)) return null;
+      return (int.parse(m[2]!), m[3]!.split('-').where((w) => w.isNotEmpty).join(' '));
+    }
+    if (title == null || plain(segs.last) != plain(name)) return null;
+    final t = RegExp(r'\(V\.\s?(\d{1,2})\s?-\s?([A-Za-z0-9][^()]*?)\s*\)').allMatches(title).toList();
+    if (t.length != 1) return null;
+    return (int.parse(t.single[1]!), t.single[2]!.replaceAll(RegExp(r'[-\s]+'), ' ').trim());
   }
 
   static Uri wants(Game game) => Uri.parse('$_base/${game.cardmarketPath}/Wants');
@@ -59,9 +68,10 @@ class CardmarketNavigator extends ChangeNotifier {
   Future<bool> Function()? goBack;
 
   /// Eine über ihre Nummer geöffnete Produktseite ist geladen: [landed] ist
-  /// die Adresse, zu der Cardmarket weitergeleitet hat. Bei Yu-Gi-Oh steht
-  /// dort die Seltenheit der Version ([CardmarketUrls.versionOf]).
-  void Function(int idProduct, Uri landed)? onProductLanded;
+  /// die Adresse, zu der Cardmarket weitergeleitet hat, [title] der Titel
+  /// der Seite. Bei Yu-Gi-Oh steht in beiden die Seltenheit der Version
+  /// ([CardmarketUrls.versionOf]).
+  void Function(int idProduct, Uri landed, String? title)? onProductLanded;
 
   Uri? takePending() {
     final u = _pending;
@@ -195,11 +205,15 @@ class _CardmarketTabState extends State<CardmarketTab> {
   /// Meldet die erste geladene Seite nach einer über ihre Nummer geöffneten
   /// Produktseite. Solange noch die Adresse mit der Nummer offen ist (etwa
   /// die Browserprüfung von Cardmarket), wartet die App weiter.
-  void _noteProduct(Uri url) {
+  Future<void> _noteProduct(Uri url) async {
     final id = _awaitingProduct;
     if (id == null || url.queryParameters['idProduct'] == '$id') return;
     _awaitingProduct = null;
-    widget.navigator.onProductLanded?.call(id, url);
+    String? title;
+    try {
+      title = await _web.getTitle();
+    } catch (_) {}
+    widget.navigator.onProductLanded?.call(id, url, title);
   }
 
   void _load(Uri url) {
