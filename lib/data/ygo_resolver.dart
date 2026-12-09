@@ -193,15 +193,58 @@ class YgoResolver {
       }
     }
     var guessedCode = false;
-    // Weder Kartencode noch gültiger Druckcode noch ein bekannter Titel:
-    // Gelesene Druckcodes und Bruchstücke stimmen ab. Jede Zeile, deren
-    // Anfang (gleich aussehende Zeichen zählen gleich) und letzte drei
-    // Ziffern einen Druckcode ergeben, den es gibt, zählt für dessen Karte.
+    if (card == null && code != null && _local) {
+      final rows = _db.db.select('SELECT DISTINCT id FROM ygo_prints WHERE set_code = ?', [code.english]);
+      if (rows.length == 1) {
+        card = _localById(rows.first['id'] as int);
+        steps.add(tr('Druckcode ${code.english}: ${card?['name']}', 'Set code ${code.english}: ${card?['name']}'));
+      } else if (rows.isEmpty) {
+        // Druckcode mit einem Lesefehler (AMS-DE028 statt MAMS-DE028): Passt
+        // genau ein bekannter Code mit derselben Nummer, wird er vorgeschlagen.
+        // Gleich bis auf gleich aussehende Zeichen (RAOS-DE050): gelesen.
+        final near = <int>{}, alike = <int>{};
+        for (final r in _db.db.select('SELECT DISTINCT id, set_code FROM ygo_prints WHERE set_code LIKE ?', ['%${code.tail}'])) {
+          final k = ygoCodeKey(r['set_code'] as String);
+          if (k == null || k.$2 != code.tail) continue;
+          if (ygoCodeShape(k.$1) == ygoCodeShape(code.prefix)) alike.add(r['id'] as int);
+          if (editDistance(k.$1, code.prefix, max: 1) <= 1) near.add(r['id'] as int);
+        }
+        if (alike.length == 1) {
+          card = _localById(alike.first);
+          steps.add(tr('Druckcode ${code.printed} (gleich aussehende Zeichen): ${card?['name']}',
+              'Set code ${code.printed} (look-alike characters): ${card?['name']}'));
+        } else if (near.length == 1) {
+          card = _localById(near.first);
+          guessedCode = card != null;
+          if (card != null) {
+            steps.add(tr('Druckcode ${code.printed} gedeutet: ${card['name']}',
+                'Set code ${code.printed} interpreted: ${card['name']}'));
+          }
+        }
+      }
+    }
+    if (card == null && code != null && !titleLocal()) {
+      final setCode = code;
+      final info = await online(() => _api.getJson(
+            Uri.parse('$_base/cardsetsinfo.php').replace(queryParameters: {'setcode': setCode.english}),
+            nullOn400: true,
+          ));
+      if (info is Map<String, dynamic> && info['error'] == null && info['id'] != null) {
+        card = await online(() => _card({'id': info['id'].toString()}));
+        steps.add(tr('Druckcode ${code.english}: ${card?['name']}', 'Set code ${code.english}: ${card?['name']}'));
+      }
+    }
+    // Weder Kartencode noch ein Druckcode, der zu einer Karte führt, noch ein
+    // bekannter Titel: Gelesene Druckcodes und Bruchstücke stimmen ab. Jede
+    // Zeile, deren Anfang (gleich aussehende Zeichen zählen gleich) und
+    // letzte drei Ziffern einen Druckcode ergeben, den es gibt, zählt für
+    // dessen Karte.
     // Liegt eine Karte mit mindestens zwei Stimmen vorn, wird sie
     // vorgeschlagen, nie ohne Rückfrage (seit 1.21.1; Stoves Einzelfoto bei
     // wenig Licht: „NANS-EN184“×3 und „MAMS-EN054“×2 verlesen, „MAMSNO34“×4
-    // zeigt auf MAMS-EN034; vorher „nicht erkannt“).
-    if (card == null && code == null && !viaPasscode && _local && !titleLocal()) {
+    // zeigt auf MAMS-EN034; oder „MAMS-N034“×3 gewählt, ohne Sprachteil nicht
+    // nachzuschlagen; vorher „nicht erkannt“).
+    if (card == null && !viaPasscode && _local && !titleLocal()) {
       final votes = <int, int>{};
       final codeOf = <int, YgoSetCode>{};
       final byNumber = <String, List<(int, String)>>{};
@@ -244,47 +287,6 @@ class YgoResolver {
           steps.add(tr('Druckcode und Bruchstücke zeigen ${ranked.first.value}× auf ${code!.english}: ${card['name']}',
               'Set code and fragments point ${ranked.first.value}× to ${code.english}: ${card['name']}'));
         }
-      }
-    }
-    if (card == null && code != null && _local) {
-      final rows = _db.db.select('SELECT DISTINCT id FROM ygo_prints WHERE set_code = ?', [code.english]);
-      if (rows.length == 1) {
-        card = _localById(rows.first['id'] as int);
-        steps.add(tr('Druckcode ${code.english}: ${card?['name']}', 'Set code ${code.english}: ${card?['name']}'));
-      } else if (rows.isEmpty) {
-        // Druckcode mit einem Lesefehler (AMS-DE028 statt MAMS-DE028): Passt
-        // genau ein bekannter Code mit derselben Nummer, wird er vorgeschlagen.
-        // Gleich bis auf gleich aussehende Zeichen (RAOS-DE050): gelesen.
-        final near = <int>{}, alike = <int>{};
-        for (final r in _db.db.select('SELECT DISTINCT id, set_code FROM ygo_prints WHERE set_code LIKE ?', ['%${code.tail}'])) {
-          final k = ygoCodeKey(r['set_code'] as String);
-          if (k == null || k.$2 != code.tail) continue;
-          if (ygoCodeShape(k.$1) == ygoCodeShape(code.prefix)) alike.add(r['id'] as int);
-          if (editDistance(k.$1, code.prefix, max: 1) <= 1) near.add(r['id'] as int);
-        }
-        if (alike.length == 1) {
-          card = _localById(alike.first);
-          steps.add(tr('Druckcode ${code.printed} (gleich aussehende Zeichen): ${card?['name']}',
-              'Set code ${code.printed} (look-alike characters): ${card?['name']}'));
-        } else if (near.length == 1) {
-          card = _localById(near.first);
-          guessedCode = card != null;
-          if (card != null) {
-            steps.add(tr('Druckcode ${code.printed} gedeutet: ${card['name']}',
-                'Set code ${code.printed} interpreted: ${card['name']}'));
-          }
-        }
-      }
-    }
-    if (card == null && code != null && !titleLocal()) {
-      final setCode = code;
-      final info = await online(() => _api.getJson(
-            Uri.parse('$_base/cardsetsinfo.php').replace(queryParameters: {'setcode': setCode.english}),
-            nullOn400: true,
-          ));
-      if (info is Map<String, dynamic> && info['error'] == null && info['id'] != null) {
-        card = await online(() => _card({'id': info['id'].toString()}));
-        steps.add(tr('Druckcode ${code.english}: ${card?['name']}', 'Set code ${code.english}: ${card?['name']}'));
       }
     }
     // Der Druckcode führt zu einer Karte, der gelesene Titel aber eindeutig

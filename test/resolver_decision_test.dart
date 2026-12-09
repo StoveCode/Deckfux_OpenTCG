@@ -1220,6 +1220,19 @@ void main() {
       ));
       expect(frags.candidates.map((c) => c.cardmarketId), [9001], reason: frags.steps.join('; '));
       expect(frags.confidence, isNot(Confidence.sicher));
+      // Der gewählte Code führt zu keiner Karte („MAMS-N034“, Sprachteil
+      // verlesen): Er stimmt trotzdem mit.
+      lookup.clearCache();
+      final voted = await lookup.resolve(ScanSnapshot(
+        frames: 20,
+        game: Game.yugioh,
+        names: const [],
+        textLang: 'EN',
+        ygoSetCode: const Voted(YgoSetCode('RDS', '', 'N017'), 3),
+        ygoSetCodesSeen: const [Voted(YgoSetCode('RDS', '', 'N017'), 3)],
+      ));
+      expect(voted.candidates.map((c) => c.cardmarketId), [9001], reason: voted.steps.join('; '));
+      expect(voted.confidence, isNot(Confidence.sicher));
       lookup.clearCache();
       final tie = await lookup.resolve(seen(const [
         Voted(YgoSetCode('RDS', 'EN', '017'), 2),
