@@ -787,6 +787,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       await Future.wait([for (var w = 0; w < 3; w++) worker()]);
       if (!mounted) return;
       _arrange(items);
+      await _retryInPageSets(items, photo);
+      if (!mounted) return;
       _log(photo, items, readMs, watch.elapsedMilliseconds);
       _checkSamePage(items);
       final more = extras.isNotEmpty ? extras : (widget.focusPhotos ?? const <String>[]);
@@ -1023,6 +1025,40 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   static String _setOf(CardCandidate c) => '${c.game.name}|${c.setName}';
+
+  /// Magic-Karten ohne Treffer, deren Titel gelesen wurde: Stehen die Sets
+  /// der Seite fest, zählen nur deren Karten (seit 1.21.3, Stoves Omnath vom
+  /// 09.12.2026: „narh der Saepnk des terns“ neben Karten aus Lorwyn Eclipsed
+  /// Commander, vorher „nicht erkannt“). Das bleibt eine Rückfrage.
+  Future<void> _retryInPageSets(List<_Item> items, MultiPhoto photo) async {
+    final sets = [
+      for (final e in (_setsSeen.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(3))
+        if (e.key.startsWith('${Game.magic.name}|')) e.key.substring(Game.magic.name.length + 1),
+    ];
+    if (sets.isEmpty || !activeGames.contains(Game.magic)) return;
+    for (final i in items) {
+      final r = i.result;
+      final s = i.card.snapshot;
+      if (r == null || i.added || r.confidence != Confidence.nichtGefunden || s.bestName == null) continue;
+      if (s.game == Game.yugioh || _forced == Game.yugioh) continue;
+      final (result, ranking) = await ScanResolve.withArt(
+        widget.lookup,
+        _art,
+        s,
+        luma: i.card.art ?? photo.luma,
+        cardInImage: i.card.artRect ?? i.card.rect,
+        lines: i.card.lines,
+        resolve: () => widget.lookup.magic.resolveInSets(s.withGame(Game.magic), sets),
+      );
+      if (!mounted) return;
+      if (result.candidates.isEmpty) continue;
+      setState(() {
+        i
+          ..result = result
+          ..preselect = ranking != null && ranking.unique || result.firstFits ? 0 : null;
+      });
+    }
+  }
 
   /// Merkt sich das Set eines Treffers, der nur noch ein Set offen lässt.
   void _noteSet(List<CardCandidate> cands) {

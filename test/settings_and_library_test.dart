@@ -133,6 +133,16 @@ void main() {
     await tester.pump();
     expect(settings.scanAuto, isFalse);
     expect(AppSettings(db).scanAuto, isFalse, reason: 'bleibt über einen Neustart');
+    // „Mehrere Karten“ ist seit 1.21.3 aus; erst eingeschaltet stehen seine
+    // Schalter da (Stove, 09.12.2026).
+    expect(settings.multiScan, isFalse);
+    expect(find.byKey(const ValueKey('mehrfach-selbst')), findsNothing);
+    await show(find.byKey(const ValueKey('mehrfach-an')), -200);
+    expect(find.text('Höhere Fehlerquote als der Einzelscan'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mehrfach-an')));
+    await tester.pump();
+    expect(AppSettings(db).multiScan, isTrue, reason: 'bleibt über einen Neustart');
+    expect(find.byKey(const ValueKey('mehrfach-selbst')), findsOneWidget);
     final prefs = ScanPrefs(db);
     expect([prefs.autoZoom, prefs.autoFocus, prefs.autoExposure, prefs.tuningAuto], everyElement(isTrue));
     for (final key in ['scan-autozoom', 'scan-autofokus', 'scan-helligkeit', 'scan-lesbarkeit']) {

@@ -30,10 +30,11 @@ class ScanResolve {
     required Rect cardInImage,
     required List<RawLine> lines,
     void Function(String status)? onStep,
+    Future<ScanResult> Function()? resolve,
   }) async {
     ScanResult result;
     try {
-      result = await lookup.resolve(snapshot);
+      result = await (resolve ?? () => lookup.resolve(snapshot))();
     } catch (e) {
       result = ScanResult(
         game: snapshot.game ?? activeGames.first,

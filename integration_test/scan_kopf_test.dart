@@ -73,7 +73,10 @@ void main() {
       ('nur-magic', [Game.magic]),
       ('nur-yugioh', [Game.yugioh]),
     ]) {
-      final settings = AppSettings(db)..games = games;
+      // „Mehrere Karten“ ist seit 1.21.3 aus, bis man es einschaltet.
+      final settings = AppSettings(db)
+        ..games = games
+        ..multiScan = name == 'beide';
       await tester.pumpWidget(MaterialApp(
         key: ValueKey(name),
         debugShowCheckedModeBanner: false,
@@ -94,7 +97,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 250));
       }
       expect(kamera, findsOneWidget, reason: 'Kamera läuft ($name)');
-      expect(mehrere, findsOneWidget);
+      expect(mehrere, name == 'beide' ? findsOneWidget : findsNothing, reason: 'Mehrere nur eingeschaltet ($name)');
       // Das Ziel steht ganz da, nicht gekürzt.
       expect(find.descendant(of: pill, matching: find.text(library)), findsOneWidget);
       final pillBox = tester.getRect(pill);

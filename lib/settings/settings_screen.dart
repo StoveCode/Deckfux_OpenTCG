@@ -540,27 +540,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Group(
           title: tr('Mehrere Karten', 'Several cards'),
           children: [
+            // Vorgabe aus (seit 1.21.3): Der Einzelscan ist genauso schnell
+            // und erkennt seltener falsch (Stove, 09.12.2026).
             GroupSwitch(
-              key: const ValueKey('mehrfach-selbst'), // l10n-ok
-              title: tr('Selbst auslösen', 'Shoot by itself'),
-              subtitle: tr('Foto, sobald das Bild ruhig ist', 'Photo as soon as the image is steady'),
-              value: prefs.autoShoot,
-              onChanged: (v) => setState(() => prefs.autoShoot = v),
+              key: const ValueKey('mehrfach-an'), // l10n-ok
+              title: tr('Mehrere Karten pro Foto', 'Several cards per photo'),
+              subtitle: tr('Höhere Fehlerquote als der Einzelscan', 'More errors than scanning one card at a time'),
+              value: widget.settings.multiScan,
+              onChanged: (v) => setState(() => widget.settings.multiScan = v),
             ),
-            GroupSwitch(
-              key: const ValueKey('mehrfach-fokusreihe'), // l10n-ok
-              title: tr('Fokusreihe', 'Focus series'),
-              subtitle: tr('Zwei Fotos mehr für unscharfe Karten', 'Two more photos for blurry cards'),
-              value: prefs.focusSeries,
-              onChanged: (v) => setState(() => prefs.focusSeries = v),
-            ),
-            if (FullPhoto.supported)
+            if (widget.settings.multiScan) ...[
               GroupSwitch(
-                title: tr('Volle Auflösung', 'Full resolution'),
-                subtitle: tr('48 MP: liest kleinere Codes, etwas langsamer', '48 MP: reads smaller codes, a little slower'),
-                value: prefs.fullResolution,
-                onChanged: (v) => setState(() => prefs.fullResolution = v),
+                key: const ValueKey('mehrfach-selbst'), // l10n-ok
+                title: tr('Selbst auslösen', 'Shoot by itself'),
+                subtitle: tr('Foto, sobald das Bild ruhig ist', 'Photo as soon as the image is steady'),
+                value: prefs.autoShoot,
+                onChanged: (v) => setState(() => prefs.autoShoot = v),
               ),
+              GroupSwitch(
+                key: const ValueKey('mehrfach-fokusreihe'), // l10n-ok
+                title: tr('Fokusreihe', 'Focus series'),
+                subtitle: tr('Zwei Fotos mehr für unscharfe Karten', 'Two more photos for blurry cards'),
+                value: prefs.focusSeries,
+                onChanged: (v) => setState(() => prefs.focusSeries = v),
+              ),
+              if (FullPhoto.supported)
+                GroupSwitch(
+                  title: tr('Volle Auflösung', 'Full resolution'),
+                  subtitle: tr('48 MP: liest kleinere Codes, etwas langsamer', '48 MP: reads smaller codes, a little slower'),
+                  value: prefs.fullResolution,
+                  onChanged: (v) => setState(() => prefs.fullResolution = v),
+                ),
+            ],
           ],
         ),
         Group(

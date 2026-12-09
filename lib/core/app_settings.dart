@@ -23,6 +23,7 @@ class AppSettings extends ChangeNotifier {
     _ygoAskVersion = _db.meta('ygo_ask_version') == '1';
     _mtgAskFoil = _db.meta(mtgAskFoilKey) == '1';
     _scanAuto = _db.meta('scan_automatik') != '0';
+    _multiScan = _db.meta(multiScanKey) == '1';
     // Ohne Wahl bleibt die Vorgabe stehen; die App fragt beim Start.
     _language = AppLanguage.parse(_db.meta('app_language'));
     if (_language case final l?) appLanguage = l;
@@ -60,6 +61,7 @@ class AppSettings extends ChangeNotifier {
   late bool _ygoAskVersion;
   late bool _mtgAskFoil;
   late bool _scanAuto;
+  late bool _multiScan;
   AppLanguage? _language;
   List<Game>? _games;
   late bool _hideOtherGames;
@@ -192,6 +194,21 @@ class AppSettings extends ChangeNotifier {
     if (value == _scanAuto) return;
     _scanAuto = value;
     _db.setMeta('scan_automatik', value ? '1' : '0');
+    notifyListeners();
+  }
+
+  /// „Mehrere Karten“ im Scan (Vorgabe seit 1.21.3: aus). Ein Foto mit
+  /// mehreren Karten erkennt öfter falsch als der Einzelscan, der genauso
+  /// schnell ist (Stove, 09.12.2026). An: Der Knopf „Mehrere“ steht im
+  /// Kamerabild.
+  static const multiScanKey = 'multi_scan';
+
+  bool get multiScan => _multiScan;
+
+  set multiScan(bool value) {
+    if (value == _multiScan) return;
+    _multiScan = value;
+    _db.setMeta(multiScanKey, value ? '1' : '0');
     notifyListeners();
   }
 

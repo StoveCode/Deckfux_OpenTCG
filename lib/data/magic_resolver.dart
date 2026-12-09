@@ -692,6 +692,12 @@ class MagicResolver {
         }
       }
     }
+    // Titel nicht zu finden, das Set aber gelesen: Der Titel wird nur noch
+    // mit den Karten dieses Sets verglichen (seit 1.21.3).
+    if (found == null && s.setCode != null) {
+      final near = await _similarInSets(s, [s.setCode!], steps, done);
+      if (near != null) return near;
+    }
     if (found == null) {
       return done(
         Confidence.nichtGefunden,
@@ -704,6 +710,111 @@ class MagicResolver {
     final (card, exact) = found;
     return _prints(card, exact, collector, s.copyrightYear, ocrName, steps, done,
         readLang: s.langCode, readSet: s.setCode);
+  }
+
+  /// Für den Mehrfach-Scan: Der Titel einer Karte ließ sich nicht finden,
+  /// die anderen Karten der Seite stammen aber aus [setNames]. Dann zählen
+  /// nur deren Karten (seit 1.21.3, Stoves Omnath vom 09.12.2026: „narh der
+  /// Saepnk des terns“ neben Karten aus Lorwyn Eclipsed Commander). Nie ohne
+  /// Rückfrage.
+  Future<ScanResult> resolveInSets(ScanSnapshot s, List<String> setNames) async {
+    final before = _api.requests;
+    final steps = <String>[];
+    ScanResult done(Confidence c, List<CardCandidate> cands, String summary) => ScanResult(
+          game: Game.magic,
+          confidence: c,
+          candidates: cands,
+          summary: summary,
+          steps: steps,
+          requests: _api.requests - before,
+        );
+    final codes = !_local || setNames.isEmpty
+        ? const <String>[]
+        : [
+            for (final r in _db.db.select(
+              'SELECT DISTINCT set_code FROM mtg_prints WHERE set_name IN (${List.filled(setNames.length, '?').join(',')})',
+              setNames,
+            ))
+              r['set_code'] as String,
+          ];
+    if (codes.isNotEmpty) {
+      await _cm.ensure(Game.magic);
+      final near = await _similarInSets(s, codes, steps, done);
+      if (near != null) return near;
+    }
+    return done(Confidence.nichtGefunden, const [], tr('Zu „${s.bestName}“ gibt es keinen Treffer.', 'No match for “${s.bestName}”.'));
+  }
+
+  /// Die Drucke der Karten aus [_nearInSets] in diesen Sets, als Auswahl.
+  Future<ScanResult?> _similarInSets(
+    ScanSnapshot s,
+    List<String> codes,
+    List<String> steps,
+    ScanResult Function(Confidence, List<CardCandidate>, String) done,
+  ) async {
+    final near = _nearInSets([for (final n in s.names.take(2)) n.value], codes);
+    if (near.isEmpty) return null;
+    final sets = codes.map((c) => c.toUpperCase()).join(', ');
+    steps.add(tr('Titel nur mit den Karten aus $sets verglichen: ${near.map((n) => n.$1['name']).join(', ')}',
+        'Title compared with the cards of $sets only: ${near.map((n) => n.$1['name']).join(', ')}'));
+    final cands = <CardCandidate>[];
+    for (final (card, english) in near) {
+      final r = await _prints(card, false, s.collector?.value, s.copyrightYear,
+          english ? card['name'] as String : s.bestName, steps, done,
+          readLang: s.langCode, readSet: card['set'] as String?);
+      for (final c in r.candidates) {
+        if (!cands.contains(c)) cands.add(c);
+      }
+    }
+    if (cands.isEmpty) return null;
+    return done(
+      Confidence.unsicher,
+      cands.take(maxCandidates).toList(),
+      tr('Den Titel „${s.bestName}“ kennt die App nicht. Im Set $sets kommt ${near.first.$1['name']} am nächsten. Bitte prüfen.',
+          'The app does not know the title “${s.bestName}”. In set $sets, ${near.first.$1['name']} comes closest. Please check.'),
+    );
+  }
+
+  /// Karten der Sets [codes], deren englischer oder deutscher Name einem der
+  /// gelesenen [titles] am nächsten kommt: ab 55 % Ähnlichkeit, höchstens
+  /// drei, keine mehr als 15 Punkte hinter der besten, die beste zuerst.
+  /// Rückgabe: (Karte, englischer Name passte am besten). Im ganzen Bestand
+  /// wäre so ein Titel zu weit weg, unter den Karten eines Sets liegt er klar
+  /// vorn (Omnath, der Sammelpunkt des Zorns 69 %, der Turbulenz 58 %, alle
+  /// anderen aus Lorwyn Eclipsed Commander unter 41 %).
+  List<(Map<String, dynamic>, bool)> _nearInSets(List<String> titles, List<String> codes) {
+    final reads = [for (final t in titles) if (normName(t).length >= 8) t];
+    if (reads.isEmpty || codes.isEmpty || !_local) return const [];
+    final rows = _db.db.select(
+      "SELECT p.*, (SELECT group_concat(n.printed, '|') FROM mtg_names n "
+      'WHERE n.oracle_id = p.oracle_id AND n.printed IS NOT NULL) AS printed_names '
+      "FROM mtg_prints p WHERE p.lang = 'en' AND p.set_code IN (${List.filled(codes.length, '?').join(',')})",
+      [for (final c in codes) c.toLowerCase()],
+    );
+    final best = <String, (double, Map<String, dynamic>, bool)>{};
+    for (final r in rows) {
+      final name = r['name'] as String? ?? '';
+      final english = {name, ...name.split(' // ')};
+      final german = (r['printed_names'] as String?)?.split('|') ?? const <String>[];
+      var sim = 0.0;
+      var viaEnglish = false;
+      for (final t in reads) {
+        for (final n in english) {
+          final v = nameSimilarity(t, n);
+          if (v > sim) (sim, viaEnglish) = (v, true);
+        }
+        for (final n in german) {
+          final v = nameSimilarity(t, n);
+          if (v > sim) (sim, viaEnglish) = (v, false);
+        }
+      }
+      final key = r['oracle_id'] as String? ?? r['id'] as String;
+      if (sim > (best[key]?.$1 ?? 0)) best[key] = (sim, _row(r), viaEnglish);
+    }
+    final order = best.values.toList()..sort((a, b) => b.$1.compareTo(a.$1));
+    if (order.isEmpty || order.first.$1 < 0.55) return const [];
+    final top = order.first.$1;
+    return [for (final (sim, card, english) in order.take(3)) if (sim >= top - 0.15) (card, english)];
   }
 
   Future<ScanResult> _prints(

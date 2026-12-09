@@ -358,6 +358,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// offen, fragt die App immer.
   late bool _auto = widget.settings?.scanAuto ?? true;
 
+  /// Der Knopf „Mehrere“ steht nur, wenn „Mehrere Karten“ in den
+  /// Einstellungen an ist (seit 1.21.3, Vorgabe aus).
+  late bool _multi = widget.settings?.multiScan ?? false;
+
   late bool _shownAskRarity = _askRarity;
   late bool _shownAskFoil = _askFoil;
 
@@ -443,6 +447,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     // Die Automatik steht auch in den Einstellungen.
     final auto = widget.settings?.scanAuto;
     if (mounted && auto != null && auto != _auto) setState(() => _auto = auto);
+    // „Mehrere Karten“ wird in den Einstellungen eingeschaltet.
+    if (mounted && _multi != (widget.settings?.multiScan ?? false)) setState(() => _multi = !_multi);
     final want = widget.settings?.scanHighRes;
     if (want == null || want == _wantHighRes || _camera == null) return;
     _wantHighRes = want;
@@ -2142,8 +2148,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               // Ein zweites Zahnrad unter dem der App wirkte doppelt (Stove,
               // 02.12.2026).
               if (ready) ...[
-                const SizedBox(width: 8),
-                MultiScanPill(key: const ValueKey('mehrere'), onTap: _status != null ? null : _openMulti), // l10n-ok
+                if (_multi) ...[
+                  const SizedBox(width: 8),
+                  MultiScanPill(key: const ValueKey('mehrere'), onTap: _status != null ? null : _openMulti), // l10n-ok
+                ],
                 const SizedBox(width: 8),
                 Tooltip(
                   message: tr('Kamera und Lesbarkeit einstellen', 'Adjust camera and readability'),

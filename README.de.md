@@ -78,7 +78,9 @@ abfragen“. Damit fragt der Scan bei Magic-Karten, die es normal und als Foil
 gibt, welches von beiden es ist. Karten, die es nur als Foil gibt, sind immer
 Foil.
 
-„Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis
+Seit 1.21.3 ist „Mehrere Karten“ zu Beginn aus: Es erkennt öfter falsch als der
+Einzelscan, der genauso schnell ist. Eingeschaltet wird es in den Einstellungen
+unter Scan. „Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis
 zu neun nebeneinander, aus mindestens 25 cm. Zoom, Licht und Scharfstellen per
 Tipp gibt es dort wie im Scan. Seit 1.20.0 löst die Seite selbst aus, sobald das
 Bild ruhig ist (ein Ring um den Auslöser zeigt, wie lange noch), und danach
@@ -417,7 +419,7 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   1.21.0): „Nach dem Scan“ mit „Sofort übernehmen“ (sicher erkannte Karten
   ohne Rückfrage; derselbe Schalter wie der Doppelhaken im Scan, bis 1.20.1
   „Automatik“ genannt), „Foil abfragen“ und „Seltenheit abfragen“; „Mehrere
-  Karten“ mit Selbst auslösen, Fokusreihe und voller Auflösung; „Kamera“ mit
+  Karten“ mit dem Schalter dafür (seit 1.21.3 aus), Selbst auslösen, Fokusreihe und voller Auflösung; „Kamera“ mit
   Auto-Zoom, Autofokus, automatischer Helligkeit, Lesbarkeit automatisch und
   Kamera in 4K; dazu Scan-Protokoll und Scan-Halter. Die Regler selbst stehen
   weiter im Scan unter dem Kamera-Symbol, die Kartenbilder in der Übersicht

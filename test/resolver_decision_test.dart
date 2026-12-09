@@ -83,6 +83,15 @@ void main() {
     print('hz01', 'Hazezon Tamar', 'leg', '270', 341, released: '1994-06-01');
     db.db.execute("INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES "
         "('llanowar lehmsprecherin', 'o-Llanowar Loamspeaker', 'Llanowar Loamspeaker', 'Llanowar-Lehmsprecherin')");
+    // Zwei Omnath in Lorwyn Eclipsed Commander, mit deutschen Namen.
+    print('om01', 'Omnath, Locus of Rage', 'ecc', '129', 351, released: '2026-01-23');
+    print('om02', 'Omnath, Locus of the Roil', 'ecc', '130', 352, released: '2026-01-23');
+    for (final (en, de) in [
+      ('Omnath, Locus of Rage', 'Omnath, der Sammelpunkt des Zorns'),
+      ('Omnath, Locus of the Roil', 'Omnath, der Sammelpunkt der Turbulenz'),
+    ]) {
+      db.db.execute('INSERT INTO mtg_names (name_norm, oracle_id, name, printed) VALUES (?,?,?,?)', [normName(de), 'o-$en', en, de]);
+    }
 
     // Yu-Gi-Oh: Harpie Lady 1 und 2 nebeneinander im selben Set, je ein Produkt.
     void ygo(int id, String name, String code, int product, {String? german, List<String> rarities = const ['Common']}) {
@@ -172,6 +181,29 @@ void main() {
       expect(MagicResolver.looseTotal(245, 248), isTrue);
       expect(MagicResolver.looseTotal(31, 281), isFalse);
       expect(MagicResolver.looseTotal(281, null), isFalse);
+    });
+
+    // Seit 1.21.3 (Stoves Omnath vom 09.12.2026): Ist das Set bekannt, wird
+    // ein Titel, den es nirgends gibt, nur mit den Karten dieses Sets
+    // verglichen. Das ist nie sicher.
+    test('Unbekannter Titel, bekanntes Set: ähnlichste Karten des Sets zur Wahl', () async {
+      const read = 'narh der Saepnk des terns';
+      final single = await lookup.resolve(const ScanSnapshot(
+        frames: 3,
+        game: Game.magic,
+        names: [Voted(read, 3)],
+        setCode: 'ECC',
+      ));
+      expect(single.candidates.map((c) => c.cardmarketId), [351, 352], reason: single.steps.join('; '));
+      expect(single.confidence, Confidence.unsicher);
+      expect(single.best!.language, 'DE');
+      const page = ScanSnapshot(frames: 3, game: Game.magic, names: [Voted(read, 3)]);
+      lookup.clearCache();
+      expect((await lookup.resolve(page)).candidates, isEmpty, reason: 'ohne Set zu weit weg');
+      final multi = await lookup.magic.resolveInSets(page, ['Set ecc']);
+      expect(multi.candidates.map((c) => c.cardmarketId), [351, 352], reason: multi.steps.join('; '));
+      expect(multi.confidence, Confidence.unsicher);
+      expect((await lookup.magic.resolveInSets(page, ['Set dmu'])).candidates, isEmpty, reason: 'anderes Set');
     });
 
     test('Nummer halb gelesen: genau ein passender Druck, mit Set oder Gesamtzahl sicher', () async {

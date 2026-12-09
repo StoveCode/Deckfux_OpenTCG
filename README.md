@@ -77,7 +77,9 @@ top of the scanner; if Magic is your only game, *Ask for foil* sits there.
 With it, the scanner asks "regular or foil?" for Magic cards that exist in
 both. Cards that only exist in foil are always added as foil.
 
-*Multiple* in the camera image takes one photo of several cards, ideally up to
+Since 1.21.3 *Several cards per photo* starts switched off: it makes more
+mistakes than the single scan, which is just as fast. Turn it on in the
+settings under Scan. *Multiple* in the camera image takes one photo of several cards, ideally up to
 nine side by side, from at least 25 cm. Zoom, flashlight and tap to focus work
 there as in the scanner. Since 1.20.0 the page takes the photo by itself as soon
 as the image is steady (a ring around the shutter shows how long it still
