@@ -104,22 +104,23 @@ void main() {
     expect(lines.length, 2);
     final fixed = lines.firstWhere((l) => !l.isAnyVersion);
     final any = lines.firstWhere((l) => l.isAnyVersion);
-    // a) Die festgelegte Version zählt nur genau diese Version.
+    // a) Die festgelegte Version nimmt erst genau diese Version.
     expect(fixed.card!.cardmarketId, 1);
     expect(fixed.ownedExact, 2);
-    expect(fixed.owned, 2);
-    // c) Andere Versionen werden genannt, decken die Zeile aber nicht.
+    // c) Was ihr fehlt, deckt eine andere Version (seit 1.21.7).
     expect(fixed.ownedOther, 1);
-    expect(fixed.missing, 1);
+    expect(fixed.ownedOtherUsed, 1);
+    expect(fixed.owned, 3);
+    expect(fixed.missing, 0);
     expect(fixed.unitPrice, 4.29);
-    // b) Drei Exemplare im Besitz, zwei davon braucht die festgelegte Version.
+    // b) Drei Exemplare im Besitz, alle braucht die festgelegte Version.
     expect(any.ownedExact, 0);
     expect(any.ownedOther, 0);
-    expect(any.owned, 1);
-    expect(any.missing, 1);
+    expect(any.owned, 0);
+    expect(any.missing, 2);
     expect(any.unitPrice, 0.06);
     expect(TradeStore.value(lines), closeTo(3 * 4.29 + 2 * 0.06, 1e-9));
-    expect(TradeStore.missingCost(lines), closeTo(4.29 + 0.06, 1e-9));
+    expect(TradeStore.missingCost(lines), closeTo(2 * 0.06, 1e-9));
   });
 
   test('Abgleich: Die festgelegte Version nimmt nur, was sie braucht', () {
@@ -138,10 +139,12 @@ void main() {
     expect(first.missing, 0);
     expect(second.ownedExact, 0);
     expect(second.ownedOther, 3);
-    expect(second.missing, 2);
-    // Von drei Exemplaren braucht die erste Version eins, zwei bleiben übrig.
-    expect(any.owned, 2);
-    expect(any.missing, 2);
+    // Von drei Exemplaren braucht die erste Version eins, die zwei übrigen
+    // decken die zweite Version; für die beliebige bleibt nichts.
+    expect(second.ownedOtherUsed, 2);
+    expect(second.missing, 0);
+    expect(any.owned, 0);
+    expect(any.missing, 4);
   });
 
   test('Abgleich: Karten des anderen Spiels zählen nicht', () {

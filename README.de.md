@@ -360,7 +360,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Arena, Moxfield, Archidekt und MTGO einfügen (Set-Kürzel und Markierungen
   fallen weg). Karten suchen mit Bild, Set, Seltenheit (Magic) und Preis,
   Version festlegen oder offen lassen, Abgleich mit der Bibliothek („4 von 6
-  da · 2 fehlen“), Preis je Karte. Fehlende Karten als Proxy markieren;
+  da · 2 fehlen“; seit 1.21.7 zählt dieselbe Karte in einem anderen Druck
+  oder Artwork mit, die Zeile sagt dann „andere Version“), Preis je Karte. Fehlende Karten als Proxy markieren;
   „Kopieren“ klappt auf und kopiert die Wants, die Proxys oder die ganze
   Liste, oder merkt Fehlendes zum Kauf vor.
 - **Formate:** Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper,

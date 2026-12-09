@@ -170,10 +170,11 @@ void main() {
   }
 
   /// Ein Deck mit einer festgelegten Version und einer Karte in beliebiger
-  /// Version. Die Bibliothek hält von Dingirsu eine passende und zwei andere.
-  Deck seededDeck() {
+  /// Version. Die Bibliothek hält von Dingirsu eine passende und [others]
+  /// andere; die anderen decken, was der festgelegten fehlt.
+  Deck seededDeck({int others = 2}) {
     library.add(_dingirsu(1));
-    library.add(_dingirsu(2), quantity: 2);
+    if (others > 0) library.add(_dingirsu(2), quantity: others);
     library.add(_bone);
     final deck = store.createDeck(Game.yugioh, 'Orcust', [(3, 'bone archfiend')]);
     store.addCard(deck, _dingirsuName, version: _dingirsu(1), quantity: 3);
@@ -202,6 +203,30 @@ void main() {
     return copied;
   }
 
+  test('Deck: Andere Version deckt die festgelegte, wenn keine Zeile sie genau so braucht', () {
+    // Stoves „jace“ (09.12.2026): Anointed Procession als Prerelease im Deck,
+    // in der Bibliothek als Secret Lair. Die Karte ist da, nur anders.
+    library.add(_dingirsu(2));
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    store.addCard(deck, _dingirsuName, version: _dingirsu(1));
+    var line = store.lines(deck).single;
+    expect((line.missing, line.ownedOtherUsed, line.toBuy), (0, 1, 0));
+    expect(deckOwnedText(line), 'da · andere Version');
+    // Braucht eine zweite Zeile genau diesen Druck, nimmt sie ihn zuerst.
+    store.addCard(deck, _dingirsuName, version: _dingirsu(2));
+    final lines = store.lines(deck);
+    line = lines.firstWhere((l) => l.card!.cardmarketId == 1);
+    expect((line.missing, line.ownedOtherUsed), (1, 0));
+    expect(deckOwnedText(line), '0 von 1 da · 1 fehlt');
+    expect(lines.firstWhere((l) => l.card!.cardmarketId == 2).missing, 0);
+    // Eine Zeile in beliebiger Version bekommt nur, was übrig bleibt.
+    library.add(_dingirsu(2));
+    store.addCard(deck, _dingirsuName, quantity: 2);
+    final any = store.lines(deck).firstWhere((l) => l.isAnyVersion);
+    expect(store.lines(deck).firstWhere((l) => l.card?.cardmarketId == 1).ownedOtherUsed, 1);
+    expect(any.missing, 2);
+  });
+
   testWidgets('Deck: Zeilen zeigen Version, Besitz und Preis, Plus und Minus ändern die Anzahl', (tester) async {
     final deck = seededDeck();
     await open(tester, deckScreen(deck));
@@ -216,7 +241,8 @@ void main() {
     expect(find.text(_dingirsuName), findsOneWidget);
     expect(find.text(_dingirsuGerman), findsOneWidget);
     expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
-    expect(find.text('1 von 3 in dieser Version da · 2 in anderen Versionen · 2 fehlen'), findsOneWidget);
+    // Die zwei anderen Versionen decken, was der festgelegten fehlt.
+    expect(find.text('alle 3 da · 2 in anderer Version'), findsOneWidget);
     expect(find.text('Trend 4,29 €'), findsOneWidget);
 
     // Oben: Deckwert groß, Kartenzahl, Balken und was fehlt.
@@ -224,7 +250,7 @@ void main() {
     expect(find.text('13,14 €'), findsOneWidget);
     expect(find.text('6 Karten'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    expect(find.textContaining('4 fehlen'), findsOneWidget);
+    expect(find.textContaining('4 von 6 in der Bibliothek · 2 fehlen'), findsOneWidget);
     expect(find.text('Kopieren'), findsOneWidget);
     expect(find.text('Wants öffnen'), findsOneWidget);
     expect(find.text('Karte suchen'), findsOneWidget);
@@ -247,7 +273,7 @@ void main() {
     Navigator.of(tester.element(find.text('Im Deck'))).pop();
     await tester.pumpAndSettle();
     expect(find.text('2×'), findsOneWidget);
-    expect(find.text('1 von 2 in dieser Version da · 2 in anderen Versionen · 1 fehlt'), findsOneWidget);
+    expect(find.text('alle 2 da · 1 in anderer Version'), findsOneWidget);
     // Entfernen nimmt die Zeile aus dem Deck.
     await tapLine(tester, _dingirsuName);
     await tester.pumpAndSettle();
@@ -396,7 +422,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(DeckVersionPicker), findsNothing);
     expect(find.text('Magnificent Maestros · MAMS-EN077'), findsOneWidget);
-    expect(find.text('1 von 3 in dieser Version da · 2 fehlen'), findsOneWidget);
+    expect(find.text('1 von 3 da · 2 fehlen'), findsOneWidget);
     expect(find.text('Trend 0,09 €'), findsOneWidget);
     final line = store.lines(deck).firstWhere((l) => l.name == 'Bone Archfiend');
     expect(line.card!.cardmarketId, 3);
@@ -547,7 +573,7 @@ void main() {
 
   testWidgets('Deck: „Kopieren“ klappt auf, Wants oder Proxys wählen, danach wieder zu', (tester) async {
     final copied = clipboard(tester);
-    final deck = seededDeck();
+    final deck = seededDeck(others: 0);
     await open(tester, deckScreen(deck));
 
     // Ohne markierte Proxys ist der Eintrag gesperrt.
@@ -599,7 +625,7 @@ void main() {
 
   testWidgets('Deck: Fehlende kopieren fragt nach dem Set, Wants öffnet den Cardmarket-Tab', (tester) async {
     final copied = clipboard(tester);
-    final deck = seededDeck();
+    final deck = seededDeck(others: 0);
     await open(tester, deckScreen(deck));
 
     await tester.tap(find.byKey(const ValueKey('kopieren')));
@@ -1018,7 +1044,7 @@ void main() {
   });
 
   testWidgets('Deck: Bei großer Schrift bleibt die Kartenliste neben der Fußleiste sichtbar', (tester) async {
-    final deck = seededDeck();
+    final deck = seededDeck(others: 0);
     // Eine Karte ohne Preis: Dann stehen alle Texte der Fußleiste da.
     store.addCard(deck, 'Unbekannte Karte');
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;

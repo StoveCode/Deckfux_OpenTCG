@@ -48,24 +48,26 @@ String deckVersionText(DeckLine line) {
   return parts.isEmpty ? tr('Festgelegte Version', 'Specific version') : parts.join(' · ');
 }
 
-/// Besitz einer Deckzeile in Worten. Bei festgelegter Version zählt nur
-/// diese Version, andere Versionen der Karte werden zur Auskunft genannt.
+/// Besitz einer Deckzeile in Worten. Bei festgelegter Version zählt eine
+/// andere Version der Karte mit, die Zeile sagt es dazu.
 ///
 /// Immer im Verhältnis zur Zahl im Deck: „4 von 6 da · 2 fehlen“. Nur
 /// „besitzt 4“ neben „fehlen 2“ las sich wie ein Widerspruch (Stove,
 /// 02.12.2026, bei 6 Inseln im Deck und 4 in der Bibliothek).
 String deckOwnedText(DeckLine line) {
   final have = line.quantity - line.missing;
+  final other = line.ownedOtherUsed;
+  final otherText = other == 0
+      ? null
+      : line.quantity == 1
+      ? tr('andere Version', 'other version')
+      : tr('$other in anderer Version', '$other in another version');
   if (line.missing == 0) {
-    return line.quantity == 1 ? tr('da', 'owned') : tr('alle ${line.quantity} da', 'all ${line.quantity} owned');
+    final all = line.quantity == 1 ? tr('da', 'owned') : tr('alle ${line.quantity} da', 'all ${line.quantity} owned');
+    return otherText == null ? all : '$all · $otherText';
   }
   final gap = tr('${line.missing} ${line.missing == 1 ? 'fehlt' : 'fehlen'}', '${line.missing} missing');
-  if (line.isAnyVersion) return tr('$have von ${line.quantity} da · $gap', '$have of ${line.quantity} owned · $gap');
-  return [
-    tr('$have von ${line.quantity} in dieser Version da', '$have of ${line.quantity} owned in this version'),
-    if (line.ownedOther > 0) tr('${line.ownedOther} in anderen Versionen', '${line.ownedOther} in other versions'),
-    gap,
-  ].join(' · ');
+  return [tr('$have von ${line.quantity} da', '$have of ${line.quantity} owned'), ?otherText, gap].join(' · ');
 }
 
 /// Preis einer Deckzeile: der Trend der festgelegten Version, sonst der

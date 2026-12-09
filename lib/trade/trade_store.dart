@@ -50,6 +50,7 @@ class DeckLine {
     this.imageUrl,
     this.ownedExact = 0,
     this.ownedOther = 0,
+    this.ownedOtherUsed = 0,
     this.owned = 0,
     this.unitPrice,
     this.proxy = false,
@@ -81,13 +82,19 @@ class DeckLine {
   /// Exemplare genau dieser Version in der Bibliothek.
   final int ownedExact;
 
-  /// Exemplare derselben Karte in anderen Versionen. Nur zur Auskunft, sie
-  /// decken eine festgelegte Version nicht.
+  /// Exemplare derselben Karte in anderen Versionen, alle zusammen.
   final int ownedOther;
 
-  /// Exemplare, die für diese Zeile zählen: bei festgelegter Version nur
-  /// diese Version, sonst alle Exemplare der Karte, die keine festgelegte
-  /// Version des Decks schon braucht.
+  /// Davon die, die für diese Zeile zählen (seit 1.21.7): Fehlt die
+  /// festgelegte Version, deckt dieselbe Karte in einem anderen Druck oder
+  /// Artwork die Zeile (Stove, 09.12.2026: „die eine fehlende habe ich halt
+  /// in einem anderen Artwork“). Die Zeile sagt das dazu.
+  final int ownedOtherUsed;
+
+  /// Exemplare, die für diese Zeile zählen: bei festgelegter Version erst
+  /// diese Version, dann andere Versionen der Karte, die keine Zeile des
+  /// Decks genau so braucht; ohne festgelegte Version alle Exemplare der
+  /// Karte, die noch frei sind.
   final int owned;
 
   /// Festgelegte Version: ihr Trendpreis. Sonst der günstigste Trendpreis
@@ -698,9 +705,10 @@ class TradeStore extends ChangeNotifier {
   }
 
   /// Die Zeilen eines Decks, abgeglichen mit der Bibliothek. Je Kartenname:
-  /// Erst nehmen sich die festgelegten Versionen ihre Exemplare, die Zeile
-  /// ohne festgelegte Version bekommt, was von der Karte übrig bleibt. Jedes
-  /// Exemplar der Bibliothek deckt dabei höchstens eine Zeile.
+  /// Erst nehmen sich die festgelegten Versionen ihre Exemplare, dann, was
+  /// ihnen noch fehlt, aus anderen Versionen der Karte; die Zeile ohne
+  /// festgelegte Version bekommt, was übrig bleibt. Jedes Exemplar der
+  /// Bibliothek deckt dabei höchstens eine Zeile.
   List<DeckLine> lines(Deck deck) {
     final library = <String, List<SessionEntry>>{};
     // Was von jedem Eintrag der Bibliothek noch keine Zeile braucht.
@@ -731,6 +739,7 @@ class TradeStore extends ChangeNotifier {
         deck.game == Game.yugioh && zones[r['id']] != DeckZone.side && _kinds.of(r['name'] as String) == null;
     final versions = <int, CardCandidate>{};
     final exact = <int, int>{};
+    final short = <int, int>{};
     for (final r in rows) {
       final card = _version(r);
       if (card == null) continue;
@@ -750,6 +759,22 @@ class TradeStore extends ChangeNotifier {
       }
       versions[id] = card;
       exact[id] = have;
+      if (need > 0) short[id] = need;
+    }
+    // Was der festgelegten Version noch fehlt, deckt dieselbe Karte in einer
+    // anderen Version, soweit keine Zeile sie genau so braucht.
+    final other = <int, int>{};
+    for (final r in rows) {
+      final id = r['id'] as int;
+      var need = short[id] ?? 0;
+      for (final e in owned(nameKey(deck.game, r['name'] as String))) {
+        if (need == 0) break;
+        if (ScanSession.sameCard(e.card, versions[id]!)) continue;
+        final take = left[e]! < need ? left[e]! : need;
+        left[e] = left[e]! - take;
+        need -= take;
+        other[id] = (other[id] ?? 0) + take;
+      }
     }
     final rest = <String, int>{};
     final out = <DeckLine>[];
@@ -770,7 +795,8 @@ class TradeStore extends ChangeNotifier {
           ownedOther: owned(key)
               .where((e) => !ScanSession.sameCard(e.card, card))
               .fold(0, (sum, e) => sum + e.quantity),
-          owned: have,
+          ownedOtherUsed: other[id] ?? 0,
+          owned: have + (other[id] ?? 0),
           unitPrice: card.price?.value,
           proxy: (r['proxy'] as int? ?? 0) == 1,
           commander: (r['commander'] as int? ?? 0) == 1,
