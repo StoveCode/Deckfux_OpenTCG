@@ -51,7 +51,7 @@ app asks which version it is. Auto zoom, focus, brightness and readability
 tuning help with the tiny print code. Since 1.20.1 misread titles and
 look-alike print codes (RAOS and RA05) count together, so the scanner decides
 sooner, and it never waits longer than about six and a half seconds. Since
-1.21.1 a recognised card plus a recognised print means sure: a half-read or
+1.21.2 a recognised card plus a recognised print means sure: a half-read or
 misread print code or collector number is matched loosely against the prints
 of the recognised card ("RA-O5" is enough for Yu-Gi-Oh when the card is in
 that set; the same card more than once in a set counts like a rarity;

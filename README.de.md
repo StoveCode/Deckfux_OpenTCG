@@ -50,7 +50,7 @@ Ist sie sicher erkannt, liegt sie sofort in der Bibliothek, sonst fragt die
 App nach der Version. Auto-Zoom, Fokus, Helligkeit und Lesbarkeit helfen beim
 winzigen Druckcode. Seit 1.20.1 zählen verlesene Titel und gleich aussehende
 Druckcodes (RAOS und RA05) zusammen, so entscheidet der Scan früher, und er
-wartet nie länger als etwa sechseinhalb Sekunden. Seit 1.21.1 gilt: Karte und
+wartet nie länger als etwa sechseinhalb Sekunden. Seit 1.21.2 gilt: Karte und
 Druck erkannt heißt sicher. Ein halb oder verlesener Druckcode bzw. eine
 Sammlernummer wird locker gegen die Drucke der erkannten Karte abgeglichen
 („RA-O5“ genügt bei Yu-Gi-Oh, wenn die Karte in diesem Set steht; dieselbe
