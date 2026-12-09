@@ -22,6 +22,7 @@ import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/multi_scan_screen.dart';
 import 'package:tcg_collector/scan/scan_prefs.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
@@ -78,6 +79,7 @@ void main() {
     }
 
     final before = session.count;
+    Game? mode = Game.magic;
     // Die Seite wird wie aus dem Scan heraus geöffnet: „Fertig“ schließt sie
     // und gibt die übernommenen Karten zurück.
     Object? popped;
@@ -96,6 +98,7 @@ void main() {
                     session: session,
                     ocr: TextRecognitionService(),
                     goal: ScanTarget.parse(null),
+                    onGame: (game) => mode = game,
                   ),
                 ));
               },
@@ -128,6 +131,19 @@ void main() {
     expect(camera.zoom.last, Platform.isIOS ? 1.5 : 1.0);
     expect(camera.flash.last, FlashMode.off);
     await station('kamera');
+
+    // Seit 1.20.1: Die Modi wie im Einzelscan, unter dem Ziel. Die Wahl gilt
+    // danach auch im Einzelscan.
+    final modus = find.byKey(const ValueKey('modus'));
+    expect(modus, findsOneWidget);
+    expect(tester.getRect(modus).bottom, lessThan(tester.getRect(find.byType(CameraPreview)).top + 1));
+    await tester.tap(find.descendant(of: modus, matching: find.text('Yu-Gi-Oh')));
+    await settle();
+    expect(mode, Game.yugioh);
+    await station('modus');
+    await tester.tap(find.descendant(of: modus, matching: find.text('Auto')));
+    await settle();
+    expect(mode, isNull);
 
     // Der Zoom-Knopf geht die Stufen durch und merkt sich die letzte.
     await tester.tap(find.byKey(const ValueKey('zoom')));

@@ -301,6 +301,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   DateTime? _firstReadingAt;
   int _framesRead = 0;
   int _ocrMsTotal = 0;
+
+  /// Fürs Protokoll, je Bild aufsummiert: Vorbereiten, erster Durchgang,
+  /// Ausschnitt für die kleine Schrift (Rechnen in Dart), zweiter Durchgang.
+  /// Daran sieht man, welche Stufe das Lesen eines Bildes ausbremst.
+  final List<int> _stageMs = [0, 0, 0, 0];
+  int _stageFrames = 0;
   Size _viewSize = Size.zero;
   DateTime _lastFrame = DateTime.fromMillisecondsSinceEpoch(0);
   String? _status;
@@ -839,6 +845,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final ocrWatch = Stopwatch()..start();
     final camera = widget.ocr.prepare(image, controller.description, controller.value.deviceOrientation);
     if (camera == null) return;
+    final prepareMs = ocrWatch.elapsedMilliseconds;
+    var firstMs = 0, cutMs = 0, secondMs = 0;
     final luma = camera.luma;
     final frameInImage =
         FrameMapper.viewToImage(FrameMapper.frameInView(_viewSize), _viewSize, camera.imageSize);
@@ -868,18 +876,32 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // Durchgang wieder das ganze Bild, bis die Karte den Rahmen verlässt:
       // Manche Nummer liest nur er (im Lichttest 5 von 162 Bildern).
       upperOnly = (_forced ?? _snapshot?.game) == Game.magic && !plan.strip && _upperMisses < 3;
-      first = widget.ocr.read(camera, within: upperOnly ? FinePrint.above(cardInImage) : null);
+      final at = ocrWatch.elapsedMilliseconds;
+      first = widget.ocr.read(camera, within: upperOnly ? FinePrint.above(cardInImage) : null).then((f) {
+        firstMs = ocrWatch.elapsedMilliseconds - at;
+        return f;
+      });
       // Erst den ersten Durchgang auf den Weg bringen: Der Aufruf geht hinaus,
       // sobald Dart die Kontrolle abgibt, nicht während der Rechnung hier.
       await Future<void>.delayed(Duration.zero);
       try {
+        final cutAt = ocrWatch.elapsedMilliseconds;
         final (gray, region) = cut(plan);
-        second = widget.ocr.readGray(gray, region).then<List<RawLine>?>((v) => v, onError: (Object _) => null);
+        final readAt = ocrWatch.elapsedMilliseconds;
+        cutMs = readAt - cutAt;
+        second = widget.ocr.readGray(gray, region).then<List<RawLine>?>((v) {
+          secondMs = ocrWatch.elapsedMilliseconds - readAt;
+          return v;
+        }, onError: (Object _) => null);
       } catch (_) {
         second = null;
       }
     } else {
-      first = widget.ocr.read(camera);
+      final at = ocrWatch.elapsedMilliseconds;
+      first = widget.ocr.read(camera).then((f) {
+        firstMs = ocrWatch.elapsedMilliseconds - at;
+        return f;
+      });
     }
     final OcrFrame frame;
     try {
@@ -893,7 +915,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     // ist), oder der erste zeigt jetzt, wo die Karte liegt.
     if (second == null) cardInImage = _track.update(frame.lines, frameInImage);
     var inFrame = FrameMapper.linesInFrame(frame, cardInImage);
-    var reading = SignalParser.parse(inFrame, forced: _forced);
+    // Modus „Auto“: Das Spiel, das die Bilder davor ergaben, hilft beim
+    // Lesen dieses Bildes (siehe SignalParser.parse).
+    final hint = _forced == null ? _snapshot?.game : null;
+    var reading = SignalParser.parse(inFrame, forced: _forced, hint: hint);
     // Zweiter Durchgang für die kleine Schrift: der untere Teil der Karte als
     // Ausschnitt in voller Auflösung.
     var fineLines = const <RawLine>[];
@@ -904,8 +929,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     } else if (!ahead && FinePrint.wanted(reading, inFrame.length)) {
       plan = _finePlan(_forced ?? reading.game);
       try {
+        final cutAt = ocrWatch.elapsedMilliseconds;
         final (gray, region) = cut(plan);
+        final readAt = ocrWatch.elapsedMilliseconds;
+        cutMs = readAt - cutAt;
         fine = await widget.ocr.readGray(gray, region);
+        secondMs = ocrWatch.elapsedMilliseconds - readAt;
       } catch (_) {
         // Dann gilt der erste Durchgang.
       }
@@ -932,6 +961,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         inFrame,
         fineInFrame,
         forced: _forced,
+        hint: hint,
         // Der Streifen deckt nur Druckcode oder Sammlernummer ab: Kartencode
         // und Titel kommen dann weiter aus dem ganzen Bild.
         part: plan.strip ? PrintCodeBoost.stripFor(plan.game) : FinePrint.part,
@@ -1020,6 +1050,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _firstReadingAt ??= DateTime.now();
       _framesRead++;
       _ocrMsTotal += ocrMs;
+      _stageMs[0] += prepareMs;
+      _stageMs[1] += firstMs;
+      _stageMs[2] += cutMs;
+      _stageMs[3] += secondMs;
+      _stageFrames++;
     }
     _watchLoad(ocrMs);
     _aggregator.add(reading);
@@ -1140,6 +1175,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             goal: _goal,
             trade: widget.trade,
             auto: _auto,
+            // Derselbe Modus wie hier; umgestellt gilt er danach auch hier.
+            game: _forced,
+            onGame: (game) {
+              _picked = game;
+              _pickedByDeck = false;
+            },
           ),
         ),
       );
@@ -1180,6 +1221,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _firstReadingAt = null;
     _framesRead = 0;
     _ocrMsTotal = 0;
+    _stageMs.fillRange(0, 4, 0);
+    _stageFrames = 0;
   }
 
   /// [lines] sind alle Textzeilen des Bildes, aus beiden Lesedurchgängen:
@@ -1223,6 +1266,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               '${_autoFocus ? '' : tr(', Autofokus aus', ', autofocus off')}'
               '${_exposure.abs() >= 0.05 ? tr(', Helligkeit $brightness', ', brightness $brightness') : ''}',
           _zoomNote(),
+          if (_stageFrames > 0) _stageNote(),
           ...result.steps,
           // Was im unteren Kartenteil wörtlich gelesen wurde: Daran sieht
           // man, warum eine Nummer oder ein Druckcode nicht erkannt wurde.
@@ -1253,6 +1297,17 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _resetTiming();
       _unpause();
     }
+  }
+
+  /// Fürs Protokoll: wie lange die Stufen des Lesens je Bild im Mittel
+  /// brauchten. Laufen beide Durchgänge gleichzeitig, ist ein Bild nach dem
+  /// längeren fertig, nicht nach der Summe.
+  String _stageNote() {
+    int avg(int i) => _stageMs[i] ~/ _stageFrames;
+    return tr(
+      'Je Bild: Vorbereiten ${avg(0)} ms, 1. Durchgang ${avg(1)} ms, Ausschnitt ${avg(2)} ms, 2. Durchgang ${avg(3)} ms',
+      'Per frame: prepare ${avg(0)} ms, 1st pass ${avg(1)} ms, crop ${avg(2)} ms, 2nd pass ${avg(3)} ms',
+    );
   }
 
   /// Fürs Protokoll: womit der automatische Zoom rechnet. Die

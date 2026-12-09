@@ -11,22 +11,14 @@ import 'card_data.dart' show ygoNameOrder;
 import 'cardmarket_data.dart';
 import 'models.dart';
 
+export '../scan/frame_reading.dart' show ygoCodeShape;
+
 /// Zerlegt einen Druckcode von YGOPRODeck (immer englisch, etwa MAMS-EN028)
 /// in Set-Kürzel und Nummernteil. Der Sprachteil fällt für den Vergleich weg.
 (String, String)? ygoCodeKey(String code) {
   final p = ygoCodeParts(code);
   return p == null ? null : (p.$1, p.$3);
 }
-
-/// Ein Set-Kürzel so, wie es in kleiner Schrift aussieht: Zeichen, die
-/// sich dort gleichen (O und 0, S und 5, I und 1, B und 8), sind eins.
-String ygoCodeShape(String prefix) => prefix
-    .toUpperCase()
-    .replaceAll(RegExp('[OQ]'), '0')
-    .replaceAll(RegExp('[IL]'), '1')
-    .replaceAll('S', '5')
-    .replaceAll('B', '8')
-    .replaceAll('Z', '2');
 
 /// Set-Kürzel, Sprachteil und Nummernteil eines Druckcodes aus den Daten.
 (String, String, String)? ygoCodeParts(String code) {
@@ -174,17 +166,12 @@ class YgoResolver {
     // Druck genau dieser Karte, gilt er trotzdem: Ein Lesefehler ergäbe kaum
     // zufällig den Code eines anderen Drucks derselben Karte.
     if (card != null && code == null && s.ygoSetCodesSeen.isNotEmpty) {
-      final prints = {
-        for (final e in ((card['card_sets'] as List?) ?? const []).cast<Map<String, dynamic>>())
-          if (ygoCodeKey(e['set_code'] as String? ?? '') case final k?) '${k.$1}#${k.$2}',
-      };
-      final fitting = [
-        for (final v in s.ygoSetCodesSeen)
-          if (prints.contains(v.value.key)) v,
-      ];
-      if ({for (final v in fitting) v.value.key}.length == 1) {
-        code = fitting.first.value;
-        final votes = fitting.fold<int>(0, (n, v) => n + v.votes);
+      // Seit 1.20.1 auch mit gleich aussehenden Zeichen (RAOS-DE018 für
+      // RA05-DE018).
+      final fitting = _seenFitting(card, s.ygoSetCodesSeen);
+      if (fitting != null) {
+        code = fitting.$1;
+        final votes = fitting.$2;
         steps.add(tr(
           'Druckcode ${code.printed} in $votes Bild(ern) gelesen, passt zu einem Druck dieser Karte',
           'Set code ${code.printed} read in ${votes == 1 ? '1 image' : '$votes images'}, matches a print of this card',
@@ -284,7 +271,22 @@ class YgoResolver {
         ...s.names.take(2),
         if (top != null) ...s.names.skip(2).where((n) => n.value.toUpperCase().startsWith('$top ')),
       ];
-      for (final n in tries) {
+      // Erst wörtlich: Steht genau eine der Schreibweisen des Titels so in
+      // den Daten auf dem Gerät, gilt sie (seit 1.20.1). Die häufigste kann
+      // verlesen sein („RYTTER DES UHRWERKS“), eine seltenere richtig. Nennen
+      // zwei Schreibweisen verschiedene Karten, entscheidet der Weg darunter.
+      if (_local && top != null) {
+        final exact = <int, Map<String, dynamic>>{};
+        for (final n in s.names.where((n) => sameTitleRead(n.value, top)).take(6)) {
+          final hit = _localByName(n.value, fuzzy: false);
+          if (hit != null) exact[hit.$1['id'] as int] = hit.$1;
+        }
+        if (exact.length == 1) {
+          card = exact.values.single;
+          steps.add(tr('Titel lokal gefunden: ${card['name']}', 'Title found locally: ${card['name']}'));
+        }
+      }
+      for (final n in card == null ? tries : const <Voted<String>>[]) {
         final hit = await online(() => _byName(n.value, steps));
         if (hit != null) {
           card = hit.$1;
@@ -302,6 +304,22 @@ class YgoResolver {
                 'The request failed. Is there an internet connection?')
             : tr('Weder Kartencode noch Druckcode führen zu einer Karte.', 'Neither passcode nor set code leads to a card.'),
       );
+    }
+    // Über den Titel gefunden, der Druckcode kam aber nicht oft genug an, um
+    // für sich zu zählen: Passt ein mindestens zweimal gelesener zu genau
+    // einem Druck dieser Karte, auch mit gleich aussehenden Zeichen, gilt
+    // er (seit 1.20.1). Stoves Ritter des Uhrwerks mit „RAOS-DE058×2“ blieb
+    // sonst „Druckcode nur verlesen“ und damit eine Rückfrage. Ein ähnlicher
+    // Titel bleibt eine Rückfrage, siehe unten.
+    if (code == null && !viaPasscode && !titleOverCode && s.ygoSetCodesSeen.isNotEmpty) {
+      final fitting = _seenFitting(card, s.ygoSetCodesSeen);
+      if (fitting != null && fitting.$2 >= 2) {
+        code = fitting.$1;
+        steps.add(tr(
+          'Druckcode ${code.printed} in ${fitting.$2} Bildern gelesen, passt zu einem Druck dieser Karte',
+          'Set code ${code.printed} read in ${fitting.$2} images, matches a print of this card',
+        ));
+      }
     }
     // Kein Druckcode, aber verlesene Zeilen, wo er steht: Passt eine
     // deutlich am besten zu einem Druck der Karte, wird der vorgeschlagen,
@@ -426,10 +444,15 @@ class YgoResolver {
     for (final line in lines) {
       for (final e in prints.entries) {
         final (prefix, _, tail) = e.value;
-        if (!line.startsWith(prefix)) continue;
+        // Seit 1.20.1 auch ein Kürzel aus vier Zeichen mit einem verlesenen
+        // („RALSD054“, „RAIS054“ für RA05-DE054 auf Stoves Binderseite),
+        // dann aber nur mit der ganzen Nummer dahinter.
+        final loose = !line.startsWith(prefix) && _loosePrefix(line, prefix);
+        if (!line.startsWith(prefix) && !loose) continue;
         final read = line.substring(prefix.length).replaceAll('O', '0').replaceAll(RegExp('[^0-9]'), '');
         if (read.isEmpty) continue;
         final digits = tail.replaceAll(RegExp('[^0-9]'), '');
+        if (loose && (digits.length < 3 || read != digits)) continue;
         var at = 0;
         for (var i = 0; i < digits.length && at < read.length; i++) {
           if (digits[i] == read[at]) at++;
@@ -464,6 +487,19 @@ class YgoResolver {
     return code == null ? null : (code, line);
   }
 
+  /// Beginnt [line] mit dem vierstelligen Set-Kürzel [prefix], ein Zeichen
+  /// verlesen? Gleich aussehende Zeichen (O und 0, S und 5) zählen als
+  /// gelesen. Kürzere Kürzel nie: Bei drei Zeichen wäre eins zu viel.
+  static bool _loosePrefix(String line, String prefix) {
+    if (prefix.length != 4 || line.length < 4) return false;
+    final a = ygoCodeShape(line.substring(0, 4)), b = ygoCodeShape(prefix);
+    var off = 0;
+    for (var i = 0; i < 4; i++) {
+      if (a[i] != b[i]) off++;
+    }
+    return off <= 1;
+  }
+
   /// Der Druckcode des Drucks [print] (Set-Kürzel, Sprachteil, Nummer aus
   /// den Daten) in der Sprache der Karte: [language], sonst die des Titels
   /// [ocrName], wenn er einem Namen aus den Daten gleicht. Null, wenn die
@@ -494,6 +530,35 @@ class YgoResolver {
     if (language != 'EN' && lang.length != 2) return null;
     return YgoSetCode(prefix, language == 'EN' ? lang : language, tail);
   }
+
+  /// Gelesene Druckcodes ([seen]), die zu genau einem Druck der Karte
+  /// passen, wörtlich oder mit gleich aussehenden Zeichen im Set-Kürzel: der
+  /// häufigste davon und die Zahl der Bilder zusammen. Codes mit unbekanntem
+  /// Sprachteil („RAOS-DH127“) zählen nicht. Passen sie zu verschiedenen
+  /// Drucken, null.
+  static (YgoSetCode, int)? _seenFitting(Map<String, dynamic> card, List<Voted<YgoSetCode>> seen) {
+    final prints = _printsOf(card);
+    final fitting = <(Voted<YgoSetCode>, String)>[];
+    for (final v in seen) {
+      final c = v.value;
+      if (c.lang.isNotEmpty && !_knownLangs.contains(c.lang)) continue;
+      if (prints.containsKey(c.key)) {
+        fitting.add((v, c.key));
+        continue;
+      }
+      final alike = [
+        for (final e in prints.entries)
+          if (e.value.$3 == c.tail && ygoCodeShape(e.value.$1) == ygoCodeShape(c.prefix)) e.key,
+      ];
+      if (alike.length == 1) fitting.add((v, alike.single));
+    }
+    if (fitting.isEmpty || {for (final f in fitting) f.$2}.length != 1) return null;
+    final votes = fitting.fold<int>(0, (n, f) => n + f.$1.votes);
+    final top = fitting.reduce((a, b) => b.$1.votes > a.$1.votes ? b : a).$1.value;
+    return (top, votes);
+  }
+
+  static const _knownLangs = {'EN', 'DE', 'FR', 'IT', 'SP', 'PT', 'E', 'G', 'F', 'I', 'S', 'P'};
 
   /// Drucke der Karte, mit Set-Kürzel, Sprachteil und Nummer aus den
   /// Daten, je 'KÜRZEL#NUMMER'.

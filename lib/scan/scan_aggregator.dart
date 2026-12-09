@@ -33,6 +33,7 @@ class ScanSnapshot {
     this.sinceFirstName = Duration.zero,
     this.sinceFirstIdentifier = Duration.zero,
     this.identifierSeen = false,
+    this.codeTraceSeen = false,
   });
 
   /// Zahl der ausgewerteten Bilder im Fenster.
@@ -77,6 +78,10 @@ class ScanSnapshot {
   /// auch wenn sie inzwischen aus dem Fenster der letzten Bilder gefallen ist.
   final bool identifierSeen;
 
+  /// Ob bei dieser Karte schon ein Bruchstück eines Yu-Gi-Oh-Druckcodes
+  /// gelesen wurde, auch wenn es nicht mehr im Fenster liegt (seit 1.20.1).
+  final bool codeTraceSeen;
+
   String? get bestName => names.isEmpty ? null : names.first.value;
 
   /// Stabiler Schlüssel: Ändert er sich nicht, liegt dieselbe Karte im Rahmen.
@@ -120,7 +125,9 @@ class ScanAggregator {
   DateTime? _firstNameAt;
   String? _clockName;
   int _otherName = 0;
+  String? _lastOther;
   DateTime? _firstIdentifierAt;
+  bool _codeTrace = false;
   DateTime? _lastAt;
 
   /// Nimmt das Ergebnis eines Bildes auf. [at] ist der Zeitpunkt des Bildes,
@@ -133,7 +140,12 @@ class ScanAggregator {
       // Liegt plötzlich eine andere Karte im Rahmen, beginnt das Warten neu.
       // Sonst erbte sie die Wartezeit der vorigen Karte.
       if (_clockName != null && nameSimilarity(name, _clockName!) < 0.5) {
-        _otherName++;
+        // Zwei verschiedene Fehllesungen nacheinander sind keine neue Karte:
+        // Der andere Titel muss sich gleichen (seit 1.20.1). Bei Folie
+        // begann das Warten sonst immer wieder von vorn, und mit ihm fielen
+        // die schon gelesenen Codes heraus (Stove: 12,7 s für eine Karte).
+        _otherName = _otherName > 0 && nameSimilarity(name, _lastOther!) < 0.6 ? 1 : _otherName + 1;
+        _lastOther = name;
         if (_otherName >= 2) {
           // Zweimal in Folge ein ganz anderer Titel: Das ist eine andere
           // Karte. Was von der vorigen gelesen wurde, zählt nicht mehr mit,
@@ -144,6 +156,7 @@ class ScanAggregator {
           }
           _firstNameAt = now;
           _firstIdentifierAt = null;
+          _codeTrace = false;
           _clockName = name;
           _otherName = 0;
         }
@@ -159,6 +172,7 @@ class ScanAggregator {
         reading.ygoSetCode != null) {
       _firstIdentifierAt ??= now;
     }
+    if (reading.ygoCodeLines.isNotEmpty) _codeTrace = true;
     _frames.addLast(reading);
     _times.addLast(now);
     while (_frames.length > window || now.difference(_times.first) > maxAge) {
@@ -172,9 +186,11 @@ class ScanAggregator {
     _times.clear();
     _firstNameAt = null;
     _firstIdentifierAt = null;
+    _codeTrace = false;
     _lastAt = null;
     _clockName = null;
     _otherName = 0;
+    _lastOther = null;
   }
 
   Duration _since(DateTime? start) =>
@@ -203,11 +219,34 @@ class ScanAggregator {
       final variants = byNorm.putIfAbsent(key, () => <String, int>{});
       variants[n] = (variants[n] ?? 0) + 1;
     }
+    // Verlesene Schreibweisen desselben Titels zählen seit 1.20.1 ebenfalls
+    // zusammen („RITTER DES UHRWERKS“, „RYTTER DES UHRWERAS“, „RITTER DES
+    // UHRWERIS“): Bei Folie oder wenig Licht kam sonst kaum ein Titel dreimal
+    // gleich an, und der Scan wartete, bis die Zeit ablief, oder ganz
+    // vergeblich. Die häufigste Schreibweise steht für alle; die übrigen
+    // bleiben mit ihren eigenen Stimmen dahinter, für die Suche nach dem
+    // Titel.
+    final groups = [
+      for (final e in byNorm.entries) (key: e.key, variants: e.value, total: e.value.values.fold<int>(0, (a, b) => a + b)),
+    ];
+    final clusters = <List<({String key, Map<String, int> variants, int total})>>[];
+    for (final g in [...groups]..sort((a, b) => b.total.compareTo(a.total))) {
+      final home = clusters.where((c) => sameTitleRead(c.first.key, g.key)).firstOrNull;
+      if (home == null) {
+        clusters.add([g]);
+      } else {
+        home.add(g);
+      }
+    }
     final names = <Voted<String>>[];
-    for (final variants in byNorm.values) {
-      final total = variants.values.fold<int>(0, (a, b) => a + b);
-      final best = variants.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+    for (final c in clusters) {
+      final total = c.fold<int>(0, (n, g) => n + g.total);
+      final firsts = [for (final g in c) MapEntry(g.variants.entries.reduce((a, b) => b.value > a.value ? b : a).key, g.total)];
+      final best = firsts.reduce((a, b) => b.value > a.value ? b : a).key;
       names.add(Voted(best, total));
+      for (final f in firsts) {
+        if (f.key != best) names.add(Voted(f.key, f.value));
+      }
     }
     names.sort((a, b) {
       final c = b.votes.compareTo(a.votes);
@@ -230,7 +269,7 @@ class ScanAggregator {
       setCode: _trusted(_frames.map((f) => f.setCode))?.value,
       langCode: _trusted(_frames.map((f) => f.langCode))?.value,
       passcode: _trusted(_frames.map((f) => f.passcode)),
-      ygoSetCode: _trusted(_frames.map((f) => f.ygoSetCode)),
+      ygoSetCode: _trustedCode(_frames.map((f) => f.ygoSetCode)),
       ygoSetCodesSeen: _all(_frames.map((f) => f.ygoSetCode)),
       ygoCodeLines: _all(_frames.expand((f) => f.ygoCodeLines)),
       textLang: switch (_top(_frames.map((f) => f.textLang))) {
@@ -242,12 +281,33 @@ class ScanAggregator {
       sinceFirstName: _since(_firstNameAt),
       sinceFirstIdentifier: _since(_firstIdentifierAt),
       identifierSeen: _firstIdentifierAt != null,
+      codeTraceSeen: _codeTrace,
     );
   }
 
   Voted<T>? _trusted<T extends Object>(Iterable<T?> values) {
     final t = _top(values);
     return t != null && t.votes >= minVotes ? t : null;
+  }
+
+  /// Der Druckcode: Gleich aussehende Lesungen (RAOS-DE018, RA05-DE018,
+  /// RAO5-DE018) stimmen seit 1.20.1 gemeinsam ab, die häufigste steht für
+  /// alle. Vorher teilten sie sich die Stimmen, und ein Code auf Glitzer kam
+  /// selten dreimal gleich an.
+  Voted<YgoSetCode>? _trustedCode(Iterable<YgoSetCode?> values) {
+    final byShape = <String, Map<YgoSetCode, int>>{};
+    for (final v in values) {
+      if (v == null) continue;
+      final variants = byShape.putIfAbsent(v.shapeKey, () => <YgoSetCode, int>{});
+      variants[v] = (variants[v] ?? 0) + 1;
+    }
+    Voted<YgoSetCode>? top;
+    for (final variants in byShape.values) {
+      final total = variants.values.fold<int>(0, (a, b) => a + b);
+      if (top != null && total <= top.votes) continue;
+      top = Voted(variants.entries.reduce((a, b) => b.value > a.value ? b : a).key, total);
+    }
+    return top != null && top.votes >= minVotes ? top : null;
   }
 
   /// Alle gelesenen Werte mit ihrer Zahl, häufigster zuerst.
@@ -282,6 +342,7 @@ class LookupGate {
     this.patience = const Duration(milliseconds: 2500),
     this.extended = const Duration(milliseconds: 4500),
     this.second = const Duration(milliseconds: 1500),
+    this.deadline = const Duration(milliseconds: 6500),
   });
 
   /// So oft muss ein Wert übereinstimmend gelesen sein.
@@ -297,8 +358,14 @@ class LookupGate {
   /// Bei Yu-Gi-Oh: Zeit für die zweite Kennung, wenn die erste feststeht.
   final Duration second;
 
+  /// Spätestens dann wird nachgeschlagen, auch wenn der Titel nur zweimal
+  /// gleich ankam (seit 1.20.1): Bei Folie oder wenig Licht wartete der Scan
+  /// sonst ohne Ende.
+  final Duration deadline;
+
   bool ready(ScanSnapshot s) {
     final name = s.names.isNotEmpty && s.names.first.votes >= minVotes;
+    if (s.names.isNotEmpty && s.names.first.votes >= 2 && s.sinceFirstName >= deadline) return true;
     switch (s.game) {
       case Game.yugioh:
         final code = (s.passcode?.votes ?? 0) >= minVotes;
@@ -306,8 +373,11 @@ class LookupGate {
         if (code && set) return true;
         // Eine der beiden Kennungen steht: der anderen noch etwas Zeit geben.
         if (code || set) return s.sinceFirstIdentifier >= second;
-        // Nur über den Titel sind Yu-Gi-Oh-Karten selten zu finden.
-        return name && s.sinceFirstName >= extended;
+        // Nur über den Titel sind Yu-Gi-Oh-Karten selten zu finden. Kam aber
+        // nach [patience] nichts vom Kartencode oder Druckcode an, nicht
+        // einmal ein Bruchstück, bringt weiteres Warten selten etwas: Dann
+        // geht es los wie bei Magic (seit 1.20.1, vorher immer 4,5 s).
+        return name && s.sinceFirstName >= (s.identifierSeen || s.codeTraceSeen ? extended : patience);
       case Game.magic:
         if (!name) return false;
         if ((s.collector?.votes ?? 0) >= minVotes) return true;
@@ -317,4 +387,14 @@ class LookupGate {
         return name && s.sinceFirstName >= extended;
     }
   }
+}
+
+/// Zwei Lesungen desselben Titels, auch verlesen: nach [normName] zu vier
+/// Fünfteln gleich. Kurze Titel (unter sechs Zeichen) müssen gleich sein,
+/// sonst wären „Wald“ und „Wal“ einer.
+bool sameTitleRead(String a, String b) {
+  if (a == b) return true;
+  final x = normName(a), y = normName(b);
+  if (x.length < 6 || y.length < 6) return x == y;
+  return nameSimilarity(x, y) >= 0.8;
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'frame_reading.dart';
 
 /// Liest aus den Textzeilen eines Bildes die Merkmale, über die eine Karte
@@ -33,6 +35,7 @@ class SignalParser {
   /// Kurze Zeile, die mit einem Set-Kürzel beginnen könnte: "MAMS O6".
   static final RegExp _ygoCodeLine = RegExp(r'^[A-Z0-9]{3,5}[^A-Z0-9]{0,3}[A-Z0-9 ]{0,8}$');
   static final RegExp _notAlnumEdge = RegExp(r'^[^A-Z0-9]+|[^A-Z0-9]+$');
+  static final RegExp _notCodeWord = RegExp(r'ATK|DEF|L[I1]NK|[A-Z]{7}'); // l10n-ok
 
   /// Häufige Wörter deutscher und englischer Kartentexte.
   static final RegExp _germanWords = RegExp(
@@ -97,7 +100,14 @@ class SignalParser {
 
   /// Wertet die Zeilen eines Bildes aus. Mit [forced] ist das Spiel fest
   /// vorgegeben, sonst wird es an den Merkmalen erkannt.
-  static FrameReading parse(List<OcrLine> lines, {Game? forced}) {
+  ///
+  /// [hint] ist das Spiel, das die Bilder davor ergaben (Modus „Auto“).
+  /// Verrät dieses Bild allein das Spiel nicht, liefert es trotzdem, was zu
+  /// ihm gehört: bei Yu-Gi-Oh Bruchstücke des Druckcodes und die Sprache
+  /// des Kartentexts. Das Spiel des Bildes bleibt dabei offen, es stimmt
+  /// nicht mit ab. Seit 1.20.1; vorher las „Auto“ aus solchen Bildern nur
+  /// den Titel und blieb hinter dem festen Modus zurück.
+  static FrameReading parse(List<OcrLine> lines, {Game? forced, Game? hint}) {
     if (lines.isEmpty) return const FrameReading();
 
     final passcode = forced == Game.magic ? null : _findPasscode(lines);
@@ -128,8 +138,9 @@ class SignalParser {
     }
 
     final name = _findTitle(lines);
+    final kind = game ?? hint;
 
-    if (game == Game.yugioh) {
+    if (kind == Game.yugioh) {
       return FrameReading(
         game: game,
         name: name,
@@ -139,7 +150,7 @@ class SignalParser {
         textLang: _textLang(lines),
       );
     }
-    if (game == Game.magic) {
+    if (kind == Game.magic) {
       return FrameReading(
         game: game,
         name: name,
@@ -273,6 +284,14 @@ class SignalParser {
       final text = l.text.toUpperCase().replaceAll(_notAlnumEdge, '');
       if (text.length < 5 || text.length > 14 || !_ygoCodeLine.hasMatch(text)) continue;
       if (!RegExp('[A-Z]').hasMatch(text) || !RegExp('[0-9]').hasMatch(text)) continue;
+      // Kein Druckcode (seit 1.20.1): ATK/DEF/LINK-Zeile, der Kartencode
+      // mit „1. Auflage“ daneben („4021008 UIGE“, das Set-Kürzel trägt in den
+      // ersten vier Zeichen immer einen Buchstaben) und Wörter des
+      // Kartentexts („BESCHWORE 1“). Sie hielten den Scan sonst für eine
+      // Karte mit halb gelesenem Druckcode, und er wartete länger.
+      if (_notCodeWord.hasMatch(text)) continue;
+      final flat = text.replaceAll(' ', '');
+      if (!RegExp('[A-Z]').hasMatch(flat.substring(0, math.min(4, flat.length)))) continue;
       if (!out.contains(text)) out.add(text);
       if (out.length == 4) break;
     }

@@ -48,16 +48,19 @@ class CardLookup {
   /// Nach neuen Daten gelten alte Treffer nicht mehr.
   void clearCache() => _cache.clear();
 
+  /// Alles, wovon das Nachschlagen abhängt: Gleicher Schlüssel, gleiches
+  /// Ergebnis. Auch einmal gelesene Druckcodes gehören dazu: Mit ihnen kann
+  /// dieselbe Karte ein anderes, genaueres Ergebnis bekommen. Dasselbe gilt
+  /// für bruchstückhaft gelesene Druckcode-Zeilen, die Sprache des
+  /// Kartentexts.
+  String keyOf(ScanSnapshot s) => '${s.signature}|${s.copyrightYear}|${s.langCode}|'
+      '${s.ygoSetCodesSeen.map((v) => v.value.printed).join(',')}|'
+      '${s.ygoCodeLines.map((v) => v.value).join(',')}|${s.textLang}|${db.meta('ygo_ask_version')}';
+
   /// Schlägt eine Karte nach. Dieselbe Karte mit denselben Merkmalen kommt
   /// beim zweiten Mal ohne Netzabruf aus dem Zwischenspeicher.
   Future<ScanResult> resolve(ScanSnapshot s) async {
-    // Auch einmal gelesene Druckcodes gehören zum Schlüssel: Mit ihnen kann
-    // dieselbe Karte ein anderes, genaueres Ergebnis bekommen.
-    // Dasselbe gilt für bruchstückhaft gelesene Druckcode-Zeilen, die Sprache
-    // des Kartentexts.
-    final key = '${s.signature}|${s.copyrightYear}|${s.langCode}|'
-        '${s.ygoSetCodesSeen.map((v) => v.value.printed).join(',')}|'
-        '${s.ygoCodeLines.map((v) => v.value).join(',')}|${s.textLang}|${db.meta('ygo_ask_version')}';
+    final key = keyOf(s);
     final hit = _cache[key];
     if (hit != null) return hit;
     final result = await _resolve(s);

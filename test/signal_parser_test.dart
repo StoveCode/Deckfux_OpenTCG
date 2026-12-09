@@ -295,6 +295,16 @@ void main() {
     expect(r.ygoSetCode, isNull);
     expect(r.ygoCodeLines, contains('MAMS O6'));
     expect(r.ygoCodeLines, isNot(contains('STERNIS')));
+    // Seit 1.20.1: ATK/DEF, der Kartencode mit „1. Auflage“ und Wörter des
+    // Kartentexts sind keine Bruchstücke; „CHORDD5“ (CH01-DE015) bleibt eins.
+    final noise = SignalParser.parse([
+      l('ATK/2500', 0.6, 0.9, w: 0.2),
+      l('4021008 UIGE', 0.05, 0.95, w: 0.3),
+      l('BESCHWORE 1', 0.1, 0.8, w: 0.3),
+      l('CHORDD5', 0.66, 0.725, w: 0.24),
+      l('ATK/ 500 LINK', 0.6, 0.92, w: 0.3),
+    ], forced: Game.yugioh);
+    expect(noise.ygoCodeLines, ['CHORDD5']);
     expect(r.textLang, 'DE');
     // Ein ganz gelesener Druckcode braucht keine Bruchstücke.
     final whole = SignalParser.parse([l('MAMS-DE016', 0.66, 0.725, w: 0.24), l('27096833', 0.05, 0.955, w: 0.2)]);
@@ -437,8 +447,122 @@ void main() {
         ..add(const FrameReading(name: 'Mauer der 0men'));
       final s = a.snapshot();
       expect(s.names.first.value, 'Mauer der Omen');
-      expect(s.names.first.votes, 3);
+      // Seit 1.20.1 zählt auch das verlesene „0men“ mit.
+      expect(s.names.first.votes, 4);
     });
+
+    // Seit 1.20.1, Stoves Protokoll vom 09.12.2026: Ritter des Uhrwerks auf
+    // Glitzer kam nie dreimal gleich an.
+    test('verlesene Titel zählen zusammen, kurze und fremde nicht', () {
+      final a = ScanAggregator();
+      a
+        ..add(const FrameReading(game: Game.yugioh, name: 'RITTER DES UHRWERIS'))
+        ..add(const FrameReading(game: Game.yugioh, name: 'RYTTER DES UHRWERAS'))
+        ..add(const FrameReading(game: Game.yugioh, name: 'RITTER DES UHRWERIS'))
+        ..add(const FrameReading(game: Game.yugioh, name: 'RrTTER DES UHRWERIS'))
+        ..add(const FrameReading(game: Game.yugioh, name: 'PLATINFARBENER APPARAT'));
+      final s = a.snapshot();
+      expect(s.names.first.value, 'RITTER DES UHRWERIS');
+      expect(s.names.first.votes, 4);
+      expect(s.names.map((n) => n.value), containsAll(['RYTTER DES UHRWERAS', 'PLATINFARBENER APPARAT']),
+          reason: 'andere Schreibweisen bleiben für die Suche');
+      expect(s.names.firstWhere((n) => n.value == 'PLATINFARBENER APPARAT').votes, 1);
+      expect(sameTitleRead('Wald', 'Wal'), isFalse);
+      expect(sameTitleRead('Harpie Lady 1', 'Harpie Lady 2'), isTrue,
+          reason: 'gleich bis auf eine Ziffer: Das entscheiden Codes, nicht der Titel');
+    });
+
+    test('gleich aussehende Druckcodes stimmen gemeinsam ab', () {
+      final a = ScanAggregator();
+      for (final c in ['RAOS', 'RA05', 'RAO5', 'RAOS']) {
+        a.add(FrameReading(game: Game.yugioh, name: 'MIKANKO', ygoSetCode: YgoSetCode(c, 'DE', '127')));
+      }
+      a.add(const FrameReading(game: Game.yugioh, name: 'MIKANKO', ygoSetCode: YgoSetCode('RAU5', 'DE', '127')));
+      final s = a.snapshot();
+      expect(s.ygoSetCode?.value.printed, 'RAOS-DE127');
+      expect(s.ygoSetCode?.votes, 4);
+      // Was genau gelesen wurde, steht weiter einzeln im Überblick.
+      expect(s.ygoSetCodesSeen.length, 4);
+    });
+
+    test('Yu-Gi-Oh nur mit Titel: ohne jede Spur eines Codes nach 2,5 s, sonst nach 4,5 s', () {
+      final t0 = DateTime(2026, 12, 9, 2);
+      final bare = ScanAggregator();
+      final hinted = ScanAggregator();
+      for (var i = 0; i <= 26; i++) {
+        final at = t0.add(Duration(milliseconds: 100 * i));
+        bare.add(const FrameReading(game: Game.yugioh, name: 'GLÜHEN DER DRACHENEINHEIT'), at: at);
+        hinted.add(
+            FrameReading(game: Game.yugioh, name: 'GLÜHEN DER DRACHENEINHEIT', ygoCodeLines: [if (i == 5) 'BLGG DE1']),
+            at: at);
+      }
+      expect(const LookupGate().ready(bare.snapshot()), isTrue);
+      expect(const LookupGate().ready(hinted.snapshot()), isFalse, reason: 'ein Bruchstück des Druckcodes kam an');
+      for (var i = 27; i <= 46; i++) {
+        hinted.add(const FrameReading(game: Game.yugioh, name: 'GLÜHEN DER DRACHENEINHEIT'),
+            at: t0.add(Duration(milliseconds: 100 * i)));
+      }
+      expect(const LookupGate().ready(hinted.snapshot()), isTrue);
+    });
+
+    test('spätestens nach 6,5 s wird nachgeschlagen, auch mit nur zweimal gleichem Titel', () {
+      final a = ScanAggregator();
+      final t0 = DateTime(2026, 12, 9, 2);
+      // Alle halbe Sekunde ein Bild; in den letzten fünf Sekunden kam nur
+      // „MIKANKO-VERSPRECHEN“ zweimal gleich an.
+      const reads = ['MIKANKO-VERSPRECHEN', 'h AN', 'QXT', 'YXW', 'ZZ 0', 'WVU', 'TSR', 'MIKANKO-VERSPRECHEN',
+          'PON', 'MLK', 'JIH', 'GFE', 'MIKANKO-VERSPRECHEN', 'DCB'];
+      for (final (i, r) in reads.indexed) {
+        a.add(FrameReading(game: Game.yugioh, name: r), at: t0.add(Duration(milliseconds: 500 * i)));
+      }
+      final s = a.snapshot();
+      expect(s.names.first.votes, lessThan(3));
+      expect(const LookupGate().ready(s), isTrue);
+    });
+
+    test('zwei verschiedene Fehllesungen beginnen keine neue Karte', () {
+      final a = ScanAggregator();
+      final t0 = DateTime(2026, 12, 9, 1, 47);
+      var t = t0;
+      for (var i = 0; i < 3; i++) {
+        a.add(const FrameReading(game: Game.yugioh, name: 'EL SCHATTENPUPPEN-FUSION', passcode: '06417578'),
+            at: t = t.add(const Duration(milliseconds: 200)));
+      }
+      a
+        ..add(const FrameReading(game: Game.yugioh, name: 'AKTiubuciee'), at: t = t.add(const Duration(milliseconds: 200)))
+        ..add(const FrameReading(game: Game.yugioh, name: 'h ScHA NE'), at: t = t.add(const Duration(milliseconds: 200)));
+      final s = a.snapshot();
+      expect(s.passcode?.value, '06417578', reason: 'die gelesenen Kennungen bleiben');
+      expect(s.sinceFirstName, const Duration(milliseconds: 800));
+      // Zweimal derselbe andere Titel: Jetzt liegt eine andere Karte da.
+      a
+        ..add(const FrameReading(game: Game.yugioh, name: 'RAKETEN-SUCHER'), at: t = t.add(const Duration(milliseconds: 200)))
+        ..add(const FrameReading(game: Game.yugioh, name: 'RAKETEN-SUCHER'), at: t = t.add(const Duration(milliseconds: 200)));
+      expect(a.snapshot().passcode, isNull);
+      expect(a.snapshot().bestName, 'RAKETEN-SUCHER');
+    });
+  });
+
+  // Seit 1.20.1: Im Modus „Auto“ liefert ein Bild, das das Spiel nicht
+  // verrät, mit dem Spiel der Bilder davor dasselbe wie im festen Modus,
+  // stimmt aber nicht für das Spiel.
+  test('Auto: Bild ohne Merkmale des Spiels liest mit dem Spiel der Bilder davor', () {
+    final lines = [
+      l('STERNIS', 0.08, 0.05, w: 0.3),
+      l('MAMS O6', 0.66, 0.725, w: 0.24),
+      l('Du kannst nur einmal pro Spielzug einen oder mehr als Spezialbeschwörung', 0.08, 0.80, w: 0.84),
+      l('beschworen. Einmal pro Spielzug während der Battle Phase: Du kannst 1 Monster, das dein', 0.08, 0.83, w: 0.84),
+    ];
+    final free = SignalParser.parse(lines);
+    expect(free.game, isNull);
+    expect(free.ygoCodeLines, isEmpty);
+    final hinted = SignalParser.parse(lines, hint: Game.yugioh);
+    expect(hinted.game, isNull, reason: 'stimmt nicht für das Spiel');
+    expect(hinted.ygoCodeLines, contains('MAMS O6'));
+    expect(hinted.textLang, 'DE');
+    final forced = SignalParser.parse(lines, forced: Game.yugioh);
+    expect(hinted.ygoCodeLines, forced.ygoCodeLines);
+    expect(hinted.name, forced.name);
   });
 
   // Seit 1.13.3: Bei einem Titel in Goldfolie war die Typzeile rechts darunter

@@ -128,15 +128,16 @@ class FinePrint {
   /// den Rahmen bezogen. Der Titel kommt aus dem ganzen Bild. Für die kleine
   /// Schrift gilt der Ausschnitt; nur was er nicht hergibt, kommt aus dem
   /// ganzen Bild.
-  static FrameReading read(List<OcrLine> main, List<OcrLine> fine, {Game? forced, Rect part = FinePrint.part}) {
-    final first = SignalParser.parse(main, forced: forced);
+  static FrameReading read(List<OcrLine> main, List<OcrLine> fine,
+      {Game? forced, Game? hint, Rect part = FinePrint.part}) {
+    final first = SignalParser.parse(main, forced: forced, hint: hint);
     if (fine.isEmpty) return first;
     bool inPart(OcrLine l) => l.cy >= part.top && l.cy <= part.bottom;
     final second = SignalParser.parse([
       for (final l in main)
         if (!inPart(l)) l,
       ...fine,
-    ], forced: forced);
+    ], forced: forced, hint: hint);
     final game = second.game ?? first.game;
     // Hält der zweite Durchgang die Karte für ein anderes Spiel, zählt nur
     // er: Kennungen zweier Spiele gehören nicht in ein Ergebnis.

@@ -149,6 +149,8 @@ class MultiScanScreen extends StatefulWidget {
     required this.goal,
     this.trade,
     this.auto = true,
+    this.game,
+    this.onGame,
     this.photo,
     this.sweepPhotos,
     this.focusPhotos,
@@ -166,6 +168,13 @@ class MultiScanScreen extends StatefulWidget {
 
   /// Die Automatik des Scans: Ohne sie fragt jede Zeile nach.
   final bool auto;
+
+  /// Der Modus beim Öffnen, wie im Scan: null ist „Auto“, sonst liest die
+  /// Seite nur dieses Spiel. Gilt nur, wenn beide Spiele gewählt sind.
+  final Game? game;
+
+  /// Meldet den hier umgestellten Modus zurück an den Scan.
+  final ValueChanged<Game?>? onGame;
   final String? photo;
 
   /// Nur für Tests: Bilddateien, die nach [photo] als Bilder des Schwenks
@@ -743,7 +752,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       }
       setState(() => _image = image);
       // Das Foto liest beide Spiele: Auf einem Tisch liegt oft beides.
-      final photo = await MultiScan(widget.ocr).readImage(image, forced: onlyGame);
+      final photo = await MultiScan(widget.ocr).readImage(image, forced: _forced);
       final readMs = watch.elapsedMilliseconds;
       if (!mounted) return;
       final items = [for (final c in photo.cards) _Item(c)];
@@ -829,12 +838,20 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         if (!mounted || run != _run || !_items.any(_sweepOpen)) break;
         setState(() => _extraStatus = tr('Fokusreihe: lese Foto ${n + 2} von ${paths.length + 1} …',
             'Focus series: reading photo ${n + 2} of ${paths.length + 1} …'));
-        final photo = await MultiScan(widget.ocr).readFile(path, forced: onlyGame);
+        final photo = await MultiScan(widget.ocr).readFile(path, forced: _forced);
         for (final item in [..._items]) {
           if (!mounted || run != _run) break;
           if (!_sweepOpen(item)) continue;
           final card = _samePlace(item.card, photo);
           if (card == null) continue;
+          // Dasselbe gelesen wie im ersten Foto: Das Nachschlagen ergäbe
+          // dasselbe, mit Abrufen im Netz. Nur eine Auswahl kann das
+          // schärfere Motiv noch entscheiden (seit 1.20.1; Stoves Fokusreihe
+          // brauchte 11 s).
+          final was = item.result?.confidence;
+          if (was != Confidence.auswahl && widget.lookup.keyOf(card.snapshot) == widget.lookup.keyOf(item.card.snapshot)) {
+            continue;
+          }
           final (result, ranking) = await ScanResolve.withArt(
             widget.lookup,
             _art,
@@ -976,7 +993,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       cardInImage: item.card.artRect ?? item.card.rect,
       lines: item.card.lines,
     );
-    if (result.candidates.isEmpty && onlyGame == null) {
+    if (result.candidates.isEmpty && _forced == null) {
       final other = await ScanResolve.byTitleInOtherGame(widget.lookup, s, result.game);
       if (other != null) {
         result = other;
@@ -1561,6 +1578,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// Das Spiel der offenen Karten, oder null, wenn beide offen sind: Dann
   /// bestimmt jedes Bild des Schwenks das Spiel selbst.
   Game? get _sweepGame {
+    final forced = _forced;
+    if (forced != null) return forced;
     final games = {for (final i in _items) if (_sweepOpen(i)) i.result!.game};
     return games.length == 1 ? games.first : null;
   }
@@ -1802,7 +1821,56 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     final picked = await pickScanTarget(_dark, library: widget.session, trade: widget.trade, current: _goal);
     if (picked == null || !mounted) return;
     widget.lookup.db.setMeta(ScanTarget.metaKey, picked.stored);
-    setState(() => _goal = picked);
+    setState(() {
+      _goal = picked;
+      // In ein Deck gehören nur Karten seines Spiels, wie im Scan.
+      final deck = picked.deckOf(widget.trade);
+      if (deck != null && onlyGame == null) _setGame(deck.game);
+    });
+  }
+
+  /// Modus wie im Scan (seit 1.20.1): „Auto“ erkennt das Spiel je Karte,
+  /// „Magic“ oder „Yu-Gi-Oh“ lesen nur dieses. Bei nur einem gewählten Spiel
+  /// gilt immer dieses.
+  late Game? _picked = widget.game;
+  Game? get _forced => onlyGame ?? (activeGames.contains(_picked) ? _picked : null);
+
+  void _setGame(Game? game) {
+    if (_picked == game) return;
+    _picked = game;
+    widget.onGame?.call(game);
+  }
+
+  /// Der Umschalter der Modi über dem Kamerabild, nur bei beiden Spielen.
+  PreferredSizeWidget? _modeSwitch(ThemeData theme) {
+    if (onlyGame != null) return null;
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(48),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        child: SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<Game?>(
+            key: const ValueKey('modus'), // l10n-ok
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(
+              foregroundColor: Colors.white70,
+              selectedForegroundColor: theme.colorScheme.onPrimaryContainer,
+              selectedBackgroundColor: theme.colorScheme.primaryContainer,
+              side: const BorderSide(color: Colors.white24),
+              visualDensity: VisualDensity.compact,
+            ),
+            segments: const [
+              ButtonSegment(value: null, label: SegmentLabel('Auto')),
+              ButtonSegment(value: Game.magic, label: SegmentLabel('Magic')),
+              ButtonSegment(value: Game.yugioh, label: SegmentLabel('Yu-Gi-Oh')),
+            ],
+            selected: {_forced},
+            onSelectionChanged: (v) => setState(() => _setGame(v.first)),
+          ),
+        ),
+      ),
+    );
   }
 
   String _goalName() {
@@ -1847,6 +1915,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                     ),
                   ),
               ],
+              bottom: _image == null && _status == null ? _modeSwitch(theme) : null,
             ),
             body: SafeArea(child: _image == null && _status == null ? _cameraView(theme) : _results(theme)),
           ),

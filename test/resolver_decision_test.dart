@@ -784,8 +784,42 @@ void main() {
         expect(r.steps.join('; '), isNot(contains('Set-Kürzel')));
       });
 
+      // Seit 1.20.1 (Stoves Binderseite, Platinfarbener Apparat): Ein
+      // Kürzel aus vier Zeichen mit einem verlesenen zählt, aber nur mit der
+      // ganzen Nummer und nur, wenn genau ein Druck der Karte passt.
+      test('Vierstelliges Kürzel mit einem verlesenen Zeichen und ganzer Nummer', () async {
+        final json = {
+          'id': 40216089,
+          'name': 'Platinum Gadget',
+          'card_sets': [
+            {'set_name': 'Rise of Destiny', 'set_code': 'RA05-EN054', 'set_rarity': 'Super Rare'},
+            {'set_name': 'Duelist Pack: Legendary Duelists', 'set_code': 'DUPO-EN039', 'set_rarity': 'Ultra Rare'},
+          ],
+          'card_images': [
+            {'image_url_small': 'https://example.invalid/40216089.jpg'},
+          ],
+        };
+        db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)', [40216089, 'Platinum Gadget', normYgoName('Platinum Gadget'), jsonEncode(json)]);
+        db.db.execute('INSERT INTO ygo_ids VALUES (?,?)', [40216089, 40216089]);
+        db.db.execute('INSERT INTO ygo_prints VALUES (?,?,?)', [40216089, 'Rise of Destiny', 'RA05-EN054']);
+        db.db.execute('INSERT INTO ygo_prints VALUES (?,?,?)', [40216089, 'Duelist Pack: Legendary Duelists', 'DUPO-EN039']);
+        db.db.execute('INSERT INTO products VALUES (?,3,?,?,?,?,?)',
+            [9020, 'Platinum Gadget', normYgoName('Platinum Gadget'), 40216089, 500, '2005-01-01']);
+        db.db.execute('INSERT INTO prices (id_product, game, trend) VALUES (?,3,0.5)', [9020]);
+        final r = await lookup.resolve(lines(const ['RALSD054', 'RAWSD05'], textLang: 'DE', passcode: '40216089'));
+        expect(r.confidence, Confidence.sicher, reason: r.steps.join('; '));
+        expect(r.best!.setCode, 'RA05-DE054');
+        // Nur ein Teil der Nummer, eine andere Nummer, zwei verlesene Zeichen:
+        // nicht sicher.
+        for (final read in const ['RAWSD05', 'RAUS-D050', 'WALSD054']) {
+          lookup.clearCache();
+          final off = await lookup.resolve(lines([read], textLang: 'DE', passcode: '40216089'));
+          expect(off.confidence, isNot(Confidence.sicher), reason: read);
+        }
+      });
+
       test('Ziffern einer anderen Nummer oder ein fremdes Kürzel zählen nicht', () async {
-        for (final read in const ['RDS 18', 'LOB O7', 'RDS']) {
+        for (final read in const ['RDS 18', 'LOB O7', 'RDS', 'RDA O17']) {
           lookup.clearCache();
           final r = await lookup.resolve(lines([read], textLang: 'EN'));
           expect(r.confidence, isNot(Confidence.sicher), reason: read);
@@ -930,6 +964,36 @@ void main() {
       expect(wrong.steps.join('; '), contains('ohne Strich'));
       expect(wrong.confidence, Confidence.sicher, reason: wrong.steps.join('; '));
       expect(wrong.best!.setCode, 'RA05-EN018');
+      // Seit 1.20.1 (Stoves Protokoll vom 09.12.2026, Ritter des Uhrwerks):
+      // Ohne Kartencode kam der Druckcode nur zweimal an, nicht dreimal. Er
+      // passt mit gleich aussehenden Zeichen zu einem Druck der über den
+      // Titel gefundenen Karte: sicher. Einmal gelesen genügt das nicht.
+      ScanSnapshot seen(int votes, {String lang = 'EN'}) => ScanSnapshot(
+            frames: 12,
+            game: Game.yugioh,
+            names: [Voted('DOSOLFAKKORD COOLIA', 6)],
+            ygoSetCodesSeen: [Voted(YgoSetCode('RAOS', lang, '018'), votes)],
+          );
+      lookup.clearCache();
+      final twice = await lookup.resolve(seen(2));
+      expect(twice.confidence, Confidence.sicher, reason: twice.steps.join('; '));
+      expect(twice.best!.setCode, 'RA05-EN018');
+      expect(twice.steps.join('; '), isNot(contains('nur verlesen')));
+      lookup.clearCache();
+      expect((await lookup.resolve(seen(1))).confidence, isNot(Confidence.sicher));
+      lookup.clearCache();
+      expect((await lookup.resolve(seen(2, lang: 'DH'))).confidence, isNot(Confidence.sicher),
+          reason: 'unbekannter Sprachteil');
+      // Die häufigste Schreibweise des Titels ist verlesen, eine seltenere
+      // steht wörtlich in den Daten: Die gilt, ohne „ähnlich“.
+      lookup.clearCache();
+      final variants = await lookup.resolve(ScanSnapshot(
+        frames: 12,
+        game: Game.yugioh,
+        names: [Voted('DOSOLFAKKORD CO0LIA', 7), Voted('DOSOLFAKKORD COOLIA', 2)],
+      ));
+      expect(variants.steps.join('; '), contains('Titel lokal gefunden: DoSolfachord Coolia'));
+      expect(variants.steps.join('; '), isNot(contains('ähnlich')));
     });
 
     // Seit 1.13.1: Ist nur die Nummer verlesen (MAMS-D1028 statt MAMS-DE028),

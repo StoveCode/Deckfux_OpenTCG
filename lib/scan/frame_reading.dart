@@ -62,6 +62,16 @@ class OcrLine {
       '[${left.toStringAsFixed(2)},${top.toStringAsFixed(2)}-${right.toStringAsFixed(2)},${bottom.toStringAsFixed(2)}] $text';
 }
 
+/// Ein Set-Kürzel so, wie es in kleiner Schrift aussieht: Zeichen, die
+/// sich dort gleichen (O und 0, S und 5, I und 1, B und 8), sind eins.
+String ygoCodeShape(String prefix) => prefix
+    .toUpperCase()
+    .replaceAll(RegExp('[OQ]'), '0')
+    .replaceAll(RegExp('[IL]'), '1')
+    .replaceAll('S', '5')
+    .replaceAll('B', '8')
+    .replaceAll('Z', '2');
+
 /// Druckcode einer Yu-Gi-Oh-Karte, zum Beispiel MAMS-DE028.
 class YgoSetCode {
   const YgoSetCode(this.prefix, this.lang, this.tail, {this.glued = false});
@@ -87,6 +97,10 @@ class YgoSetCode {
 
   /// Schlüssel für den Vergleich ohne Sprachteil.
   String get key => '$prefix#$tail';
+
+  /// Schlüssel für gleich Aussehendes: RAOS-DE018, RA05-DE018 und
+  /// RAO5-DE018 sind derselbe gedruckte Code (seit 1.20.1).
+  String get shapeKey => '${ygoCodeShape(prefix)}-$lang$tail';
 
   @override
   String toString() => printed;
