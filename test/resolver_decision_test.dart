@@ -200,6 +200,28 @@ void main() {
       final karn = await lookup.resolve(read('Karn, Living Legacy', const CollectorInfo('1', 28), set: 'DMU'));
       expect(karn.confidence, Confidence.sicher, reason: karn.steps.join('; '));
       expect(karn.best!.collectorNumber, '1');
+      // Passen mehrere locker, gilt der mit genau stimmender Gesamtzahl
+      // (Grenzlandwaldläufer „69/244“: AVR 169/244, nicht 160/249).
+      db.db.execute('INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          ['br01', 'o-Borderland Ranger', 'Borderland Ranger', normName('Borderland Ranger'), 'en', 'avr', 'Set avr', '169', '2012-05-04', 401, 0, 1, 1.0, 2.0, 'common', null]);
+      db.db.execute('INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          ['br02', 'o-Borderland Ranger', 'Borderland Ranger', normName('Borderland Ranger'), 'en', 'zen', 'Set zen', '160', '2009-10-02', 402, 0, 1, 1.0, 2.0, 'common', null]);
+      answers['/sets'] = {
+        'data': [
+          {'code': 'dmu', 'printed_size': 281, 'card_count': 281, 'set_type': 'expansion'},
+          {'code': 'avr', 'printed_size': 244, 'card_count': 244, 'set_type': 'expansion'},
+          {'code': 'zen', 'printed_size': 249, 'card_count': 249, 'set_type': 'expansion'},
+        ],
+      };
+      db.setMeta('sf_sets_at', '2000-01-01T00:00:00');
+      final ranger = await CardLookup(db, api: ApiClient(client: MockClient((req) async {
+        final answer = answers[req.url.path];
+        return answer == null
+            ? http.Response('{}', 404)
+            : http.Response.bytes(utf8.encode(jsonEncode(answer)), 200, headers: {'content-type': 'application/json'});
+      }))).resolve(read('Borderland Ranger', const CollectorInfo('69', 244)));
+      expect(ranger.confidence, Confidence.sicher, reason: ranger.steps.join('; '));
+      expect(ranger.best!.collectorNumber, '169');
       lookup.clearCache();
       final open = await lookup.resolve(read('Karn, Living Legacy', const CollectorInfo('31', 281), set: 'DMU'));
       expect(open.confidence, isNot(Confidence.sicher), reason: open.steps.join('; '));
@@ -975,11 +997,15 @@ void main() {
       lookup.clearCache();
       final lang = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', '', 'D1017')));
       expect(lang.confidence, Confidence.sicher, reason: lang.steps.join('; '));
-      for (final c in const [YgoSetCode('XDS', 'EN', '017'), YgoSetCode('DS', 'EN', '018')]) {
-        lookup.clearCache();
-        final off = await lookup.resolve(ygo('HARPIE LADY 1', code: c));
-        expect(off.confidence, isNot(Confidence.sicher), reason: c.printed);
-      }
+      // Seit 1.21.1 auch ein verlesenes Zeichen im Kürzel bei gleicher
+      // Nummer („VAMS-DE028“ für MAMS-DE028, Stove am 09.12.2026: Karte und
+      // Set erkannt = sicher). Eine andere Nummer nicht.
+      lookup.clearCache();
+      final one = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('XDS', 'EN', '017')));
+      expect(one.confidence, Confidence.sicher, reason: one.steps.join('; '));
+      lookup.clearCache();
+      final off = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('DS', 'EN', '018')));
+      expect(off.confidence, isNot(Confidence.sicher), reason: off.steps.join('; '));
       // Passen die übrigen Zeichen auch zu einem anderen Druck derselben
       // Nummer, auch einem nur deutsch erschienenen („SD-DE031“ bei
       // Gegenfeuer: SD3 und SDOK), steht das Set nicht fest.
@@ -1154,6 +1180,39 @@ void main() {
       // Nur ähnlich gelesener Titel: Rückfrage, auch mit Set-Kürzel.
       lookup.clearCache();
       expect((await lookup.resolve(prefix('DOSOLFAKORD COLIA', ['RA-O5']))).confidence, isNot(Confidence.sicher));
+    });
+
+    // Seit 1.21.1: Ein Zeichen des Set-Kürzels verlesen, die Nummer gleich,
+    // die Karte gibt es nur in diesem Set, der Titel ist wörtlich gelesen:
+    // Karte und Set erkannt. Eine andere Nummer nicht.
+    test('Set-Kürzel mit einem verlesenen Zeichen, nur ein Set, wörtlicher Titel: sicher', () async {
+      final r = await lookup.resolve(ygo('HARPYIE 1', code: const YgoSetCode('RXS', 'DE', '017')));
+      expect(r.confidence, Confidence.sicher, reason: r.steps.join('; '));
+      lookup.clearCache();
+      final other = await lookup.resolve(ygo('HARPYIE 1', code: const YgoSetCode('RXS', 'DE', '019')));
+      expect(other.confidence, isNot(Confidence.sicher), reason: other.steps.join('; '));
+    });
+
+    // Seit 1.21.1: Nichts außer einem mindestens zweimal gelesenen Druckcode,
+    // den es gibt: Seine Karte steht zur Wahl, nie ohne Rückfrage.
+    test('nur ein zweimal gelesener, bekannter Druckcode: Vorschlag mit Rückfrage', () async {
+      ScanSnapshot seen(List<Voted<YgoSetCode>> codes) =>
+          ScanSnapshot(frames: 20, game: Game.yugioh, names: const [], textLang: 'EN', ygoSetCodesSeen: codes);
+      final r = await lookup.resolve(seen(const [
+        Voted(YgoSetCode('NANS', 'EN', '184'), 3),
+        Voted(YgoSetCode('RDS', 'EN', '017'), 2),
+      ]));
+      expect(r.candidates.map((c) => c.cardmarketId), [9001], reason: r.steps.join('; '));
+      expect(r.confidence, isNot(Confidence.sicher));
+      lookup.clearCache();
+      final once = await lookup.resolve(seen(const [Voted(YgoSetCode('RDS', 'EN', '017'), 1)]));
+      expect(once.candidates, isEmpty, reason: 'einmal gelesen genügt nicht');
+      lookup.clearCache();
+      final tie = await lookup.resolve(seen(const [
+        Voted(YgoSetCode('RDS', 'EN', '017'), 2),
+        Voted(YgoSetCode('RDS', 'EN', '018'), 2),
+      ]));
+      expect(tie.candidates, isEmpty, reason: 'zwei Karten gleich oft');
     });
 
     // Bei Yu-Gi-Oh unterscheidet ein zweiter Eintrag derselben Karte im

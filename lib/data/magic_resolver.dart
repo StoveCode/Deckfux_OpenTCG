@@ -861,13 +861,23 @@ class MagicResolver {
     if (collector != null && local.isNotEmpty && !(numberMatched && (collector.total == null || totalMatched))) {
       final sizes = await _sizes();
       final own = local.where((p) => !_reprintSets.contains(p['set'])).toList();
-      final fits = [
+      var fits = [
         for (final p in own)
           if (looseNumber(collector.number, p['collector_number'] as String? ?? '',
                   sameSetVersions: own.where((o) => o['set'] == p['set']).length > 1) &&
               (collector.total == null || looseTotal(collector.total!, sizes[p['set']])))
             p,
       ];
+      // Passen mehrere locker, entscheidet, was genau stimmt: erst die
+      // Gesamtzahl („69/244“: 169/244 statt 160/249), dann die Nummer.
+      if (fits.length > 1) {
+        final byTotal = fits.where((p) => collector.total != null && sizes[p['set']] == collector.total).toList();
+        if (byTotal.isNotEmpty) fits = byTotal;
+      }
+      if (fits.length > 1) {
+        final byNumber = fits.where((p) => p['collector_number'] == collector.number).toList();
+        if (byNumber.isNotEmpty) fits = byNumber;
+      }
       // Das Set-Kürzel ist gelesen, und die Karte hat in diesem Set genau
       // einen Druck: Karte und Set stehen fest (Stove am 09.12.2026: „1 karte
       // immer 1 set = sicher“). Die Nummer darf dann verlesen sein, solange

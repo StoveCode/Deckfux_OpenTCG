@@ -193,6 +193,34 @@ class YgoResolver {
       }
     }
     var guessedCode = false;
+    // Weder Kartencode noch ein gültiger Druckcode, aber unter den gelesenen
+    // Druckcodes steht mindestens zweimal einer, den es genau so gibt
+    // (Stoves Einzelfoto bei wenig Licht: „NANS-EN184“×3 verlesen, daneben
+    // „MAMS-EN034“×2): Seine Karte wird vorgeschlagen, nie ohne Rückfrage
+    // (seit 1.21.1; vorher „nicht erkannt“).
+    if (card == null && code == null && !viaPasscode && _local) {
+      final votes = <int, int>{};
+      final codeOf = <int, YgoSetCode>{};
+      for (final v in s.ygoSetCodesSeen) {
+        if (v.votes < 2) continue;
+        final rows = _db.db.select('SELECT DISTINCT id FROM ygo_prints WHERE set_code = ?', [v.value.english]);
+        if (rows.length != 1) continue;
+        final id = rows.first['id'] as int;
+        votes[id] = (votes[id] ?? 0) + v.votes;
+        codeOf.putIfAbsent(id, () => v.value);
+      }
+      final ranked = votes.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      if (ranked.isNotEmpty && (ranked.length == 1 || ranked[0].value > ranked[1].value)) {
+        final id = ranked.first.key;
+        card = _localById(id);
+        if (card != null) {
+          code = codeOf[id];
+          guessedCode = true;
+          steps.add(tr('Druckcode ${code!.printed} ${ranked.first.value}× gelesen, den gibt es: ${card['name']}',
+              'Set code ${code.printed} read ${ranked.first.value}×, it exists: ${card['name']}'));
+        }
+      }
+    }
     if (card == null && code != null && _local) {
       final rows = _db.db.select('SELECT DISTINCT id FROM ygo_prints WHERE set_code = ?', [code.english]);
       if (rows.length == 1) {
@@ -1203,7 +1231,17 @@ class YgoResolver {
           for (final r in _db.db.select('SELECT set_code FROM ygo_prints_de WHERE id = ?', [card['id']]))
             if (lostFrom(r['set_code'] as String? ?? '')) ygoCodeKey(r['set_code'] as String)!.$1,
         }.length == 1;
-    final onlyPrint = singleSetRule && (code == null || setRead || charsLost) && cands.length == 1 && setNames.length == 1;
+    // Set-Kürzel mit einem verlesenen Zeichen, Nummer gleich („VAMS-DE028“
+    // für MAMS-DE028): Das Set ist erkannt, wenn die Karte in genau diesem
+    // einen Set steht (Stove am 09.12.2026: „1 karte immer 1 set = sicher“).
+    final nearSet = code != null &&
+        codeMatched &&
+        readSet != null &&
+        readTail == code.tail &&
+        readSet.length == code.prefix.length &&
+        editDistance(ygoCodeShape(readSet), ygoCodeShape(code.prefix), max: 1) <= 1;
+    final onlyPrint =
+        singleSetRule && (code == null || setRead || charsLost || nearSet) && cands.length == 1 && setNames.length == 1;
     // Stove am 08.12.2026: „bei allem wenn es die nur in einem set gibt …
     // sonst einfach übernehmen“. Zum Kartencode genügt als zweiter Beleg
     // auch der Anfang des Titels („KEWL-EMPFANG“ für Kewl-Empfang B2B).
@@ -1229,7 +1267,7 @@ class YgoResolver {
     // Set-Kürzel gelesen, nur Sprache oder Nummer verlesen („MAMS-D1028“),
     // oder vom Kürzel fehlen nur Zeichen (seit 1.20.1; vorher wurde aus
     // „sicher“ ohne Code eine Rückfrage, sobald ein halber Code ankam).
-    if (onlyPrint && !viaPasscode && !titleReadOnce && (code == null || charsLost || setRead) && _sameName(ocrName, card)) {
+    if (onlyPrint && !viaPasscode && !titleReadOnce && (code == null || charsLost || setRead || nearSet) && _sameName(ocrName, card)) {
       steps.add(tr('Titel wörtlich gelesen, nur ein Set', 'Title read verbatim, only one set'));
       return done(
         Confidence.sicher,
