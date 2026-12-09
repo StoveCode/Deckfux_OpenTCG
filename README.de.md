@@ -62,7 +62,11 @@ dem Kartencode gilt nicht mehr als Bruchstück des Druckcodes. „Auto“ erkenn
 Kartentext (Typzeile in Klammern, Monster und Beschwörung bei Yu-Gi-Oh;
 Kreatur, Bibliothek, Schlachtfeld, Mana bei Magic), sonst am Titel, und liest
 und sucht dann wie der feste Modus. Ein Titel, dessen erste Buchstaben fehlen,
-findet die Karte trotzdem, zur Rückfrage. Das Scan-Protokoll zeigt die Zeit je
+findet die Karte trotzdem, zur Rückfrage. Seit 1.21.5 findet der Scan eine
+Karte, deren Titel und Kartencode er nicht lesen kann, über ihr Motiv: Zu
+jedem Kartenmotiv gibt es eine kurze Prüfsumme (Bild-Hash, pHash mit 256 Bit),
+die App lädt die Dateien dafür von GitHub (Yu-Gi-Oh etwa 0,5 MB, Magic etwa
+2,6 MB). Eine so gefundene Karte kommt immer als Rückfrage. Das Scan-Protokoll zeigt die Zeit je
 Bild und wann das Spiel erkannt war. Die Suche von Hand verzeiht
 Tippfehler. Solange der Scan offen ist, sperrt sich der Bildschirm nicht von
 selbst.

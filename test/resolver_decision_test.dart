@@ -2,6 +2,9 @@
 // in einer Testdatenbank, das Netz ist abgeklemmt.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -9,12 +12,17 @@ import 'package:http/testing.dart';
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
+import 'package:tcg_collector/data/art_hash_index.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/card_search.dart';
 import 'package:tcg_collector/data/magic_resolver.dart';
 import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/scan/art_hash.dart';
+import 'package:tcg_collector/scan/art_match.dart';
+import 'package:tcg_collector/scan/art_matcher.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
+import 'package:tcg_collector/scan/scan_resolve.dart';
 
 void main() {
   late AppDb db;
@@ -1382,6 +1390,93 @@ void main() {
       final r = await lookup.resolve(free(const [Voted('Karn, Living Legacy', 3)]));
       expect(r.game, Game.magic);
       expect(r.candidates.map((c) => c.cardmarketId), containsAll([101, 102]));
+    });
+  });
+
+  // Seit 1.21.5 (Stove am 09.12.2026: „ja hash soll dann auch rein“): Eine
+  // Karte, deren Titel und Kennung nicht lesbar sind, sucht der Scan über
+  // ihr Motiv in der Hash-Datei, nur als Rückfrage.
+  group('Bild-Hash', () {
+    // Ein Graubild mit Flecken als Motiv; die Karte füllt das Bild.
+    FrameLuma picture(int seed) {
+      const w = 300, h = 420;
+      final rnd = math.Random(seed);
+      final spots = [for (var i = 0; i < 12; i++) (rnd.nextDouble() * w, rnd.nextDouble() * h, 20 + rnd.nextDouble() * 60, rnd.nextDouble())];
+      final bytes = Uint8List(w * h);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          var v = 0.2;
+          for (final (sx, sy, r, a) in spots) {
+            final d = math.sqrt((x - sx) * (x - sx) + (y - sy) * (y - sy));
+            if (d < r) v += a * (1 - d / r);
+          }
+          bytes[y * w + x] = (v * 120).round().clamp(0, 255);
+        }
+      }
+      return FrameLuma(bytes: bytes, width: w, height: h, rowStride: w, layout: PixelLayout.gray);
+    }
+
+    const card = Rect.fromLTWH(0, 0, 300, 420);
+    void hashes(Game game, Map<String, int> keyToSeed) => File('${File(db.path).parent.path}/${ArtHashIndex.fileName(game)}')
+        .writeAsBytesSync(ArtHashTable.encode(game, keyToSeed.keys.toList(),
+            [for (final seed in keyToSeed.values) ArtHash.of(picture(seed), card, game)]));
+    const noTitle = ScanSnapshot(frames: 3, game: Game.yugioh, names: []);
+
+    test('Yu-Gi-Oh ohne lesbaren Titel: Karte übers Bild, nur als Rückfrage', () async {
+      hashes(Game.yugioh, {'91932350': 1, '27927359': 2, '11111111': 3});
+      final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), noTitle, luma: picture(1), cardInImage: card, lines: const []);
+      expect(r.confidence, Confidence.unsicher);
+      expect(r.candidates.first.name, 'Harpie Lady 1');
+      expect(r.firstFits, isTrue, reason: 'vorgewählt, aber nicht übernommen');
+      expect(r.steps.first, contains('91932350'));
+    });
+
+    test('Skill-Karte mit dem Motiv einer Karte zählt als diese Karte', () async {
+      const skill = 'Harpie Lady 1 (Skill Card)';
+      db.db.execute('INSERT INTO ygo_cards VALUES (?,?,?,?)',
+          [300000001, skill, normYgoName(skill), jsonEncode({'id': 300000001, 'name': skill, 'card_sets': []})]);
+      hashes(Game.yugioh, {'300000001': 1, '91932350': 1, '27927359': 2});
+      final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), noTitle, luma: picture(1), cardInImage: card, lines: const []);
+      expect(r.confidence, Confidence.unsicher);
+      expect(r.candidates.first.name, 'Harpie Lady 1');
+    });
+
+    test('Zwei Karten mit fast demselben Motiv: kein Vorschlag', () async {
+      hashes(Game.yugioh, {'91932350': 1, '27927359': 1});
+      final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), noTitle, luma: picture(1), cardInImage: card, lines: const []);
+      expect(r.confidence, Confidence.nichtGefunden);
+    });
+
+    test('Ohne Hash-Datei bleibt es bei „nicht gefunden“', () async {
+      final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), noTitle, luma: picture(1), cardInImage: card, lines: const []);
+      expect(r.confidence, Confidence.nichtGefunden);
+    });
+
+    test('Gelesener Titel geht vor: das Bild sucht nur, wenn nichts gefunden wurde', () async {
+      hashes(Game.yugioh, {'27927359': 1});
+      final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), ygo('Harpie Lady 1'), luma: picture(1), cardInImage: card, lines: const []);
+      expect(r.candidates.first.name, 'Harpie Lady 1');
+    });
+
+    test('Magic: der Druck mit dem gefundenen Motiv steht oben', () async {
+      const a = '11111111-0000-4000-8000-000000000001', b = '11111111-0000-4000-8000-000000000002';
+      for (final (id, set, number) in [(a, 'zen', '10'), (b, 'dmu', '20')]) {
+        db.db.execute(
+          'INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          [id, 'o-wall', 'Wall of Omens', normName('Wall of Omens'), 'en', set, 'Set $set', number, '2010-04-23', 0, 0, 1, 1.0, 2.0, 'uncommon', null],
+        );
+      }
+      hashes(Game.magic, {a: 1, b: 2, 'bb000000-0000-4000-8000-000000000003': 3});
+      const s = ScanSnapshot(frames: 3, game: Game.magic, names: []);
+      for (final (id, set) in [(a, 'zen'), (b, 'dmu')]) {
+        final r = await lookup.magic.byPrint(s, id, 'x', const []);
+        expect(r.confidence, Confidence.unsicher);
+        expect(r.candidates.first.setCode?.toLowerCase(), set);
+        expect(r.candidates.map((c) => c.name).toSet(), {'Wall of Omens'});
+      }
+      final (r, _) = await ScanResolve.withArt(lookup, ArtMatcher(), s, luma: picture(2), cardInImage: card, lines: const []);
+      expect(r.confidence, Confidence.unsicher);
+      expect(r.candidates.first.setCode?.toLowerCase(), 'dmu');
     });
   });
 }

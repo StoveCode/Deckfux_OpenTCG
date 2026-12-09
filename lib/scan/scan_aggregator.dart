@@ -115,6 +115,30 @@ class ScanSnapshot {
         titleReadOnce: titleReadOnce,
       );
 
+  /// Derselbe Stand mit [passcode] als Kartencode, für eine übers Bild
+  /// gefundene Yu-Gi-Oh-Karte ([ArtHash]).
+  ScanSnapshot withPasscode(String passcode) => ScanSnapshot(
+        frames: frames,
+        game: Game.yugioh,
+        names: names,
+        collector: collector,
+        copyrightYear: copyrightYear,
+        setCode: setCode,
+        langCode: langCode,
+        passcode: Voted(passcode, 1),
+        ygoSetCode: ygoSetCode,
+        ygoSetCodesSeen: ygoSetCodesSeen,
+        ygoCodeLines: ygoCodeLines,
+        textLang: textLang,
+        framesWithIdentifier: framesWithIdentifier,
+        framesWithName: framesWithName,
+        sinceFirstName: sinceFirstName,
+        sinceFirstIdentifier: sinceFirstIdentifier,
+        identifierSeen: identifierSeen,
+        codeTraceSeen: codeTraceSeen,
+        titleReadOnce: titleReadOnce,
+      );
+
   /// Stabiler Schlüssel: Ändert er sich nicht, liegt dieselbe Karte im Rahmen.
   String get signature => [
         game?.name ?? '-',

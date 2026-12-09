@@ -63,6 +63,10 @@ recognises the game from the card text (bracketed type line, monster and
 summon wording for Yu-Gi-Oh; creature, library, battlefield, mana for Magic)
 or else from the title, and then reads and searches like the fixed mode. A
 title whose first letters were lost still finds the card, for confirmation.
+Since 1.21.5 the scanner finds a card whose title and passcode it cannot read
+by its artwork: every card artwork has a short checksum (image hash, pHash with
+256 bits), and the app downloads the files for this from GitHub (Yu-Gi-Oh about
+0.5 MB, Magic about 2.6 MB). A card found this way always comes as a question.
 The scan log shows the time per frame and when the game was recognised. Manual
 search forgives typos. While the scanner is open, the screen does not lock by
 itself.

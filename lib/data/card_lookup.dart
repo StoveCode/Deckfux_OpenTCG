@@ -1,8 +1,11 @@
+import 'package:path/path.dart' as p;
+
 import '../core/language.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_aggregator.dart';
 import 'api_client.dart';
 import 'app_db.dart';
+import 'art_hash_index.dart';
 import 'card_data.dart';
 import 'cardmarket_data.dart';
 import 'magic_resolver.dart';
@@ -26,6 +29,9 @@ class CardLookup {
   late final MagicResolver magic;
   late final YgoResolver yugioh;
 
+  /// Hashes der Kartenmotive, für Karten ohne lesbaren Titel (seit 1.21.5).
+  late final ArtHashIndex artHashes = ArtHashIndex(p.dirname(db.path));
+
   final Map<String, ScanResult> _cache = {};
 
   /// Lädt beim App-Start, was der erste Scan sonst erst holen müsste:
@@ -37,6 +43,7 @@ class CardLookup {
     for (final step in <Future<void> Function()>[
       if (activeGames.contains(Game.magic)) ...[() => cardmarket.ensure(Game.magic), magic.warmUp],
       if (activeGames.contains(Game.yugioh)) ...[() => cardmarket.ensure(Game.yugioh), yugioh.warmUp],
+      for (final g in activeGames) () => artHashes.refresh(g),
       cards.refreshIfDue,
     ]) {
       try {

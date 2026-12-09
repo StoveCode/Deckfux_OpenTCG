@@ -143,17 +143,19 @@ class ArtMatcher {
     ui.Rect frame,
     Game game,
     Iterable<RawLine>? lines,
-  ) {
-    if (lines == null) return ArtCompare.cameraVariants(camera, frame, game);
+  ) => [for (final r in cardPositions(frame, lines)) ArtCompare.thumbs(camera, r, game)];
+
+  /// Die Lagen, in denen die Karte im Kamerabild gesucht wird. Mit den
+  /// Textzeilen des Bildes rund um die daraus bestimmte Lage der Karte,
+  /// sonst rund um den Rahmen.
+  static List<ui.Rect> cardPositions(ui.Rect frame, Iterable<RawLine>? lines) {
+    if (lines == null) return ArtCompare.positions(frame);
     final located = AutoZoom.locate(lines, frame);
-    if (located == null) return ArtCompare.cameraVariants(camera, frame, game, wide: true);
+    if (located == null) return ArtCompare.positions(frame, wide: true);
     // Die Lage aus dem Text ist meist genauer als der Rahmen, kann aber
     // danebenliegen, wenn fremder Text im Bild ist. Darum zählt beides, die
     // beste Übereinstimmung gewinnt.
-    return [
-      ...ArtCompare.cameraVariants(camera, located, game, wide: true),
-      ...ArtCompare.cameraVariants(camera, frame, game),
-    ];
+    return [...ArtCompare.positions(located, wide: true), ...ArtCompare.positions(frame)];
   }
 
   /// Vergleicht die Karte im Rechteck [cardInImage] des Kamerabildes mit den

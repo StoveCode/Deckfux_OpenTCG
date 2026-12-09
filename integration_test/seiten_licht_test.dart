@@ -38,6 +38,7 @@ import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/art_match.dart';
 import 'package:tcg_collector/scan/art_matcher.dart';
+import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/multi_scan.dart';
 import 'package:tcg_collector/scan/scan_resolve.dart';
 import 'package:tcg_collector/scan/text_recognition_service.dart';
@@ -76,6 +77,10 @@ const bilder = String.fromEnvironment('BILDER');
 /// Zählt die Ergebnisse einer Seite in einer Lage.
 class Tally {
   int cards = 0, sure = 0, wrong = 0, choice = 0, ask = 0, none = 0;
+
+  /// Rückfragen und Auswahlen mit einer Karte der Seite vorn; davon übers
+  /// Bild gefunden (seit 1.21.5) und übers Bild mit fremder Karte vorn.
+  int askTop = 0, byArt = 0, byArtWrong = 0;
   final wrongNames = <String>[];
 
   void add(ScanResult r, List<String> expected) {
@@ -95,6 +100,15 @@ class Tally {
       case Confidence.nichtGefunden:
         none++;
     }
+    final top = r.candidates.firstOrNull;
+    if (r.confidence != Confidence.sicher && top != null && fits(top, expected, anyVersion: true)) askTop++;
+    if (r.steps.any((s) => s.startsWith('Bild-Hash'))) {
+      byArt++;
+      if (top == null || !fits(top, expected, anyVersion: true)) {
+        byArtWrong++;
+        wrongNames.add('Bild: ${top?.name}');
+      }
+    }
   }
 
   void addAll(Tally t) {
@@ -104,23 +118,27 @@ class Tally {
     choice += t.choice;
     ask += t.ask;
     none += t.none;
+    askTop += t.askTop;
+    byArt += t.byArt;
+    byArtWrong += t.byArtWrong;
     wrongNames.addAll(t.wrongNames);
   }
 
   /// Passt der sichere Treffer zu einer Karte der Seite?
-  static bool fits(CardCandidate c, List<String> expected) {
+  static bool fits(CardCandidate c, List<String> expected, {bool anyVersion = false}) {
     for (final e in expected) {
       final at = e.indexOf('@');
       final name = at < 0 ? e : e.substring(0, at);
       if (name.toLowerCase() != c.name.toLowerCase()) continue;
-      if (at < 0 || (c.setCode ?? '').toUpperCase().startsWith(e.substring(at + 1).toUpperCase())) return true;
+      if (anyVersion || at < 0 || (c.setCode ?? '').toUpperCase().startsWith(e.substring(at + 1).toUpperCase())) return true;
     }
     return false;
   }
 
   @override
   String toString() => 'sicher $sure von $cards (falsch $wrong) · Auswahl $choice · Rückfrage $ask · '
-      'nicht erkannt $none${wrongNames.isEmpty ? '' : ' · FALSCH: ${wrongNames.join(', ')}'}';
+      'nicht erkannt $none · Rückfrage richtig vorn $askTop · übers Bild $byArt (fremde Karte vorn $byArtWrong)'
+      '${wrongNames.isEmpty ? '' : ' · FALSCH: ${wrongNames.join(', ')}'}';
 }
 
 void main() {
@@ -133,6 +151,10 @@ void main() {
     expect(res.statusCode, 200, reason: 'Datenbank nicht erreichbar');
     await File(p.join(support.path, 'tcg_collector.sqlite')).writeAsBytes(res.bodyBytes, flush: true);
     final lookup = CardLookup(await AppDb.open());
+    // Die Hash-Dateien für die Erkennung übers Bild (seit 1.21.5).
+    for (final g in Game.values) {
+      await lookup.artHashes.refresh(g);
+    }
     final ocr = TextRecognitionService();
     final art = ArtMatcher();
     final index = jsonDecode(utf8.decode((await http.get(Uri.parse('$seitenUrl/seiten.json'))).bodyBytes))

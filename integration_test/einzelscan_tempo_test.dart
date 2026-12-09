@@ -251,6 +251,11 @@ void main() {
     final db = await AppDb.open();
     appLanguage = AppLanguage.de;
     final lookup = _Recording(db);
+    // Die Hash-Dateien für die Erkennung übers Bild (seit 1.21.5), von
+    // GitHub oder mit --dart-define=HASH_URL von einem Server auf dem Mac.
+    for (final g in Game.values) {
+      await lookup.artHashes.refresh(g);
+    }
     final session = ScanSession(db, lookup.cardmarket);
     final trade = TradeStore(db, lookup.cardmarket, session);
     final ocr = TextRecognitionService();

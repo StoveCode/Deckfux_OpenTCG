@@ -745,6 +745,38 @@ class MagicResolver {
     return done(Confidence.nichtGefunden, const [], tr('Zu „${s.bestName}“ gibt es keinen Treffer.', 'No match for “${s.bestName}”.'));
   }
 
+  /// Die Karte zu einem Druck mit dem Motiv, das der Bild-Hash gefunden hat
+  /// (seit 1.21.5): ihre Drucke zur Wahl, nie ohne Rückfrage. Oben steht der
+  /// zum gelesenen Set und zur gelesenen Nummer passende, sonst der übliche.
+  Future<ScanResult> byPrint(ScanSnapshot s, String printId, String summary, List<String> before) async {
+    final start = _api.requests;
+    final steps = [...before];
+    ScanResult done(Confidence c, List<CardCandidate> cands, String text) => ScanResult(
+          game: Game.magic,
+          confidence: c,
+          candidates: cands,
+          summary: text,
+          steps: steps,
+          requests: _api.requests - start,
+        );
+    final rows = _local ? _db.db.select('SELECT * FROM mtg_prints WHERE id = ?', [printId]) : null;
+    if (rows == null || rows.isEmpty) return done(Confidence.nichtGefunden, const [], summary);
+    await _cm.ensure(Game.magic);
+    final card = _row(rows.first);
+    final r = await _prints(card, false, s.collector?.value, s.copyrightYear, card['name'] as String?, steps, done,
+        readLang: s.langCode, readSet: s.setCode);
+    if (r.candidates.isEmpty) return done(Confidence.nichtGefunden, const [], summary);
+    final cands = r.candidates.take(maxCandidates).toList();
+    // Ohne gelesene Nummer spricht das Motiv für den Druck, zu dem der Hash
+    // gehört (Nachdrucke mit demselben Bild stehen daneben).
+    if (s.collector == null) {
+      final i = cands.indexWhere((c) =>
+          c.setCode?.toLowerCase() == (card['set'] as String?)?.toLowerCase() && c.collectorNumber == card['collector_number']);
+      if (i > 0) cands.insert(0, cands.removeAt(i));
+    }
+    return done(Confidence.unsicher, cands, summary);
+  }
+
   /// Die Drucke der Karten aus [_nearInSets] in diesen Sets, als Auswahl.
   Future<ScanResult?> _similarInSets(
     ScanSnapshot s,

@@ -161,6 +161,23 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
       ],
     ),
     Group(
+      title: tr('Karte am Bild erkennen', 'Recognizing a card by its image'),
+      footer: tr(
+          'Wann: beim ersten Start und danach alle zwei Wochen, je Spiel eine Datei (Yu-Gi-Oh etwa 0,5 MB, '
+              'Magic etwa 2,6 MB). Sie enthält zu jedem Kartenmotiv eine kurze Prüfsumme; damit findet der Scan '
+              'auch Karten, deren Titel er nicht lesen kann. Die Datei liegt bei GitHub, das sie über seinen '
+              'Speicher ausliefert.\n'
+              'Was: nur die Frage nach der Datei.',
+          'When: on first start and every two weeks after that, one file per game (Yu-Gi-Oh about 0.5 MB, Magic '
+              'about 2.6 MB). It holds a short checksum of every card artwork; with it, the scan also finds cards '
+              'whose title it cannot read. The file is hosted on GitHub, which delivers it from its storage.\n'
+              'What: only the request for the file.'),
+      children: [
+        host('github.com', tr('GitHub · Datei mit den Kartenmotiven', 'GitHub · file with the card artworks')),
+        host('release-assets.githubusercontent.com', tr('GitHub · Speicher der Datei', 'GitHub · storage of the file')),
+      ],
+    ),
+    Group(
       title: 'Updates',
       footer: updates
           ? tr(
@@ -213,5 +230,6 @@ const List<String> networkHosts = [
   'www.cardmarket.com',
   'api.github.com',
   'github.com',
+  'release-assets.githubusercontent.com',
   'ko-fi.com',
 ];

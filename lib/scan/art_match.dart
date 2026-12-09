@@ -118,7 +118,11 @@ class FrameLuma {
 
   /// Verkleinert einen Ausschnitt (aufrechte Bildpunkte) auf [size] mal
   /// [size] Helligkeitswerte. Jeder Wert ist das Mittel über sein Feld.
-  GrayThumb thumb(Rect region, {int size = GrayThumb.defaultSize}) {
+  GrayThumb thumb(Rect region, {int size = GrayThumb.defaultSize}) => GrayThumb._normalized(grid(region, size), size);
+
+  /// Mittlere Helligkeit von [size] mal [size] gleich großen Feldern des
+  /// Ausschnitts [region], zeilenweise.
+  Float32List grid(Rect region, int size) {
     final out = Float32List(size * size);
     final cw = region.width / size, ch = region.height / size;
     // 3 x 3 Stichproben je Feld: genug gegen Flimmern, schnell. Sind die
@@ -139,7 +143,7 @@ class FrameLuma {
         out[j * size + i] = sum / (sx * sy);
       }
     }
-    return GrayThumb._normalized(out, size);
+    return out;
   }
 }
 
@@ -206,6 +210,9 @@ class ArtCompare {
 
   static const double _artWeight = 0.7;
 
+  /// Der Teil [part] (Anteile der Karte) des Rechtecks [card].
+  static Rect sub(Rect card, Rect part) => _sub(card, part);
+
   static Rect _sub(Rect card, Rect part) => Rect.fromLTRB(
         card.left + part.left * card.width,
         card.top + part.top * card.height,
@@ -222,8 +229,12 @@ class ArtCompare {
   ///
   /// Mit [wide] wird in einem größeren Bereich gesucht: Karte zwischen 86 und
   /// 115 % der angenommenen Größe und bis zu 6 % daneben.
-  static List<(GrayThumb, GrayThumb)> cameraVariants(FrameLuma image, Rect frame, Game game, {bool wide = false}) {
-    final out = <(GrayThumb, GrayThumb)>[];
+  static List<(GrayThumb, GrayThumb)> cameraVariants(FrameLuma image, Rect frame, Game game, {bool wide = false}) =>
+      [for (final r in positions(frame, wide: wide)) thumbs(image, r, game)];
+
+  /// Die Lagen der Karte zu [cameraVariants].
+  static List<Rect> positions(Rect frame, {bool wide = false}) {
+    final out = <Rect>[];
     final scales = wide ? const [1.0, 0.93, 1.07, 0.86, 1.15] : const [1.0, 0.92];
     final shifts = wide ? const [0.0, -0.03, 0.03, -0.06, 0.06] : const [-0.04, 0.0, 0.04];
     for (final scale in scales) {
@@ -231,7 +242,7 @@ class ArtCompare {
         for (final dy in shifts) {
           final w = frame.width * scale, h = frame.height * scale;
           final cx = frame.center.dx + dx * frame.width, cy = frame.center.dy + dy * frame.height;
-          out.add(thumbs(image, Rect.fromCenter(center: Offset(cx, cy), width: w, height: h), game));
+          out.add(Rect.fromCenter(center: Offset(cx, cy), width: w, height: h));
         }
       }
     }
