@@ -16,7 +16,7 @@
   <a href="https://github.com/StoveCode/Deckfux_OpenTCG/releases/latest"><img src="https://img.shields.io/github/v/release/StoveCode/Deckfux_OpenTCG?label=release&color=0E5A49" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platform-Android%20%7C%20iOS-4E5A55" alt="Android and iOS">
   <img src="https://img.shields.io/badge/Flutter-3.38-02569B?logo=flutter&logoColor=white" alt="Flutter 3.38">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20Commons%20Clause-0E5A49" alt="Apache 2.0 with Commons Clause"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-0E5A49" alt="PolyForm Noncommercial 1.0.0"></a>
   <a href="https://ko-fi.com/stovecode"><img src="https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
@@ -292,23 +292,48 @@ in the slicer but not yet printed.
 
 ## License
 
-From version 1.1.1 on, the code is licensed under the
-[Apache License 2.0 with the Commons Clause](LICENSE), see also
-[NOTICE](NOTICE). The source is public, but with the Commons Clause Deckfux is
+The code is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE), see also [NOTICE](NOTICE)
+and [TRADEMARKS.md](TRADEMARKS.md). The source is public, but Deckfux is
 "source available", not open source as the Open Source Initiative defines it:
 
-- You may use, copy, change and share the app and its code, privately or
-  inside a company.
-- You may not sell it. That covers any product or service offered for a fee
-  or other consideration whose value comes entirely or substantially from
-  Deckfux, including paid hosting, consulting or support for it.
-- For a license that allows selling, get in touch through
+- You may use, copy, change and share the app and its code for any
+  noncommercial purpose, for example privately, as a hobby, or in a charitable
+  or educational organization.
+- Commercial use is not allowed, and that includes selling the app or a
+  changed copy of it.
+- Whoever passes on the code or a copy must include the license terms and the
+  `Required Notice` line from [NOTICE](NOTICE) that names the author.
+- Copies and forks must not be called "Deckfux" or use the fox logo, see
+  [TRADEMARKS.md](TRADEMARKS.md).
+- For any other license, get in touch through
   [github.com/StoveCode](https://github.com/StoveCode).
-- Versions up to and including 1.1.0 were released under the Apache License
-  2.0 without the Commons Clause and stay available under it (tags up to
-  `v1.1.0`).
-- If you send a pull request, you agree that the author may also sell your
-  contribution and license it under other terms.
+- Earlier versions keep their license: up to and including 1.1.0 the Apache
+  License 2.0 (tags up to `v1.1.0`), from 1.1.1 until the switch the Apache
+  License 2.0 with the Commons Clause. The LICENSE file in each release tag
+  applies to that release.
+- Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Why this license?
+
+Deckfux is meant to stay free and to be available in the app stores. That
+narrowed the choice:
+
+- Copyleft licenses such as the GPL are considered incompatible with the terms
+  of Apple's App Store. The Free Software Foundation
+  [said so in 2010](https://www.fsf.org/news/2010-05-app-store-compliance)
+  when GNU Go was in the store, and in January 2011
+  [VLC was removed from the App Store](https://www.engadget.com/2011-01-08-vlc-app-removed-from-app-store.html)
+  over the same conflict.
+- Permissive licenses such as MIT or Apache 2.0 work in app stores, but they
+  allow anyone to publish the app under their own name and make money with it.
+- The Commons Clause used from 1.1.1 on is an add-on to the Apache License and
+  only rules out selling. PolyForm Noncommercial is a single license text that
+  allows noncommercial use only.
+
+So it had to be a license that keeps the code public and free to use, still
+lets the app go into the stores, and stops others from passing off a copy as
+their own and earning money with it. PolyForm Noncommercial does that.
 
 The scan tower files are licensed separately under
 CC BY-NC-SA 4.0 (private, non-commercial use only), see
