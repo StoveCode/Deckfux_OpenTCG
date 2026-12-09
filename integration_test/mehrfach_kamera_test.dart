@@ -219,9 +219,15 @@ void main() {
     await settle(12);
     expect(find.byType(CameraPreview), findsOneWidget);
     expect(find.byKey(const ValueKey('ziel')), findsOneWidget);
-    final added = session.entries.where((e) => e.folderId == binder.id).length;
+    // Exemplare, nicht Einträge: Zwei gleiche Karten der Seite (zweimal
+    // Platinum Gadget auf app_foto6) sind ein Eintrag mit Anzahl 2.
+    final added = session.entries.where((e) => e.folderId == binder.id).fold(0, (n, e) => n + e.quantity);
     // ignore: avoid_print
     print('UEBERNOMMEN $added von $picked abgehakten');
+    for (final e in session.entries.where((e) => e.folderId == binder.id)) {
+      // ignore: avoid_print
+      print('  EINTRAG ${e.card.name} ${e.card.setCode} x${e.quantity}');
+    }
     expect(added, picked);
     final bisher = tester.widget<Text>(find.byKey(const ValueKey('bisher'))).data ?? '';
     if (picked > 0) {
@@ -243,7 +249,7 @@ void main() {
     await settle(12);
     expect(find.byType(MultiScanScreen), findsNothing);
     expect((popped as List?)?.length, picked);
-    expect(session.entries.where((e) => e.folderId == binder.id).length, picked);
+    expect(session.entries.where((e) => e.folderId == binder.id).fold(0, (n, e) => n + e.quantity), picked);
     // Zurück auf das Ziel der Bibliothek, damit der nächste Lauf gleich beginnt.
     db.setMeta(ScanTarget.metaKey, const ScanTarget.library().stored);
     // ignore: avoid_print
