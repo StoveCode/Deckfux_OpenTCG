@@ -1,12 +1,21 @@
 Deckfux
-Copyright 2026 StoveCode
+Required Notice: Copyright 2026 StoveCode (https://github.com/StoveCode)
 
-Licensed under the Apache License, Version 2.0, with the "Commons Clause"
-License Condition v1.0 (see LICENSE). You may use, copy, change and share the
-software, but the license does not grant the right to sell it. For a separate
-license ask via https://github.com/StoveCode.
+Licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE or
+https://polyformproject.org/licenses/noncommercial/1.0.0). Anyone who passes on
+any part of this software must also pass on these license terms (or their URL)
+and the "Required Notice" line above.
+
+The license covers the code. It grants no rights to the name "Deckfux" or the
+Deckfux fox logo, see TRADEMARKS.md. For any other license, for example for
+commercial use, ask via https://github.com/StoveCode.
+
+Earlier versions keep the license they were released under:
+- up to and including 1.1.0: Apache License, Version 2.0;
+- from 1.1.1 until the switch to PolyForm Noncommercial: Apache License,
+  Version 2.0, with the "Commons Clause" License Condition v1.0.
+The LICENSE file in each release tag applies to that release.
 
 Card data, card text and card images are not part of this repository. They are
-downloaded at runtime from third-party sources under their own terms. Magic:
-The Gathering is a trademark of Wizards of the Coast LLC; Yu-Gi-Oh! is a
-trademark of Konami. This is unofficial fan software.
+downloaded at runtime from third-party sources under their own terms. Magic: The Gathering is a trademark of Wizards of the Coast
+LLC; Yu-Gi-Oh! is a trademark of Konami. This is unofficial fan software.
