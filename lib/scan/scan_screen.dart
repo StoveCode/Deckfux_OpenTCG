@@ -307,6 +307,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Daran sieht man, welche Stufe das Lesen eines Bildes ausbremst.
   final List<int> _stageMs = [0, 0, 0, 0];
   int _stageFrames = 0;
+
+  /// Fürs Protokoll im Modus „Auto“: welches Spiel die Bilder ergaben, wann
+  /// zuerst (Zeit seit dem ersten gelesenen Bild, Zahl der Bilder) und wie
+  /// oft es danach umschlug. Seit 1.20.1; Stove: „auto soll automatisch
+  /// erkennen ob es yugi oder magic ist“.
+  Game? _gameSeen;
+  int _gameMs = 0;
+  int _gameFrame = 0;
+  int _gameFlips = 0;
   Size _viewSize = Size.zero;
   DateTime _lastFrame = DateTime.fromMillisecondsSinceEpoch(0);
   String? _status;
@@ -1061,6 +1070,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _aggregator.add(reading);
     final snapshot = _aggregator.snapshot(forced: _forced);
     setState(() => _snapshot = snapshot);
+    if (_forced == null && snapshot.game != null && _firstReadingAt != null) {
+      if (_gameSeen == null) {
+        _gameMs = DateTime.now().difference(_firstReadingAt!).inMilliseconds;
+        _gameFrame = _framesRead;
+      } else if (_gameSeen != snapshot.game) {
+        _gameFlips++;
+      }
+      _gameSeen = snapshot.game;
+    }
 
     // Alte Magic-Karten tragen keine Sammlernummer: Gibt es die Karte nur in
     // solchen Drucken, wartet der Scan nicht auf eine Nummer.
@@ -1178,6 +1196,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             auto: _auto,
             // Derselbe Modus wie hier; umgestellt gilt er danach auch hier.
             game: _forced,
+            gameByDeck: _pickedByDeck,
             onGame: (game) {
               _picked = game;
               _pickedByDeck = false;
@@ -1224,6 +1243,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _ocrMsTotal = 0;
     _stageMs.fillRange(0, 4, 0);
     _stageFrames = 0;
+    _gameSeen = null;
+    _gameMs = 0;
+    _gameFrame = 0;
+    _gameFlips = 0;
   }
 
   /// [lines] sind alle Textzeilen des Bildes, aus beiden Lesedurchgängen:
@@ -1268,6 +1291,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               '${_exposure.abs() >= 0.05 ? tr(', Helligkeit $brightness', ', brightness $brightness') : ''}',
           _zoomNote(),
           if (_stageFrames > 0) _stageNote(),
+          if (_forced == null) _gameNote(snapshot.game),
           ...result.steps,
           // Was im unteren Kartenteil wörtlich gelesen wurde: Daran sieht
           // man, warum eine Nummer oder ein Druckcode nicht erkannt wurde.
@@ -1298,6 +1322,20 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _resetTiming();
       _unpause();
     }
+  }
+
+  /// Fürs Protokoll im Modus „Auto“: welches Spiel erkannt wurde und wie
+  /// schnell. Ohne Spielmerkmale im Bild (Druckcode, Nummer, Copyright,
+  /// Typzeile) bleibt es offen; dann sucht der Scan den Titel in beiden
+  /// Spielen.
+  String _gameNote(Game? game) {
+    if (game == null) {
+      return tr('Spiel: an keinem Merkmal erkannt, Titel in beiden Spielen gesucht',
+          'Game: no feature recognised, title searched in both games');
+    }
+    final flips = _gameFlips == 0 ? '' : tr(', $_gameFlips× umgeschlagen', ', switched $_gameFlips×');
+    return tr('Spiel erkannt: ${game.label} nach $_gameMs ms (Bild $_gameFrame)$flips',
+        'Game detected: ${game.label} after $_gameMs ms (frame $_gameFrame)$flips');
   }
 
   /// Fürs Protokoll: wie lange die Stufen des Lesens je Bild im Mittel
@@ -1754,6 +1792,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Kamera folgt, gilt nur der jeweils letzte.
   Future<void> _sendZoom(double z) async {
     _zoomWanted = z;
+    _forgetTrack();
     if (mounted) setState(() => _zoom = z);
     if (_zoomSending) return;
     _zoomSending = true;
@@ -1772,6 +1811,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     } finally {
       _zoomSending = false;
     }
+  }
+
+  /// Nach einem Zoomschritt liegt die Karte woanders im Bild: Das nächste
+  /// Bild liest wieder ganz und findet sie neu. Sonst las der erste Durchgang
+  /// bis zu 0,9 s lang nur um die alte Stelle und verpasste Titel und Fuß.
+  void _forgetTrack() {
+    _track.reset();
+    _cardInFrame = false;
   }
 
   /// Automatischer Zoom: stellt nach, wenn die Karte den Rahmen deutlich
@@ -1808,6 +1855,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _zoomTrend = 0;
     _zoomChangedAt = now;
     final target = next;
+    _forgetTrack();
     controller.setZoomLevel(target).then((_) {
       if (mounted) setState(() => _zoom = target);
     }).catchError((Object _) {});

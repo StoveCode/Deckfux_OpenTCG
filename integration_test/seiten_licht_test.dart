@@ -49,6 +49,7 @@ const seitenUrl = String.fromEnvironment('SEITEN_URL', defaultValue: 'http://127
 const dbUrl = String.fromEnvironment('DB_URL');
 const lagen = String.fromEnvironment('LAGEN');
 const verbose = bool.fromEnvironment('VERBOSE');
+const schritte = bool.fromEnvironment('SCHRITTE');
 const magic = bool.fromEnvironment('MAGIC');
 const fotoUrl = String.fromEnvironment('FOTO_URL', defaultValue: 'http://127.0.0.1:8766');
 
@@ -209,6 +210,12 @@ void main() {
             // ignore: avoid_print
             print('    "${card.snapshot.bestName}" -> ${result.confidence.name}'
                 '${result.best == null ? '' : ' ${result.best!.name} ${result.best!.setCode ?? ''}'}');
+            if (schritte) {
+              // ignore: avoid_print
+              print('      game ${card.snapshot.game} names ${card.snapshot.names.take(3)} set ${card.snapshot.ygoSetCode} '
+                  'pass ${card.snapshot.passcode} frags ${card.snapshot.ygoCodeLines} lang ${card.snapshot.textLang} ‖ '
+                  '${result.steps.join(' ‖ ')}');
+            }
           }
         }
         sums[light]!.addAll(t);

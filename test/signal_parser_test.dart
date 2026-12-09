@@ -315,6 +315,11 @@ void main() {
       l('ATK/ 500 LINK', 0.6, 0.92, w: 0.3),
     ], forced: Game.yugioh);
     expect(noise.ygoCodeLines, ['CHORDD5']);
+    // Auf Folie kommen Ziffern und Strich als Buchstaben an: Mit seiner
+    // Nummer bleibt das ein Bruchstück (Stoves Binderseiten, Lichttest).
+    for (final code in ['BAUSPDE120', 'BOSHEDED85', 'LEHDDEA21', 'SBC1DEF10']) {
+      expect(SignalParser.parse([l(code, 0.66, 0.725, w: 0.24)], forced: Game.yugioh).ygoCodeLines, [code]);
+    }
     expect(r.textLang, 'DE');
     // Ein ganz gelesener Druckcode braucht keine Bruchstücke.
     final whole = SignalParser.parse([l('MAMS-DE016', 0.66, 0.725, w: 0.24), l('27096833', 0.05, 0.955, w: 0.2)]);
@@ -565,6 +570,37 @@ void main() {
       expect(a.snapshot().passcode, isNull);
       expect(a.snapshot().bestName, 'RAKETEN-SUCHER');
     });
+
+    test('führender Titel nur einmal wörtlich gelesen', () {
+    final agg = ScanAggregator();
+    final t0 = DateTime(2026, 12, 9);
+    agg.add(const FrameReading(game: Game.yugioh, name: 'WIND-UP RAT'), at: t0);
+    agg.add(const FrameReading(game: Game.yugioh, name: 'WIND-UP BAI'), at: t0.add(const Duration(milliseconds: 100)));
+    expect(agg.snapshot().titleReadOnce, isTrue);
+    agg.add(const FrameReading(game: Game.yugioh, name: 'WIND-UP RAT'), at: t0.add(const Duration(milliseconds: 200)));
+    expect(agg.snapshot().titleReadOnce, isFalse);
+  });
+
+  test('anderer Titel mit demselben Druckcode ist dieselbe Karte', () {
+      // Stoves Einzelfoto, im Simulator 12,9 s: Folie, der Titel kam als
+      // „HGITS“, „HGITL“ und „VIRTUOUS“ an, der Druckcode jedes Mal gleich.
+      final a = ScanAggregator();
+      final t0 = DateTime(2026, 12, 9, 3);
+      var t = t0;
+      const code = YgoSetCode('MAMS', 'EN', '034');
+      for (final name in ['INCREDIBLE ECCLESIA', 'HGITS', 'HGITL', 'VIRTUOUS', 'IRUOUS', 'HGITE', 'HGITL']) {
+        a.add(FrameReading(game: Game.yugioh, name: name, ygoSetCode: code), at: t = t.add(const Duration(milliseconds: 250)));
+      }
+      final s = a.snapshot();
+      expect(s.ygoSetCode?.votes, 7);
+      expect(s.sinceFirstIdentifier, const Duration(milliseconds: 1500));
+      expect(const LookupGate().ready(s), isTrue);
+      // Ohne den Druckcode gilt weiter: zweimal ein anderer Titel, eine andere Karte.
+      a
+        ..add(const FrameReading(game: Game.yugioh, name: 'RAKETEN-SUCHER'), at: t = t.add(const Duration(milliseconds: 250)))
+        ..add(const FrameReading(game: Game.yugioh, name: 'RAKETEN-SUCHER'), at: t = t.add(const Duration(milliseconds: 250)));
+      expect(a.snapshot().ygoSetCode, isNull);
+    });
   });
 
   // Seit 1.20.1: Im Modus „Auto“ liefert ein Bild, das das Spiel nicht
@@ -574,12 +610,16 @@ void main() {
     final lines = [
       l('STERNIS', 0.08, 0.05, w: 0.3),
       l('MAMS O6', 0.66, 0.725, w: 0.24),
-      l('Du kannst nur einmal pro Spielzug einen oder mehr als Spezialbeschwörung', 0.08, 0.80, w: 0.84),
-      l('beschworen. Einmal pro Spielzug während der Battle Phase: Du kannst 1 Monster, das dein', 0.08, 0.83, w: 0.84),
+      l('Du kannst nur einmal pro Spielzug einen dieser Effekte verwenden', 0.08, 0.80, w: 0.84),
+      l('Einmal pro Spielzug während der Battle Phase: Du kannst 1 Karte, die dein', 0.08, 0.83, w: 0.84),
     ];
     final free = SignalParser.parse(lines);
     expect(free.game, isNull);
-    expect(free.ygoCodeLines, isEmpty);
+    // Das Bruchstück an der Stelle des Druckcodes zählt auch ohne Spiel
+    // (der Scan wartet dann wie im festen Modus), Kartentext nicht.
+    expect(free.ygoCodeLines, ['MAMS O6']);
+    expect(free.textLang, isNull);
+    expect(SignalParser.parse([l('ZIEHE 2 KARTEN', 0.08, 0.72, w: 0.4)]).ygoCodeLines, isEmpty);
     final hinted = SignalParser.parse(lines, hint: Game.yugioh);
     expect(hinted.game, isNull, reason: 'stimmt nicht für das Spiel');
     expect(hinted.ygoCodeLines, contains('MAMS O6'));
@@ -587,6 +627,50 @@ void main() {
     final forced = SignalParser.parse(lines, forced: Game.yugioh);
     expect(hinted.ygoCodeLines, forced.ygoCodeLines);
     expect(hinted.name, forced.name);
+  });
+
+  // Seit 1.20.1: Auf Binderkarten sind Druckcode und Nummer oft nicht lesbar.
+  // Dann verrät der Kartentext das Spiel (Stove: „auto soll automatisch
+  // erkennen ob es yugi oder magic ist“).
+  group('Spiel am Kartentext', () {
+    test('Yu-Gi-Oh: Typzeile in Klammern, Monster, Beschwörung', () {
+      // Aus Stoves Binderseite, wie gelesen.
+      final r = SignalParser.parse([
+        l('ANKO- VERSPRECHEN', 0.08, 0.05, w: 0.6),
+        l('Mikanko Monster als Spetalbeschworung', 0.08, 0.80, w: 0.84),
+        l('Von deiner Hand oder denem Deck. dan kanst du es mit', 0.08, 0.83, w: 0.84),
+      ]);
+      expect(r.game, Game.yugioh);
+      expect(r.textLang, 'DE');
+      for (final text in ['ER/TUNER/EFFECT]', '[HEXER/EFEKT]', 'Fusionsbeschwörung vom Extra Deck']) {
+        expect(SignalParser.parse([l('INCREDIBLE ECCLESIA', 0.08, 0.05, w: 0.6), l(text, 0.08, 0.76, w: 0.5)]).game,
+            Game.yugioh,
+            reason: text);
+      }
+    });
+
+    test('Magic: Kreatur, Bibliothek, Schlachtfeld, Mana', () {
+      for (final text in [
+        'Wenn die Kreatur ins Spiel kommt, durchsuche deine Bibliothek',
+        'When this creature enters the battlefield, add one mana',
+      ]) {
+        final r = SignalParser.parse([l('KAZANDU TUSKCALLER', 0.08, 0.05, w: 0.6), l(text, 0.08, 0.70, w: 0.84)]);
+        expect(r.game, Game.magic, reason: text);
+      }
+    });
+
+    test('Titel zählt nicht, ein Wort allein schlägt keine Kennung des anderen Spiels', () {
+      // „Monster“ im Titel einer Magic-Karte.
+      expect(SignalParser.parse([l('MONSTER MANUAL', 0.08, 0.05, w: 0.6)]).game, isNull);
+      // Nummer und Set einer Magic-Karte, im Text ein Wort, das nach Yu-Gi-Oh klingt.
+      final r = SignalParser.parse([
+        l('SUMMON THE SCHOOL', 0.08, 0.05, w: 0.6),
+        l('Summon the school onto the battlefield', 0.08, 0.70, w: 0.84),
+        l('0123/0280 U', 0.05, 0.93, w: 0.2),
+        l('DMU • EN', 0.05, 0.95, w: 0.2),
+      ]);
+      expect(r.game, Game.magic);
+    });
   });
 
   // Seit 1.13.3: Bei einem Titel in Goldfolie war die Typzeile rechts darunter

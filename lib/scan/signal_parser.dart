@@ -35,7 +35,43 @@ class SignalParser {
   /// Kurze Zeile, die mit einem Set-Kürzel beginnen könnte: "MAMS O6".
   static final RegExp _ygoCodeLine = RegExp(r'^[A-Z0-9]{3,5}[^A-Z0-9]{0,3}[A-Z0-9 ]{0,8}$');
   static final RegExp _notAlnumEdge = RegExp(r'^[^A-Z0-9]+|[^A-Z0-9]+$');
-  static final RegExp _notCodeWord = RegExp(r'ATK|DEF|L[I1]NK|[A-Z]{7}'); // l10n-ok
+  /// ATK/DEF/LINK-Zeile. DEF zählt nur am Anfang oder vor dem Schrägstrich:
+  /// Deutsche Speed-Duel-Codes tragen es im Sprachteil (SBC1-DEF10, ohne
+  /// Strich gelesen „SBC1DEF10“).
+  static final RegExp _notCodeWord = RegExp(r'ATK|^DEF|DEF ?/|L[I1]NK'); // l10n-ok
+
+  /// Ein Wort aus sieben Buchstaben. Mit höchstens einer Ziffer daneben ist
+  /// das Kartentext („BESCHWORE 1“); ein Druckcode trägt seine Nummer, auch
+  /// wenn auf Folie Ziffern und Strich als Buchstaben ankommen
+  /// („BAUSPDE120“ für RA05-DE120, „BOSHEDED85“ für BOSH-DE085).
+  static final RegExp _textWord = RegExp('[A-Z]{7}');
+  static final RegExp _digit = RegExp('[0-9]');
+
+  /// Merkmale im Kartentext von Yu-Gi-Oh: die Typzeile in eckigen Klammern
+  /// („[HEXER/EFFEKT]“, „[SPELLCASTER/TUNER/EFFECT]“, auch nur halb
+  /// gelesen), Monster, Beschwörung, Extra Deck. Magic kennt diese Wörter im
+  /// Regeltext nicht.
+  static final List<RegExp> _ygoCues = [
+    RegExp(r'\[[A-ZÄÖÜ]{3,} ?/|[A-ZÄÖÜ]{3,} ?/ ?[A-ZÄÖÜ]{3,} ?\]'),
+    RegExp('MONSTER'), // l10n-ok
+    RegExp('BESCHW[OÖ0]R|SUMMON'), // l10n-ok
+    RegExp('EXTRA ?DECK'), // l10n-ok
+  ];
+
+  /// Merkmale im Kartentext von Magic: Kreatur, Bibliothek, Schlachtfeld,
+  /// Mana, tappen. Yu-Gi-Oh kennt diese Wörter im Kartentext nicht.
+  static final List<RegExp> _mtgCues = [
+    RegExp('KREATUR|CREATURE'), // l10n-ok
+    RegExp('BIBLIOTHEK|LIBRARY'), // l10n-ok
+    RegExp('SCHLACHTFELD|BATTLEFIELD'), // l10n-ok
+    RegExp(r'(?<![A-Z])MANA(?![A-Z])'), // l10n-ok
+    RegExp('ENTTAPP|UNTAP|(?<![A-Z])TAPPE'), // l10n-ok
+  ];
+
+  /// Wie viele der Merkmale [cues] im Text stehen, höchstens zwei: So viel
+  /// wiegt auch eine Kennung. Gegen Nummer, Druckcode oder Copyright des
+  /// anderen Spiels allein reicht das nicht.
+  static int _cues(String text, List<RegExp> cues) => math.min(2, cues.where((c) => c.hasMatch(text)).length);
 
   /// Häufige Wörter deutscher und englischer Kartentexte.
   static final RegExp _germanWords = RegExp(
@@ -127,6 +163,15 @@ class SignalParser {
     // Die Typzeile in der Kartenmitte verrät Magic auch dann, wenn die kleine
     // Copyright-Zeile nicht lesbar war.
     if (lines.any((l) => l.cy > 0.45 && l.cy < 0.70 && _typeLine.hasMatch(l.text))) mtgScore += 1;
+    // Wörter des Kartentexts, die es nur in einem der beiden Spiele gibt
+    // (seit 1.20.1). Auf Binderkarten sind Druckcode und Nummer oft nicht
+    // lesbar; das Spiel blieb in „Auto“ dann offen, und der Scan las und
+    // suchte schlechter als im festen Modus (Stove am 09.12.2026: „auto soll
+    // automatisch erkennen ob es yugi oder magic ist“). Der Titel zählt nicht
+    // mit: Namen nehmen solche Wörter auch im anderen Spiel auf.
+    final text = lines.where((l) => l.cy > 0.2).map((l) => l.text).join('\n').toUpperCase();
+    ygoScore += _cues(text, _ygoCues);
+    mtgScore += _cues(text, _mtgCues);
 
     Game? game = forced;
     if (game == null) {
@@ -160,8 +205,18 @@ class SignalParser {
         langCode: setLang?.$2,
       );
     }
-    // Spiel noch offen: Der Titel zählt trotzdem schon mit.
-    return FrameReading(name: name);
+    // Spiel noch offen: Der Titel zählt trotzdem schon mit, dazu Bruchstücke
+    // dort, wo bei Yu-Gi-Oh der Druckcode steht (rechts unter dem Bild).
+    // Dann wartet „Auto“ auf den Druckcode so lange wie der feste Modus,
+    // statt nach 2,5 s nur mit dem Titel zu suchen (seit 1.20.1). Zeilen des
+    // Kartentexts beginnen links und zählen nicht.
+    return FrameReading(
+      name: name,
+      ygoCodeLines: _findYgoCodeLines([
+        for (final l in lines)
+          if (l.cy > 0.66 && l.cy < 0.79 && l.left > 0.45) l,
+      ]),
+    );
   }
 
   // --- Titel --------------------------------------------------------------
@@ -297,6 +352,7 @@ class SignalParser {
       // Kartentexts („BESCHWORE 1“). Sie hielten den Scan sonst für eine
       // Karte mit halb gelesenem Druckcode, und er wartete länger.
       if (_notCodeWord.hasMatch(text)) continue;
+      if (_textWord.hasMatch(text) && _digit.allMatches(text).length < 2) continue;
       final flat = text.replaceAll(' ', '');
       if (!RegExp('[A-Z]').hasMatch(flat.substring(0, math.min(4, flat.length)))) continue;
       if (!out.contains(text)) out.add(text);

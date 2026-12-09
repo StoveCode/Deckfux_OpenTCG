@@ -159,8 +159,10 @@ class TextRecognitionService {
         );
       }
     }
-    // Über das Plugin nur ganz: Ein Ausschnitt von oben gilt hier nicht.
-    if (half != null && half.origin != ui.Offset.zero) {
+    // Über das Plugin nur ganz: Ein Ausschnitt gilt hier nicht, auch einer,
+    // der oben links beginnt.
+    if (half != null &&
+        (half.origin != ui.Offset.zero || half.width * 2 < image.width - 1 || half.height * 2 < image.height - 1)) {
       return read(frame);
     }
     final input = half != null

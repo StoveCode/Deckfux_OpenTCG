@@ -57,6 +57,9 @@ class CardLookup {
       '${s.ygoSetCodesSeen.map((v) => v.value.printed).join(',')}|'
       '${s.ygoCodeLines.map((v) => v.value).join(',')}|${s.textLang}|${db.meta('ygo_ask_version')}';
 
+  /// Das gespeicherte Ergebnis für diese Merkmale, ohne nachzuschlagen.
+  ScanResult? cached(ScanSnapshot s) => _cache[keyOf(s)];
+
   /// Schlägt eine Karte nach. Dieselbe Karte mit denselben Merkmalen kommt
   /// beim zweiten Mal ohne Netzabruf aus dem Zwischenspeicher.
   Future<ScanResult> resolve(ScanSnapshot s) async {
@@ -91,9 +94,19 @@ class CardLookup {
             summary: tr('Es war nichts lesbar.', 'Nothing could be read.'),
           );
         }
+        // Seit 1.20.1 ergibt dann der Titel das Spiel, und es wird gesucht wie
+        // im festen Modus: mit allen gelesenen Schreibweisen und allem, was
+        // sonst gelesen wurde. Kennen nur die Yu-Gi-Oh-Daten auf dem Gerät
+        // einen der Titel genau, entfällt die Suche bei Magic. Vorher fragte
+        // „Auto“ erst online bei Magic (langsam, bei vielen Scans abgewiesen)
+        // und suchte bei Yu-Gi-Oh nur die häufigste Schreibweise: Verlesene
+        // Titel wie „ANKO- VERSPRECHEN“ blieben ohne Treffer, die im festen
+        // Modus gefunden wurden.
+        final ygo = s.withGame(Game.yugioh);
+        if (yugioh.knowsTitle(s) && !magic.knowsTitle(s)) return yugioh.resolve(ygo);
         final m = await magic.searchByName(name, exactOnly: true);
         if (m.candidates.isNotEmpty) return m;
-        return yugioh.searchByName(name);
+        return yugioh.resolve(ygo);
     }
   }
 

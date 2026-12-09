@@ -150,6 +150,7 @@ class MultiScanScreen extends StatefulWidget {
     this.trade,
     this.auto = true,
     this.game,
+    this.gameByDeck = false,
     this.onGame,
     this.photo,
     this.sweepPhotos,
@@ -172,6 +173,10 @@ class MultiScanScreen extends StatefulWidget {
   /// Der Modus beim Öffnen, wie im Scan: null ist „Auto“, sonst liest die
   /// Seite nur dieses Spiel. Gilt nur, wenn beide Spiele gewählt sind.
   final Game? game;
+
+  /// [game] steht so, weil ein Deck das Ziel ist, nicht weil der Modus
+  /// gewählt wurde: Mit einem anderen Ziel gilt dann wieder „Auto“.
+  final bool gameByDeck;
 
   /// Meldet den hier umgestellten Modus zurück an den Scan.
   final ValueChanged<Game?>? onGame;
@@ -846,11 +851,14 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           final card = _samePlace(item.card, photo);
           if (card == null) continue;
           // Dasselbe gelesen wie im ersten Foto: Das Nachschlagen ergäbe
-          // dasselbe, mit Abrufen im Netz. Nur eine Auswahl kann das
-          // schärfere Motiv noch entscheiden (seit 1.20.1; Stoves Fokusreihe
-          // brauchte 11 s).
+          // dasselbe, mit Abrufen im Netz. Nur das schärfere Motiv kann noch
+          // entscheiden: bei einer Auswahl, oder wenn erst die Bildprüfung
+          // ein „sicher“ des Nachschlagens zurückgenommen hat (seit 1.20.1;
+          // Stoves Fokusreihe brauchte 11 s).
           final was = item.result?.confidence;
-          if (was != Confidence.auswahl && widget.lookup.keyOf(card.snapshot) == widget.lookup.keyOf(item.card.snapshot)) {
+          if (was != Confidence.auswahl &&
+              widget.lookup.cached(card.snapshot)?.confidence != Confidence.sicher &&
+              widget.lookup.keyOf(card.snapshot) == widget.lookup.keyOf(item.card.snapshot)) {
             continue;
           }
           final (result, ranking) = await ScanResolve.withArt(
@@ -1825,8 +1833,17 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     setState(() {
       _goal = picked;
       // In ein Deck gehören nur Karten seines Spiels, wie im Scan.
+      // Wie im Scan: Der Modus folgt dem Deck nur, solange es das Ziel ist,
+      // und gilt nicht als selbst gewählt. Den Modus des Scans stellt dessen
+      // Ziel danach selbst.
       final deck = picked.deckOf(widget.trade);
-      if (deck != null && onlyGame == null) _setGame(deck.game);
+      if (deck != null && onlyGame == null && _picked != deck.game) {
+        _picked = deck.game;
+        _byDeck = true;
+      } else if (deck == null && _byDeck) {
+        _picked = null;
+        _byDeck = false;
+      }
     });
   }
 
@@ -1834,11 +1851,13 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// „Magic“ oder „Yu-Gi-Oh“ lesen nur dieses. Bei nur einem gewählten Spiel
   /// gilt immer dieses.
   late Game? _picked = widget.game;
+  late bool _byDeck = widget.gameByDeck;
   Game? get _forced => onlyGame ?? (activeGames.contains(_picked) ? _picked : null);
 
   void _setGame(Game? game) {
     if (_picked == game) return;
     _picked = game;
+    _byDeck = false;
     widget.onGame?.call(game);
   }
 

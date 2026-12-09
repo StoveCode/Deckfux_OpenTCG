@@ -290,13 +290,20 @@ class YgoResolver {
         if (exact.length == 1) {
           card = exact.values.single;
           steps.add(tr('Titel lokal gefunden: ${card['name']}', 'Title found locally: ${card['name']}'));
+        } else if (exact.length > 1) {
+          // Zwei Schreibweisen sind Namen verschiedener Karten („WIND-UP RAT“
+          // und „WIND-UP BAT“): Der Titel bestimmt die Karte nicht, es bleibt
+          // eine Rückfrage, auch wenn eine davon nur ein Set hat.
+          similarName = true;
+          steps.add(tr('Gelesene Schreibweisen nennen ${exact.length} verschiedene Karten',
+              'Read spellings name ${exact.length} different cards'));
         }
       }
       for (final n in card == null ? tries : const <Voted<String>>[]) {
         final hit = await online(() => _byName(n.value, steps));
         if (hit != null) {
           card = hit.$1;
-          similarName = !hit.$2;
+          similarName = similarName || !hit.$2;
           break;
         }
       }
@@ -367,6 +374,7 @@ class YgoResolver {
           textLang: s.textLang,
           viaPasscode: viaPasscode,
           codeLines: codeLines,
+          titleReadOnce: s.titleReadOnce,
         );
     var result = await forCard(code);
     if (nearCode && result.candidates.isEmpty) {
@@ -649,6 +657,10 @@ class YgoResolver {
     ];
   }
 
+  /// Kennen die Kartendaten auf dem Gerät einen der gelesenen Titel genau?
+  /// Für den Modus „Auto“, wenn kein Merkmal im Bild das Spiel verriet.
+  bool knowsTitle(ScanSnapshot s) => _local && s.names.take(3).any((n) => _localByName(n.value, fuzzy: false) != null);
+
   /// Karte über den Namen aus den lokalen Daten. Rückgabe: (Karte, exakt).
   /// Englische und deutsche Namen zählen gleich. Mit ein bis drei Lesefehlern
   /// wird ein Name noch gefunden, wenn er dann eindeutig ist.
@@ -868,6 +880,7 @@ class YgoResolver {
     String? textLang,
     bool viaPasscode = false,
     List<String> codeLines = const [],
+    bool titleReadOnce = false,
   }) async {
     final name = card['name'] as String;
     // Deutsche Karte? Dann kommt der deutsche Name aus den Daten, nie aus
@@ -1104,12 +1117,29 @@ class YgoResolver {
     // zählt wie kein gelesener Code (seit 1.20.1; vorher machte so ein
     // halber Code aus „sicher“ eine Rückfrage).
     final readTail = code == null ? null : ygoCodeKey(entries.first['set_code'] as String? ?? '')?.$2;
+    // Nur wenn die übrigen Zeichen zu genau einem Druck der Karte passen,
+    // gezählt über alle Drucke, auch die nur deutsch erschienenen: „SD-DE031“
+    // passt bei Gegenfeuer zu SD3 und SDOK, „MG-DE002“ beim Dunklen Magier zu
+    // MAGO und MGED. Dann bleibt es eine Auswahl.
+    bool lostFrom(String setCode) {
+      final k = ygoCodeKey(setCode);
+      return k != null &&
+          k.$2 == code!.tail &&
+          code.prefix.length < k.$1.length &&
+          _isSubsequence(ygoCodeShape(code.prefix), ygoCodeShape(k.$1));
+    }
     final charsLost = code != null &&
         codeMatched &&
         readSet != null &&
         readTail == code.tail &&
         code.prefix.length < readSet.length &&
-        _isSubsequence(ygoCodeShape(code.prefix), ygoCodeShape(readSet));
+        _isSubsequence(ygoCodeShape(code.prefix), ygoCodeShape(readSet)) &&
+        {
+          for (final e in sets)
+            if (lostFrom(e['set_code'] as String? ?? '')) ygoCodeKey(e['set_code'] as String)!.$1,
+          for (final r in _db.db.select('SELECT set_code FROM ygo_prints_de WHERE id = ?', [card['id']]))
+            if (lostFrom(r['set_code'] as String? ?? '')) ygoCodeKey(r['set_code'] as String)!.$1,
+        }.length == 1;
     final onlyPrint = singleSetRule && (code == null || setRead || charsLost) && cands.length == 1 && setNames.length == 1;
     // Stove am 08.12.2026: „bei allem wenn es die nur in einem set gibt …
     // sonst einfach übernehmen“. Zum Kartencode genügt als zweiter Beleg
@@ -1136,7 +1166,7 @@ class YgoResolver {
     // Set-Kürzel gelesen, nur Sprache oder Nummer verlesen („MAMS-D1028“),
     // oder vom Kürzel fehlen nur Zeichen (seit 1.20.1; vorher wurde aus
     // „sicher“ ohne Code eine Rückfrage, sobald ein halber Code ankam).
-    if (onlyPrint && !viaPasscode && (code == null || charsLost || setRead) && _sameName(ocrName, card)) {
+    if (onlyPrint && !viaPasscode && !titleReadOnce && (code == null || charsLost || setRead) && _sameName(ocrName, card)) {
       steps.add(tr('Titel wörtlich gelesen, nur ein Set', 'Title read verbatim, only one set'));
       return done(
         Confidence.sicher,

@@ -34,6 +34,7 @@ class ScanSnapshot {
     this.sinceFirstIdentifier = Duration.zero,
     this.identifierSeen = false,
     this.codeTraceSeen = false,
+    this.titleReadOnce = false,
   });
 
   /// Zahl der ausgewerteten Bilder im Fenster.
@@ -82,7 +83,37 @@ class ScanSnapshot {
   /// gelesen wurde, auch wenn es nicht mehr im Fenster liegt (seit 1.20.1).
   final bool codeTraceSeen;
 
+  /// Der häufigste Titel kam wörtlich nur einmal an, seine übrigen Stimmen
+  /// stammen von ähnlichen Lesungen (seit 1.20.1). Allein auf so einen Titel
+  /// übernimmt der Scan nichts ohne Rückfrage: Ein einmal verlesener Titel
+  /// kann der Name einer anderen Karte sein („WIND-UP RAT“ für Wind-Up Bat).
+  final bool titleReadOnce;
+
   String? get bestName => names.isEmpty ? null : names.first.value;
+
+  /// Derselbe Stand mit festgelegtem Spiel: Im Modus „Auto“ ergibt sich das
+  /// Spiel manchmal erst aus dem Titel (siehe CardLookup).
+  ScanSnapshot withGame(Game game) => ScanSnapshot(
+        frames: frames,
+        game: game,
+        names: names,
+        collector: collector,
+        copyrightYear: copyrightYear,
+        setCode: setCode,
+        langCode: langCode,
+        passcode: passcode,
+        ygoSetCode: ygoSetCode,
+        ygoSetCodesSeen: ygoSetCodesSeen,
+        ygoCodeLines: ygoCodeLines,
+        textLang: textLang,
+        framesWithIdentifier: framesWithIdentifier,
+        framesWithName: framesWithName,
+        sinceFirstName: sinceFirstName,
+        sinceFirstIdentifier: sinceFirstIdentifier,
+        identifierSeen: identifierSeen,
+        codeTraceSeen: codeTraceSeen,
+        titleReadOnce: titleReadOnce,
+      );
 
   /// Stabiler Schlüssel: Ändert er sich nicht, liegt dieselbe Karte im Rahmen.
   String get signature => [
@@ -139,7 +170,7 @@ class ScanAggregator {
     if (name != null) {
       // Liegt plötzlich eine andere Karte im Rahmen, beginnt das Warten neu.
       // Sonst erbte sie die Wartezeit der vorigen Karte.
-      if (_clockName != null && nameSimilarity(name, _clockName!) < 0.5) {
+      if (_clockName != null && nameSimilarity(name, _clockName!) < 0.5 && !_sharesIdentifier(reading)) {
         // Zwei verschiedene Fehllesungen nacheinander sind keine neue Karte:
         // Der andere Titel muss sich gleichen (seit 1.20.1). Bei Folie
         // begann das Warten sonst immer wieder von vorn, und mit ihm fielen
@@ -179,6 +210,20 @@ class ScanAggregator {
       _frames.removeFirst();
       _times.removeFirst();
     }
+  }
+
+  /// Trägt das Bild eine Kennung, die schon im Fenster steht (derselbe
+  /// Druckcode, Kartencode oder dieselbe Nummer im selben Set)? Dann liegt
+  /// dieselbe Karte da, wie anders der Titel auch gelesen wurde (seit 1.20.1).
+  /// Bei Folie kamen sonst immer wieder zwei gleich verlesene Titelreste
+  /// („HGITS“, „HGITL“) nacheinander an, die Wartezeit begann von vorn, und
+  /// eine Karte mit 14-mal gelesenem Druckcode brauchte 12,9 s.
+  bool _sharesIdentifier(FrameReading r) {
+    final code = r.ygoSetCode, pass = r.passcode, number = r.collector, set = r.setCode;
+    return _frames.any((f) =>
+        (code != null && f.ygoSetCode == code) ||
+        (pass != null && f.passcode == pass) ||
+        (number != null && set != null && f.collector == number && f.setCode == set));
   }
 
   void reset() {
@@ -239,13 +284,15 @@ class ScanAggregator {
       }
     }
     final names = <Voted<String>>[];
+    final readOnce = <String>{};
     for (final c in clusters) {
       final total = c.fold<int>(0, (n, g) => n + g.total);
       final firsts = [for (final g in c) MapEntry(g.variants.entries.reduce((a, b) => b.value > a.value ? b : a).key, g.total)];
-      final best = firsts.reduce((a, b) => b.value > a.value ? b : a).key;
-      names.add(Voted(best, total));
+      final best = firsts.reduce((a, b) => b.value > a.value ? b : a);
+      if (best.value == 1 && total > 1) readOnce.add(best.key);
+      names.add(Voted(best.key, total));
       for (final f in firsts) {
-        if (f.key != best) names.add(Voted(f.key, f.value));
+        if (f.key != best.key) names.add(Voted(f.key, f.value));
       }
     }
     names.sort((a, b) {
@@ -282,6 +329,7 @@ class ScanAggregator {
       sinceFirstIdentifier: _since(_firstIdentifierAt),
       identifierSeen: _firstIdentifierAt != null,
       codeTraceSeen: _codeTrace,
+      titleReadOnce: names.isNotEmpty && readOnce.contains(names.first.value),
     );
   }
 

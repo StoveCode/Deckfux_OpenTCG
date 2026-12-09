@@ -12,7 +12,6 @@ import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/card_search.dart';
 import 'package:tcg_collector/data/models.dart';
-import 'package:tcg_collector/data/ygo_resolver.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
 
@@ -908,6 +907,38 @@ void main() {
         final off = await lookup.resolve(ygo('HARPIE LADY 1', code: c));
         expect(off.confidence, isNot(Confidence.sicher), reason: c.printed);
       }
+      // Passen die übrigen Zeichen auch zu einem anderen Druck derselben
+      // Nummer, auch einem nur deutsch erschienenen („SD-DE031“ bei
+      // Gegenfeuer: SD3 und SDOK), steht das Set nicht fest.
+      db.db.execute("INSERT INTO ygo_prints_de VALUES (91932350, 'SDRS-DE017', 'Starter Deck', 'Common')");
+      lookup.clearCache();
+      final two = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('DS', 'EN', '017')));
+      expect(two.confidence, isNot(Confidence.sicher), reason: two.steps.join('; '));
+      db.db.execute("DELETE FROM ygo_prints_de WHERE set_code = 'SDRS-DE017'");
+    });
+
+    // Seit 1.20.1 zählen verlesene Schreibweisen eines Titels zusammen. Sind
+    // zwei davon Namen verschiedener Karten („WIND-UP RAT“, „WIND-UP BAT“),
+    // oder kam der führende Titel wörtlich nur einmal an, übernimmt der Scan
+    // allein auf den Titel nichts ohne Rückfrage.
+    test('Titel nennt zwei Karten oder kam wörtlich nur einmal: keine Übernahme', () async {
+      final two = await lookup.resolve(const ScanSnapshot(
+        frames: 3,
+        game: Game.yugioh,
+        names: [Voted('HARPIE LADY 1', 3), Voted('HARPIE LADY 2', 1)],
+      ));
+      expect(two.confidence, isNot(Confidence.sicher), reason: two.steps.join('; '));
+      lookup.clearCache();
+      final once = await lookup.resolve(const ScanSnapshot(
+        frames: 3,
+        game: Game.yugioh,
+        names: [Voted('HARPIE LADY 1', 3), Voted('HARPLE LADY 1', 2)],
+        titleReadOnce: true,
+      ));
+      expect(once.confidence, isNot(Confidence.sicher), reason: once.steps.join('; '));
+      lookup.clearCache();
+      final ok = await lookup.resolve(ygo('HARPIE LADY 1'));
+      expect(ok.confidence, Confidence.sicher, reason: ok.steps.join('; '));
     });
 
     test('Set-Kürzel mit gleich aussehenden Zeichen gilt als gelesen', () async {
@@ -1042,6 +1073,36 @@ void main() {
       lookup.clearCache();
       final wrong = await lookup.resolve(frags(const ['EN018'], '91932350'));
       expect(wrong.confidence, isNot(Confidence.sicher), reason: 'Nummer 018 gehört nicht zu dieser Karte');
+    });
+  });
+
+  // Seit 1.20.1: Verrät kein Merkmal im Bild das Spiel (Modus „Auto“, nur der
+  // Titel lesbar), ergibt der Titel das Spiel, und gesucht wird wie im
+  // festen Modus.
+  group('Auto ohne erkanntes Spiel', () {
+    ScanSnapshot free(List<Voted<String>> names) => ScanSnapshot(frames: 3, game: null, names: names);
+
+    test('Titel nur in den Yu-Gi-Oh-Daten: ohne Suche bei Magic, wie im festen Modus', () async {
+      final r = await lookup.resolve(free([const Voted('Engelechy-Eröffnung auf e4', 3)]));
+      final fixed = await lookup.resolve(ygo('Engelechy-Eröffnung auf e4'));
+      expect(r.game, Game.yugioh);
+      expect(r.confidence, fixed.confidence);
+      expect([for (final c in r.candidates) c.cardmarketId], [for (final c in fixed.candidates) c.cardmarketId]);
+      expect(calls.where((u) => u.host.contains('scryfall')), isEmpty, reason: 'keine Suche bei Magic');
+    });
+
+    test('eine weitere gelesene Schreibweise zählt mit', () async {
+      // Die häufigste Lesung ist Unsinn, die zweite der Titel. Vorher suchte
+      // „Auto“ nur die häufigste und fand nichts.
+      final r = await lookup.resolve(free(const [Voted('XQZT WVU', 3), Voted('Engelechy-Eröffnung auf e4', 2)]));
+      expect(r.game, Game.yugioh);
+      expect(r.candidates.map((c) => c.cardmarketId), contains(9006));
+    });
+
+    test('Magic-Titel: weiter bei Magic', () async {
+      final r = await lookup.resolve(free(const [Voted('Karn, Living Legacy', 3)]));
+      expect(r.game, Game.magic);
+      expect(r.candidates.map((c) => c.cardmarketId), containsAll([101, 102]));
     });
   });
 }

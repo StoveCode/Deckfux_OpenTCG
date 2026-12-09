@@ -321,6 +321,9 @@ void main() {
 
     final totals = <String, List<int>>{};
     final ocrSum = <String, int>{}, ocrFrames = <String, int>{};
+    // Modus „Auto“: Zeit bis zur Spielentscheidung, falsches oder kein Spiel.
+    final gameMs = <String, int>{}, gameN = <String, int>{}, gameWrong = <String, int>{}, gameNone = <String, int>{};
+    final gameStep = RegExp(r'^(?:Spiel erkannt|Game detected): (\S+) (?:nach|after) (\d+) ms');
     for (final lage in lagen.split(',')) {
       final t = totals[lage] = [0, 0, 0, 0, 0, 0, 0]; // sicher, falsch, auswahl, rückfrage, nicht, ms, ohne Ergebnis
       for (final (page, image, rect, right) in cards) {
@@ -373,6 +376,23 @@ void main() {
           }
         }
         final outcome = !got ? 'ohne Ergebnis' : entry.outcome.split(',').first;
+        var gameText = '';
+        if (got && modus == 'auto') {
+          // Die Einzelfotos p01 bis p09 sind Magic, alles andere Yu-Gi-Oh.
+          final number = int.tryParse(page.replaceAll(RegExp('[^0-9]'), '')) ?? 99;
+          final truth = quelle == 'fotos' && number <= 9 ? Game.magic : Game.yugioh;
+          final m = entry.steps.map(gameStep.firstMatch).nonNulls.firstOrNull;
+          if (m == null) {
+            gameNone[lage] = (gameNone[lage] ?? 0) + 1;
+            gameText = ', Spiel offen';
+          } else {
+            final ok = m.group(1) == truth.label;
+            if (!ok) gameWrong[lage] = (gameWrong[lage] ?? 0) + 1;
+            gameMs[lage] = (gameMs[lage] ?? 0) + int.parse(m.group(2)!);
+            gameN[lage] = (gameN[lage] ?? 0) + 1;
+            gameText = ', Spiel ${m.group(1)} nach ${m.group(2)} ms${ok ? '' : ' FALSCHES SPIEL'}';
+          }
+        }
         if (added.isNotEmpty) {
           t[0]++;
           if (wrong) t[1]++;
@@ -389,7 +409,8 @@ void main() {
         // ignore: avoid_print
         print('EINZEL "$lage" $page ${got ? '"${entry.readout}"' : '-'} -> $outcome'
             '${added.isEmpty ? '' : ' übernommen $added${wrong ? ' FALSCH' : ''}'} | $ms ms, '
-            '${got ? '${entry.frames} Bilder, Lesen ${entry.readMs} ms, Suche ${entry.lookupMs} ms, je Bild ${entry.ocrMs} ms' : ''}');
+            '${got ? '${entry.frames} Bilder, Lesen ${entry.readMs} ms, Suche ${entry.lookupMs} ms, je Bild ${entry.ocrMs} ms' : ''}'
+            '$gameText');
         if (got && entry.frames > 0) {
           ocrSum[lage] = (ocrSum[lage] ?? 0) + entry.ocrMs * entry.frames;
           ocrFrames[lage] = (ocrFrames[lage] ?? 0) + entry.frames;
@@ -406,7 +427,9 @@ void main() {
       // ignore: avoid_print
       print('EINZEL-LAGE "$lage" karten ${cards.length} | sicher ${t[0]} (falsch ${t[1]}) · Auswahl ${t[2]} · '
           'Rückfrage ${t[3]} · nicht erkannt ${t[4]} · ohne Ergebnis ${t[6]} | im Mittel ${t[5] ~/ cards.length} ms, '
-          'Lesen je Bild ${(ocrSum[lage] ?? 0) ~/ math.max(1, ocrFrames[lage] ?? 0)} ms');
+          'Lesen je Bild ${(ocrSum[lage] ?? 0) ~/ math.max(1, ocrFrames[lage] ?? 0)} ms'
+          '${modus == 'auto' ? ' | Spiel erkannt ${gameN[lage] ?? 0}× nach im Mittel ${(gameMs[lage] ?? 0) ~/ math.max(1, gameN[lage] ?? 0)} ms, '
+              'falsch ${gameWrong[lage] ?? 0}, offen ${gameNone[lage] ?? 0}' : ''}');
     }
     final all = totals.values.fold(<int>[0, 0, 0, 0, 0, 0, 0], (a, t) => [for (var i = 0; i < 7; i++) a[i] + t[i]]);
     // ignore: avoid_print

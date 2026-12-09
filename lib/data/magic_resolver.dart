@@ -268,6 +268,12 @@ class MagicResolver {
     ];
   }
 
+  /// Kennen die Kartendaten auf dem Gerät einen der gelesenen Titel genau
+  /// oder bis auf verwechselte Zeichen (I und l, O und 0)? Für den Modus
+  /// „Auto“, wenn kein Merkmal im Bild das Spiel verriet.
+  bool knowsTitle(ScanSnapshot s) =>
+      _local && s.names.take(3).any((n) => _localCard(n.value) != null || (_localNear(n.value)?.$2 ?? false));
+
   /// Karte, deren Name dem gelesenen Titel bis auf Lesefehler gleicht, aus
   /// den lokalen Daten. Rückgabe: (Karte, sicher).
   ///
