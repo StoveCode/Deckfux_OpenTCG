@@ -941,6 +941,17 @@ void main() {
       expect(ok.confidence, Confidence.sicher, reason: ok.steps.join('; '));
     });
 
+    // Seit 1.20.1 (Stove: „minkano versprechen heißt die karte“): Fehlt der
+    // Anfang des Titels („ANKO- VERSPRECHEN“), findet der Rest die Karte,
+    // aber nur zur Rückfrage.
+    test('Titel ohne seinen Anfang: gefunden, nur mit Rückfrage', () async {
+      final r = await lookup.resolve(ygo('LECHY-ERÖFFNUNG AUF E4'));
+      expect(r.candidates.map((c) => c.cardmarketId), contains(9006), reason: r.steps.join('; '));
+      expect(r.confidence, Confidence.unsicher);
+      lookup.clearCache();
+      expect((await lookup.resolve(ygo('NG AUF E4'))).candidates, isEmpty, reason: 'zu kurz');
+    });
+
     test('Set-Kürzel mit gleich aussehenden Zeichen gilt als gelesen', () async {
       final r = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RD5', 'EN', '017')));
       expect(r.confidence, Confidence.sicher);

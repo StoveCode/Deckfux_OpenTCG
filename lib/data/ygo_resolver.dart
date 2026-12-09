@@ -694,7 +694,22 @@ class YgoResolver {
         ids.add(id);
       }
     }
-    if (best > limit || ids.length != 1) return null;
+    if (best > limit && norm.length >= 10) {
+      // Der Anfang des Titels fehlt oder ist verlesen („ANKO- VERSPRECHEN“,
+      // „IANKO-VERSPRECHEN“ für Mikanko-Versprechen, Stoves Binderseite vom
+      // 09.12.2026): Der Rest gleicht dem Ende genau eines Namens, bis auf
+      // höchstens einen Lesefehler. Das ist nur ähnlich gelesen und bleibt
+      // eine Rückfrage.
+      for (final (candidate, id) in _names()) {
+        final extra = candidate.length - norm.length;
+        if (extra < 1 || extra > 4) continue;
+        if (editDistance(norm, candidate.substring(extra), max: 1) <= 1) ids.add(id);
+        if (ids.length > 1) return null;
+      }
+      if (ids.length != 1) return null;
+    } else if (best > limit || ids.length != 1) {
+      return null;
+    }
     final card = _localById(ids.first);
     return card == null ? null : (card, false);
   }
