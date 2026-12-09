@@ -138,17 +138,17 @@ class MultiScan {
   }
 
   /// Liest eine Bilddatei, siehe [decode] und [readImage].
-  Future<MultiPhoto> readFile(String path, {Game? forced}) async {
+  Future<MultiPhoto> readFile(String path, {Game? forced, List<ui.Rect>? only}) async {
     final image = await decode(path);
     try {
-      return await readImage(image, forced: forced);
+      return await readImage(image, forced: forced, only: only);
     } finally {
       image.dispose();
     }
   }
 
   /// Liest ein entpacktes Foto.
-  Future<MultiPhoto> readImage(ui.Image image, {Game? forced}) async {
+  Future<MultiPhoto> readImage(ui.Image image, {Game? forced, List<ui.Rect>? only}) async {
     final w = image.width, h = image.height;
     final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     if (rgba == null) {
@@ -157,10 +157,14 @@ class MultiScan {
     return read(
       FrameLuma(bytes: rgba.buffer.asUint8List(), width: w, height: h, rowStride: w * 4, layout: PixelLayout.rgba),
       forced: forced,
+      only: only,
     );
   }
 
-  Future<MultiPhoto> read(FrameLuma luma, {Game? forced}) async {
+  /// Mit [only] (Rechtecke im Foto) werden nur die Karten an diesen Stellen
+  /// gelesen, die übrigen nur gefunden: Die Fokusreihe braucht nur die noch
+  /// offenen Karten (seit 1.20.1; Stoves Fokusreihe brauchte 11 s).
+  Future<MultiPhoto> read(FrameLuma luma, {Game? forced, List<ui.Rect>? only}) async {
     final w = luma.uprightWidth, h = luma.uprightHeight;
     final size = ui.Size(w.toDouble(), h.toDouble());
     final whole = ui.Rect.fromLTWH(0, 0, size.width, size.height);
@@ -184,7 +188,10 @@ class MultiScan {
         // Ohne Umrisse bleibt der Weg über den Text.
       }
     }
-    final jobs = [for (final j in _plan(plan, pw, ph, CardFinder.find(lines), quads)) j.scaled(k.toDouble())];
+    final jobs = [
+      for (final j in _plan(plan, pw, ph, CardFinder.find(lines), quads))
+        if (only == null || only.any((r) => _iou(r, j.scaled(k.toDouble()).rect) >= 0.3)) j.scaled(k.toDouble()),
+    ];
     // Zwei Karten zugleich: Der direkte Weg hat zwei Erkenner.
     final results = List<PhotoCard?>.filled(jobs.length, null);
     var next = 0;

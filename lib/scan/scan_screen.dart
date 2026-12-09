@@ -863,9 +863,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     // gleichzeitig: Der zweite (unterer Kartenteil, vergrößert) wartet nicht
     // auf den ersten. Bei Magic liest der erste dann nur den oberen Teil mit
     // Titel und Typzeile; den Kartentext darunter läse er sonst doppelt,
-    // und der ist das meiste an der Arbeit. Bei Yu-Gi-Oh bleibt es beim
-    // ganzen Bild: Den Druckcode unter dem Bild liest oft nur der erste
-    // Durchgang (an den Testfotos 46 von 56 gegen 32 von 56).
+    // und der ist das meiste an der Arbeit. Bei Yu-Gi-Oh liest er die ganze
+    // Karte: Den Druckcode unter dem Bild liest oft nur der erste Durchgang
+    // (an den Testfotos 46 von 56 gegen 32 von 56). Seit 1.20.1 nur die
+    // Karte mit Rand, nicht mehr das ganze Bild (FinePrint.around).
     final ahead = widget.ocr.concurrent && _cardInFrame;
     var plan = _finePlan(_forced ?? _snapshot?.game);
     final Future<OcrFrame> first;
@@ -877,7 +878,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // Manche Nummer liest nur er (im Lichttest 5 von 162 Bildern).
       upperOnly = (_forced ?? _snapshot?.game) == Game.magic && !plan.strip && _upperMisses < 3;
       final at = ocrWatch.elapsedMilliseconds;
-      first = widget.ocr.read(camera, within: upperOnly ? FinePrint.above(cardInImage) : null).then((f) {
+      first = widget.ocr.read(camera, within: upperOnly ? FinePrint.above(cardInImage) : FinePrint.around(cardInImage)).then((f) {
         firstMs = ocrWatch.elapsedMilliseconds - at;
         return f;
       });

@@ -130,7 +130,12 @@ class TextRecognitionService {
         );
       }
     }
-    final half = Platform.isIOS && big ? halveBgra(plane.bytes, image.width, image.height, plane.bytesPerRow) : null;
+    // Mit [within] nur dieser Teil, dann halbiert (seit 1.20.1): Über den
+    // Kanal geht so ein Bruchteil der Bytes, und die Erkennung hat weniger
+    // Fläche abzusuchen.
+    final half = Platform.isIOS && big
+        ? halveBgra(plane.bytes, image.width, image.height, plane.bytesPerRow, within: _useDirect ? within : null)
+        : null;
     if (Platform.isIOS && _useDirect) {
       final cut = half == null && within != null
           ? cropBgra(plane.bytes, image.width, image.height, plane.bytesPerRow, within)
@@ -145,7 +150,7 @@ class TextRecognitionService {
       if (lines != null) {
         return OcrFrame(
           half != null
-              ? _scaled(lines, image.width / half.width)
+              ? [for (final l in _scaled(lines, 2)) RawLine(l.text, l.box.shift(half.origin))]
               : cut != null
                   ? [for (final l in lines) RawLine(l.text, l.box.shift(cut.origin))]
                   : lines,
@@ -153,6 +158,10 @@ class TextRecognitionService {
           luma: frame.luma,
         );
       }
+    }
+    // Über das Plugin nur ganz: Ein Ausschnitt von oben gilt hier nicht.
+    if (half != null && half.origin != ui.Offset.zero) {
+      return read(frame);
     }
     final input = half != null
         ? InputImage.fromBytes(
@@ -337,9 +346,22 @@ class TextRecognitionService {
   }
 
   /// Halbiert ein BGRA-Bild in Breite und Höhe: jeder zweite Bildpunkt jeder
-  /// zweiten Zeile. Das geht in wenigen Millisekunden.
-  static ({Uint8List bytes, int width, int height}) halveBgra(Uint8List bytes, int width, int height, int rowStride) {
-    final w = width ~/ 2, h = height ~/ 2;
+  /// zweiten Zeile. Das geht in wenigen Millisekunden. Mit [within]
+  /// (Rechteck im Bild) nur dieser Teil; [origin] ist dann seine linke obere
+  /// Ecke im ganzen Bild. Ein zu kleiner Teil oder fast das ganze Bild: alles.
+  static ({Uint8List bytes, int width, int height, ui.Offset origin}) halveBgra(
+      Uint8List bytes, int width, int height, int rowStride,
+      {ui.Rect? within}) {
+    var l = 0, t = 0, r = width, b = height;
+    if (within != null) {
+      int clip(double v, int max) => v < 0 ? 0 : (v > max ? max : v.round());
+      final cl = clip(within.left, width) & ~1, ct = clip(within.top, height) & ~1;
+      final cr = clip(within.right, width), cb = clip(within.bottom, height);
+      if (cr - cl >= 64 && cb - ct >= 64 && (cr - cl) * (cb - ct) <= width * height * 0.9) {
+        (l, t, r, b) = (cl, ct, cr, cb);
+      }
+    }
+    final w = (r - l) ~/ 2, h = (b - t) ~/ 2;
     final out = Uint32List(w * h);
     // Vier Bytes je Bildpunkt als eine Zahl kopieren. Das verlangt, dass der
     // Puffer an einer Vierergrenze beginnt; sonst erst umkopieren.
@@ -347,12 +369,12 @@ class TextRecognitionService {
     final src = Uint32List.view(aligned.buffer, aligned.offsetInBytes, aligned.lengthInBytes ~/ 4);
     final stride = rowStride ~/ 4;
     for (var y = 0; y < h; y++) {
-      final from = y * 2 * stride, to = y * w;
+      final from = (t + y * 2) * stride + l, to = y * w;
       for (var x = 0; x < w; x++) {
         out[to + x] = src[from + x * 2];
       }
     }
-    return (bytes: out.buffer.asUint8List(), width: w, height: h);
+    return (bytes: out.buffer.asUint8List(), width: w, height: h, origin: ui.Offset(l.toDouble(), t.toDouble()));
   }
 
   /// Liest eine Bilddatei. Die EXIF-Drehung wird berücksichtigt.

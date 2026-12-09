@@ -383,8 +383,11 @@ class LookupGate {
         if ((s.collector?.votes ?? 0) >= minVotes) return true;
         return s.sinceFirstName >= (s.identifierSeen ? extended : patience);
       case null:
-        // Spiel nicht erkennbar: Nach längerem Warten zählt der Titel allein.
-        return name && s.sinceFirstName >= extended;
+        // Spiel nicht erkennbar: Kam eine Kennung oder ein Bruchstück an,
+        // lohnt längeres Warten, sonst zählt der Titel nach derselben Zeit
+        // wie im festen Modus (seit 1.20.1; vorher wartete „Auto“ bei einer
+        // Magic-Karte ohne lesbare Nummer 4,5 s statt 2,5 s).
+        return name && s.sinceFirstName >= (s.identifierSeen || s.codeTraceSeen ? extended : patience);
     }
   }
 }

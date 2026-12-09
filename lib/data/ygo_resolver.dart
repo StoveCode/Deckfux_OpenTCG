@@ -246,6 +246,12 @@ class YgoResolver {
     if (codeCard != null && !viaPasscode && readCode != null && _local) {
       final titles = s.names.take(2).map((n) => n.value).where((n) => normYgoName(n).length >= 5).toList();
       final fits = titles.any((t) => _sameName(t, codeCard, similar: true) || _beginsName(t, codeCard));
+      // Der Titel steht wörtlich so bei der Karte des gedeuteten Codes: Dann
+      // trägt der Titel den Treffer, nicht nur der Code (seit 1.20.1).
+      if (guessedCode && titles.any((t) => _sameName(t, codeCard))) {
+        guessedCode = false;
+        steps.add(tr('Titel bestätigt die Karte', 'Title confirms the card'));
+      }
       if (!fits) {
         for (final t in titles) {
           final hit = _localByName(t, fuzzy: false) ?? _localByName(t, fuzzy: true);
@@ -1093,7 +1099,18 @@ class YgoResolver {
     // zweiter Beleg.
     final readSet = code == null ? null : ygoCodeKey(entries.first['set_code'] as String? ?? '')?.$1;
     final setRead = code != null && codeMatched && readSet != null && ygoCodeShape(readSet) == ygoCodeShape(code.prefix);
-    final onlyPrint = singleSetRule && (code == null || setRead) && cands.length == 1 && setNames.length == 1;
+    // Vom Set-Kürzel fehlen nur Zeichen, die Nummer stimmt („MS-DE028“ für
+    // MAMS-DE028, Stoves Einzelfoto): Das spricht für den einen Druck und
+    // zählt wie kein gelesener Code (seit 1.20.1; vorher machte so ein
+    // halber Code aus „sicher“ eine Rückfrage).
+    final readTail = code == null ? null : ygoCodeKey(entries.first['set_code'] as String? ?? '')?.$2;
+    final charsLost = code != null &&
+        codeMatched &&
+        readSet != null &&
+        readTail == code.tail &&
+        code.prefix.length < readSet.length &&
+        _isSubsequence(ygoCodeShape(code.prefix), ygoCodeShape(readSet));
+    final onlyPrint = singleSetRule && (code == null || setRead || charsLost) && cands.length == 1 && setNames.length == 1;
     // Stove am 08.12.2026: „bei allem wenn es die nur in einem set gibt …
     // sonst einfach übernehmen“. Zum Kartencode genügt als zweiter Beleg
     // auch der Anfang des Titels („KEWL-EMPFANG“ für Kewl-Empfang B2B).
@@ -1115,7 +1132,11 @@ class YgoResolver {
     }
     // Ohne Kartencode und Druckcode, aber der Titel steht wörtlich so in den
     // Daten: Die Karte steht fest, und es gibt nur ein Set.
-    if (onlyPrint && !viaPasscode && code == null && _sameName(ocrName, card)) {
+    // Ein gelesener Code stört dabei nicht, wenn er zum einen Druck passt:
+    // Set-Kürzel gelesen, nur Sprache oder Nummer verlesen („MAMS-D1028“),
+    // oder vom Kürzel fehlen nur Zeichen (seit 1.20.1; vorher wurde aus
+    // „sicher“ ohne Code eine Rückfrage, sobald ein halber Code ankam).
+    if (onlyPrint && !viaPasscode && (code == null || charsLost || setRead) && _sameName(ocrName, card)) {
       steps.add(tr('Titel wörtlich gelesen, nur ein Set', 'Title read verbatim, only one set'));
       return done(
         Confidence.sicher,
@@ -1150,6 +1171,15 @@ class YgoResolver {
     // oder mit gedeutetem Druckcode gilt das nicht, das Motiv sagt nichts
     // über das Set.
     return single || onlyPrint ? result.awaitingSecondProof() : result;
+  }
+
+  /// Stehen die Zeichen von [part] in dieser Reihenfolge in [whole]?
+  static bool _isSubsequence(String part, String whole) {
+    var at = 0;
+    for (var i = 0; i < whole.length && at < part.length; i++) {
+      if (whole[i] == part[at]) at++;
+    }
+    return at == part.length;
   }
 
   /// Gleicht der gelesene Titel einem Namen der Karte, englisch oder aus den

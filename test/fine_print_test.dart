@@ -142,6 +142,25 @@ void main() {
     expect(TextRecognitionService.halveBgra(shifted, 4, 2, stride).bytes, [10, 10, 10, 10, 30, 30, 30, 30]);
   });
 
+  test('Großes iOS-Bild: nur ein Ausschnitt, halbiert, mit seiner Ecke im ganzen Bild', () {
+    // 256 x 192 Bildpunkte BGRA mit Füllbytes; jeder trägt Spalte und Zeile.
+    const w = 256, h = 192, stride = w * 4 + 8;
+    final bytes = Uint8List(stride * h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        bytes[y * stride + x * 4] = x;
+        bytes[y * stride + x * 4 + 1] = y;
+      }
+    }
+    final half = TextRecognitionService.halveBgra(bytes, w, h, stride, within: const Rect.fromLTRB(31, 21, 200.4, 180));
+    expect((half.width, half.height, half.origin), (85, 80, const Offset(30, 20)));
+    expect((half.bytes[0], half.bytes[1]), (30, 20));
+    expect((half.bytes[(79 * 85 + 84) * 4], half.bytes[(79 * 85 + 84) * 4 + 1]), (30 + 168, 20 + 158));
+    // Fast das ganze Bild oder zu klein: das ganze Bild.
+    expect(TextRecognitionService.halveBgra(bytes, w, h, stride, within: const Rect.fromLTRB(0, 0, 256, 190)).origin, Offset.zero);
+    expect(TextRecognitionService.halveBgra(bytes, w, h, stride, within: const Rect.fromLTRB(0, 0, 40, 40)).width, 128);
+  });
+
   test('iOS-Bild beschneiden: der Ausschnitt ohne Füllbytes, mit seiner Ecke im ganzen Bild', () {
     // 64 x 48 Bildpunkte BGRA mit acht Füllbytes je Zeile; jeder Bildpunkt
     // trägt seine Spalte und Zeile.

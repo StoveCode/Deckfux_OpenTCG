@@ -838,7 +838,8 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         if (!mounted || run != _run || !_items.any(_sweepOpen)) break;
         setState(() => _extraStatus = tr('Fokusreihe: lese Foto ${n + 2} von ${paths.length + 1} …',
             'Focus series: reading photo ${n + 2} of ${paths.length + 1} …'));
-        final photo = await MultiScan(widget.ocr).readFile(path, forced: _forced);
+        final photo = await MultiScan(widget.ocr).readFile(path,
+            forced: _forced, only: [for (final i in _items) if (_sweepOpen(i)) i.card.rect]);
         for (final item in [..._items]) {
           if (!mounted || run != _run) break;
           if (!_sweepOpen(item)) continue;

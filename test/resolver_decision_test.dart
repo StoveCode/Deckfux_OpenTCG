@@ -852,10 +852,16 @@ void main() {
       final two = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDA', 'EN', '0I7'), passcode: '91932350'));
       expect(two.confidence, isNot(Confidence.sicher));
       expect(two.needsSecondProof, isFalse);
-      // Ohne Kartencode bleibt es bei der Rückfrage.
+      // Ohne Kartencode trägt der Code allein nichts. Seit 1.20.1 genügt hier
+      // der wörtlich gelesene Titel mit nur einem Set, wie ganz ohne Code:
+      // Das Set-Kürzel ist gelesen, der Code spricht nicht dagegen.
       lookup.clearCache();
       final noPasscode = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', 'EN', '0I7')));
-      expect(noPasscode.confidence, isNot(Confidence.sicher));
+      expect(noPasscode.confidence, Confidence.sicher, reason: noPasscode.steps.join('; '));
+      expect(noPasscode.steps.join('; '), contains('Titel wörtlich gelesen, nur ein Set'));
+      lookup.clearCache();
+      final other = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDA', 'EN', '0I7')));
+      expect(other.confidence, isNot(Confidence.sicher));
     });
 
     // Seit 1.13.3: Titel abgeschnitten und verlesen, ein Zeichen vom Rahmen
@@ -886,6 +892,24 @@ void main() {
 
     // Seit 1.13.1: Zeichen, die sich in kleiner Schrift gleichen (S und 5,
     // O und 0), gelten im Set-Kürzel als gelesen, nicht als gedeutet.
+    // Seit 1.20.1 (Stoves Einzelfoto, „MS-DE028“ für MAMS-DE028): Fehlen
+    // vom Set-Kürzel nur Zeichen und die Nummer stimmt, zählt der Code wie
+    // keiner; Titel wörtlich und nur ein Druck bleiben sicher.
+    test('halb gelesenes Set-Kürzel mit passender Nummer: nur ein Set, sicher', () async {
+      final r = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('DS', 'EN', '017')));
+      expect(r.confidence, Confidence.sicher, reason: r.steps.join('; '));
+      expect(r.best!.setCode, 'RDS-EN017');
+      // Kürzel gelesen, Sprache verlesen („MAMS-D1028“): ebenso.
+      lookup.clearCache();
+      final lang = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RDS', '', 'D1017')));
+      expect(lang.confidence, Confidence.sicher, reason: lang.steps.join('; '));
+      for (final c in const [YgoSetCode('XDS', 'EN', '017'), YgoSetCode('DS', 'EN', '018')]) {
+        lookup.clearCache();
+        final off = await lookup.resolve(ygo('HARPIE LADY 1', code: c));
+        expect(off.confidence, isNot(Confidence.sicher), reason: c.printed);
+      }
+    });
+
     test('Set-Kürzel mit gleich aussehenden Zeichen gilt als gelesen', () async {
       final r = await lookup.resolve(ygo('HARPIE LADY 1', code: const YgoSetCode('RD5', 'EN', '017')));
       expect(r.confidence, Confidence.sicher);

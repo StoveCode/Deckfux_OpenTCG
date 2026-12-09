@@ -235,6 +235,13 @@ class SignalParser {
         // Treffer nur mit zweistelligem Sprachteil.
         if (text.length > 16 && lang.length < 2) continue;
         if (!RegExp('[A-Z]').hasMatch(prefix)) continue;
+        // Set-Kürzel haben drei oder vier Zeichen; zwei nur mit Sprachteil
+        // (DB-EN53), fünf nur, wenn ein Zeichen davor mitgelesen wurde, und
+        // dann auch mit Sprachteil. Sonst ist es ein Name mit Bindestrich,
+        // etwa der Zeichner auf einer Magic-Karte („GRANT-WE57“ aus Lars
+        // Grant-West): Im Modus „Auto“ hielt der Scan die Karte dafür für
+        // Yu-Gi-Oh (seit 1.20.1 nicht mehr).
+        if ((prefix.length == 2 || prefix.length == 5) && lang.length < 2) continue;
         // Die Link-Zahl der Link-Monster („LINK-2“), mit einem Zeichen
         // daneben gelesen („LINK-23“), ist kein Druckcode. Kein Set heißt so
         // (Stoves Binderseite vom 08.12.2026, Platinfarbener Apparat).

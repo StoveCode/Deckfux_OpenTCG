@@ -48,8 +48,12 @@ Hold a card in the frame. Deckfux reads name, set number and print code
 on the device (Google ML Kit), compares the artwork and looks the card up. A
 card that is recognised for sure goes straight into the library; otherwise the
 app asks which version it is. Auto zoom, focus, brightness and readability
-tuning help with the tiny print code. Manual search forgives typos. While the
-scanner is open, the screen does not lock by itself.
+tuning help with the tiny print code. Since 1.20.1 misread titles and
+look-alike print codes (RAOS and RA05) count together, so the scanner decides
+sooner, and it never waits longer than about six and a half seconds. *Auto*
+reads a card like the fixed mode as soon as its game is recognised. Manual
+search forgives typos. While the scanner is open, the screen does not lock by
+itself.
 
 A small indicator in the camera image says where scanned cards go: into the
 library, straight into a folder, or into a deck (main deck or sideboard; for
@@ -117,7 +121,9 @@ game and a card of the other one is in the frame, the app offers to switch.
 The photo page finds each card by its outline and straightens it before
 reading, so a photo taken at an angle, turned cards and a whole binder page
 work too. The target (library, folder or deck) can be chosen right on that
-page, so a binder page goes straight into a folder.
+page, so a binder page goes straight into a folder. Since 1.20.1 the modes
+Auto, Magic and Yu-Gi-Oh sit there too, as in the scanner (only when both games
+are on); a deck as target sets its game.
 
 <p align="center">
   <img src="docs/screenshots/en/ios/scan-auswahl.jpg" width="200" alt="Choosing the version after a scan">

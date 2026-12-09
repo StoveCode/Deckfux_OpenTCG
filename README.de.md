@@ -48,8 +48,12 @@ Karte in den Rahmen halten. Deckfux liest Name, Set-Nummer und Druckcode auf
 dem Gerät (Google ML Kit), vergleicht das Motiv und schlägt die Karte nach.
 Ist sie sicher erkannt, liegt sie sofort in der Bibliothek, sonst fragt die
 App nach der Version. Auto-Zoom, Fokus, Helligkeit und Lesbarkeit helfen beim
-winzigen Druckcode. Die Suche von Hand verzeiht Tippfehler. Solange der Scan
-offen ist, sperrt sich der Bildschirm nicht von selbst.
+winzigen Druckcode. Seit 1.20.1 zählen verlesene Titel und gleich aussehende
+Druckcodes (RAOS und RA05) zusammen, so entscheidet der Scan früher, und er
+wartet nie länger als etwa sechseinhalb Sekunden. „Auto“ liest eine Karte, sobald
+ihr Spiel erkannt ist, so wie der feste Modus. Die Suche von Hand verzeiht
+Tippfehler. Solange der Scan offen ist, sperrt sich der Bildschirm nicht von
+selbst.
 
 Eine kleine Anzeige im Kamerabild sagt, wohin gescannte Karten kommen: in die
 Bibliothek, gleich in einen Ordner oder in ein Deck (Hauptdeck oder Sideboard;
@@ -122,6 +126,8 @@ umzuschalten. Die Fotoseite findet jede Karte an ihrem Umriss und rückt sie vor
 dem Lesen gerade, so gehen auch ein schräg gehaltenes Foto, gedrehte Karten und
 eine ganze Binderseite. Das Ziel (Bibliothek, Ordner oder Deck) lässt sich
 direkt auf der Seite wählen, so landet eine Binderseite gleich in einem Ordner.
+Seit 1.20.1 stehen dort auch die Modi Auto, Magic und Yu-Gi-Oh wie im Scan
+(nur, wenn beide Spiele gewählt sind); ein Deck als Ziel stellt sein Spiel ein.
 
 <p align="center">
   <img src="docs/screenshots/ios/scan-auswahl.jpg" width="200" alt="Version wählen nach dem Scan">

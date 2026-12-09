@@ -297,6 +297,16 @@ void main() {
     expect(r.ygoCodeLines, isNot(contains('STERNIS')));
     // Seit 1.20.1: ATK/DEF, der Kartencode mit „1. Auflage“ und Wörter des
     // Kartentexts sind keine Bruchstücke; „CHORDD5“ (CH01-DE015) bleibt eins.
+    // Seit 1.20.1: Der Zeichner einer Magic-Karte mit Bindestrich im Namen
+    // ist kein Druckcode, und „Auto“ hält die Karte nicht für Yu-Gi-Oh.
+    final artist = SignalParser.parse([
+      l('Oran-Rief-Einsiedlerspinne', 0.04, 0.08, w: 0.6),
+      l('GRANT-WE57', 0.05, 0.93, w: 0.25),
+      l('NT-WE57', 0.05, 0.95, w: 0.2),
+    ]);
+    expect(artist.ygoSetCode, isNull);
+    expect(artist.game, isNot(Game.yugioh));
+    expect(SignalParser.parse([l('DB-EN53', 0.7, 0.735, w: 0.2)], forced: Game.yugioh).ygoSetCode?.printed, 'DB-EN53');
     final noise = SignalParser.parse([
       l('ATK/2500', 0.6, 0.9, w: 0.2),
       l('4021008 UIGE', 0.05, 0.95, w: 0.3),
@@ -405,6 +415,20 @@ void main() {
       }
       expect(const LookupGate().ready(a.snapshot()), isFalse);
       a.add(const FrameReading(game: Game.magic, name: 'Ebene'), at: t0.add(const Duration(milliseconds: 2600)));
+      expect(const LookupGate().ready(a.snapshot()), isTrue);
+    });
+
+    // Seit 1.20.1: Auch ohne erkanntes Spiel (Modus „Auto“, Magic-Karte
+    // ohne lesbare Nummer) zählt der Titel nach 2,5 s, wie im festen Modus.
+    test('ohne erkanntes Spiel und ohne Kennung: nach 2,5 s wie im festen Modus', () {
+      final a = ScanAggregator();
+      final t0 = DateTime(2026, 12, 9, 3);
+      for (var i = 0; i <= 24; i++) {
+        a.add(const FrameReading(name: 'Wildherz-Beschwörer'), at: t0.add(Duration(milliseconds: 100 * i)));
+      }
+      expect(a.snapshot().game, isNull);
+      expect(const LookupGate().ready(a.snapshot()), isFalse);
+      a.add(const FrameReading(name: 'Wildherz-Beschwörer'), at: t0.add(const Duration(milliseconds: 2600)));
       expect(const LookupGate().ready(a.snapshot()), isTrue);
     });
 

@@ -41,6 +41,18 @@ class FinePrint {
         frameInImage.top + frameInImage.height * end,
       );
 
+  /// Die ganze Karte mit Zugabe ringsum. Liegt schon eine Karte im Rahmen,
+  /// liest der erste Durchgang seit 1.20.1 nur diesen Teil statt des ganzen
+  /// Bildes: Was daneben liegt, wertet der Scan nicht aus, und weniger
+  /// Fläche liest sich schneller (am iPhone in 4K und bei Karten, die den
+  /// Rahmen nicht füllen, ein großer Teil des Bildes).
+  static Rect around(Rect cardInImage) => Rect.fromLTRB(
+        cardInImage.left - cardInImage.width * 0.12,
+        cardInImage.top - cardInImage.height * 0.16,
+        cardInImage.right + cardInImage.width * 0.12,
+        cardInImage.bottom + cardInImage.height * 0.1,
+      );
+
   /// Bis hierhin (Anteil der Rahmenhöhe) reicht [above]. Der Ausschnitt für
   /// die kleine Schrift beginnt bei 60 %: Beide überlappen sich.
   static const double aboveEnd = 0.70;
