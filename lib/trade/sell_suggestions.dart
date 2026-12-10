@@ -88,7 +88,8 @@ SellSuggestions suggestSales({
   Iterable<DeckNeed> needs = const [],
   Iterable<(CardCandidate, int)> planned = const [],
 }) {
-  final all = entries.toList();
+  // Proxys sind für den Verkauf gesperrt (seit 1.22.0).
+  final all = entries.where((e) => !e.proxy).toList();
   final byName = <String, List<SessionEntry>>{};
   for (final e in all) {
     (byName['${e.card.game.name}|${nameKey(e.card.game, e.card.name)}'] ??= []).add(e);

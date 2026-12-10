@@ -52,6 +52,7 @@ class DeckLine {
     this.ownedOther = 0,
     this.ownedOtherUsed = 0,
     this.owned = 0,
+    this.ownedProxy = 0,
     this.unitPrice,
     this.proxy = false,
     this.commander = false,
@@ -96,6 +97,10 @@ class DeckLine {
   /// Decks genau so braucht; ohne festgelegte Version alle Exemplare der
   /// Karte, die noch frei sind.
   final int owned;
+
+  /// Davon Proxys aus der Bibliothek (seit 1.22.0): Sie decken die Zeile wie
+  /// echte Karten, die Zeile sagt es dazu. Echte Exemplare zählen zuerst.
+  final int ownedProxy;
 
   /// Festgelegte Version: ihr Trendpreis. Sonst der günstigste Trendpreis
   /// über alle Versionen der Karte.
@@ -713,10 +718,14 @@ class TradeStore extends ChangeNotifier {
     final library = <String, List<SessionEntry>>{};
     // Was von jedem Eintrag der Bibliothek noch keine Zeile braucht.
     final left = <SessionEntry, int>{};
-    for (final e in _library.entries) {
-      if (e.card.game != deck.game) continue;
-      (library[nameKey(deck.game, e.card.name)] ??= []).add(e);
-      left[e] = e.quantity;
+    // Echte Exemplare zuerst, Proxys danach: Ein Proxy deckt nur, was die
+    // echten Karten nicht decken.
+    for (final proxy in const [false, true]) {
+      for (final e in _library.entries) {
+        if (e.card.game != deck.game || e.proxy != proxy) continue;
+        (library[nameKey(deck.game, e.card.name)] ??= []).add(e);
+        left[e] = e.quantity;
+      }
     }
     List<SessionEntry> owned(String key) => library[key] ?? const <SessionEntry>[];
 
@@ -740,6 +749,9 @@ class TradeStore extends ChangeNotifier {
     final versions = <int, CardCandidate>{};
     final exact = <int, int>{};
     final short = <int, int>{};
+    // Echte Exemplare, die für eine Zeile zählen; der Rest bis zur
+    // Stückzahl sind Proxys.
+    final real = <int, int>{};
     for (final r in rows) {
       final card = _version(r);
       if (card == null) continue;
@@ -754,6 +766,7 @@ class TradeStore extends ChangeNotifier {
         final free = left[e]!;
         final take = free < need ? free : need;
         have += free;
+        if (!e.proxy) real[id] = (real[id] ?? 0) + free;
         left[e] = free - take;
         need -= take;
       }
@@ -774,10 +787,17 @@ class TradeStore extends ChangeNotifier {
         left[e] = left[e]! - take;
         need -= take;
         other[id] = (other[id] ?? 0) + take;
+        if (!e.proxy) real[id] = (real[id] ?? 0) + take;
       }
     }
     final rest = <String, int>{};
+    final restReal = <String, int>{};
     final out = <DeckLine>[];
+    int proxies(int quantity, int owned, int real) {
+      final covered = owned < quantity ? owned : quantity;
+      return covered > real ? covered - real : 0;
+    }
+
     for (final r in rows) {
       final id = r['id'] as int;
       final name = r['name'] as String;
@@ -797,6 +817,7 @@ class TradeStore extends ChangeNotifier {
               .fold(0, (sum, e) => sum + e.quantity),
           ownedOtherUsed: other[id] ?? 0,
           owned: have + (other[id] ?? 0),
+          ownedProxy: proxies(quantity, have + (other[id] ?? 0), real[id] ?? 0),
           unitPrice: card.price?.value,
           proxy: (r['proxy'] as int? ?? 0) == 1,
           commander: (r['commander'] as int? ?? 0) == 1,
@@ -808,12 +829,17 @@ class TradeStore extends ChangeNotifier {
         // ohne festgelegte Version.
         final free = rest[key] ?? owned(key).fold<int>(0, (sum, e) => sum + left[e]!);
         rest[key] = free > quantity ? free - quantity : 0;
+        final freeReal =
+            restReal[key] ?? owned(key).where((e) => !e.proxy).fold<int>(0, (sum, e) => sum + left[e]!);
+        final realUsed = freeReal < quantity ? freeReal : quantity;
+        restReal[key] = freeReal - realUsed;
         out.add(DeckLine(
           id: id,
           name: name,
           quantity: quantity,
           imageUrl: r['image_url'] as String?,
           owned: free,
+          ownedProxy: proxies(quantity, free, realUsed),
           unitPrice: _cheapestKnown(deck.game, name),
           proxy: (r['proxy'] as int? ?? 0) == 1,
           commander: (r['commander'] as int? ?? 0) == 1,
@@ -1294,6 +1320,8 @@ class TradeStore extends ChangeNotifier {
       var left = s.quantity;
       for (final e in _library.entries.toList()) {
         if (left <= 0) break;
+        // Verkauft wird eine echte Karte, nie ein Proxy.
+        if (e.proxy) continue;
         if (e.card.game == s.card.game && e.card.cardmarketId != null && e.card.cardmarketId == s.card.cardmarketId) {
           final take = e.quantity < left ? e.quantity : left;
           _library.setQuantity(e, e.quantity - take);

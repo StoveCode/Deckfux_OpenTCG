@@ -88,7 +88,8 @@ class SharedCollection {
         owner: owner,
         createdAt: now ?? DateTime.now(),
         entries: [
-          for (final e in library)
+          // Proxys sind keine Karten zum Tauschen oder Leihen.
+          for (final e in library.where((e) => !e.proxy))
             SharedEntry(card: e.card, quantity: e.quantity, condition: e.condition, language: e.language, foil: e.foil),
         ],
       );

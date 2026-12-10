@@ -321,7 +321,11 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   vor dem Lesen gerade; das letzte Foto bleibt im Cache als
   `letztes_foto.jpg`, damit sich ein Fehlgriff nachstellen lässt.
 - **Bibliothek:** Stückzahl, Zustand, Sprache, Foil, Einkaufspreis, Trendpreis
-  je Karte und Gesamtwert. Suche auf Deutsch und Englisch, beide Namen an
+  je Karte und Gesamtwert. Seit 1.22.0 lassen sich Exemplare als Proxy
+  markieren (Schalter im Kartenblatt, bei mehreren Exemplaren mit Stückzahl):
+  Proxys lassen sich nicht zum Verkauf vormerken, zählen nicht zum Wert und
+  decken im Deck die Karte als vorhanden („· 1 Proxy“); Teilen und
+  CSV-Export lassen sie weg, die Sicherung behält sie. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Importieren: Kartenliste als Text einfügen oder eine CSV-Datei aus
   ManaBox, Dragon Shield oder Delver Lens öffnen; Ordner, Zustand, Sprache

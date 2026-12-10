@@ -99,7 +99,8 @@ class LibraryFilter extends ChangeNotifier {
     if (folder != null && (folder == noFolder ? e.folderId != null : e.folderId != folder)) return false;
     if (hasValue) {
       // Ohne Preis lässt sich nicht sagen, ob die Karte in den Bereich fällt.
-      final value = e.unitValue;
+      // Ein Proxy ist nichts wert ([SessionEntry.worth]).
+      final value = e.worth;
       if (value == null) return false;
       if (minValue != null && value < minValue!) return false;
       if (maxValue != null && value > maxValue!) return false;

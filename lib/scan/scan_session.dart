@@ -66,6 +66,7 @@ class SessionEntry {
     this.buyPrice,
     this.rarity,
     this.folderId,
+    this.proxy = false,
     DateTime? addedAt,
   }) : addedAt = addedAt ?? DateTime.now();
 
@@ -92,6 +93,12 @@ class SessionEntry {
 
   /// Der Ordner, in dem das Exemplar liegt; null heißt in keinem.
   int? folderId;
+
+  /// Proxy statt echter Karte (seit 1.22.0, Stove am 10.12.2026: „die sind
+  /// dann gesperrt für den Verkauf und gehen nicht in den Kartenwert mit
+  /// ein“). Ein Proxy lässt sich nicht vormerken, zählt nicht zum Wert der
+  /// Sammlung und deckt im Deck die Karte als vorhanden (Proxy).
+  bool proxy;
   final DateTime addedAt;
 
   /// Die Karte, benannt in der Sprache dieses Exemplars: Ein deutsches
@@ -107,6 +114,10 @@ class SessionEntry {
   /// Aktueller Wert eines Exemplars: Trend, bei Foil der Foil-Trend.
   double? get unitValue => isFoil ? (card.price?.foilValue ?? card.price?.value) : card.price?.value;
 
+  /// Was ein Exemplar zum Wert der Sammlung beiträgt: bei einem Proxy
+  /// nichts, sonst sein Trend; null heißt ohne Preis.
+  double? get worth => proxy ? 0 : unitValue;
+
   /// [folder] ist der Name des Ordners: Die Sicherung nennt ihn beim Namen,
   /// die Nummer gilt nur auf diesem Gerät.
   Map<String, dynamic> toJson({String? folder}) => {
@@ -119,6 +130,7 @@ class SessionEntry {
         if (buyPrice != null) 'buyPrice': buyPrice,
         if (rarity != null) 'rarity': rarity,
         'folder': ?folder,
+        if (proxy) 'proxy': true,
         'versionOpen': versionOpen,
         'addedAt': addedAt.toIso8601String(),
       };
@@ -157,11 +169,12 @@ class ScanSession extends ChangeNotifier {
 
   /// Summe der Trendpreise. Karten ohne Preis zählen nicht mit.
   double get total => valueOf(entries);
-  int get withoutPrice => entries.where((e) => e.unitValue == null).fold(0, (s, e) => s + e.quantity);
+  int get withoutPrice => entries.where((e) => e.worth == null).fold(0, (s, e) => s + e.quantity);
   int get openVersions => entries.where((e) => e.versionOpen).length;
 
+  /// Wert der Einträge; Proxys zählen nicht ([SessionEntry.worth]).
   static double valueOf(Iterable<SessionEntry> entries) =>
-      entries.fold(0, (sum, e) => sum + (e.unitValue ?? 0) * e.quantity);
+      entries.fold(0, (sum, e) => sum + (e.worth ?? 0) * e.quantity);
 
   CardCandidate _priced(CardCandidate c) {
     final id = c.cardmarketId;
@@ -219,6 +232,7 @@ class ScanSession extends ChangeNotifier {
           foil: r['foil'] == 1,
           buyPrice: (r['buy_price'] as num?)?.toDouble(),
           rarity: r['rarity'] as String?,
+          proxy: r['proxy'] == 1,
           // Ein Verweis auf einen Ordner, den es nicht mehr gibt, zählt nicht.
           folderId: known.contains(r['folder_id']) ? r['folder_id'] as int : null,
           addedAt: DateTime.tryParse(r['added_at'] as String? ?? ''),
@@ -285,18 +299,19 @@ class ScanSession extends ChangeNotifier {
       e.versionOpen ? 1 : 0,
       e.rarity,
       e.folderId,
+      e.proxy ? 1 : 0,
     ];
     if (e.id == null) {
       db.db.execute(
         'INSERT INTO library (card_json, alternatives_json, quantity, condition, language, foil, buy_price, '
-        'version_open, rarity, folder_id, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        'version_open, rarity, folder_id, proxy, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
         [...values, e.addedAt.toIso8601String()],
       );
       e.id = db.db.lastInsertRowId;
     } else {
       db.db.execute(
         'UPDATE library SET card_json = ?, alternatives_json = ?, quantity = ?, condition = ?, language = ?, '
-        'foil = ?, buy_price = ?, version_open = ?, rarity = ?, folder_id = ? WHERE id = ?',
+        'foil = ?, buy_price = ?, version_open = ?, rarity = ?, folder_id = ?, proxy = ? WHERE id = ?',
         [...values, e.id],
       );
     }
@@ -322,7 +337,8 @@ class ScanSession extends ChangeNotifier {
       a.language == b.language &&
       a.isFoil == b.isFoil &&
       a.rarity == b.rarity &&
-      a.folderId == b.folderId;
+      a.folderId == b.folderId &&
+      a.proxy == b.proxy;
 
   static String _key(List<CardCandidate> cands) {
     final first = cands.first;
@@ -382,7 +398,10 @@ class ScanSession extends ChangeNotifier {
           // er eingetragen wird.
           e.isFoil == (foil || card.foilOnly) &&
           e.rarity == rarity &&
-          e.folderId == folderId) {
+          e.folderId == folderId &&
+          // Eine gescannte oder gekaufte Karte ist echt: Sie kommt nie zu
+          // Proxys.
+          !e.proxy) {
         // Ein älterer Eintrag ohne deutschen Namen übernimmt ihn von der
         // eben gescannten Karte.
         if (e.card.printedName == null && card.printedName != null) e.card = e.card.withPrintedName(card.printedName);
@@ -559,6 +578,44 @@ class ScanSession extends ChangeNotifier {
   /// [splitRarity].
   SessionEntry splitFoil(SessionEntry entry) => entry.isFoil ? entry : _split(entry, (e) => e.foil = true);
 
+  /// Kennzeichnet [count] Exemplare von [entry] als Proxy oder, mit
+  /// [proxy] false, als echte Karten (ohne [count] alle). Die übrigen
+  /// bleiben, wie sie sind. Gibt es den Eintrag mit diesen Angaben schon,
+  /// kommen die Exemplare dazu. Gibt den Eintrag zurück, in dem sie danach
+  /// liegen.
+  SessionEntry markProxy(SessionEntry entry, bool proxy, {int? count}) {
+    final n = (count ?? entry.quantity).clamp(0, entry.quantity);
+    if (entry.proxy == proxy || n == 0 || !_entries.contains(entry)) return entry;
+    late SessionEntry target;
+    _inTransaction(() {
+      if (n >= entry.quantity) {
+        entry.proxy = proxy;
+        target = _merge(entry);
+        return;
+      }
+      entry.quantity -= n;
+      _save(entry);
+      final part = SessionEntry(
+        entry.card,
+        quantity: n,
+        alternatives: entry.alternatives,
+        versionOpen: entry.versionOpen,
+        condition: entry.condition,
+        language: entry.language,
+        foil: entry.foil,
+        buyPrice: entry.buyPrice,
+        rarity: entry.rarity,
+        folderId: entry.folderId,
+        proxy: proxy,
+        addedAt: entry.addedAt,
+      );
+      _entries.insert(_entries.indexOf(entry) + 1, part);
+      target = _merge(part);
+    });
+    notifyListeners();
+    return target;
+  }
+
   SessionEntry _split(SessionEntry entry, void Function(SessionEntry copy) change) {
     if (entry.quantity <= 1) {
       change(entry);
@@ -579,6 +636,7 @@ class ScanSession extends ChangeNotifier {
       buyPrice: entry.buyPrice,
       rarity: entry.rarity,
       folderId: entry.folderId,
+      proxy: entry.proxy,
     );
     change(copy);
     copy.card = _forRarity(copy.card, copy.rarity);
@@ -777,6 +835,7 @@ class ScanSession extends ChangeNotifier {
         buyPrice: entry.buyPrice,
         rarity: entry.rarity,
         folderId: entry.folderId,
+        proxy: entry.proxy,
         addedAt: entry.addedAt,
       );
       _entries.insert(_entries.indexOf(entry) + 1, part);
@@ -905,6 +964,7 @@ class ScanSession extends ChangeNotifier {
         foil: raw['foil'] == true,
         buyPrice: (raw['buyPrice'] as num?)?.toDouble(),
         rarity: raw['rarity'] as String?,
+        proxy: raw['proxy'] == true,
         addedAt: DateTime.tryParse(raw['addedAt'] as String? ?? ''),
       ));
       if (folder is String && folder.trim().isNotEmpty) folderOf[parsed.last] = folder;

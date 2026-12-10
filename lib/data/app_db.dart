@@ -75,6 +75,8 @@ class AppDb {
       'ALTER TABLE library ADD COLUMN folder_id INTEGER',
       // Ordner eines Decks, seit 1.9.0. Leer heißt: in keinem Ordner.
       'ALTER TABLE decks ADD COLUMN folder_id INTEGER',
+      // Exemplar der Bibliothek ist ein Proxy (1), seit 1.22.0.
+      'ALTER TABLE library ADD COLUMN proxy INTEGER NOT NULL DEFAULT 0',
     ]) {
       try {
         db.execute(column);

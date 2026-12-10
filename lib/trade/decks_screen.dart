@@ -62,12 +62,19 @@ String deckOwnedText(DeckLine line) {
       : line.quantity == 1
       ? tr('andere Version', 'other version')
       : tr('$other in anderer Version', '$other in another version');
+  // Proxys aus der Bibliothek decken die Zeile; sie stehen dabei.
+  final p = line.ownedProxy;
+  final proxyText = p == 0
+      ? null
+      : line.quantity == 1
+      ? 'Proxy'
+      : tr('$p ${p == 1 ? 'Proxy' : 'Proxys'}', p == 1 ? '1 proxy' : '$p proxies');
   if (line.missing == 0) {
     final all = line.quantity == 1 ? tr('da', 'owned') : tr('alle ${line.quantity} da', 'all ${line.quantity} owned');
-    return otherText == null ? all : '$all · $otherText';
+    return [all, ?otherText, ?proxyText].join(' · ');
   }
   final gap = tr('${line.missing} ${line.missing == 1 ? 'fehlt' : 'fehlen'}', '${line.missing} missing');
-  return [tr('$have von ${line.quantity} da', '$have of ${line.quantity} owned'), ?otherText, gap].join(' · ');
+  return [tr('$have von ${line.quantity} da', '$have of ${line.quantity} owned'), ?otherText, ?proxyText, gap].join(' · ');
 }
 
 /// Preis einer Deckzeile: der Trend der festgelegten Version, sonst der

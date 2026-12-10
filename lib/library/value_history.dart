@@ -95,8 +95,11 @@ class ValueHistory {
     final totals = <Game, (double, int)>{};
     final prices = <int, (double?, double?)>{};
     for (final e in entries) {
-      final (value, cards) = totals[e.card.game] ?? (0.0, 0);
-      totals[e.card.game] = (value + (e.unitValue ?? 0) * e.quantity, cards + e.quantity);
+      // Proxys zählen nicht zum Wert, auch nicht bei der Zahl der Karten.
+      if (!e.proxy) {
+        final (value, cards) = totals[e.card.game] ?? (0.0, 0);
+        totals[e.card.game] = (value + (e.unitValue ?? 0) * e.quantity, cards + e.quantity);
+      }
       final id = e.card.cardmarketId;
       final price = e.card.price;
       if (id != null && price != null && price.value != null) {

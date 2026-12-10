@@ -396,7 +396,12 @@ class CsvTransfer {
   /// Schreibt [entries] als CSV-Datei für [target] und gibt sie zum Teilen
   /// oder Speichern weiter.
   Future<void> export(CsvSource target, List<SessionEntry> entries, {required void Function(String text) toast}) async {
-    final shown = target == CsvSource.manaBox ? entries.where((e) => e.card.game == Game.magic).toList() : entries;
+    // Proxys bleiben draußen: Die andere App hielte sie für echte Karten
+    // mit Wert.
+    final shown = [
+      for (final e in entries)
+        if (!e.proxy && (target != CsvSource.manaBox || e.card.game == Game.magic)) e,
+    ];
     if (shown.isEmpty) return toast(tr('Es gibt nichts zu exportieren.', 'There is nothing to export.'));
     try {
       final text = target == CsvSource.manaBox

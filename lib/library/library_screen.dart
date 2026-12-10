@@ -442,7 +442,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       case 'name':
         list.sort((a, b) => normName(a.shown.displayName).compareTo(normName(b.shown.displayName)));
       case 'wert':
-        list.sort((a, b) => (b.unitValue ?? -1).compareTo(a.unitValue ?? -1));
+        // Ein Proxy ist nichts wert: hinter allen Karten mit Preis.
+        list.sort((a, b) => (b.worth ?? -1).compareTo(a.worth ?? -1));
     }
     return list;
   }
@@ -773,6 +774,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             save();
                           },
                   ),
+                // Proxy statt echter Karte: nicht verkaufbar, ohne Wert.
+                GroupSwitch(
+                  key: ValueKey('proxy-${e.id ?? identityHashCode(e)}'),
+                  title: 'Proxy',
+                  subtitle: tr('Nicht verkaufbar, zählt nicht zum Wert', 'Not for sale, not counted in the value'),
+                  value: e.proxy,
+                  onChanged: (on) async {
+                    final count = on && e.quantity > 1 ? await _askProxyCount(context, e.quantity) : null;
+                    if (on && e.quantity > 1 && count == null) return;
+                    final target = _lib.markProxy(e, on, count: count);
+                    // Liegen die Exemplare danach in einem anderen Eintrag,
+                    // ist jener offen.
+                    if (!identical(target, e)) {
+                      expanded
+                        ..remove(e)
+                        ..add(target);
+                    }
+                    setLocal(() {});
+                  },
+                ),
                 GroupField(
                   label: tr('Einkaufspreis', 'Purchase price'),
                   controller: price,
@@ -782,7 +803,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   suffix: appLanguage == AppLanguage.en ? null : '€',
                   hint: formatNumber(0),
                   // Was ein Exemplar seit dem Kauf gewonnen oder verloren hat.
-                  subtitle: switch ((e.buyPrice, e.unitValue)) {
+                  subtitle: switch ((e.buyPrice, e.proxy ? null : e.unitValue)) {
                     (final paid?, final now?) => [
                         now < paid ? tr('Verlust', 'Loss') : tr('Gewinn', 'Gain'),
                         formatEuro((now - paid).abs()),
@@ -833,11 +854,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       setLocal(() {});
                     },
                   ),
-                GroupRow(
-                  title: tr('Zum Verkauf vormerken', 'Plan to sell'),
-                  action: true,
-                  onTap: () => Navigator.pop(context, ('offer', e)),
-                ),
+                // Ein Proxy ist für den Verkauf gesperrt.
+                if (!e.proxy)
+                  GroupRow(
+                    title: tr('Zum Verkauf vormerken', 'Plan to sell'),
+                    action: true,
+                    onTap: () => Navigator.pop(context, ('offer', e)),
+                  ),
                 if (!magic && e.quantity > 1)
                   GroupRow(
                     title: tr('Ein Exemplar in anderer Seltenheit', 'One copy in another rarity'),
@@ -889,7 +912,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       if (e.versionOpen) tr('ungeprüft', 'unverified'),
                       ?_lib.folderName(e),
                     ].join(' · '),
-                    value: '${e.quantity}× · ${formatEuro(e.unitValue)}',
+                    value: '${e.quantity}× · ${e.proxy ? 'Proxy' : formatEuro(e.unitValue)}',
                     trailing: AnimatedRotation(
                       turns: isOpen ? 0.5 : 0,
                       duration: const Duration(milliseconds: 200),
@@ -1018,6 +1041,38 @@ class _LibraryScreenState extends State<LibraryScreen> {
           : null,
       subtitleColor: Theme.of(context).colorScheme.tertiary,
       onTap: () => Navigator.pop(context, ('price', e)),
+    );
+  }
+
+  /// Fragt, wie viele von [copies] Exemplaren eines Eintrags Proxys sind;
+  /// vorgewählt sind alle. Null heißt abgebrochen.
+  Future<int?> _askProxyCount(BuildContext context, int copies) {
+    var count = copies;
+    return showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: Text(tr('Wie viele sind Proxys?', 'How many are proxies?')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(tr('Die übrigen bleiben echte Karten.', 'The others stay real cards.')),
+              const SizedBox(height: Space.s),
+              GroupStepper(
+                label: tr('Proxys', 'Proxies'),
+                value: count,
+                max: copies,
+                onChanged: (v) => setLocal(() => count = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(context, count), child: Text(tr('Übernehmen', 'Apply'))),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1161,7 +1216,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final list = _filtered;
         final groups = _groupByCard(list);
         final qty = list.fold<int>(0, (s, e) => s + e.quantity);
-        final paid = list.fold<double>(0, (s, e) => s + (e.buyPrice ?? 0) * e.quantity);
+        // Proxys zählen weder zum Wert noch zum Bezahlten.
+        final paid = list.fold<double>(0, (s, e) => s + (e.proxy ? 0 : (e.buyPrice ?? 0) * e.quantity));
+        final proxies = list.fold<int>(0, (s, e) => s + (e.proxy ? e.quantity : 0));
         // Die Seite „Wert“ gilt der Sammlung (oder einem Spiel), nicht einer
         // Auswahl nach Suche, Ordner oder Filterblatt.
         final opensValue = widget.history != null && _query.isEmpty && !_filter.any && _lib.entries.isNotEmpty;
@@ -1266,12 +1323,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          tr('$qty ${qty == 1 ? 'Karte' : 'Karten'}', qty == 1 ? '1 card' : '$qty cards'),
+                          [
+                            tr('$qty ${qty == 1 ? 'Karte' : 'Karten'}', qty == 1 ? '1 card' : '$qty cards'),
+                            if (proxies > 0)
+                              tr('davon $proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}',
+                                  proxies == 1 ? '1 of them a proxy' : '$proxies of them proxies'),
+                          ].join(' · '),
                           style: theme.textTheme.bodyMedium,
                         ),
                         if (paid > 0)
                           Text(tr('bezahlt ${formatEuro(paid)}', 'paid ${formatEuro(paid)}'), style: theme.textTheme.bodySmall),
-                        if (list.any((e) => e.unitValue == null))
+                        if (list.any((e) => e.worth == null))
                           Text(tr('teils ohne Preis', 'some without price'), style: theme.textTheme.bodySmall),
                         const SizedBox(height: 6),
                       ],
@@ -1437,6 +1499,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               e.condition,
                               e.language,
                               if (e.isFoil) 'Foil',
+                              if (e.proxy) 'Proxy',
                               if (e.versionOpen) tr('Version ungeprüft', 'Version unverified'),
                               if (e.buyPrice != null) tr('gekauft für ${formatEuro(e.buyPrice)}', 'bought for ${formatEuro(e.buyPrice)}'),
                               ?_lib.folderName(e),
@@ -1493,12 +1556,14 @@ class _Album extends StatelessWidget {
             final group = groups[i];
             final e = group.first;
             final quantity = group.fold<int>(0, (s, x) => s + x.quantity);
-            final value = group.length == 1 ? e.unitValue : ScanSession.valueOf(group);
+            final value = group.length == 1 ? e.worth : ScanSession.valueOf(group);
+            // Ein einzelner Proxy zeigt „Proxy“ statt eines Werts.
+            final proxy = group.every((x) => x.proxy);
             return Semantics(
               button: true,
               label: tr(
-                '$quantity mal ${e.shown.displayName}, ${formatEuro(value)}',
-                '${quantity == 1 ? '1 copy' : '$quantity copies'} of ${e.shown.displayName}, ${formatEuro(value)}',
+                '$quantity mal ${e.shown.displayName}, ${proxy ? 'Proxy' : formatEuro(value)}',
+                '${quantity == 1 ? '1 copy' : '$quantity copies'} of ${e.shown.displayName}, ${proxy ? 'proxy' : formatEuro(value)}',
               ),
               excludeSemantics: true,
               child: InkWell(
@@ -1529,7 +1594,7 @@ class _Album extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: Space.xs),
-                  Text(formatEuro(value), maxLines: 1, style: theme.textTheme.labelLarge),
+                  Text(proxy ? 'Proxy' : formatEuro(value), maxLines: 1, style: theme.textTheme.labelLarge),
                 ],
               ),
               ),
@@ -1554,6 +1619,7 @@ class _GroupTile extends StatelessWidget {
     final theme = Theme.of(context);
     final first = entries.first.shown;
     final qty = entries.fold<int>(0, (s, e) => s + e.quantity);
+    final proxies = entries.fold<int>(0, (s, e) => s + (e.proxy ? e.quantity : 0));
     final ygo = first.game == Game.yugioh;
     final labels = [
       for (final e in entries)
@@ -1593,7 +1659,13 @@ class _GroupTile extends StatelessWidget {
                     ),
                     const SizedBox(height: Space.xs),
                     Text(
-                      tr('zusammen ${formatEuro(ScanSession.valueOf(entries))}', 'total ${formatEuro(ScanSession.valueOf(entries))}'),
+                      [
+                        tr('zusammen ${formatEuro(ScanSession.valueOf(entries))}', 'total ${formatEuro(ScanSession.valueOf(entries))}'),
+                        // Proxys stehen dabei: Sie zählen nicht zum Wert.
+                        if (proxies > 0)
+                          tr('davon $proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}',
+                              proxies == 1 ? '1 of them a proxy' : '$proxies of them proxies'),
+                      ].join(' · '),
                       style: theme.textTheme.titleSmall,
                     ),
                   ],

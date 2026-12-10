@@ -158,7 +158,11 @@ are on); a deck as target sets its game.
 ### Library
 
 Quantity, condition, language, foil, purchase price, rarity (Yu-Gi-Oh), trend
-price and total value. A Yu-Gi-Oh card that exists in only one rarity in its
+price and total value. Since 1.22.0 copies can be marked as proxies (switch in
+the card sheet, with a count when there are several): proxies cannot be
+planned for sale, do not count towards the value and cover the card in a deck
+as owned ("· 1 proxy"); sharing and CSV export leave them out, the backup
+keeps them. A Yu-Gi-Oh card that exists in only one rarity in its
 set gets that rarity right away; otherwise you set it by hand or when
 scanning. Cardmarket lists each rarity as its own product but does not say
 which is which in its files. So the price is that of your rarity once the

@@ -100,9 +100,10 @@ class _ValueScreenState extends State<ValueScreen> {
     widget.history.record(lib);
     _games = gamesToFilter(lib.entries.map((e) => e.card.game));
     if (_game != null && (_games.length < 2 || !_games.contains(_game))) _game = null;
+    // Proxys gehören nicht zum Wert der Sammlung.
     _entries = [
       for (final e in lib.entries)
-        if (_game == null || e.card.game == _game) e,
+        if ((_game == null || e.card.game == _game) && !e.proxy) e,
     ];
     final now = DateTime.now();
     final days = _range.days;
