@@ -83,9 +83,8 @@ void main() {
     for (final title in ['Darstellung', 'Scan', 'Kartendaten', 'Cardmarket-Preise', 'Sicherung', 'Über $appName']) {
       expect(find.text(title), findsOneWidget, reason: title);
     }
-    // Protokoll und Halter gehören zum Scan und stehen seit 1.14.0 dort.
+    // Das Protokoll gehört zum Scan und steht seit 1.14.0 dort.
     expect(find.text('Scan-Protokoll'), findsNothing);
-    expect(find.text('Scan-Halter (3D-Druck)'), findsNothing);
     // Ganz unten die leise Bitte um einen Kaffee.
     await tester.scrollUntilVisible(find.text('Ko-fi'), 100);
     expect(find.textContaining('ohne Werbung und ohne Abo'), findsOneWidget);
@@ -158,9 +157,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('scan-lesbarkeit')));
     await tester.pump();
     expect(db.meta(ScanPrefs.tuningKey), isNull, reason: 'automatisch heißt: kein Eintrag');
-    // Protokoll und Halter stehen am Ende der Seite.
-    await show(find.text('Scan-Halter (3D-Druck)'), 200);
-    expect(find.text('Scan-Protokoll'), findsOneWidget);
+    // Das Protokoll steht am Ende der Seite; den Scan-Halter zum
+    // Selberdrucken gibt es seit 1.22.1 nicht mehr.
+    await show(find.text('Scan-Protokoll'), 200);
+    expect(find.textContaining('Scan-Halter'), findsNothing);
     await tester.tap(find.text('Scan-Protokoll'));
     await tester.pumpAndSettle();
     expect(find.text('Scan-Protokoll'), findsOneWidget);
@@ -379,29 +379,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(lib.entries.firstWhere((e) => e.card.setCode == 'SDY-006').rarity, 'Secret Rare');
     expect(find.textContaining('Secret Rare · NM'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Einstellungen: Scan-Halter mit Bild, Hinweis zur privaten Nutzung und Download', (tester) async {
-    await phone(tester);
-    final settings = AppSettings(db);
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.light,
-      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings, updates: UpdateCheck(db)),
-    ));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Scan'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Scan-Halter (3D-Druck)'), 200, scrollable: find.byType(Scrollable).last);
-    // Ganz ins Bild holen: Am unteren Rand träfe das Antippen sonst daneben.
-    await tester.ensureVisible(find.text('Scan-Halter (3D-Druck)'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Scan-Halter (3D-Druck)'));
-    await tester.pumpAndSettle();
-    expect(find.text('Scan-Turm V3'), findsOneWidget);
-    await tester.scrollUntilVisible(find.textContaining('Nur für private Nutzung.'), 200,
-        scrollable: find.byType(Scrollable).last);
-    expect(find.text('Dateien speichern oder teilen'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

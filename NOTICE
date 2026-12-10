@@ -16,9 +16,6 @@ Earlier versions keep the license they were released under:
   Version 2.0, with the "Commons Clause" License Condition v1.0.
 The LICENSE file in each release tag applies to that release.
 
-The scan tower files in assets/downloads/scanturm_v3.zip are licensed
-separately under CC BY-NC-SA 4.0 (private, non-commercial use only).
-
 Card data, card text and card images are not part of this repository. They are
 downloaded at runtime from third-party sources under their own terms (see
 THIRD_PARTY.md). Magic: The Gathering is a trademark of Wizards of the Coast

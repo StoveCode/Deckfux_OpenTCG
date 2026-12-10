@@ -254,14 +254,12 @@ can show a single folder.
 - **Backup** of library, decks, trades and value history as a file. “Backup and reset” can also erase all app
   data; the app then starts as if new.
 - **Updates** from this repository, checked once a day (Android).
-- **Scan tower:** a 3D-printable stand for scanning, see [below](#scan-tower).
 
 <p align="center">
   <img src="docs/screenshots/en/ios/handel.jpg" width="200" alt="Sales with status">
   <img src="docs/screenshots/en/ios/verkaufsvorschlag.jpg" width="200" alt="Selling suggestions: cards from an amount up, deck cards listed separately">
   <img src="docs/screenshots/en/ios/preisalarm.jpg" width="200" alt="Price alerts: reached and waiting">
   <img src="docs/screenshots/en/ios/ueber.jpg" width="200" alt="About page">
-  <img src="docs/screenshots/en/ios/scanhalter.jpg" width="200" alt="Scan tower in the settings">
 </p>
 
 ### On Android
@@ -356,19 +354,6 @@ its own. Camera images are processed on the device. In the app, Settings,
 *About Deckfux*, *Network use* lists every connection with destination, time
 and content.
 
-## Scan tower
-
-<img src="assets/scanturm_vorschau.png" width="220" align="right" alt="Scan tower preview">
-
-`assets/downloads/scanturm_v3.zip` contains STL files, fit tests, the OpenSCAD
-source and instructions (German) for a printable scanning stand. The app
-offers it under Settings, Scan, *Scan holder*. It is our own design; only the
-principle resembles the *Card Slinger 3.0*, whose author states "patent
-pending". **For private, non-commercial use only.** The model has been checked
-in the slicer but not yet printed.
-
-<br clear="right">
-
 ## License
 
 The code is licensed under the
@@ -414,7 +399,5 @@ So it had to be a license that keeps the code public and free to use, still
 lets the app go into the stores, and stops others from passing off a copy as
 their own and earning money with it. PolyForm Noncommercial does that.
 
-The scan tower files are licensed separately under
-CC BY-NC-SA 4.0 (private, non-commercial use only), see
-[THIRD_PARTY.md](THIRD_PARTY.md). Card data are not part of this repository
-and keep the terms of their sources.
+Card data are not part of this repository and keep the terms of their
+sources, see [THIRD_PARTY.md](THIRD_PARTY.md).

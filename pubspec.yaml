@@ -78,9 +78,6 @@ flutter:
   # Der Fuchs für leere Listen und die Einstellungen. Quelle: assets_src.
   assets:
     - assets/fuchs.png
-    # Scan-Halter zum Selberdrucken (Einstellungen, Scan-Halter).
-    - assets/scanturm_vorschau.png
-    - assets/downloads/scanturm_v3.zip
 
   # Schrift der Überschriften, Kartennamen und Beträge (SIL Open Font
   # License, siehe assets/fonts/OFL.txt).

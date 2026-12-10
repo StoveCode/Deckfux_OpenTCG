@@ -18,6 +18,7 @@ import '../data/models.dart';
 import '../data/ygo_kinds.dart';
 import '../library/folder_sheet.dart';
 import '../library/library_filter.dart';
+import '../library/proxy_dialogs.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 import 'commander_picker.dart';
@@ -1311,12 +1312,18 @@ class _DeckScreenState extends State<DeckScreen> {
                     ),
                   GroupRow(title: tr('Besitz', 'Owned'), subtitle: deckOwnedText(now), chevron: false),
                   GroupRow(title: tr('Preis', 'Price'), value: deckPriceText(now), chevron: false),
-                  if (now.missing > 0 || now.proxy)
-                    GroupSwitch(
-                      title: tr('Als Proxy spielen', 'Play as proxy'),
-                      value: now.proxy,
-                      onChanged: (on) => _store.setProxy(now, on),
-                    ),
+                  // Ein Schalter für Deck und Bibliothek: Fehlt die Karte,
+                  // wird sie als Proxy gespielt statt gekauft; ist sie da,
+                  // zeigt und ändert er, ob das Exemplar ein Proxy ist.
+                  GroupSwitch(
+                    key: const ValueKey('proxy'),
+                    title: tr('Als Proxy spielen', 'Play as proxy'),
+                    subtitle: now.asProxy && now.missing == 0
+                        ? tr('In der Bibliothek als Proxy geführt', 'Marked as a proxy in the library')
+                        : null,
+                    value: now.asProxy,
+                    onChanged: (on) => _setProxy(now, on),
+                  ),
                   if (DeckFormat.byKey(_deck.format)?.hasBrackets ?? false)
                     GroupSwitch(
                       title: 'Commander',
@@ -1384,6 +1391,42 @@ class _DeckScreenState extends State<DeckScreen> {
         },
       ),
     );
+  }
+
+  /// „Als Proxy spielen“ an einer Zeile. Deck und Bibliothek greifen
+  /// ineinander ([TradeStore.proxyOn]); gefragt wird nur, wenn nicht
+  /// eindeutig ist, welches Exemplar der Bibliothek der Proxy ist.
+  Future<void> _setProxy(DeckLine line, bool on) async {
+    if (!on) {
+      _store.proxyOff(_deck, line);
+      return;
+    }
+    final ask = _store.proxyOn(_deck, line).ask;
+    if (ask.isEmpty || !mounted) return;
+    final List<(SessionEntry, int)>? picked;
+    if (ask.length == 1) {
+      final (entry, inDeck) = ask.single;
+      final n = await askProxyCount(context, entry.quantity, preset: inDeck);
+      picked = n == null ? null : [(entry, n)];
+    } else {
+      // Liegt die Karte in mehreren Versionen da, nennt die Zeile das Set.
+      final sets = {for (final (e, _) in ask) e.card.setName};
+      picked = await askProxyCopies(
+        context,
+        ask,
+        label: (e) => [
+          if (sets.length > 1 && e.card.setName.isNotEmpty) e.card.setName,
+          if (e.rarity != null) e.rarity!,
+          e.condition,
+          e.language,
+          if (e.isFoil) 'Foil',
+          ?_store.libraryFolderName(e),
+        ].join(' · '),
+      );
+    }
+    // Abgebrochen: Die Zeile bleibt, wie sie war.
+    if (picked == null) return _store.setProxy(line, line.proxy);
+    _store.markProxies(picked);
   }
 
   /// Fragt, ob das Set der festgelegten Versionen mit in den Text soll.
@@ -1677,7 +1720,7 @@ class _DeckScreenState extends State<DeckScreen> {
                           .map((x) => x.text)
                           .firstOrNull,
                       onTap: () => _lineSheet(l),
-                      onProxy: (on) => _store.setProxy(l, on),
+                      onProxy: (on) => _setProxy(l, on),
                     );
                   },
                 ),
@@ -2088,7 +2131,15 @@ class _DeckHeader extends StatelessWidget {
           const SizedBox(height: Space.xs),
           Text(
             missing == 0
-                ? tr('Du besitzt alle Karten.', 'You own all cards.')
+                // Proxys aus der Bibliothek stehen dabei, wie im Kopf der
+                // Bibliothek.
+                ? switch (lines.fold<int>(0, (a, l) => a + l.ownedProxy)) {
+                    0 => tr('Du besitzt alle Karten.', 'You own all cards.'),
+                    final p => tr(
+                        'Du besitzt alle Karten · davon $p ${p == 1 ? 'Proxy' : 'Proxys'}',
+                        p == 1 ? 'You own all cards · 1 of them a proxy' : 'You own all cards · $p of them proxies',
+                      ),
+                  }
                 : [
                     tr('$have von $cards in der Bibliothek · $missing fehlen', '$have of $cards in the library · $missing missing'),
                     if (lines.any((l) => l.toBuy > 0))
@@ -2267,7 +2318,9 @@ class _LineTile extends StatelessWidget {
                       color: line.proxy ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.tertiary,
                     ),
                   ),
-                if (onProxy != null && (line.missing > 0 || line.proxy))
+                // Der schnelle Knopf gilt dem Fehlenden: kaufen oder als
+                // Proxy spielen. Ist die Karte da, steht der Schalter im Blatt.
+                if (onProxy != null && line.missing > 0)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: _ProxyButton(on: line.proxy, onChanged: onProxy!),

@@ -39,6 +39,19 @@ class Deck {
   int? bracket;
 }
 
+/// Was das Einschalten von „Als Proxy spielen“ in der Bibliothek bewirkt.
+class ProxyChange {
+  const ProxyChange({this.marked = 0, this.ask = const []});
+
+  /// Exemplare der Bibliothek, die dabei zu Proxys wurden.
+  final int marked;
+
+  /// Echte Exemplare, unter denen der Nutzer wählen muss, je mit der
+  /// Stückzahl, die das Deck davon nimmt (der Vorschlag). Leer heißt: nichts
+  /// zu fragen.
+  final List<(SessionEntry, int)> ask;
+}
+
 /// Eine Zeile eines Decks mit Besitz und Preis. Eine Karte kann in einem Deck
 /// mehrfach stehen: einmal ohne festgelegte Version und einmal je Version.
 class DeckLine {
@@ -53,6 +66,7 @@ class DeckLine {
     this.ownedOtherUsed = 0,
     this.owned = 0,
     this.ownedProxy = 0,
+    this.used = const [],
     this.unitPrice,
     this.proxy = false,
     this.commander = false,
@@ -102,6 +116,10 @@ class DeckLine {
   /// echte Karten, die Zeile sagt es dazu. Echte Exemplare zählen zuerst.
   final int ownedProxy;
 
+  /// Die Einträge der Bibliothek, aus denen sich die Zeile ihre Exemplare
+  /// nimmt, mit der Stückzahl je Eintrag.
+  final List<(SessionEntry, int)> used;
+
   /// Festgelegte Version: ihr Trendpreis. Sonst der günstigste Trendpreis
   /// über alle Versionen der Karte.
   final double? unitPrice;
@@ -109,8 +127,15 @@ class DeckLine {
   int get missing => quantity > owned ? quantity - owned : 0;
   bool get isAnyVersion => card == null;
 
-  /// Was fehlt, wird als Proxy gespielt statt gekauft.
+  /// Im Deck als Proxy markiert: Was fehlt, wird als Proxy gespielt statt
+  /// gekauft, und die Zeile nimmt sich aus der Bibliothek zuerst die Proxys
+  /// (seit 1.22.1).
   final bool proxy;
+
+  /// Stand des Schalters „Als Proxy spielen“. Solange etwas fehlt, gilt er
+  /// dem Fehlenden. Ist alles da, zeigt er, ob Proxys aus der Bibliothek in
+  /// der Zeile stecken: Deck und Bibliothek zeigen dann dasselbe.
+  bool get asProxy => missing > 0 ? proxy : ownedProxy > 0;
 
   /// Commander des EDH-Decks.
   final bool commander;
@@ -746,57 +771,85 @@ class TradeStore extends ChangeNotifier {
     ];
     bool open(Map<String, dynamic> r) =>
         deck.game == Game.yugioh && zones[r['id']] != DeckZone.side && _kinds.of(r['name'] as String) == null;
+    bool flagged(Map<String, dynamic> r) => (r['proxy'] as int? ?? 0) == 1;
     final versions = <int, CardCandidate>{};
     final exact = <int, int>{};
+    // Was einer Zeile mit festgelegter Version noch fehlt.
     final short = <int, int>{};
-    // Echte Exemplare, die für eine Zeile zählen; der Rest bis zur
-    // Stückzahl sind Proxys.
-    final real = <int, int>{};
+    // Genau passende Exemplare, die frei bleiben, wenn die Zeile voll ist.
+    final spare = <int, int>{};
+    // Aus welchen Einträgen sich eine Zeile wie viele Exemplare nimmt.
+    final used = <int, Map<SessionEntry, int>>{};
+    int take(int id, SessionEntry e, int want) {
+      final free = left[e]!;
+      final n = free < want ? free : want;
+      if (n <= 0) return 0;
+      left[e] = free - n;
+      final map = used[id] ??= {};
+      map[e] = (map[e] ?? 0) + n;
+      return n;
+    }
+
+    List<SessionEntry> same(Map<String, dynamic> r) => [
+          for (final e in owned(nameKey(deck.game, r['name'] as String)))
+            if (ScanSession.sameCard(e.card, versions[r['id']]!)) e,
+        ];
+    int free(Iterable<SessionEntry> list) => list.fold(0, (sum, e) => sum + left[e]!);
+
+    // 1. Genau die festgelegte Version. Die Zeile nimmt sich davon, was sie
+    // braucht: echte Exemplare zuerst, dann Proxys. Stünde derselbe Druck in
+    // einer zweiten Zeile, bekäme die nur noch den Rest. Eine Zeile, die im
+    // Deck als Proxy markiert ist, nimmt sich hier nur Proxys; die echte
+    // Karte bleibt frei für andere Zeilen.
     for (final r in rows) {
       final card = _version(r);
       if (card == null) continue;
       final id = r['id'] as int;
-      var need = r['quantity'] as int;
-      // Exemplare genau dieser Version, die noch frei sind. Die Zeile nimmt
-      // sich davon, was sie braucht. Stünde derselbe Druck in einer zweiten
-      // Zeile, bekäme die nur noch den Rest.
-      var have = 0;
-      for (final e in owned(nameKey(deck.game, r['name'] as String))) {
-        if (!ScanSession.sameCard(e.card, card)) continue;
-        final free = left[e]!;
-        final take = free < need ? free : need;
-        have += free;
-        if (!e.proxy) real[id] = (real[id] ?? 0) + free;
-        left[e] = free - take;
-        need -= take;
-      }
       versions[id] = card;
-      exact[id] = have;
-      if (need > 0) short[id] = need;
+      final list = same(r);
+      exact[id] = free(list);
+      var need = r['quantity'] as int;
+      for (final e in list) {
+        if (flagged(r) && !e.proxy) continue;
+        need -= take(id, e, need);
+      }
+      short[id] = need;
+      if (!flagged(r)) spare[id] = free(list);
     }
-    // Was der festgelegten Version noch fehlt, deckt dieselbe Karte in einer
-    // anderen Version, soweit keine Zeile sie genau so braucht.
     final other = <int, int>{};
-    for (final r in rows) {
+    void takeOther(Map<String, dynamic> r, {required bool proxiesOnly}) {
       final id = r['id'] as int;
-      var need = short[id] ?? 0;
       for (final e in owned(nameKey(deck.game, r['name'] as String))) {
-        if (need == 0) break;
-        if (ScanSession.sameCard(e.card, versions[id]!)) continue;
-        final take = left[e]! < need ? left[e]! : need;
-        left[e] = left[e]! - take;
-        need -= take;
-        other[id] = (other[id] ?? 0) + take;
-        if (!e.proxy) real[id] = (real[id] ?? 0) + take;
+        if (short[id] == 0) break;
+        if (ScanSession.sameCard(e.card, versions[id]!) || (proxiesOnly && !e.proxy)) continue;
+        final n = take(id, e, short[id]!);
+        short[id] = short[id]! - n;
+        other[id] = (other[id] ?? 0) + n;
       }
     }
-    final rest = <String, int>{};
-    final restReal = <String, int>{};
-    final out = <DeckLine>[];
-    int proxies(int quantity, int owned, int real) {
-      final covered = owned < quantity ? owned : quantity;
-      return covered > real ? covered - real : 0;
+
+    // 2. Als Proxy markierte Zeilen: erst Proxys der Karte in einer anderen
+    // Version, soweit keine Zeile sie genau so braucht, dann echte
+    // Exemplare der festgelegten Version.
+    for (final r in rows) {
+      if (!versions.containsKey(r['id']) || !flagged(r)) continue;
+      final id = r['id'] as int;
+      takeOther(r, proxiesOnly: true);
+      final list = same(r);
+      for (final e in list) {
+        short[id] = short[id]! - take(id, e, short[id]!);
+      }
+      spare[id] = free(list);
     }
+    // 3. Was der festgelegten Version noch fehlt, deckt dieselbe Karte in
+    // einer anderen Version, soweit keine Zeile sie genau so braucht.
+    for (final r in rows) {
+      if (versions.containsKey(r['id'])) takeOther(r, proxiesOnly: false);
+    }
+    final out = <DeckLine>[];
+    List<(SessionEntry, int)> usedBy(int id) => [for (final u in (used[id] ?? const {}).entries) (u.key, u.value)];
+    int proxiesOf(int id) =>
+        (used[id] ?? const {}).entries.fold(0, (sum, u) => u.key.proxy ? sum + u.value : sum);
 
     for (final r in rows) {
       final id = r['id'] as int;
@@ -805,43 +858,47 @@ class TradeStore extends ChangeNotifier {
       final key = nameKey(deck.game, name);
       final card = versions[id];
       if (card != null) {
-        final have = exact[id]!;
+        final taken = quantity - short[id]!;
         out.add(DeckLine(
           id: id,
           name: name,
           quantity: quantity,
           card: card,
-          ownedExact: have,
+          ownedExact: exact[id]!,
           ownedOther: owned(key)
               .where((e) => !ScanSession.sameCard(e.card, card))
               .fold(0, (sum, e) => sum + e.quantity),
           ownedOtherUsed: other[id] ?? 0,
-          owned: have + (other[id] ?? 0),
-          ownedProxy: proxies(quantity, have + (other[id] ?? 0), real[id] ?? 0),
+          owned: taken + (spare[id] ?? 0),
+          ownedProxy: proxiesOf(id),
+          used: usedBy(id),
           unitPrice: card.price?.value,
-          proxy: (r['proxy'] as int? ?? 0) == 1,
+          proxy: flagged(r),
           commander: (r['commander'] as int? ?? 0) == 1,
           zone: zones[id]!,
           zoneOpen: open(r),
         ));
       } else {
         // Was die festgelegten Versionen übrig lassen, teilen sich die Zeilen
-        // ohne festgelegte Version.
-        final free = rest[key] ?? owned(key).fold<int>(0, (sum, e) => sum + left[e]!);
-        rest[key] = free > quantity ? free - quantity : 0;
-        final freeReal =
-            restReal[key] ?? owned(key).where((e) => !e.proxy).fold<int>(0, (sum, e) => sum + left[e]!);
-        final realUsed = freeReal < quantity ? freeReal : quantity;
-        restReal[key] = freeReal - realUsed;
+        // ohne festgelegte Version: echte Exemplare zuerst, bei einer als
+        // Proxy markierten Zeile die Proxys zuerst.
+        final list = owned(key);
+        final all = free(list);
+        var need = quantity;
+        for (final e in flagged(r) ? [...list.where((e) => e.proxy), ...list.where((e) => !e.proxy)] : list) {
+          if (need == 0) break;
+          need -= take(id, e, need);
+        }
         out.add(DeckLine(
           id: id,
           name: name,
           quantity: quantity,
           imageUrl: r['image_url'] as String?,
-          owned: free,
-          ownedProxy: proxies(quantity, free, realUsed),
+          owned: all,
+          ownedProxy: proxiesOf(id),
+          used: usedBy(id),
           unitPrice: _cheapestKnown(deck.game, name),
-          proxy: (r['proxy'] as int? ?? 0) == 1,
+          proxy: flagged(r),
           commander: (r['commander'] as int? ?? 0) == 1,
           zone: zones[id]!,
           zoneOpen: open(r),
@@ -882,10 +939,78 @@ class TradeStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Fehlende Karte als Proxy spielen (oder wieder kaufen).
+  /// Markiert eine Zeile im Deck als Proxy (oder nimmt die Markierung
+  /// zurück). Das ändert nur das Deck; [proxyOn] und [proxyOff] gleichen
+  /// dabei die Bibliothek ab.
   void setProxy(DeckLine line, bool on) {
     _db.db.execute('UPDATE deck_entries SET proxy = ? WHERE id = ?', [on ? 1 : 0, line.id]);
     notifyListeners();
+  }
+
+  DeckLine? _line(Deck deck, int id) => lines(deck).where((l) => l.id == id).firstOrNull;
+
+  /// Schaltet „Als Proxy spielen“ an einer Zeile ein (Stove, 10.12.2026:
+  /// Deck und Bibliothek sollen ineinandergreifen, nichts zweimal
+  /// eintragen).
+  ///
+  /// Fehlt etwas, wird das Fehlende als Proxy gespielt statt gekauft. Ist
+  /// alles da, nimmt sich die Zeile die Proxys der Karte aus der
+  /// Bibliothek. Gibt es dort keinen, ist das echte Exemplar gemeint, das
+  /// im Deck steckt: Es wird in der Bibliothek zum Proxy. Ist nicht
+  /// eindeutig, welches oder wie viele, kommt die Auswahl zurück
+  /// ([ProxyChange.ask]); [markProxies] übernimmt sie, [setProxy] mit false
+  /// bricht ab.
+  ProxyChange proxyOn(Deck deck, DeckLine line) {
+    setProxy(line, true);
+    if (line.missing > 0) return const ProxyChange();
+    final now = _line(deck, line.id);
+    if (now == null || now.ownedProxy > 0) return const ProxyChange();
+    final key = nameKey(deck.game, now.name);
+    final real = [
+      for (final e in _library.entries)
+        if (e.card.game == deck.game && !e.proxy && nameKey(deck.game, e.card.name) == key) e,
+    ];
+    // Ist die festgelegte Version oft genug da, ist sie gemeint.
+    final version = now.card;
+    final exact = version == null ? const <SessionEntry>[] : [for (final e in real) if (ScanSession.sameCard(e.card, version)) e];
+    final pool = exact.fold<int>(0, (sum, e) => sum + e.quantity) >= now.quantity ? exact : real;
+    int inLine(SessionEntry e) => now.used.where((u) => identical(u.$1, e)).fold(0, (sum, u) => sum + u.$2);
+    if (pool.isEmpty) return const ProxyChange();
+    if (pool.length == 1 && inLine(pool.single) <= 1) {
+      _library.markProxy(pool.single, true, count: 1);
+      return const ProxyChange(marked: 1);
+    }
+    return ProxyChange(ask: [for (final e in pool) (e, inLine(e))]);
+  }
+
+  /// Der Ordner der Bibliothek, in dem ein Eintrag liegt.
+  String? libraryFolderName(SessionEntry entry) => _library.folderName(entry);
+
+  /// Kennzeichnet die gewählten Exemplare der Bibliothek als Proxys.
+  int markProxies(Iterable<(SessionEntry, int)> copies) {
+    var n = 0;
+    for (final (e, count) in [...copies]) {
+      if (count <= 0) continue;
+      _library.markProxy(e, true, count: count);
+      n += count;
+    }
+    return n;
+  }
+
+  /// Schaltet „Als Proxy spielen“ an einer Zeile aus. Fehlte etwas, wird es
+  /// wieder gekauft. War alles da, nimmt sich die Zeile wieder die echten
+  /// Karten; stecken danach noch Proxys der Bibliothek in ihr, sind sie
+  /// wieder echte Karten. Gibt zurück, wie viele Exemplare das sind.
+  int proxyOff(Deck deck, DeckLine line) {
+    setProxy(line, false);
+    if (line.missing > 0) return 0;
+    var n = 0;
+    for (final (e, count) in _line(deck, line.id)?.used ?? const <(SessionEntry, int)>[]) {
+      if (!e.proxy) continue;
+      _library.markProxy(e, false, count: count);
+      n += count;
+    }
+    return n;
   }
 
   /// Proxys als Text, eine Karte pro Zeile, zum Ausdrucken oder Bestellen.
@@ -1238,20 +1363,21 @@ class TradeStore extends ChangeNotifier {
   /// zählen dabei nicht als vorgemerkt, damit eine eben vorgemerkte Zeile
   /// auf der Seite stehen bleibt.
   SellSuggestions sellSuggestions({double? min, Set<int> ignore = const {}}) {
-    final shown = {for (final d in decks) d.id: d};
-    final needs = <DeckNeed>[];
-    for (final r in _db.db.select('SELECT deck_id, name, quantity, card_json FROM deck_entries ORDER BY id')) {
-      final deck = shown[r['deck_id']];
-      if (deck == null) continue;
-      needs.add(DeckNeed(
-        deckId: deck.id,
-        deck: deck.name,
-        game: deck.game,
-        key: nameKey(deck.game, r['name'] as String),
-        quantity: r['quantity'] as int,
-        version: _version(r),
-      ));
-    }
+    // Was ein Deck als Proxy spielt, braucht keine echte Karte: Die bleibt
+    // frei für den Verkauf.
+    final needs = <DeckNeed>[
+      for (final deck in decks)
+        for (final l in lines(deck))
+          if (l.quantity > l.ownedProxy)
+            DeckNeed(
+              deckId: deck.id,
+              deck: deck.name,
+              game: deck.game,
+              key: nameKey(deck.game, l.name),
+              quantity: l.quantity - l.ownedProxy,
+              version: l.card,
+            ),
+    ];
     return suggestSales(
       entries: _library.entries,
       min: min ?? sellMin,

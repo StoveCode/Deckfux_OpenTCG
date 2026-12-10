@@ -57,12 +57,3 @@ YGOPRODeck oder Commander Spellbook genehmigt oder unterstützt.
   Kopie in `third_party/camera_avfoundation` mit einer kleinen Änderung für
   Fotos in voller Auflösung (`DECKFUX.md` dort). A copy of the iOS camera
   package with a small change for full-resolution photos.
-
-## Scan-Turm / Scan tower
-
-`assets/downloads/scanturm_v3.zip` (STL, OpenSCAD, Anleitung) ist ein eigener
-Entwurf. Nur das Prinzip ähnelt dem *Card Slinger 3.0*; dessen Modell steht
-laut Modellseite unter CC BY-NC-ND, der Autor gibt „patent pending“ an.
-Die Dateien des Scan-Turms stehen unter **CC BY-NC-SA 4.0**
-(https://creativecommons.org/licenses/by-nc-sa/4.0/): **nur private, nicht
-kommerzielle Nutzung.**

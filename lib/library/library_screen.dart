@@ -40,6 +40,7 @@ import 'import_export.dart';
 import 'library_filter.dart';
 import 'price_history.dart';
 import 'price_version_sheet.dart';
+import 'proxy_dialogs.dart';
 import 'rarity_picker.dart';
 import 'value_history.dart';
 import 'value_screen.dart';
@@ -781,7 +782,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   subtitle: tr('Nicht verkaufbar, zählt nicht zum Wert', 'Not for sale, not counted in the value'),
                   value: e.proxy,
                   onChanged: (on) async {
-                    final count = on && e.quantity > 1 ? await _askProxyCount(context, e.quantity) : null;
+                    final count = on && e.quantity > 1 ? await askProxyCount(context, e.quantity) : null;
                     if (on && e.quantity > 1 && count == null) return;
                     final target = _lib.markProxy(e, on, count: count);
                     // Liegen die Exemplare danach in einem anderen Eintrag,
@@ -1041,38 +1042,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           : null,
       subtitleColor: Theme.of(context).colorScheme.tertiary,
       onTap: () => Navigator.pop(context, ('price', e)),
-    );
-  }
-
-  /// Fragt, wie viele von [copies] Exemplaren eines Eintrags Proxys sind;
-  /// vorgewählt sind alle. Null heißt abgebrochen.
-  Future<int?> _askProxyCount(BuildContext context, int copies) {
-    var count = copies;
-    return showDialog<int>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: Text(tr('Wie viele sind Proxys?', 'How many are proxies?')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(tr('Die übrigen bleiben echte Karten.', 'The others stay real cards.')),
-              const SizedBox(height: Space.s),
-              GroupStepper(
-                label: tr('Proxys', 'Proxies'),
-                value: count,
-                max: copies,
-                onChanged: (v) => setLocal(() => count = v),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
-            FilledButton(onPressed: () => Navigator.pop(context, count), child: Text(tr('Übernehmen', 'Apply'))),
-          ],
-        ),
-      ),
     );
   }
 

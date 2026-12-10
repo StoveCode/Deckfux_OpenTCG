@@ -84,68 +84,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  /// Der Scan-Turm zum Selberdrucken liegt als ZIP in der App: STL-Dateien,
-  /// Passungstests, OpenSCAD-Quelle und Anleitung. Teilen oder in Dateien
-  /// sichern, je nach Handy.
-  Future<void> _shareTower() async {
-    try {
-      final data = await rootBundle.load('assets/downloads/scanturm_v3.zip');
-      final dir = await getTemporaryDirectory();
-      final file = File(p.join(dir.path, tr('deckfux-scanturm-v3.zip', 'deckfux-scan-tower-v3.zip')));
-      await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/zip')]));
-    } catch (e) {
-      _toast(tr('Die Datei ließ sich nicht bereitstellen: $e', 'The file could not be prepared: $e'));
-    }
-  }
-
-  List<Widget> _tower() => [
-        ClipRRect(
-          borderRadius: Corner.smallAll,
-          child: ColoredBox(
-            color: const Color(0xFFF7F7F7),
-            child: Image.asset('assets/scanturm_vorschau.png', height: 240, fit: BoxFit.contain),
-          ),
-        ),
-        const SizedBox(height: Space.l),
-        Group(
-          title: tr('Scan-Turm V3', 'Scan tower V3'),
-          footer: tr(
-              'Steckteile ohne Kleber, ohne Stützen druckbar. Höhe 22 bis 30 cm stufenlos, Schublade für ein '
-                  'ganzes Deck (100 Karten doppelt in Hüllen). Zuerst die Passungstests drucken, die Anleitung in der ZIP '
-                  'sagt, was sich nachstellen lässt.',
-              'Snap-fit parts without glue, printable without supports. Height adjustable from 22 to 30 cm, drawer '
-                  'for a whole deck (100 double-sleeved cards). Print the fit tests first; the guide in the ZIP explains '
-                  'what can be adjusted.'),
-          children: [
-            GroupRow(title: 'Material', subtitle: tr('ca. 400 g PETG oder PLA', 'About 400 g PETG or PLA')),
-            GroupRow(
-                title: tr('Druckzeit', 'Print time'),
-                subtitle: tr('ca. 31 Stunden (laut Slicer, gemächlich)', 'About 31 hours (per slicer, slow settings)')),
-            GroupRow(
-                title: tr('Bauraum', 'Build volume'),
-                subtitle: tr('mindestens 200 × 200 × 215 mm', 'At least 200 × 200 × 215 mm')),
-          ],
-        ),
-        Group(
-          footer: tr(
-              'Nur für private Nutzung. Eigener Entwurf; das Prinzip ähnelt dem Card Slinger 3.0, für den der '
-                  'Autor ein Patent angemeldet hat. Am Modell geprüft, noch nicht gedruckt.',
-              'For private use only. Own design; the principle is similar to the Card Slinger 3.0, for which its '
-                  'author has filed a patent. Checked on the model, not printed yet.'),
-          children: [
-            GroupRow(
-              leading: Icon(Icons.download_outlined, size: 22, color: Theme.of(context).colorScheme.primary),
-              title: tr('Dateien speichern oder teilen', 'Save or share files'),
-              subtitle: tr('ZIP, 2,8 MB: STL, Passungstests, OpenSCAD, Anleitung',
-                  'ZIP, 2.8 MB: STL, fit tests, OpenSCAD, guide'),
-              action: true,
-              onTap: _shareTower,
-            ),
-          ],
-        ),
-      ];
-
   Future<void> _exportBackup() async {
     try {
       final dir = await getTemporaryDirectory();
@@ -621,11 +559,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: tr('Scan-Protokoll', 'Scan log'),
               value: '${log.length}',
               onTap: () => _open(() => tr('Scan-Protokoll', 'Scan log'), _log),
-            ),
-            GroupRow(
-              title: tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)'),
-              value: 'V3',
-              onTap: () => _open(() => tr('Scan-Halter', 'Scan holder'), _tower),
             ),
           ],
         ),

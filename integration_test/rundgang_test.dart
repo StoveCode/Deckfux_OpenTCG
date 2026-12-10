@@ -248,14 +248,10 @@ void main() {
 
     await zeige(find.text(tr('Kamera in 4K', 'Camera in 4K')));
     await station('einstellungen-scan-kamera', seconds: 4);
-    await zeige(find.text(tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)')));
+    await zeige(find.text(tr('Scan-Protokoll', 'Scan log')));
     await station('einstellungen-scan-unten', seconds: 4);
     await tap(find.text(tr('Scan-Protokoll', 'Scan log')));
     await station('einstellungen-protokoll', seconds: 4);
-    await zurueck();
-    await tester.pump(const Duration(milliseconds: 600));
-    await tap(find.text(tr('Scan-Halter (3D-Druck)', 'Scan holder (3D print)')));
-    await station('einstellungen-halter', seconds: 4);
     await zurueck();
     await tester.pump(const Duration(milliseconds: 600));
     await zurueck();

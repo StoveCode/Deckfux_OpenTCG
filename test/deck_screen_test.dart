@@ -385,6 +385,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Deck: „Als Proxy spielen“ greift in die Bibliothek, fragt bei mehreren Einträgen', (tester) async {
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    Future<void> flip() async {
+      await tester.ensureVisible(find.text('Als Proxy spielen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Als Proxy spielen'));
+      await tester.pumpAndSettle();
+    }
+
+    bool proxies(String name) => library.entries.where((e) => e.card.name == name).every((e) => e.proxy);
+    DeckLine line(String name) => store.lines(deck).firstWhere((l) => l.name == name);
+
+    // Fehlt etwas, merkt sich nur das Deck den Proxy.
+    await tester.tap(find.text('Bone Archfiend'));
+    await tester.pumpAndSettle();
+    await flip();
+    expect((line('Bone Archfiend').proxies, proxies('Bone Archfiend')), (2, false));
+    expect(find.text('In der Bibliothek als Proxy geführt'), findsNothing);
+    Navigator.pop(tester.element(find.text('Als Proxy spielen')));
+    await tester.pumpAndSettle();
+
+    // Alles da, in zwei Einträgen: Die App fragt, welche Proxys sind.
+    await tester.tap(find.text(_dingirsuName).first);
+    await tester.pumpAndSettle();
+    await flip();
+    expect(find.text('Welche sind Proxys?'), findsOneWidget);
+    expect(find.textContaining('Magnificent Maestros · '), findsWidgets);
+    expect(find.textContaining('Duel Overload · '), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect((line(_dingirsuName).proxy, proxies(_dingirsuName)), (false, false));
+
+    await flip();
+    await tester.tap(find.text('Übernehmen'));
+    await tester.pumpAndSettle();
+    expect(proxies(_dingirsuName), isTrue);
+    expect(line(_dingirsuName).asProxy, isTrue);
+    expect(find.text('In der Bibliothek als Proxy geführt'), findsOneWidget);
+    expect(find.textContaining('alle 3 da'), findsWidgets);
+
+    // Ausschalten macht die Exemplare auch in der Bibliothek wieder echt.
+    await flip();
+    expect(library.entries.any((e) => e.proxy), isFalse);
+    expect(line(_dingirsuName).asProxy, isFalse);
+    expect(find.text('In der Bibliothek als Proxy geführt'), findsNothing);
+  });
+
   testWidgets('Deck: Name kopieren und Version wählen', (tester) async {
     final copied = clipboard(tester);
     final deck = seededDeck();

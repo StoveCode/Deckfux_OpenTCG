@@ -241,14 +241,12 @@ Deckliste zeigt auf Wunsch nur einen Ordner.
 - **Sicherung** von Bibliothek, Decks, Handel und Wertverlauf als Datei. Unter „Sicherung und Löschen“ lassen
   sich auch alle Daten der App löschen; danach beginnt sie wie beim ersten Start.
 - **Updates** aus diesem Repository, einmal am Tag geprüft (Android).
-- **Scan-Turm:** ein Ständer zum Scannen aus dem 3D-Drucker, siehe [unten](#scan-turm).
 
 <p align="center">
   <img src="docs/screenshots/ios/handel.jpg" width="200" alt="Verkauf mit Status">
   <img src="docs/screenshots/ios/verkaufsvorschlag.jpg" width="200" alt="Verkaufsvorschlag: Karten ab einem Betrag, Karten aus Decks getrennt">
   <img src="docs/screenshots/ios/preisalarm.jpg" width="200" alt="Preisalarme: erreicht und wartend">
   <img src="docs/screenshots/ios/ueber.jpg" width="200" alt="Über Deckfux">
-  <img src="docs/screenshots/ios/scanhalter.jpg" width="200" alt="Scan-Halter in den Einstellungen">
 </p>
 
 ### Auf Android
@@ -441,7 +439,7 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   „Automatik“ genannt), „Foil abfragen“ und „Seltenheit abfragen“; „Mehrere
   Karten“ mit dem Schalter dafür (seit 1.21.3 aus), Selbst auslösen, Fokusreihe und voller Auflösung; „Kamera“ mit
   Auto-Zoom, Autofokus, automatischer Helligkeit, Lesbarkeit automatisch und
-  Kamera in 4K; dazu Scan-Protokoll und Scan-Halter. Die Regler selbst stehen
+  Kamera in 4K; dazu das Scan-Protokoll. Die Regler selbst stehen
   weiter im Scan unter dem Kamera-Symbol, die Kartenbilder in der Übersicht
   der Einstellungen.
 - **Einstellungen, Kartenbilder:** Vorgabe ist „bei Bedarf“: Ein Bild kommt
@@ -822,22 +820,9 @@ Projektdateien, lokal unter `fototest/fotos/`):
 Mit `android/key.properties` (nicht im Git) signiert der eigene Schlüssel,
 sonst der Debug-Schlüssel des Rechners. Ablauf eines Release: [RELEASING.md](RELEASING.md).
 
-## Scan-Turm
-
-<img src="assets/scanturm_vorschau.png" width="220" align="right" alt="Vorschau des Scan-Turms">
-
-`assets/downloads/scanturm_v3.zip` enthält STL-Dateien, Passungstests, die
-OpenSCAD-Quelle und eine Anleitung für einen Ständer zum Scannen aus dem
-3D-Drucker. Die App bietet ihn unter Einstellungen, Scan, Scan-Halter, zum
-Speichern an. Eigener Entwurf; nur das Prinzip ähnelt dem *Card Slinger 3.0*,
-dessen Autor ein Patent angemeldet hat. **Nur für private, nicht kommerzielle
-Nutzung.** Im Slicer geprüft, noch nicht gedruckt.
-
-<br clear="right">
-
 ## Datenquellen, Marken, Datenschutz, Lizenz
 
-- Bedingungen der Datenquellen, Marken und der Scan-Turm: [THIRD_PARTY.md](THIRD_PARTY.md)
+- Bedingungen der Datenquellen und Marken: [THIRD_PARTY.md](THIRD_PARTY.md)
 - Datenschutz: [PRIVACY.md](PRIVACY.md)
 - Lizenz des Codes: [PolyForm Noncommercial License 1.0.0](LICENSE), dazu [NOTICE](NOTICE) und [TRADEMARKS.md](TRADEMARKS.md). Der Quellcode ist öffentlich, Deckfux gilt aber als „source available“ und nicht als Open Source im Sinn der Open Source Initiative:
   - Jeder darf die App und den Code für nicht-kommerzielle Zwecke nutzen, kopieren, ändern und weitergeben, etwa privat, als Hobby oder in einer gemeinnützigen oder Bildungseinrichtung.
@@ -852,7 +837,7 @@ Nutzung.** Im Slicer geprüft, noch nicht gedruckt.
   - Freizügige Lizenzen wie MIT oder Apache 2.0 funktionieren in den Stores, erlauben aber jedem, die App unter eigenem Namen zu veröffentlichen und damit Geld zu verdienen.
   - Die Commons Clause ab 1.1.1 ist ein Zusatz zur Apache-Lizenz und schließt nur das Verkaufen aus. PolyForm Noncommercial ist ein einziger Lizenztext, der nur nicht-kommerzielle Nutzung erlaubt.
   - Es brauchte also eine Lizenz, bei der der Code öffentlich und frei nutzbar bleibt, die App trotzdem in die Stores kann und niemand eine Kopie als seine eigene ausgeben und damit Geld verdienen darf. Das leistet PolyForm Noncommercial.
-- Der Scan-Turm steht unter CC BY-NC-SA 4.0, nur für private Nutzung. Kartendaten sind nicht Teil des Repos und behalten die Bedingungen ihrer Quellen.
+- Kartendaten sind nicht Teil des Repos und behalten die Bedingungen ihrer Quellen.
 
 Deckfux ist inoffizielle Fan-Software. Kartennamen, -texte und -bilder:
 © Wizards of the Coast (Magic: The Gathering) und © Konami (Yu-Gi-Oh!).
