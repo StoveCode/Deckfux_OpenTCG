@@ -283,7 +283,8 @@ void main() {
     await station('einstellungen-preise', seconds: 4);
     await zurueck();
     await tester.pump(const Duration(milliseconds: 600));
-    await tap(find.text(tr('Sicherung', 'Backup')));
+    // Seit 1.21.1 heißt die Zeile „Sicherung und Löschen“.
+    await tap(find.textContaining(tr('Sicherung', 'Backup')).last);
     await station('einstellungen-sicherung', seconds: 4);
     await zurueck();
     await tester.pump(const Duration(milliseconds: 600));

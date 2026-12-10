@@ -223,7 +223,11 @@ Deckliste zeigt auf Wunsch nur einen Ordner.
 - **Handel:** Verkauf (vorgemerkt, verkauft, zu verschicken, verschickt,
   angekommen) und Einkauf mit Status und Wants-Liste. Lange drücken wählt
   mehrere Einträge aus; unten steht dann, was mit ihnen geschieht: Status
-  setzen, kopieren, löschen. Deckfux kauft und verkauft nicht selbst.
+  setzen, kopieren, löschen. Deckfux kauft und verkauft nicht selbst. Seit
+  1.22.1 greifen Handel und Bibliothek ineinander: Beim Verkauf verlässt
+  genau das vorgemerkte Exemplar die Bibliothek, der Schritt zurück auf
+  „vorgemerkt“ legt es wieder hin, und ein angekommener Einkauf bringt
+  seinen Preis als Einkaufspreis mit.
 - **Verkaufsvorschlag:** zeigt, welche Karten der Sammlung ab einem Betrag
   wert sind und sich zu verkaufen lohnen. Karten antippen und unten zum
   Verkauf vormerken, oder alle auf einmal. Was ein Deck braucht, steht
@@ -323,7 +327,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   markieren (Schalter im Kartenblatt, bei mehreren Exemplaren mit Stückzahl):
   Proxys lassen sich nicht zum Verkauf vormerken, zählen nicht zum Wert und
   decken im Deck die Karte als vorhanden („· 1 Proxy“); Teilen und
-  CSV-Export lassen sie weg, die Sicherung behält sie. Suche auf Deutsch und Englisch, beide Namen an
+  CSV-Export lassen sie weg, die Sicherung behält sie. Seit 1.22.1 nennt
+  das Kartenblatt die Decks, in denen die Karte steht. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Importieren: Kartenliste als Text einfügen oder eine CSV-Datei aus
   ManaBox, Dragon Shield oder Delver Lens öffnen; Ordner, Zustand, Sprache
@@ -363,7 +368,10 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   fallen weg). Karten suchen mit Bild, Set, Seltenheit (Magic) und Preis,
   Version festlegen oder offen lassen, Abgleich mit der Bibliothek („4 von 6
   da · 2 fehlen“; seit 1.21.7 zählt dieselbe Karte in einem anderen Druck
-  oder Artwork mit, die Zeile sagt dann „andere Version“), Preis je Karte. Fehlende Karten als Proxy markieren;
+  oder Artwork mit, die Zeile sagt dann „andere Version“), Preis je Karte. „Als Proxy spielen“
+  je Zeile (seit 1.22.1 ein Schalter für Deck und Bibliothek: Fehlt die
+  Karte, gilt er nur im Deck; liegt sie in der Bibliothek, wird das Exemplar
+  dort zum Proxy, bei mehreren fragt die App welches);
   „Kopieren“ klappt auf und kopiert die Wants, die Proxys oder die ganze
   Liste, oder merkt Fehlendes zum Kauf vor.
 - **Formate:** Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper,

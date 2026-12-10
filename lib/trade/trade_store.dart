@@ -181,6 +181,8 @@ class Sale {
     this.note,
     this.updatedAt, {
     this.isPurchase = false,
+    this.copy,
+    this.moved = const [],
   });
   final int id;
   final CardCandidate card;
@@ -188,6 +190,30 @@ class Sale {
 
   /// Einkauf statt Verkauf.
   final bool isPurchase;
+
+  /// Verkauf: die Angaben des Exemplars der Bibliothek, das zum Verkauf
+  /// steht (Zustand, Sprache, Foil, Seltenheit, Ordner), in der Form von
+  /// [SessionEntry.toJson]. Null, wenn die Karte aus der Suche kam.
+  final Map<String, dynamic>? copy;
+
+  /// Die Exemplare, die dieser Eintrag in der Bibliothek bewegt hat: beim
+  /// Verkauf die, die sie verlassen haben, beim Einkauf die, die angekommen
+  /// sind. Geht der Status zurück, macht die App genau das rückgängig.
+  List<Map<String, dynamic>> moved;
+
+  /// Zustand, Sprache und Foil des Exemplars, das zum Verkauf steht: So
+  /// stellt man es bei Cardmarket ein.
+  String? get copyText {
+    final c = copy;
+    if (c == null) return null;
+    final parts = [
+      if (c['rarity'] is String) c['rarity'] as String,
+      if (c['condition'] is String) c['condition'] as String,
+      if (c['language'] is String) c['language'] as String,
+      if (c['foil'] == true) 'Foil',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
 
   /// Preis pro Stück in Euro.
   double? price;
@@ -235,6 +261,25 @@ class TradeStore extends ChangeNotifier {
         for (final d in _allDecks)
           if (gameShown(d.game)) d,
       ];
+
+  /// Die Decks, auf deren Liste eine Karte dieses Namens steht, in
+  /// beliebiger Version (seit 1.22.1). So zeigt die Bibliothek, wo eine
+  /// Karte gespielt wird, ohne dass man es dort einträgt.
+  List<Deck> decksWith(Game game, String name) {
+    final key = nameKey(game, name);
+    final ids = {
+      for (final r in _db.db.select(
+        'SELECT e.deck_id, e.name FROM deck_entries e JOIN decks d ON d.id = e.deck_id WHERE d.game = ?',
+        [game.name],
+      ))
+        if (nameKey(game, r['name'] as String) == key) r['deck_id'] as int,
+    };
+    if (ids.isEmpty) return const [];
+    return [
+      for (final d in decks)
+        if (ids.contains(d.id)) d,
+    ];
+  }
 
   List<Deck> get _allDecks {
     final known = {for (final f in deckFolders) f.id};
@@ -414,7 +459,9 @@ class TradeStore extends ChangeNotifier {
     _db.db.execute('BEGIN');
     try {
       if (twin.isNotEmpty) {
-        _db.db.execute('UPDATE deck_entries SET quantity = quantity + ? WHERE id = ?', [row['quantity'], twin.first['id']]);
+        // Die Markierung als Proxy geht mit.
+        _db.db.execute('UPDATE deck_entries SET quantity = quantity + ?, proxy = MAX(proxy, ?) WHERE id = ?',
+            [row['quantity'], row['proxy'] ?? 0, twin.first['id']]);
         _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [line.id]);
       } else {
         // Im Sideboard führt keine Karte das Deck an.
@@ -532,8 +579,10 @@ class TradeStore extends ChangeNotifier {
     try {
       if (twin.isNotEmpty) {
         _db.db.execute(
-          'UPDATE deck_entries SET quantity = quantity + ?, image_url = COALESCE(image_url, ?) WHERE id = ?',
-          [row['quantity'], version == null ? image : null, twin.first['id']],
+          // Commander und Proxy gehen mit, wenn zwei Zeilen eine werden.
+          'UPDATE deck_entries SET quantity = quantity + ?, image_url = COALESCE(image_url, ?), '
+          'commander = MAX(commander, ?), proxy = MAX(proxy, ?) WHERE id = ?',
+          [row['quantity'], version == null ? image : null, row['commander'] ?? 0, row['proxy'] ?? 0, twin.first['id']],
         );
         _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [id]);
       } else {
@@ -1109,17 +1158,18 @@ class TradeStore extends ChangeNotifier {
                     if ((r['proxy'] as int? ?? 0) == 1) 'proxy': true,
                     if ((r['commander'] as int? ?? 0) == 1) 'commander': true,
                     if (r['zone'] != null && r['zone'] != 'main') 'zone': r['zone'],
-                    if (r['card_json'] != null) 'card': jsonDecode(r['card_json'] as String),
+                    'card': ?_map(r['card_json']),
                     if (r['image_url'] != null) 'imageUrl': r['image_url'],
                   },
               ],
             },
         ],
         'trades': [
+          // Eine unlesbare Zeile darf die Sicherung nicht verhindern.
           for (final r in _db.db.select('SELECT * FROM sales ORDER BY id'))
-            {
+            if (_map(r['card_json']) case final card?) {
               'kind': r['kind'],
-              'card': jsonDecode(r['card_json'] as String),
+              'card': card,
               'quantity': r['quantity'],
               if (r['price'] != null) 'price': r['price'],
               'status': r['status'],
@@ -1127,6 +1177,8 @@ class TradeStore extends ChangeNotifier {
               if (r['note'] != null) 'note': r['note'],
               'createdAt': r['created_at'],
               'updatedAt': r['updated_at'],
+              'copy': ?_map(r['copy_json']),
+              if (_maps(r['moved_json']) case final m when m.isNotEmpty) 'moved': m,
             },
         ],
       };
@@ -1143,6 +1195,7 @@ class TradeStore extends ChangeNotifier {
     if (decks == null && trades == null) return (0, 0);
     final db = _db.db;
     final now = DateTime.now().toIso8601String();
+    var read = 0;
     db.execute('BEGIN');
     try {
       if (decks != null) {
@@ -1153,7 +1206,7 @@ class TradeStore extends ChangeNotifier {
           db.execute("DELETE FROM meta WHERE key = 'scan_target' AND value LIKE 'deck:%'");
         }
         // Ordner gibt es in Sicherungen seit 1.9.0; gleiche Namen fallen zusammen.
-        for (final name in (data['deckFolders'] as List? ?? const []).whereType<String>()) {
+        for (final name in (data['deckFolders'] is List ? data['deckFolders'] as List : const []).whereType<String>()) {
           _addDeckFolder(name);
         }
         for (final d in decks) {
@@ -1168,7 +1221,7 @@ class TradeStore extends ChangeNotifier {
             folder is String ? _addDeckFolder(folder)?.id : null,
           ]);
           final id = db.lastInsertRowId;
-          for (final e in ((d['entries'] as List?) ?? const []).whereType<Map<String, dynamic>>()) {
+          for (final e in (d['entries'] is List ? d['entries'] as List : const []).whereType<Map<String, dynamic>>()) {
             final name = e['name']?.toString() ?? '';
             if (name.isEmpty) continue;
             db.execute(
@@ -1177,7 +1230,7 @@ class TradeStore extends ChangeNotifier {
               [
                 id,
                 name,
-                ((e['quantity'] as num?) ?? 1).toInt().clamp(1, 9999),
+                (e['quantity'] is num ? e['quantity'] as num : 1).toInt().clamp(1, 9999),
                 e['versionKey']?.toString() ?? '',
                 e['card'] is Map ? jsonEncode(e['card']) : null,
                 e['imageUrl']?.toString(),
@@ -1193,21 +1246,30 @@ class TradeStore extends ChangeNotifier {
         if (replace) db.execute('DELETE FROM sales');
         for (final t in trades) {
           if (t['card'] is! Map) continue;
+          // Eine Karte, die sich nicht lesen lässt, bliebe für immer unsichtbar.
+          try {
+            CardCandidate.fromJson((t['card'] as Map).cast<String, dynamic>());
+          } catch (_) {
+            continue;
+          }
+          read++;
           final purchase = t['kind'] == 'einkauf';
           final known = (purchase ? purchaseStatuses : saleStatuses).any((s) => s.$1 == t['status']);
           db.execute(
-            'INSERT INTO sales (card_json, quantity, price, status, buyer, note, created_at, updated_at, kind) '
-            'VALUES (?,?,?,?,?,?,?,?,?)',
+            'INSERT INTO sales (card_json, quantity, price, status, buyer, note, created_at, updated_at, kind, '
+            'copy_json, moved_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
             [
               jsonEncode(t['card']),
-              ((t['quantity'] as num?) ?? 1).toInt().clamp(1, 9999),
-              (t['price'] as num?)?.toDouble(),
+              (t['quantity'] is num ? t['quantity'] as num : 1).toInt().clamp(1, 9999),
+              t['price'] is num ? (t['price'] as num).toDouble() : null,
               known ? t['status'] : 'vorgemerkt',
               t['buyer']?.toString(),
               t['note']?.toString(),
               t['createdAt']?.toString() ?? now,
               t['updatedAt']?.toString() ?? now,
               purchase ? 'einkauf' : 'verkauf',
+              t['copy'] is Map ? jsonEncode(t['copy']) : null,
+              t['moved'] is List ? jsonEncode(t['moved']) : null,
             ],
           );
         }
@@ -1218,7 +1280,7 @@ class TradeStore extends ChangeNotifier {
       rethrow;
     }
     notifyListeners();
-    return (decks?.length ?? 0, trades?.length ?? 0);
+    return (decks?.length ?? 0, read);
   }
 
   // --- Verkauf ------------------------------------------------------------
@@ -1235,20 +1297,50 @@ class TradeStore extends ChangeNotifier {
           if (gameShown(s.card.game)) s,
       ];
 
-  List<Sale> _trades(String kind) => [
-        for (final r in _db.db.select('SELECT * FROM sales WHERE kind = ? ORDER BY updated_at DESC', [kind]))
-          Sale(
-            r['id'] as int,
-            _priced(CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>)),
-            r['quantity'] as int,
-            (r['price'] as num?)?.toDouble(),
-            r['status'] as String,
-            r['buyer'] as String?,
-            r['note'] as String?,
-            DateTime.tryParse(r['updated_at'] as String? ?? '') ?? DateTime.now(),
-            isPurchase: kind == 'einkauf',
-          ),
-      ];
+  List<Sale> _trades(String kind) {
+    final out = <Sale>[];
+    for (final r in _db.db.select('SELECT * FROM sales WHERE kind = ? ORDER BY updated_at DESC', [kind])) {
+      try {
+        out.add(Sale(
+          r['id'] as int,
+          _priced(CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>)),
+          r['quantity'] as int,
+          (r['price'] as num?)?.toDouble(),
+          r['status'] as String,
+          r['buyer'] as String?,
+          r['note'] as String?,
+          DateTime.tryParse(r['updated_at'] as String? ?? '') ?? DateTime.now(),
+          isPurchase: kind == 'einkauf',
+          copy: _map(r['copy_json']),
+          moved: _maps(r['moved_json']),
+        ));
+      } catch (_) {
+        // Ein unlesbarer Eintrag, etwa aus einer von Hand geänderten
+        // Sicherung, fehlt in der Liste; die übrigen bleiben.
+      }
+    }
+    return out;
+  }
+
+  static Map<String, dynamic>? _map(Object? json) {
+    if (json is! String) return null;
+    try {
+      final data = jsonDecode(json);
+      return data is Map<String, dynamic> ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static List<Map<String, dynamic>> _maps(Object? json) {
+    if (json is! String) return const [];
+    try {
+      final data = jsonDecode(json);
+      return data is List ? data.whereType<Map<String, dynamic>>().toList() : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
 
   /// Merkt eine Karte zum Kauf vor. Ist dieselbe Karte schon vorgemerkt,
   /// gilt die größere Stückzahl: Wer im Deck zweimal tippt, bestellt nicht
@@ -1319,19 +1411,59 @@ class TradeStore extends ChangeNotifier {
           if (s.status == 'vorgemerkt' && _samePurchase(s.card, card)) s.quantity,
       ].fold(0, (a, b) => a + b);
 
+  /// Die Angaben eines Exemplars, an denen der Handel es wiedererkennt.
+  Map<String, dynamic> _copyOf(SessionEntry entry) => {
+        'condition': entry.condition,
+        'language': entry.language,
+        'foil': entry.isFoil,
+        if (entry.rarity != null) 'rarity': entry.rarity,
+        'folder': ?_library.folderName(entry),
+      };
+
   /// Merkt eine Karte zum Verkauf vor. Der Preisvorschlag ist der Trend.
-  /// Gibt die Nummer des neuen Eintrags zurück.
+  /// Steht dasselbe Exemplar schon als vorgemerkt in der Liste, wächst dort
+  /// die Stückzahl: Wer zweimal tippt, hat einen Eintrag mit zwei Karten.
+  /// Gibt die Nummer des Eintrags zurück.
   int offer(SessionEntry entry, {int quantity = 1}) {
+    final copy = jsonEncode(_copyOf(entry));
+    for (final s in _trades('verkauf')) {
+      if (s.status != 'vorgemerkt' || !ScanSession.sameCard(s.card, entry.card)) continue;
+      if (s.copy == null || jsonEncode(s.copy) != copy) continue;
+      _db.db.execute('UPDATE sales SET quantity = quantity + ?, updated_at = ? WHERE id = ?',
+          [quantity, DateTime.now().toIso8601String(), s.id]);
+      notifyListeners();
+      return s.id;
+    }
     final id = _offer(entry, quantity);
     notifyListeners();
     return id;
   }
 
+  /// Wie viele echte Exemplare dieser Karte noch nicht zum Verkauf
+  /// vorgemerkt sind.
+  int unplanned(SessionEntry entry) {
+    final have = _library.copiesOf(entry.card).fold<int>(0, (sum, e) => sum + e.quantity);
+    final planned = [
+      for (final s in _trades('verkauf'))
+        if (s.status == 'vorgemerkt' && ScanSession.sameCard(s.card, entry.card)) s.quantity,
+    ].fold<int>(0, (a, b) => a + b);
+    return have > planned ? have - planned : 0;
+  }
+
   int _offer(SessionEntry entry, int quantity) {
     final now = DateTime.now().toIso8601String();
     _db.db.execute(
-      'INSERT INTO sales (card_json, quantity, price, status, created_at, updated_at) VALUES (?,?,?,?,?,?)',
-      [jsonEncode(entry.card.toJson()), quantity, entry.unitValue ?? _priced(entry.card).price?.value, 'vorgemerkt', now, now],
+      'INSERT INTO sales (card_json, quantity, price, status, created_at, updated_at, copy_json) VALUES (?,?,?,?,?,?,?)',
+      [
+        jsonEncode(entry.card.toJson()),
+        quantity,
+        entry.unitValue ?? _priced(entry.card).price?.value,
+        'vorgemerkt',
+        now,
+        now,
+        // Welches Exemplar gemeint ist: Das verlässt beim Verkauf die Bibliothek.
+        jsonEncode(_copyOf(entry)),
+      ],
     );
     return _db.db.lastInsertRowId;
   }
@@ -1420,43 +1552,145 @@ class TradeStore extends ChangeNotifier {
   void updateSale(Sale s) {
     s.updatedAt = DateTime.now();
     _db.db.execute(
-      'UPDATE sales SET quantity = ?, price = ?, status = ?, buyer = ?, note = ?, updated_at = ? WHERE id = ?',
-      [s.quantity, s.price, s.status, s.buyer, s.note, s.updatedAt.toIso8601String(), s.id],
+      'UPDATE sales SET quantity = ?, price = ?, status = ?, buyer = ?, note = ?, updated_at = ?, moved_json = ? WHERE id = ?',
+      [
+        s.quantity, s.price, s.status, s.buyer, s.note, s.updatedAt.toIso8601String(),
+        s.moved.isEmpty ? null : jsonEncode(s.moved), s.id,
+      ],
     );
     notifyListeners();
   }
 
-  /// Setzt den Status. Beim Schritt von "vorgemerkt" zu "verkauft" verlässt
-  /// die Karte die Bibliothek. Ein Einkauf, der ankommt, geht mit
-  /// [toLibrary] in die Bibliothek, mit seinem Preis als Einkaufspreis.
-  void setStatus(Sale s, String status, {bool toLibrary = false}) {
+  /// Setzt den Status; Handel und Bibliothek greifen dabei ineinander. Gibt
+  /// zurück, wie viele Exemplare die Bibliothek dabei gewechselt haben.
+  ///
+  /// Verkauf: Verlässt er „vorgemerkt“, verlassen die Karten die
+  /// Bibliothek, zuerst das Exemplar, das vorgemerkt wurde ([Sale.copy]),
+  /// nie ein Proxy. Geht er zurück auf „vorgemerkt“, liegen genau diese
+  /// Exemplare wieder dort.
+  ///
+  /// Einkauf: Kommt er an, gehen die Karten mit [toLibrary] in die
+  /// Bibliothek, mit seinem Preis als Einkaufspreis. Geht der Status
+  /// zurück, verlassen sie die Bibliothek wieder.
+  int setStatus(Sale s, String status, {bool toLibrary = false}) {
+    var n = 0;
     if (s.isPurchase) {
-      if (toLibrary && status == 'angekommen' && s.status != 'angekommen' && hasVersion(s)) {
-        final entry = _library.add(s.card, quantity: s.quantity);
-        if (s.price != null && entry.buyPrice == null) {
-          entry.buyPrice = s.price;
-          _library.update(entry);
+      if (status == 'angekommen' && s.status != 'angekommen') {
+        if (toLibrary && hasVersion(s)) {
+          final entry = _library.add(s.card, quantity: s.quantity, buyPrice: s.price);
+          s.moved = [entry.toJson(folder: _library.folderName(entry))..['quantity'] = s.quantity];
+          n = s.quantity;
         }
+      } else if (status != 'angekommen' && s.status == 'angekommen' && s.moved.isNotEmpty) {
+        n = _removeArrived(s, _count(s.moved));
+        s.moved = [];
       }
-      s.status = status;
-      updateSale(s);
-      return;
-    }
-    if (s.status == 'vorgemerkt' && status != 'vorgemerkt') {
-      var left = s.quantity;
-      for (final e in _library.entries.toList()) {
-        if (left <= 0) break;
-        // Verkauft wird eine echte Karte, nie ein Proxy.
-        if (e.proxy) continue;
-        if (e.card.game == s.card.game && e.card.cardmarketId != null && e.card.cardmarketId == s.card.cardmarketId) {
-          final take = e.quantity < left ? e.quantity : left;
-          _library.setQuantity(e, e.quantity - take);
-          left -= take;
-        }
-      }
+    } else if (s.status == 'vorgemerkt' && status != 'vorgemerkt') {
+      s.moved = _takeCopies(s.card, s.copy, s.quantity);
+      n = _count(s.moved);
+    } else if (s.status != 'vorgemerkt' && status == 'vorgemerkt' && s.moved.isNotEmpty) {
+      n = _putBack(s, _count(s.moved));
+      s.moved = [];
     }
     s.status = status;
     updateSale(s);
+    return n;
+  }
+
+  /// Ändert die Stückzahl eines Eintrags. Hat er schon Karten der
+  /// Bibliothek bewegt (Verkauf nach „vorgemerkt“, angekommener Einkauf),
+  /// zieht sie mit: Ein Exemplar mehr verlässt sie oder kommt dazu, eines
+  /// weniger geht den Weg zurück. Gibt zurück, wie viele Exemplare dabei
+  /// den Ort gewechselt haben.
+  int setQuantity(Sale s, int quantity) {
+    if (quantity < 1 || quantity == s.quantity) return 0;
+    var n = 0;
+    final delta = quantity - s.quantity;
+    if (!s.isPurchase && s.status != 'vorgemerkt') {
+      if (delta > 0) {
+        final more = _takeCopies(s.card, s.copy, delta);
+        s.moved = [...s.moved, ...more];
+        n = _count(more);
+      } else if (_count(s.moved) - quantity case final over when over > 0) {
+        // Zurück kommt nur, was über die neue Stückzahl hinaus bewegt wurde.
+        n = _putBack(s, over);
+      }
+    } else if (s.isPurchase && s.status == 'angekommen' && s.moved.isNotEmpty) {
+      if (delta > 0) {
+        final entry = _library.add(s.card, quantity: delta, buyPrice: s.price);
+        s.moved = [...s.moved, entry.toJson(folder: _library.folderName(entry))..['quantity'] = delta];
+        n = delta;
+      } else if (_count(s.moved) - quantity case final over when over > 0) {
+        n = _removeArrived(s, over);
+      }
+    }
+    s.quantity = quantity;
+    updateSale(s);
+    return n;
+  }
+
+  static int _count(Iterable<Map<String, dynamic>> moved) =>
+      moved.fold(0, (n, m) => n + (m['quantity'] is num ? (m['quantity'] as num).toInt() : 0));
+
+  /// Nimmt bis zu [count] echte Exemplare von [card] aus der Bibliothek,
+  /// zuerst die, die zu [like] passen. Gibt zurück, was herausgenommen wurde.
+  List<Map<String, dynamic>> _takeCopies(CardCandidate card, Map<String, dynamic>? like, int count) {
+    final taken = <Map<String, dynamic>>[];
+    var left = count;
+    for (final e in _library.copiesOf(card, like: like)) {
+      if (left <= 0) break;
+      final take = e.quantity < left ? e.quantity : left;
+      taken.add(_library.takeOut(e, take));
+      left -= take;
+    }
+    return taken;
+  }
+
+  /// Legt [count] der Exemplare zurück in die Bibliothek, die ein Verkauf
+  /// herausgenommen hat, die zuletzt genommenen zuerst. Der Rest bleibt in
+  /// [Sale.moved].
+  int _putBack(Sale s, int count) {
+    var left = count, n = 0;
+    final rest = <Map<String, dynamic>>[];
+    for (final raw in s.moved.reversed) {
+      final q = _count([raw]);
+      final back = left <= 0 ? 0 : (q < left ? q : left);
+      if (back > 0) {
+        try {
+          _library.putBack({...raw, 'quantity': back});
+          n += back;
+        } catch (_) {
+          // Ein unlesbarer Eintrag bleibt draußen.
+        }
+        left -= back;
+      }
+      if (q > back) rest.insert(0, {...raw, 'quantity': q - back});
+    }
+    s.moved = rest;
+    return n;
+  }
+
+  /// Nimmt [count] der Exemplare wieder aus der Bibliothek, die ein
+  /// Einkauf dort hingelegt hat. Der Rest bleibt in [Sale.moved].
+  int _removeArrived(Sale s, int count) {
+    var left = count, n = 0;
+    final rest = <Map<String, dynamic>>[];
+    for (final raw in s.moved.reversed) {
+      final q = _count([raw]);
+      final gone = left <= 0 ? 0 : (q < left ? q : left);
+      if (gone > 0) {
+        try {
+          final card = CardCandidate.fromJson(raw['card'] as Map<String, dynamic>);
+          n += _count(_takeCopies(card, raw, gone));
+        } catch (_) {
+          // Ein unlesbarer Eintrag bleibt, wo er ist.
+        }
+        left -= gone;
+      }
+      if (q > gone) rest.insert(0, {...raw, 'quantity': q - gone});
+    }
+    s.moved = rest;
+    return n;
   }
 
   void deleteSale(Sale s) {

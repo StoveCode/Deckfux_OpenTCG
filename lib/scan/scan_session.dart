@@ -407,8 +407,7 @@ class ScanSession extends ChangeNotifier {
         if (e.card.printedName == null && card.printedName != null) e.card = e.card.withPrintedName(card.printedName);
         if (e.card.germanName == null && card.germanName != null) e.card = e.card.copyWith(germanName: card.germanName);
         e.card = _pictured(e.card, e.language);
-        e.quantity += quantity;
-        e.buyPrice ??= buyPrice;
+        _absorb(e, quantity, buyPrice);
         _entries
           ..remove(e)
           ..insert(0, e);
@@ -534,6 +533,20 @@ class ScanSession extends ChangeNotifier {
     return now;
   }
 
+  /// Nimmt [quantity] Exemplare mit dem Einkaufspreis [buyPrice] in [into]
+  /// auf. Haben beide einen Einkaufspreis, gilt danach der Schnitt je
+  /// Exemplar: So bleibt die Summe des Bezahlten gleich, wenn zwei Einträge
+  /// ineinander aufgehen. Kennt nur eine Seite den Preis, gilt er für alle.
+  static void _absorb(SessionEntry into, int quantity, double? buyPrice) {
+    final own = into.buyPrice;
+    if (own != null && buyPrice != null && into.quantity + quantity > 0) {
+      into.buyPrice = (own * into.quantity + buyPrice * quantity) / (into.quantity + quantity);
+    } else {
+      into.buyPrice ??= buyPrice;
+    }
+    into.quantity += quantity;
+  }
+
   /// Speichert [entry]; gibt es schon einen gleichen Eintrag, geht es in
   /// diesem auf. Gibt den Eintrag zurück, in dem die Karten danach liegen.
   SessionEntry _merge(SessionEntry entry) {
@@ -544,7 +557,7 @@ class ScanSession extends ChangeNotifier {
       _save(entry);
       return entry;
     }
-    twin.quantity += entry.quantity;
+    _absorb(twin, entry.quantity, entry.buyPrice);
     _save(twin);
     _delete(entry);
     return twin;
@@ -643,7 +656,7 @@ class ScanSession extends ChangeNotifier {
     // Gibt es den Eintrag mit diesen Angaben schon, kommt das Exemplar dazu.
     final twin = _entries.where((e) => sameCard(e.card, copy.card) && _sameCopy(e, copy)).firstOrNull;
     if (twin != null) {
-      twin.quantity += 1;
+      _absorb(twin, 1, copy.buyPrice);
       _save(twin);
       notifyListeners();
       return twin;
@@ -790,7 +803,7 @@ class ScanSession extends ChangeNotifier {
       _save(e);
       return e;
     }
-    twin.quantity += e.quantity;
+    _absorb(twin, e.quantity, e.buyPrice);
     _save(twin);
     _delete(e);
     return twin;
@@ -864,7 +877,7 @@ class ScanSession extends ChangeNotifier {
         .where((e) => !identical(e, entry) && sameCard(e.card, entry.card) && _sameCopy(e, entry))
         .firstOrNull;
     if (twin != null) {
-      twin.quantity += entry.quantity;
+      _absorb(twin, entry.quantity, entry.buyPrice);
       _save(twin);
       _delete(entry);
     } else {
@@ -892,7 +905,7 @@ class ScanSession extends ChangeNotifier {
         .where((e) => !identical(e, entry) && sameCard(e.card, card) && _sameCopy(e, entry))
         .firstOrNull;
     if (other != null) {
-      other.quantity += entry.quantity;
+      _absorb(other, entry.quantity, entry.buyPrice);
       _save(other);
       _delete(entry);
     } else {
@@ -920,6 +933,84 @@ class ScanSession extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  /// Ein Eintrag aus seiner gespeicherten Form ([SessionEntry.toJson]), mit
+  /// dem aktuellen Preis. Der Ordner steht dort beim Namen und gehört nicht
+  /// dazu.
+  SessionEntry _entryOf(Map<String, dynamic> raw) => SessionEntry(
+        _priced(CardCandidate.fromJson(raw['card'] as Map<String, dynamic>)),
+        quantity: ((raw['quantity'] as num?) ?? 1).toInt().clamp(1, 9999),
+        alternatives: [
+          for (final a in (raw['alternatives'] as List? ?? const []))
+            _priced(CardCandidate.fromJson(a as Map<String, dynamic>)),
+        ],
+        versionOpen: raw['versionOpen'] == true,
+        condition: cardConditions.contains(raw['condition']) ? raw['condition'] as String : 'NM',
+        language: raw['language'] as String? ?? 'EN',
+        foil: raw['foil'] == true,
+        buyPrice: (raw['buyPrice'] as num?)?.toDouble(),
+        rarity: raw['rarity'] as String?,
+        proxy: raw['proxy'] == true,
+        addedAt: DateTime.tryParse(raw['addedAt'] as String? ?? ''),
+      );
+
+  /// Die Exemplare der Bibliothek, die zu einer Karte des Handels gehören:
+  /// dieselbe Version, keine Proxys. Vorn stehen die, deren Angaben zu
+  /// [like] passen (Zustand, Sprache, Foil, Seltenheit, Ordner), so wie sie
+  /// [SessionEntry.toJson] nennt.
+  List<SessionEntry> copiesOf(CardCandidate card, {Map<String, dynamic>? like}) {
+    int fit(SessionEntry e) {
+      if (like == null) return 0;
+      var n = 0;
+      if (like['condition'] == e.condition) n++;
+      if (like['language'] == e.language) n++;
+      if ((like['foil'] == true) == e.isFoil) n++;
+      if (like['rarity'] == e.rarity) n++;
+      if (like['folder'] == folderName(e)) n++;
+      return n;
+    }
+
+    final list = [
+      for (final e in entries)
+        if (!e.proxy && sameCard(e.card, card)) e,
+    ];
+    // Stabil: Bei gleicher Übereinstimmung bleibt die Reihenfolge der Bibliothek.
+    final order = {for (final (i, e) in list.indexed) e: i};
+    list.sort((a, b) {
+      final byFit = fit(b).compareTo(fit(a));
+      return byFit != 0 ? byFit : order[a]!.compareTo(order[b]!);
+    });
+    return list;
+  }
+
+  /// Nimmt [count] Exemplare aus [entry] und gibt sie in gespeicherter Form
+  /// zurück, damit [putBack] sie später genauso wieder hinlegen kann.
+  Map<String, dynamic> takeOut(SessionEntry entry, int count) {
+    final n = count.clamp(0, entry.quantity);
+    final raw = entry.toJson(folder: folderName(entry))..['quantity'] = n;
+    setQuantity(entry, entry.quantity - n);
+    return raw;
+  }
+
+  /// Legt Exemplare wieder in die Bibliothek, die [takeOut] herausgenommen
+  /// hat: mit denselben Angaben und im selben Ordner, falls es ihn noch
+  /// gibt. Liegt dort schon ein gleicher Eintrag, gehen sie in ihm auf.
+  SessionEntry putBack(Map<String, dynamic> raw) {
+    final entry = _entryOf(raw);
+    final folder = raw['folder'];
+    if (folder is String) entry.folderId = _folderNamed(folder)?.id;
+    final twin = _entries.where((e) => sameCard(e.card, entry.card) && _sameCopy(e, entry)).firstOrNull;
+    if (twin != null) {
+      _absorb(twin, entry.quantity, entry.buyPrice);
+      _save(twin);
+      notifyListeners();
+      return twin;
+    }
+    _entries.insert(0, entry);
+    _save(entry);
+    notifyListeners();
+    return entry;
   }
 
   // --- Sicherung ----------------------------------------------------------
@@ -951,29 +1042,14 @@ class ScanSession extends ChangeNotifier {
     final folderOf = <SessionEntry, String>{};
     for (final raw in (data['entries'] as List).cast<Map<String, dynamic>>()) {
       final folder = raw['folder'];
-      parsed.add(SessionEntry(
-        _priced(CardCandidate.fromJson(raw['card'] as Map<String, dynamic>)),
-        quantity: (raw['quantity'] as int? ?? 1).clamp(1, 9999),
-        alternatives: [
-          for (final a in (raw['alternatives'] as List? ?? const []))
-            _priced(CardCandidate.fromJson(a as Map<String, dynamic>)),
-        ],
-        versionOpen: raw['versionOpen'] == true,
-        condition: cardConditions.contains(raw['condition']) ? raw['condition'] as String : 'NM',
-        language: raw['language'] as String? ?? 'EN',
-        foil: raw['foil'] == true,
-        buyPrice: (raw['buyPrice'] as num?)?.toDouble(),
-        rarity: raw['rarity'] as String?,
-        proxy: raw['proxy'] == true,
-        addedAt: DateTime.tryParse(raw['addedAt'] as String? ?? ''),
-      ));
+      parsed.add(_entryOf(raw));
       if (folder is String && folder.trim().isNotEmpty) folderOf[parsed.last] = folder;
     }
     // Sicherungen alter Fassungen können gelesenen Text als Namen enthalten.
     // Für sie gilt dieselbe strenge Regel wie beim ersten Start: Der Name
     // kommt aus den Daten, notfalls bleibt der englische.
     final owner = _db;
-    if (owner != null && ((data['version'] as num?) ?? 1) < 2) {
+    if (owner != null && (data['version'] is num ? data['version'] as num : 1) < 2) {
       final names = LocalNames(owner);
       for (final e in parsed) {
         final stored = e.card.printedName;
@@ -996,12 +1072,32 @@ class ScanSession extends ChangeNotifier {
         _folders.clear();
       }
       // Auch leere Ordner kommen zurück.
-      for (final name in (data['folders'] as List? ?? const []).whereType<String>()) {
+      for (final name in (data['folders'] is List ? data['folders'] as List : const []).whereType<String>()) {
         _addFolder(name);
       }
+      // Kommt die Sicherung dazu, gehen gleiche Exemplare am selben Ort in
+      // einem Eintrag auf, wie beim Hinzufügen von Hand.
+      String keyOf(SessionEntry e) => [
+            e.card.game.name,
+            e.card.cardmarketId ?? '${e.card.name}|${e.card.setName}|${e.card.collectorNumber}',
+            e.condition,
+            e.language,
+            e.isFoil,
+            e.rarity,
+            e.folderId,
+            e.proxy,
+          ].join('\u0001');
+      final known = {for (final e in _entries.reversed) keyOf(e): e};
       for (final e in parsed) {
         final folder = folderOf[e];
         if (folder != null) e.folderId = _addFolder(folder)?.id;
+        final twin = known[keyOf(e)];
+        if (twin != null && sameCard(twin.card, e.card)) {
+          _absorb(twin, e.quantity, e.buyPrice);
+          _save(twin);
+          continue;
+        }
+        known[keyOf(e)] = e;
         _entries.insert(0, e);
         _save(e);
       }

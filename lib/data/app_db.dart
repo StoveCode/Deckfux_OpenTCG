@@ -77,6 +77,12 @@ class AppDb {
       'ALTER TABLE decks ADD COLUMN folder_id INTEGER',
       // Exemplar der Bibliothek ist ein Proxy (1), seit 1.22.0.
       'ALTER TABLE library ADD COLUMN proxy INTEGER NOT NULL DEFAULT 0',
+      // Handel und Bibliothek greifen ineinander, seit 1.22.1: die Angaben
+      // des Exemplars, das zum Verkauf steht (Zustand, Sprache, Foil,
+      // Seltenheit, Ordner), und die Exemplare, die dabei die Bibliothek
+      // verlassen haben (Verkauf) oder in sie gekommen sind (Einkauf).
+      'ALTER TABLE sales ADD COLUMN copy_json TEXT',
+      'ALTER TABLE sales ADD COLUMN moved_json TEXT',
     ]) {
       try {
         db.execute(column);

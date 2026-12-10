@@ -49,7 +49,12 @@ void main() {
       lib.add(card, quantity: quantity);
     }
     final trade = TradeStore(db, cm, lib);
-    trade.createDeck(Game.yugioh, 'Magier', const [(3, 'Dark Magician'), (2, 'Raigeki')], format: 'advanced');
+    trade.createDeck(
+      Game.yugioh,
+      'Magier',
+      const [(3, 'Dark Magician'), (2, 'Raigeki'), (2, 'Ash Blossom & Joyous Spring')],
+      format: 'advanced',
+    );
 
     Future<void> station(String name, {int seconds = 5}) async {
       // ignore: avoid_print
@@ -102,5 +107,67 @@ void main() {
     await station('decks', seconds: 4);
     await tap(find.text('Magier'));
     await station('deck', seconds: 6);
+
+    // Seit 1.22.1 greifen Deck und Bibliothek ineinander. Die Proxys der
+    // Bibliothek stehen in der Zeile schon als Proxy.
+    final spielen = find.text(tr('Als Proxy spielen', 'Play as proxy'));
+    Future<void> zu() async {
+      Navigator.of(tester.element(spielen.first)).pop();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    await tap(find.text('Dark Magician'));
+    expect(find.text(tr('In der Bibliothek als Proxy geführt', 'Marked as a proxy in the library')), findsOneWidget);
+    await station('zeile-proxy');
+    await zu();
+
+    // Zwei echte Exemplare in einem Eintrag: Der Schalter fragt, wie viele.
+    await tap(find.text('Ash Blossom & Joyous Spring'));
+    await station('zeile-echt', seconds: 4);
+    await tap(spielen);
+    expect(find.text(tr('Wie viele sind Proxys?', 'How many are proxies?')), findsOneWidget);
+    await station('zeile-frage');
+    await tap(find.text(tr('Übernehmen', 'Apply')));
+    await station('zeile-danach');
+    expect(
+      [for (final r in db.db.select('SELECT quantity, proxy FROM library WHERE card_json LIKE ?', ['%Ash Blossom%'])) (r['quantity'], r['proxy'])],
+      [(2, 1)],
+    );
+    await zu();
+    await station('deck-danach');
+
+    // Die Bibliothek zeigt, in welchem Deck die Karte steht.
+    Navigator.of(tester.element(find.text('Magier').first)).pop();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    await tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('Bibliothek', 'Library'))));
+    await tap(find.text('Raigeki'));
+    expect(find.byKey(const ValueKey('in-decks')), findsOneWidget);
+    await station('blatt-im-deck');
+
+    // Zum Verkauf vormerken, verkaufen: Das Exemplar verlässt die Bibliothek.
+    final vormerken = find.text(tr('Zum Verkauf vormerken', 'Plan to sell'));
+    if (vormerken.evaluate().isEmpty) await tap(find.textContaining('LOB-EN053').last);
+    await tester.ensureVisible(vormerken.first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tap(vormerken);
+    await station('vorgemerkt', seconds: 3);
+    await tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('Handel', 'Trade'))));
+    await station('handel');
+    await tap(find.text('Raigeki'));
+    await station('verkauf-blatt', seconds: 4);
+    await tap(find.text(tr('Vorgemerkt', 'Planned')).last);
+    await station('verkauf-status', seconds: 3);
+    // Der Text eines Menüeintrags mit Haken nimmt selbst keine Berührung an.
+    await tester.tap(find.text(tr('Verkauft', 'Sold')).last, warnIfMissed: false);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    await station('verkauf-danach');
+    expect(db.db.select('SELECT 1 FROM library WHERE card_json LIKE ?', ['%Raigeki%']), isEmpty);
+    expect(find.text(tr('1 × aus der Bibliothek genommen', '1 × removed from the library')), findsOneWidget);
   });
 }

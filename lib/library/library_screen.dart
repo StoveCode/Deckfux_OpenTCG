@@ -655,6 +655,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final key = cardKey(like);
     final expanded = <SessionEntry>{?open};
     final prices = <SessionEntry, TextEditingController>{};
+    final inDecks = [for (final d in widget.trade.decksWith(like.card.game, like.card.name)) d.name];
     // Was das Blatt schließt und danach geschehen soll.
     final picked = await showModalBottomSheet<(String, SessionEntry)>(
       context: context,
@@ -957,6 +958,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             ),
                             style: theme.textTheme.bodySmall,
                           ),
+                          // Wo die Karte gespielt wird, steht hier von selbst.
+                          if (inDecks.isNotEmpty)
+                            Text(
+                              tr('Im Deck: ${inDecks.join(', ')}', 'In deck: ${inDecks.join(', ')}'),
+                              key: const ValueKey('in-decks'),
+                              style: theme.textTheme.bodySmall,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                         ],
                       ),
                     ),
@@ -1006,6 +1016,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ));
         await _openCard(moved, open: moved);
       case 'offer':
+        // Mehr als da ist, lässt sich nicht vormerken.
+        if (widget.trade.unplanned(e) == 0) {
+          _toast(tr('Alle Exemplare dieser Karte sind schon zum Verkauf vorgemerkt. Siehe Tab Handel.',
+              'All copies of this card are already planned for sale. See the Trade tab.'));
+          break;
+        }
         widget.trade.offer(e);
         _toast(tr(
           'Vorgemerkt mit ${formatEuro(e.unitValue)} als Preisvorschlag. Siehe Tab Handel.',

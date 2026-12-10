@@ -162,7 +162,9 @@ price and total value. Since 1.22.0 copies can be marked as proxies (switch in
 the card sheet, with a count when there are several): proxies cannot be
 planned for sale, do not count towards the value and cover the card in a deck
 as owned ("· 1 proxy"); sharing and CSV export leave them out, the backup
-keeps them. A Yu-Gi-Oh card that exists in only one rarity in its
+keeps them. Since 1.22.1 deck and library work as one: "Play as proxy" on a
+deck line marks the copy in the library (the app asks which one when there
+are several), and the card sheet lists the decks the card is in. A Yu-Gi-Oh card that exists in only one rarity in its
 set gets that rarity right away; otherwise you set it by hand or when
 scanning. Cardmarket lists each rarity as its own product but does not say
 which is which in its files. So the price is that of your rarity once the
@@ -234,7 +236,10 @@ can show a single folder.
 - **Trade:** sales (planned, sold, to ship, shipped, arrived) and purchases
   with status and a wants list. Long press selects several entries; the bar
   at the bottom then says what happens to them: set status, copy, delete.
-  Deckfux does not buy or sell by itself.
+  Deckfux does not buy or sell by itself. Since 1.22.1 trade and library
+  work as one: a sale takes exactly the planned copy out of the library,
+  going back to "planned" puts it back, and an arrived purchase brings its
+  price along as the purchase price.
 - **Selling suggestions:** shows which cards of your collection are worth a
   chosen amount or more and so worth selling. Tap cards and plan them for
   sale at the bottom, or all at once. Cards one of your decks needs are

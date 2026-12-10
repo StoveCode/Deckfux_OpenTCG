@@ -87,7 +87,9 @@ class _SalesScreenState extends State<SalesScreen> {
   /// doppelt.
   Future<void> _setStatus(Sale s, String status) async {
     if (!s.isPurchase || status != 'angekommen' || s.status == 'angekommen') {
-      widget.store.setStatus(s, status);
+      final back = status == 'vorgemerkt';
+      final n = widget.store.setStatus(s, status);
+      if (n > 0) _toast(_movedText(n, s.card.name, into: !s.isPurchase && back));
       return;
     }
     if (!TradeStore.hasVersion(s)) {
@@ -119,6 +121,23 @@ class _SalesScreenState extends State<SalesScreen> {
       _toast(tr('${s.quantity} × ${s.card.name} liegt jetzt in der Bibliothek.',
           '${s.quantity} × ${s.card.name} is now in the library.'));
     }
+  }
+
+  /// Was dieser Eintrag in der Bibliothek bewegt hat; null, wenn nichts.
+  static String? _movedNote(Sale s) {
+    final n = s.moved.fold<int>(0, (a, m) => a + ((m['quantity'] as num?) ?? 0).toInt());
+    if (n == 0) return null;
+    return s.isPurchase
+        ? tr('$n × in die Bibliothek übernommen', '$n × added to the library')
+        : tr('$n × aus der Bibliothek genommen', '$n × removed from the library');
+  }
+
+  /// Was ein Statuswechsel in der Bibliothek bewegt hat, in einem Satz.
+  static String _movedText(int n, String? name, {required bool into}) {
+    final what = name == null ? tr('$n ${n == 1 ? 'Karte' : 'Karten'}', n == 1 ? '1 card' : '$n cards') : '$n × $name';
+    return into
+        ? tr('$what ${n == 1 ? 'liegt' : 'liegen'} wieder in der Bibliothek.', '$what ${n == 1 ? 'is' : 'are'} back in the library.')
+        : tr('$what aus der Bibliothek genommen.', '$what removed from the library.');
   }
 
   void _toast(String text) {
@@ -240,7 +259,14 @@ class _SalesScreenState extends State<SalesScreen> {
         builder: (context, setLocal) => SheetBody(
           title: s.isPurchase ? tr('Einkauf', 'Purchase') : tr('Verkauf', 'Sale'),
           children: [
-            CandidateTile(card: _shown(s)),
+            CandidateTile(card: _shown(s), subtitle: s.copyText),
+            // Handel und Bibliothek greifen ineinander: Das Blatt sagt, was
+            // dieser Eintrag dort bewegt hat.
+            if (_movedNote(s) case final note?)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.s, left: Space.xs),
+                child: Text(note, style: Theme.of(context).textTheme.bodySmall),
+              ),
             const SizedBox(height: Space.m),
             Group(
               children: [
@@ -270,8 +296,9 @@ class _SalesScreenState extends State<SalesScreen> {
                   label: tr('Stückzahl', 'Quantity'),
                   value: s.quantity,
                   onChanged: (v) {
-                    s.quantity = v;
-                    widget.store.updateSale(s);
+                    // Sind die Karten schon aus der Bibliothek oder dort
+                    // angekommen, zieht sie mit.
+                    widget.store.setQuantity(s, v);
                     setLocal(() {});
                   },
                 ),
@@ -371,15 +398,26 @@ class _SalesScreenState extends State<SalesScreen> {
       if (add == null) return;
       toLibrary = add;
     }
+    // Was dabei die Bibliothek verlässt oder wieder in sie zurückkommt
+    // (Einkäufe, die ankommen, nennt schon die Frage davor).
+    var out = 0, back = 0;
     for (final s in picked) {
-      widget.store.setStatus(s, status, toLibrary: toLibrary && TradeStore.hasVersion(s));
+      final arrives = s.isPurchase && status == 'angekommen';
+      final returns = !s.isPurchase && status == 'vorgemerkt';
+      final n = widget.store.setStatus(s, status, toLibrary: toLibrary && TradeStore.hasVersion(s));
+      if (arrives) continue;
+      returns ? back += n : out += n;
     }
     if (!mounted) return;
     setState(_selected.clear);
-    _toast(tr(
-      '${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'}: ${saleStatusLabel(status)}.',
-      '${picked.length == 1 ? '1 entry' : '${picked.length} entries'}: ${saleStatusLabel(status)}.',
-    ));
+    _toast([
+      tr(
+        '${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'}: ${saleStatusLabel(status)}.',
+        '${picked.length == 1 ? '1 entry' : '${picked.length} entries'}: ${saleStatusLabel(status)}.',
+      ),
+      if (out > 0) _movedText(out, null, into: false),
+      if (back > 0) _movedText(back, null, into: true),
+    ].join(' '));
   }
 
   /// Drei Knöpfe nebeneinander: schmaler Rand, damit die Namen Platz haben.
@@ -845,9 +883,12 @@ class _TradeTile extends StatelessWidget {
     // Wie im Blatt: Trägt die Karte einen gedruckten deutschen Namen, ist es
     // ein deutsches Exemplar.
     final shown = card.named(card.language ?? (card.printedName != null ? 'DE' : 'EN'));
+    // Mit Zustand und Sprache des Exemplars, das zum Verkauf steht: So
+    // stellt man es bei Cardmarket ein.
     final version = [
       if (card.setName.isNotEmpty) card.setName else tr('beliebige Version', 'any version'),
       ?card.setCode,
+      ?sale.copyText,
     ].join(' · ');
     return Material(
       color: selected ? s.secondaryContainer : Group.groupColor(context),
