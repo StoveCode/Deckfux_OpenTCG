@@ -189,7 +189,8 @@ Cardmarket shows its browser check there, it waits until you have opened the
 Cardmarket tab again. Until then the cheapest version counts. The card view shows the image, the card
 text in German or English and every version you own, each one expandable for
 editing. Search in German and English, list or album, share the collection
-as a read-only HTML file.
+as a read-only HTML file with card images (all of it, one game or single
+folders); Deckfux opens such a file straight from Files, WhatsApp or Mail.
 
 Import and export sit behind two menu entries. Import: paste a card list, or
 open a CSV file from ManaBox, Dragon Shield or Delver Lens. Folders,

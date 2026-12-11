@@ -1,6 +1,9 @@
 package com.stovecode.tcg_collector
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Build
@@ -13,6 +16,8 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -48,6 +53,71 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    // Dateien, die von außen an die App gehen: Wer eine geteilte Sammlung
+    // (eine HTML-Datei) antippt und unter „Öffnen mit“ Deckfux wählt, landet
+    // hier. Die Adresse der Datei wartet, bis Flutter mit „wartend“ nach ihr
+    // fragt (Kanal tcg_collector/datei, lib/share/incoming_file.dart): Dann
+    // wird sie in den Zwischenspeicher der App kopiert, und Flutter bekommt
+    // den Pfad. Kommt eine Datei, während die App läuft, sagt „neu“ Bescheid.
+    private val waitingFiles = ArrayList<Uri>()
+    private var fileChannel: MethodChannel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) takeFile(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeFile(intent)
+    }
+
+    private fun takeFile(intent: Intent?) {
+        // Aus der Liste der letzten Apps zurückgeholt: Die Datei von damals
+        // wird nicht noch einmal geöffnet.
+        if (intent == null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        val uri: Uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+            else -> null
+        } ?: return
+        waitingFiles.add(uri)
+        fileChannel?.invokeMethod("neu", null)
+    }
+
+    // Mehr als 64 MB liest die App nicht ein: Jede HTML-Datei lässt sich mit
+    // Deckfux öffnen, eine geteilte Sammlung mit Bildern hat wenige Megabyte.
+    private fun copyIncoming(uri: Uri): String? {
+        val target = File(File(cacheDir, "eingang").apply { mkdirs() }, UUID.randomUUID().toString() + ".html")
+        return try {
+            val input = contentResolver.openInputStream(uri) ?: return null
+            var total = 0L
+            input.use { source ->
+                target.outputStream().use { sink ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = source.read(buffer)
+                        if (n < 0) break
+                        total += n
+                        if (total > 64L * 1024 * 1024) throw IllegalStateException("zu groß")
+                        sink.write(buffer, 0, n)
+                    }
+                }
+            }
+            target.absolutePath
+        } catch (e: Exception) {
+            target.delete()
+            null
+        }
+    }
+
     // Kennwerte einer Kamera, aus denen die App den Zoom für den Scan
     // berechnet: Brennweite und Sensorgröße (Bildwinkel) und die
     // Naheinstellgrenze in Dioptrien (10 heißt: scharf ab 10 cm).
@@ -63,6 +133,27 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        fileChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tcg_collector/datei").also {
+            it.setMethodCallHandler { call, result ->
+                if (call.method == "wartend") {
+                    val files = ArrayList(waitingFiles)
+                    waitingFiles.clear()
+                    if (files.isEmpty()) {
+                        result.success(ArrayList<String>())
+                    } else {
+                        // Kopiert wird abseits des Haupt-Threads; die Antwort
+                        // kommt, wenn alle Dateien liegen.
+                        Thread {
+                            val paths = ArrayList<String>()
+                            for (file in files) copyIncoming(file)?.let { paths.add(it) }
+                            runOnUiThread { result.success(paths) }
+                        }.start()
+                    }
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tcg_collector/lesen")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

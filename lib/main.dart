@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -34,12 +36,19 @@ import 'settings/games_screen.dart';
 import 'settings/language_screen.dart';
 import 'settings/settings_screen.dart';
 import 'scan/text_recognition_service.dart';
+import 'share/collection_share.dart';
+import 'share/incoming_file.dart';
+import 'share/shared_screens.dart';
+import 'share/shared_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Der Kartenrahmen ist für das Hochformat ausgelegt.
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final db = await AppDb.open();
+  // Wurde die App mit einer geteilten Sammlung geöffnet, beginnt sie in der
+  // Bibliothek (siehe HomeShell).
+  await IncomingFiles.prime();
   runApp(TcgCollectorApp(db: db));
 }
 
@@ -175,7 +184,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final ValueHistory _history = ValueHistory(widget.db, _lookup.cardmarket);
   late final PriceAlerts _alerts = PriceAlerts(widget.db);
   late final AlertDevice _device = widget.alertDevice ?? SystemAlertDevice();
-  int _tabIndex = 0;
+  late final SharedStore _shared = SharedStore(widget.db);
+  // Mit einer Datei von außen geöffnet: gleich in der Bibliothek, sonst im
+  // Scan.
+  int _tabIndex = IncomingFiles.startsWithFile ? 1 : 0;
   int get _tab => _tabIndex;
   set _tab(int i) {
     if (i == 4 && _tabIndex != 4) _cardmarketVisits++;
@@ -248,6 +260,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (yes) _openAlerts();
     });
     _syncBackgroundCheck();
+    // Geteilte Sammlungen, die jemand von außen mit Deckfux öffnet.
+    IncomingFiles.listen(_openIncoming);
     _timer = Timer.periodic(const Duration(hours: 1), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) _refresh();
     });
@@ -349,6 +363,46 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     ));
   }
 
+  /// Eine Datei, die von außen mit Deckfux geöffnet wurde: Ist es eine
+  /// geteilte Sammlung, liegt sie danach unter „Geteilte Sammlungen“ und
+  /// steht offen über der Bibliothek, wo diese Liste zu Hause ist.
+  Future<void> _openIncoming(String path) async {
+    final file = File(path);
+    SharedCollection? collection;
+    Object? problem;
+    try {
+      // Irgendeine andere HTML-Datei soll als „keine Sammlung“ enden, nicht
+      // an ihrer Zeichenkodierung scheitern.
+      final text = utf8.decode(await file.readAsBytes(), allowMalformed: true);
+      collection = _shared.add(SharedCollection.parse(text));
+    } catch (e) {
+      problem = e;
+    }
+    // Die Kopie im Zwischenspeicher hat ihren Dienst getan.
+    try {
+      await file.delete();
+    } catch (_) {}
+    if (!mounted) return;
+    if (collection == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(tr(
+            'Die Datei ließ sich nicht öffnen: ${problem is FormatException ? problem.message : problem}',
+            'Could not open the file: ${problem is FormatException ? problem.message : problem}',
+          )),
+        ));
+      return;
+    }
+    final opened = collection;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((route) => route.isFirst);
+    setState(() => _tab = 1);
+    navigator.push(MaterialPageRoute<void>(
+      builder: (_) => SharedCollectionScreen(collection: opened, store: _shared, trade: _trade, library: _session),
+    ));
+  }
+
   /// Höchstens einmal am Tag bei GitHub nachsehen. Eine neue Version meldet
   /// die App einmal unten, danach steht sie oben in den Einstellungen.
   Future<void> _lookForUpdate() async {
@@ -390,6 +444,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _session.removeListener(_noteValue);
     _alerts.removeListener(_alertsChanged);
     _device.onOpen = null;
+    IncomingFiles.stop();
+    _shared.dispose();
     _alerts.dispose();
     _ocr.dispose();
     _updates.dispose();
@@ -498,6 +554,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               history: _history,
               alerts: _alerts,
               alertDevice: _device,
+              shared: _shared,
             ),
           ),
           _screen(

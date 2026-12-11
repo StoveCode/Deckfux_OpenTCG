@@ -184,7 +184,8 @@ dabei seine Browserprüfung, wartet die App, bis du den Cardmarket-Tab wieder
 geöffnet hast. Die Kartenansicht zeigt Bild, Kartentext
 auf Deutsch oder Englisch und jede Version, die du hast, zum Aufklappen und
 Bearbeiten. Suche auf Deutsch und Englisch, Liste oder Album, als Text
-kopieren, Liste einfügen, Sammlung als HTML-Datei teilen.
+kopieren, Liste einfügen, Sammlung als HTML-Datei mit Kartenbildern teilen
+(alles, ein Spiel oder einzelne Ordner).
 
 Ordner sagen, wo eine Karte liegt, etwa in einer Kiste oder einer Mappe:
 einzelne Exemplare oder alles Angezeigte auf einmal hineinlegen, danach
@@ -434,13 +435,16 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Die Prüfung läuft nur, solange ein Alarm wartet. Alarme eines
   ausgeblendeten Spiels bleiben still. Alarme sind Teil der Sicherung.
 - **Sammlung teilen** (Bibliothek, Menü): eine HTML-Datei über WhatsApp, Mail
-  und Co. Jeder öffnet sie im Browser, sucht darin, wählt Karten aus und
-  kopiert sie als Liste; ohne Skript (etwa in einer Dateivorschau) steht dort
-  nur die Liste. Deckfux liest dieselbe Datei unter „Geteilte Sammlungen“ als
-  eigene, nur lesbare Sammlung ein, getrennt von der eigenen, mit dem Filter
-  „Fehlt in meinen Decks“ und „Was meinen Decks fehlt, auswählen“.
-  Einkaufspreise stehen nicht in der Datei, kein Server
-  (`lib/share/`).
+  und Co., wahlweise alles, nur ein Spiel oder einzelne Ordner. Die
+  Kartenbilder stecken klein in der Datei selbst, deshalb zeigt sie auch die
+  Dateivorschau am iPhone, die weder Bilder aus dem Netz noch Skripte lädt;
+  ein Tipp aufs Bild holt das große. Im Browser sucht man darin, wählt Karten
+  aus und kopiert sie als Liste. Deckfux liest dieselbe Datei als eigene, nur
+  lesbare Sammlung ein („Geteilte Sammlungen“ oder direkt aus Dateien,
+  WhatsApp und Mail über „Teilen“ bzw. „Öffnen mit“), getrennt von der
+  eigenen, mit dem Filter „Fehlt in meinen Decks“ und „Was meinen Decks
+  fehlt, auswählen“. Einkaufspreise und Proxys stehen nicht in der Datei,
+  kein Server (`lib/share/`).
 - **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
   Produktseite, zur Suche und zu den Wants.
 - **Einstellungen** (Zahnrad oben rechts): Sprache, Spiele (Magic, Yu-Gi-Oh

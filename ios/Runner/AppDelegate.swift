@@ -104,12 +104,90 @@ final class ScanReader {
   }
 }
 
+// Dateien, die von außen an die App gehen: Wer eine geteilte Sammlung (eine
+// HTML-Datei) in einer anderen App über „Teilen“ an Deckfux gibt, landet
+// hier. Die Datei wird in den Zwischenspeicher der App kopiert; der Pfad
+// wartet, bis Flutter mit „wartend“ nach ihm fragt (Kanal tcg_collector/datei,
+// lib/share/incoming_file.dart). Kommt eine Datei, während die App läuft,
+// sagt „neu“ Bescheid.
+final class IncomingFiles: NSObject, FlutterSceneLifeCycleDelegate {
+  // Mehr liest die App nicht ein: Jede HTML-Datei lässt sich an Deckfux
+  // geben, eine geteilte Sammlung mit Bildern hat wenige Megabyte.
+  private static let largest = 64 * 1024 * 1024
+
+  private var waiting: [String] = []
+  private var channel: FlutterMethodChannel?
+
+  func attach(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "tcg_collector/datei", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self, call.method == "wartend" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let paths = self.waiting
+      self.waiting = []
+      result(paths)
+    }
+    self.channel = channel
+  }
+
+  // Die App wird mit einer Datei gestartet.
+  func scene(
+    _ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions?
+  ) -> Bool {
+    take(connectionOptions?.urlContexts ?? [])
+    return false
+  }
+
+  // Die App läuft schon.
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
+    return take(URLContexts)
+  }
+
+  @discardableResult
+  private func take(_ contexts: Set<UIOpenURLContext>) -> Bool {
+    var any = false
+    for context in contexts where context.url.isFileURL {
+      guard let path = copy(context.url, inPlace: context.options.openInPlace) else { continue }
+      any = true
+      waiting.append(path)
+    }
+    if any { channel?.invokeMethod("neu", arguments: nil) }
+    return any
+  }
+
+  private func copy(_ url: URL, inPlace: Bool) -> String? {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    let files = FileManager.default
+    if let size = (try? files.attributesOfItem(atPath: url.path))?[.size] as? NSNumber, size.intValue > Self.largest {
+      return nil
+    }
+    let folder = files.temporaryDirectory.appendingPathComponent("eingang", isDirectory: true)
+    let target = folder.appendingPathComponent(UUID().uuidString + ".html")
+    do {
+      try files.createDirectory(at: folder, withIntermediateDirectories: true)
+      try files.copyItem(at: url, to: target)
+    } catch {
+      return nil
+    }
+    // iOS hat der App eine eigene Kopie in ihren Eingang gelegt: Die braucht
+    // danach niemand mehr. Eine Datei an ihrem Ort bleibt unberührt.
+    if !inPlace, url.path.hasPrefix(NSHomeDirectory()) {
+      try? files.removeItem(at: url)
+    }
+    return target.path
+  }
+}
+
 // iOS 27 startet nur noch Apps, die den Szenen-Aufbau (UIScene) nutzen.
 // Die Plugins werden deshalb angemeldet, sobald Flutter die Engine für die
 // Szene bereitstellt, nicht mehr beim Start der App.
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let scanReader = ScanReader()
+  private let incomingFiles = IncomingFiles()
 
   override func application(
     _ application: UIApplication,
@@ -134,6 +212,10 @@ final class ScanReader {
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    // Geteilte Sammlungen, die von außen mit Deckfux geöffnet werden.
+    incomingFiles.attach(engineBridge.applicationRegistrar.messenger())
+    engineBridge.pluginRegistry.registrar(forPlugin: "DeckfuxDateien")?.addSceneDelegate(incomingFiles)
 
     // Texterkennung für den Scan, siehe ScanReader. Die Bilder werden abseits
     // des Haupt-Threads ausgepackt, wenn Flutter das anbietet.

@@ -1,8 +1,4 @@
-import 'dart:io';
 
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../core/app_theme.dart';
 import '../core/empty_state.dart';
@@ -27,7 +23,7 @@ import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
 import '../scan/scan_session.dart';
-import '../share/collection_share.dart';
+import '../share/share_sheet.dart';
 import '../share/shared_screens.dart';
 import '../share/shared_store.dart';
 import '../trade/decks_screen.dart' show ManaSymbol;
@@ -169,11 +165,16 @@ class LibraryScreen extends StatefulWidget {
     this.history,
     this.alerts,
     this.alertDevice,
+    this.shared,
   });
 
   /// Die Preisalarme. Mit ihnen hat jede Karte die Zeile „Preisalarm“.
   final PriceAlerts? alerts;
   final AlertDevice? alertDevice;
+
+  /// Die geteilten Sammlungen anderer. Die App gibt ihren Speicher mit,
+  /// damit eine von außen geöffnete Datei auch hier in der Liste steht.
+  final SharedStore? shared;
 
   final ScanSession session;
   final CardmarketNavigator cardmarket;
@@ -365,60 +366,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
     ];
   }
 
-  late final SharedStore _shared = SharedStore(widget.lookup.db);
-  static const String _ownerKey = 'teilen_name';
+  late final SharedStore _shared = widget.shared ?? SharedStore(widget.lookup.db);
 
-  /// Die ganze Sammlung als eine Datei teilen: eine Webseite, die jeder im
-  /// Browser ansehen kann, mit Suche und Auswahl. Deckfux liest dieselbe
-  /// Datei als nur lesbare, getrennte Sammlung ein. Einkaufspreise bleiben
-  /// draußen.
+  /// Die Sammlung als eine Datei teilen: eine Webseite mit den Bildern der
+  /// Karten, die jeder ansehen kann, im Browser mit Suche und Auswahl.
+  /// Deckfux liest dieselbe Datei als nur lesbare, getrennte Sammlung ein.
+  /// Im Blatt wählt man, ob alles geteilt wird oder nur ein Spiel oder
+  /// bestimmte Ordner; es beginnt mit dem, was die Bibliothek gerade zeigt.
   Future<void> _shareCollection() async {
     if (_lib.entries.isEmpty) return _toast(tr('Die Bibliothek ist leer.', 'The library is empty.'));
-    final name = TextEditingController(text: widget.lookup.db.meta(_ownerKey) ?? '');
-    final owner = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('Sammlung teilen', 'Share collection')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              tr(
-                'Die Datei öffnet jeder im Browser, mit Suche, und kann Karten auswählen und als Liste kopieren. '
-                    'In Deckfux lässt sie sich als eigene, nur lesbare Sammlung öffnen. Einkaufspreise stehen nicht darin.',
-                'Anyone can open the file in a browser, search it, select cards and copy them as a list. '
-                    'In Deckfux it opens as a separate, read-only collection. Purchase prices are not included.',
-              ),
-            ),
-            const SizedBox(height: Space.m),
-            TextField(
-              cursorHeight: Caret.height(context),
-              selectionHeightStyle: Caret.selection,
-              controller: name,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(labelText: tr('Dein Name in der Datei', 'Your name in the file')),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, name.text.trim()), child: Text(tr('Teilen', 'Share'))),
-        ],
-      ),
-    );
-    if (owner == null || !mounted) return;
-    final who = owner.isEmpty ? tr('Unbekannt', 'Unknown') : owner;
-    widget.lookup.db.setMeta(_ownerKey, who);
-    try {
-      final c = SharedCollection.fromLibrary(who, _lib.entries);
-      final file = File(p.join((await getTemporaryDirectory()).path, c.fileName));
-      await file.writeAsString(c.toHtml(), flush: true);
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'text/html')]));
-    } catch (e) {
-      _toast(tr('Die Datei ließ sich nicht erstellen: $e', 'Could not create the file: $e'));
-    }
+    await showShareSheet(context, library: _lib, db: widget.lookup.db, game: _game, folder: _filter.folder);
   }
 
   void _openShared() => Navigator.of(context).push(MaterialPageRoute<void>(

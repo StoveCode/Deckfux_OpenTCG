@@ -22,6 +22,26 @@
 	<array>
 		<string>com.stovecode.tcgCollector.preisalarm</string>
 	</array>
+	<!-- Geteilte Sammlungen: Deckfux steht beim Teilen einer HTML-Datei mit
+	     zur Wahl ("Alternate": nie als Vorgabe). iOS legt der App dann eine
+	     Kopie in den Eingang, siehe IncomingFiles in AppDelegate.swift. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Deckfux-Sammlung</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.html</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<false/>
 	<key>CFBundleDisplayName</key>
 	<string>Deckfux</string>
 	<key>CFBundleExecutable</key>

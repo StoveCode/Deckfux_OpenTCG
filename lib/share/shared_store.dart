@@ -17,15 +17,26 @@ class SharedStore extends ChangeNotifier {
           SharedCollection.parse(r['json'] as String, id: r['id'] as int),
       ];
 
-  /// Nimmt eine Sammlung auf. Hat derselbe Mensch schon eine geteilt,
-  /// ersetzt die neue sie: So bleibt es bei einem Stand je Person.
+  /// Nimmt eine Sammlung auf. Hat derselbe Mensch denselben Teil schon
+  /// einmal geteilt (oder beide Male alles), ersetzt die neue Fassung die
+  /// alte: So bleibt es bei einem Stand je Person und Teil. Zwei verschiedene
+  /// Teile, etwa „Magic“ und „Tauschordner“, stehen nebeneinander.
   SharedCollection add(SharedCollection c) {
     final now = DateTime.now().toIso8601String();
     final json = jsonEncode(c.toJson());
-    final old = _db.db.select('SELECT id FROM shared_collections WHERE owner = ?', [c.owner]);
-    int id;
-    if (old.isNotEmpty) {
-      id = old.first['id'] as int;
+    int? id;
+    for (final r in _db.db.select('SELECT id, json FROM shared_collections WHERE owner = ?', [c.owner])) {
+      String? part;
+      try {
+        final data = jsonDecode(r['json'] as String);
+        if (data is Map<String, dynamic>) part = SharedCollection.partOf(data);
+      } catch (_) {}
+      if (part == c.part) {
+        id = r['id'] as int;
+        break;
+      }
+    }
+    if (id != null) {
       _db.db.execute(
         'UPDATE shared_collections SET created_at = ?, imported_at = ?, json = ? WHERE id = ?',
         [c.createdAt.toIso8601String(), now, json, id],
@@ -38,7 +49,7 @@ class SharedStore extends ChangeNotifier {
       id = _db.db.lastInsertRowId;
     }
     notifyListeners();
-    return SharedCollection(id: id, owner: c.owner, createdAt: c.createdAt, entries: c.entries);
+    return SharedCollection(id: id, owner: c.owner, part: c.part, createdAt: c.createdAt, entries: c.entries);
   }
 
   void delete(SharedCollection c) {

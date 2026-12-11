@@ -20,11 +20,18 @@ import '../core/text_fields.dart';
 /// „Sammlung von Alex“.
 String _title(SharedCollection c) => tr('Sammlung von ${c.owner}', "${c.owner}'s collection");
 
-/// „Stand 02.12.2026 · 4 Karten“.
-String _stand(SharedCollection c) => tr(
-      'Stand ${formatDate(c.createdAt)} · ${c.cards} ${c.cards == 1 ? 'Karte' : 'Karten'}',
-      'As of ${formatDate(c.createdAt)} · ${c.cards == 1 ? '1 card' : '${c.cards} cards'}',
-    );
+/// „Stand 02.12.2026 · 4 Karten“, bei einem Teil der Sammlung mit dem Teil
+/// davor: „Magic · Stand 02.12.2026 · 4 Karten“.
+String _stand(SharedCollection c) => [?c.part, _date(c), _count(c)].join(' · ');
+
+/// Dasselbe für die schmale Kopfzeile der geöffneten Sammlung: Dort steht
+/// das Datum hinten, denn was nicht mehr passt, fällt am Ende ab.
+String _standShort(SharedCollection c) => c.part == null ? _stand(c) : [c.part, _count(c), _date(c)].join(' · ');
+
+String _date(SharedCollection c) => tr('Stand ${formatDate(c.createdAt)}', 'As of ${formatDate(c.createdAt)}');
+
+String _count(SharedCollection c) =>
+    tr('${c.cards} ${c.cards == 1 ? 'Karte' : 'Karten'}', c.cards == 1 ? '1 card' : '${c.cards} cards');
 
 /// Die geteilten Sammlungen anderer auf diesem Gerät, und der Weg, eine
 /// neue Datei zu öffnen.
@@ -250,8 +257,12 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(_title(c), maxLines: 1, overflow: TextOverflow.ellipsis),
+            // Bis 1.22 stand „· nur zum Ansehen“ dahinter; ab dreistelligen
+            // Kartenzahlen war die Zeile damit abgeschnitten.
             Text(
-              '${_stand(c)} · ${tr('nur zum Ansehen', 'view only')}',
+              _standShort(c),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall,
             ),
           ],
