@@ -436,10 +436,12 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   ausgeblendeten Spiels bleiben still. Alarme sind Teil der Sicherung.
 - **Sammlung teilen** (Bibliothek, Menü): eine HTML-Datei über WhatsApp, Mail
   und Co., wahlweise alles, nur ein Spiel oder einzelne Ordner. Die
-  Kartenbilder stecken klein in der Datei selbst, deshalb zeigt sie auch die
-  Dateivorschau am iPhone, die weder Bilder aus dem Netz noch Skripte lädt;
-  ein Tipp aufs Bild holt das große. Im Browser sucht man darin, wählt Karten
-  aus und kopiert sie als Liste. Deckfux liest dieselbe Datei als eigene, nur
+  Kartenbilder stecken klein in der Datei selbst, deshalb zeigen sie auch
+  Vorschauen, die weder Bilder aus dem Netz noch Skripte laden (gesehen in
+  der Dateien-App des iPhone-Simulators und im HTML-Betrachter von Android);
+  ein Tipp aufs Bild holt das große. Wo Skripte laufen, im Browser und in
+  manchen Betrachtern am Handy, sucht man darin, wählt Karten aus und kopiert
+  sie als Liste. Deckfux liest dieselbe Datei als eigene, nur
   lesbare Sammlung ein („Geteilte Sammlungen“ oder direkt aus Dateien,
   WhatsApp und Mail über „Teilen“ bzw. „Öffnen mit“), getrennt von der
   eigenen, mit dem Filter „Fehlt in meinen Decks“ und „Was meinen Decks
