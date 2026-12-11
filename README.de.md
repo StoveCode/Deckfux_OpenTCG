@@ -84,7 +84,17 @@ verlesene Copyright-Zeile („CI993-2010“) zählt als Jahr. „Keine Rückfrag
 (Doppelhaken im Scan oder Einstellungen, Scan; Vorgabe aus) übernimmt auch
 eine nicht sicher erkannte Karte sofort, die wahrscheinlichste; die
 Rückmeldung sagt „Nicht sicher, bitte prüfen“, und der Eintrag bleibt
-„Version prüfen“. Das Scan-Protokoll zeigt die Zeit je
+„Version prüfen“. Seit 1.23.1 liest der Scan die Set-Zeile neuer
+Magic-Karten auch, wenn die Texterkennung den kleinen Punkt verliert („FRC
+DE“, „FRC e DE“) oder den Zeichnernamen anhängt, und ein Set-Kürzel zählt
+schon nach einem Bild, wenn es mit Nummer und Titel zu genau einem Druck
+führt (Dämmerung der Weißen Sonne trägt in ONE und FRC die Nummer 38).
+Spielsteine erkennt der Scan am T vor der Nummer („T 0011 · FRA“): Sie
+liegen in den Daten im Spielstein-Set (TFRA), nicht bei der Karte FRA 11.
+Englische Spielsteine sind über Set, Nummer und Namen sicher. Deutsche
+Namen von Spielsteinen führt Scryfall nicht; ein deutscher Spielstein gilt
+als sicher, wenn Set und Nummer lesbar sind und das Motiv im Bild passt,
+sonst kommt eine Rückfrage. Das Scan-Protokoll zeigt die Zeit je
 Bild und wann das Spiel erkannt war. Die Suche von Hand verzeiht
 Tippfehler. Solange der Scan offen ist, sperrt sich der Bildschirm nicht von
 selbst.
@@ -564,7 +574,10 @@ einer Version führen:
 
 - Magic: Set und Nummer plus der Name (englisch, oder deutsch aus den
   Sprachdaten), oder Name, Nummer und Gesamtzahl. Bei doppelseitigen und
-  Abenteuer-Karten genügt der Name der gelesenen Seite.
+  Abenteuer-Karten genügt der Name der gelesenen Seite. Das Set-Kürzel muss
+  dafür nicht mehrmals gleich ankommen (seit 1.23.1): Führt genau eines der
+  gelesenen Kürzel mit Nummer und Titel zu einem Druck, gilt es. Passen zwei
+  gelesene Kürzel, entscheidet keines.
 - Yu-Gi-Oh: Kartencode plus Druckcode, oder Druckcode plus Name, und das Set
   führt genau ein Cardmarket-Produkt. Ohne gelesenen Druckcode nur, wenn es
   die Karte überhaupt nur in einem Set gibt (Stoves Vorgabe vom 02.12.2026):

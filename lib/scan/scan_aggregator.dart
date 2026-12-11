@@ -26,6 +26,8 @@ class ScanSnapshot {
     this.passcode,
     this.ygoSetCode,
     this.ygoSetCodesSeen = const [],
+    this.setCodesSeen = const [],
+    this.raritiesSeen = const [],
     this.ygoCodeLines = const [],
     this.textLang,
     this.framesWithIdentifier = 0,
@@ -57,6 +59,24 @@ class ScanSnapshot {
   /// zehn Bildern an. Für sich zählt ein einzelner Wert nicht, wohl aber,
   /// wenn er zu einem Druck der Karte passt, die der Kartencode bestimmt hat.
   final List<Voted<YgoSetCode>> ygoSetCodesSeen;
+
+  /// Alle gelesenen Magic-Set-Kürzel mit der Zahl ihrer Bilder, auch die
+  /// unter [LookupGate.minVotes] (seit 1.23.1). Das kleine Kürzel kommt oft
+  /// nur ein- oder zweimal gleich an; passt es mit Nummer und Titel zu genau
+  /// einem Druck, entscheidet es trotzdem (siehe MagicResolver).
+  final List<Voted<String>> setCodesSeen;
+
+  /// Gelesene Seltenheitsbuchstaben neben der Magic-Nummer mit der Zahl
+  /// ihrer Bilder (seit 1.23.1), siehe [CollectorInfo.letter].
+  final List<Voted<String>> raritiesSeen;
+
+  /// Steht neben der Nummer meist ein T? So sind Spielsteine gekennzeichnet
+  /// („T 0011“); sie tragen das Set-Kürzel ihres Sets (FRA), liegen in den
+  /// Daten aber im Spielstein-Set (TFRA).
+  bool get tokenMarked =>
+      raritiesSeen.isNotEmpty &&
+      raritiesSeen.first.value == 'T' &&
+      (raritiesSeen.length == 1 || raritiesSeen[1].votes < raritiesSeen.first.votes);
 
   /// Kurze Zeilen, die wie ein Druckcode beginnen, aber nicht als Druckcode
   /// lesbar waren, mit der Zahl ihrer Bilder. Siehe [FrameReading.ygoCodeLines].
@@ -113,6 +133,8 @@ class ScanSnapshot {
         passcode: passcode,
         ygoSetCode: ygoSetCode,
         ygoSetCodesSeen: ygoSetCodesSeen,
+        setCodesSeen: setCodesSeen,
+        raritiesSeen: raritiesSeen,
         ygoCodeLines: ygoCodeLines,
         textLang: textLang,
         framesWithIdentifier: framesWithIdentifier,
@@ -184,6 +206,8 @@ class ScanSnapshot {
         passcode: passcode,
         ygoSetCode: ygoSetCode,
         ygoSetCodesSeen: ygoSetCodesSeen,
+        setCodesSeen: setCodesSeen,
+        raritiesSeen: raritiesSeen,
         ygoCodeLines: ygoCodeLines,
         textLang: textLang,
         framesWithIdentifier: framesWithIdentifier,
@@ -205,6 +229,8 @@ class ScanSnapshot {
         passcode: Voted(passcode, 1),
         ygoSetCode: ygoSetCode,
         ygoSetCodesSeen: ygoSetCodesSeen,
+        setCodesSeen: setCodesSeen,
+        raritiesSeen: raritiesSeen,
         ygoCodeLines: ygoCodeLines,
         textLang: textLang,
         framesWithIdentifier: framesWithIdentifier,
@@ -214,6 +240,34 @@ class ScanSnapshot {
         identifierSeen: identifierSeen,
         codeTraceSeen: codeTraceSeen,
         titleReadOnce: titleReadOnce,
+      );
+
+  /// Derselbe Stand mit [code] als gelesenem Set-Kürzel: Es kam seltener als
+  /// [LookupGate.minVotes]-mal an, passt aber mit Nummer und Titel zu genau
+  /// einem Druck (MagicResolver).
+  ScanSnapshot withSetCode(String code) => ScanSnapshot(
+        frames: frames,
+        game: game,
+        names: names,
+        collector: collector,
+        copyrightYear: copyrightYear,
+        setCode: code,
+        langCode: langCode,
+        passcode: passcode,
+        ygoSetCode: ygoSetCode,
+        ygoSetCodesSeen: ygoSetCodesSeen,
+        setCodesSeen: setCodesSeen,
+        raritiesSeen: raritiesSeen,
+        ygoCodeLines: ygoCodeLines,
+        textLang: textLang,
+        framesWithIdentifier: framesWithIdentifier,
+        framesWithName: framesWithName,
+        sinceFirstName: sinceFirstName,
+        sinceFirstIdentifier: sinceFirstIdentifier,
+        identifierSeen: identifierSeen,
+        codeTraceSeen: codeTraceSeen,
+        titleReadOnce: titleReadOnce,
+        titleBeforeIdentifier: titleBeforeIdentifier,
       );
 
   /// Stabiler Schlüssel: Ändert er sich nicht, liegt dieselbe Karte im Rahmen.
@@ -429,6 +483,8 @@ class ScanAggregator {
       passcode: _trusted(_frames.map((f) => f.passcode)),
       ygoSetCode: _trustedCode(_frames.map((f) => f.ygoSetCode)),
       ygoSetCodesSeen: _all(_frames.map((f) => f.ygoSetCode)),
+      setCodesSeen: _all(_frames.map((f) => f.setCode)),
+      raritiesSeen: _all(_frames.map((f) => f.collector?.letter)),
       ygoCodeLines: _all(_frames.expand((f) => f.ygoCodeLines)),
       textLang: switch (_top(_frames.map((f) => f.textLang))) {
         final t? when t.votes >= 2 => t.value,

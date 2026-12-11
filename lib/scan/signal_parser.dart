@@ -105,8 +105,23 @@ class SignalParser {
     '(?<![A-Z0-9])([A-Z0-9]{3,5}) ?[•·∙*.\\-‐-―] ?($_mtgLangs)(?![A-Z])',
   );
 
+  /// Die Set-Zeile, wie die Texterkennung sie auch liefert (seit 1.23.1,
+  /// Stoves „Dämmerung der Weißen Sonne“ vom 11.12.2026: FRC und ONE tragen
+  /// beide die Nummer 38): Der kleine Punkt fehlt („FRC DE“), wird zu einem
+  /// Buchstaben („FRC e DE“) oder einem anderen Zeichen („FRC + DE“), oder
+  /// der Zeichnername hängt ohne Pinselzeichen am Sprachkürzel („FRC •
+  /// DEJULIAN“). Nur am Anfang der Zeile und nur in Großbuchstaben wie
+  /// gedruckt: Kartentext in gemischter Schreibung („und es“) zählt nicht.
+  ///
+  /// Ohne Trennzeichen muss das Sprachkürzel für sich stehen: „RON SPENCER“
+  /// ist ein Zeichner, kein Set RON auf Spanisch.
+  static final RegExp _setLangLoose = RegExp(
+    '^[^A-Za-z0-9]*([A-Z0-9]{3,5})'
+    '(?: ?[^A-Za-z0-9 ] ?($_mtgLangs)(?![a-z0-9])|(?: [oec] | )($_mtgLangs)(?![A-Za-z0-9]))',
+  );
+
   /// Seltenheit mit Nummer ohne Gesamtzahl auf Karten ab 2023, zum Beispiel "U 0123".
-  static final RegExp _rarityNumber = RegExp(r'^[^A-Za-z0-9]*[CURMLTSP] ([0-9]{3,4})(?![0-9/‐-―-])');
+  static final RegExp _rarityNumber = RegExp(r'^[^A-Za-z0-9]*([CURMLTSP]) ([0-9]{3,4})(?![0-9/‐-―-])');
   static final RegExp _context = RegExp(r'wizards|coast|llc|©|\(c\)', caseSensitive: false);
   static final RegExp _wizards = RegExp(r'wizards|coast|\bllc\b', caseSensitive: false);
 
@@ -121,10 +136,10 @@ class SignalParser {
   static final RegExp _bareNumber = RegExp(r'^[^A-Za-z0-9]*([0-9OoQ]{1,3})[^A-Za-z0-9]*$');
 
   /// Vierstellige Nummer mit führender Null, mit oder ohne Buchstaben davor.
-  static final RegExp _paddedNumber = RegExp(r'^[^A-Za-z0-9]*(?:[A-Z] ?)?([0OoQ][0-9OoQ]{3})(?![0-9/A-Za-z])');
+  static final RegExp _paddedNumber = RegExp(r'^[^A-Za-z0-9]*(?:([A-Z]) ?)?([0OoQ][0-9OoQ]{3})(?![0-9/A-Za-z])');
 
   /// Nummer, dann Seltenheit, nichts weiter: "210 M".
-  static final RegExp _numberRarity = RegExp(r'^[^A-Za-z0-9]*([0-9]{1,3}) ?[CURMLTSP][^A-Za-z0-9]*$');
+  static final RegExp _numberRarity = RegExp(r'^[^A-Za-z0-9]*([0-9]{1,3}) ?([CURMLTSP])[^A-Za-z0-9]*$');
 
   static final RegExp _typeLine = RegExp(
     r'^\W*(Kreatur|Creature|Standardland|Basic Land|Land|Hexerei|Sorcery|Spontanzauber|Instant|' // l10n-ok
@@ -440,8 +455,8 @@ class SignalParser {
     }
     // 2. Karten ab 2015: "123/280 U" am Zeilenanfang.
     for (final l in bottom) {
-      final m = RegExp(r'^[^A-Za-z0-9]*([0-9]{1,4}) ?/ ?([0-9]{1,4}) [CURMLTSP](?![A-Za-z])').firstMatch(l.text);
-      if (m != null) return CollectorInfo(_trimZeros(m.group(1)!), int.parse(m.group(2)!));
+      final m = RegExp(r'^[^A-Za-z0-9]*([0-9]{1,4}) ?/ ?([0-9]{1,4}) ([CURMLTSP])(?![A-Za-z])').firstMatch(l.text);
+      if (m != null) return CollectorInfo(_trimZeros(m.group(1)!), int.parse(m.group(2)!), m.group(3));
     }
     // Neue Karten im alten Rahmen (Retro, gedruckt ab 2015): Die Nummer steht
     // ohne Gesamtzahl am Ende der Copyright-Zeile, die nur ein Jahr nennt.
@@ -468,7 +483,7 @@ class SignalParser {
     for (final l in bottom) {
       if (_context.hasMatch(l.text)) continue;
       final m = _rarityNumber.firstMatch(l.text);
-      if (m != null && l.left < 0.5) return CollectorInfo(_trimZeros(m.group(1)!));
+      if (m != null && l.left < 0.5) return CollectorInfo(_trimZeros(m.group(2)!), null, m.group(1));
     }
     // Dieselbe Zeile, wie die Texterkennung sie bei hoher Auflösung oft
     // liefert: ohne Leerzeichen ("R0087"), mit O statt 0 ("R OO87"), mit
@@ -479,15 +494,15 @@ class SignalParser {
       if (l.cy < 0.88 || l.left > 0.45) continue;
       final m = _paddedNumber.firstMatch(l.text.trim());
       if (m == null) continue;
-      final digits = m.group(1)!.replaceAll(RegExp('[OoQ]'), '0');
-      if (digits.startsWith('0') && int.parse(digits) > 0) return CollectorInfo(_trimZeros(digits));
+      final digits = m.group(2)!.replaceAll(RegExp('[OoQ]'), '0');
+      if (digits.startsWith('0') && int.parse(digits) > 0) return CollectorInfo(_trimZeros(digits), null, m.group(1));
     }
     // Commander-Karten bis 2022: "210 M", Nummer und Seltenheit ohne
     // Gesamtzahl, links unten als eigene Zeile.
     for (final l in bottom) {
       if (l.cy < 0.88 || l.left > 0.45) continue;
       final m = _numberRarity.firstMatch(l.text.trim());
-      if (m != null && int.parse(m.group(1)!) > 0) return CollectorInfo(_trimZeros(m.group(1)!));
+      if (m != null && int.parse(m.group(1)!) > 0) return CollectorInfo(_trimZeros(m.group(1)!), null, m.group(2));
     }
     // 4. Nummer steht als eigene Zeile da. Stärke/Widerstandskraft (4/4)
     //    scheidet über die Mindestgröße der Gesamtzahl aus.
@@ -545,6 +560,12 @@ class SignalParser {
       final m = _setLang.firstMatch(l.text.toUpperCase());
       if (m != null && RegExp('[A-Z]').hasMatch(m.group(1)!)) {
         return (m.group(1)!, m.group(2)!);
+      }
+    }
+    for (final l in bottom) {
+      final m = _setLangLoose.firstMatch(l.text.trim());
+      if (m != null && RegExp('[A-Z]').hasMatch(m.group(1)!)) {
+        return (m.group(1)!, m.group(2) ?? m.group(3)!);
       }
     }
     return null;

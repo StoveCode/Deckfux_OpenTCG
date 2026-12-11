@@ -215,6 +215,81 @@ void main() {
       expect((await lookup.magic.resolveInSets(page, ['Set dmu'])).candidates, isEmpty, reason: 'anderes Set');
     });
 
+    test('Spielstein: T vor der Nummer führt ins Spielstein-Set, nicht zur Karte mit gleicher Nummer', () async {
+      // Stoves Kernholz vom 11.12.2026: „T 0011 · FRA • DE“. FRA 11 ist
+      // Guiding Hydra, der Spielstein liegt in den Daten in TFRA.
+      for (final (id, name, set, setName) in [
+        ('gh01', 'Guiding Hydra', 'fra', 'Reality Fracture'),
+        ('hw01', 'Heartwood', 'tfra', 'Reality Fracture Tokens'),
+      ]) {
+        db.db.execute('INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+          id, 'o-$id', name, normName(name), 'en', set, setName, '11', '2026-10-02', null, 0, 1, null, null, 'rare', null,
+        ]);
+      }
+      ScanSnapshot read(String title, String lang, String letter) => ScanSnapshot(
+            frames: 6,
+            game: Game.magic,
+            names: [Voted(title, 4)],
+            collector: const Voted(CollectorInfo('11'), 4),
+            setCode: 'FRA',
+            langCode: lang,
+            raritiesSeen: [Voted(letter, 4)],
+          );
+      final english = await lookup.resolve(read('HEARTWOOD', 'EN', 'T'));
+      expect(english.confidence, Confidence.sicher, reason: english.steps.join('; '));
+      expect(english.best!.setCode, 'TFRA');
+      // Deutscher Spielstein: Deutsche Namen kennen die Daten nicht. Set und
+      // Nummer legen ihn fest, das Motiv im Bild ist der zweite Beleg.
+      lookup.clearCache();
+      final german = await lookup.resolve(read('KERNHOLZ', 'DE', 'T'));
+      expect(german.confidence, Confidence.auswahl, reason: german.steps.join('; '));
+      expect(german.needsSecondProof, isTrue);
+      expect(german.candidates.single.setCode, 'TFRA');
+      // Titel der Karte im Set: Das T war verlesen.
+      lookup.clearCache();
+      final hydra = await lookup.resolve(read('Guiding Hydra', 'EN', 'T'));
+      expect(hydra.confidence, Confidence.sicher, reason: hydra.steps.join('; '));
+      expect(hydra.best!.setCode, 'FRA');
+      // Ohne T bleibt es beim Set.
+      lookup.clearCache();
+      final plain = await lookup.resolve(read('KERNHOLZ', 'DE', 'R'));
+      expect(plain.candidates.map((c) => c.setCode), isNot(contains('TFRA')));
+      expect(plain.confidence, isNot(Confidence.sicher));
+    });
+
+    test('Set-Kürzel seltener gelesen: entscheidet, wenn es mit Nummer und Titel zu genau einem Druck führt', () async {
+      // Stoves „Dämmerung der Weißen Sonne“ (11.12.2026): ONE und FRC tragen
+      // beide die Nummer 38, ab 2023 ohne Gesamtzahl.
+      for (final (id, set, released, cm) in [('ws01', 'one', '2023-02-10', 501), ('ws02', 'frc', '2026-10-02', 502)]) {
+        db.db.execute('INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+          id, 'o-ws', "White Sun's Twilight", normName("White Sun's Twilight"), 'en', set, 'Set $set', '38', released, cm,
+          0, 1, 1.0, 2.0, 'rare', null,
+        ]);
+      }
+      ScanSnapshot read(List<Voted<String>> seen) => ScanSnapshot(
+            frames: 6,
+            game: Game.magic,
+            names: const [Voted("White Sun's Twilight", 4)],
+            collector: const Voted(CollectorInfo('38'), 4),
+            setCodesSeen: seen,
+          );
+      final none = await lookup.resolve(read(const []));
+      expect(none.confidence, isNot(Confidence.sicher), reason: none.steps.join('; '));
+      expect(none.candidates.map((c) => c.setCode), containsAll(['FRC', 'ONE']));
+      lookup.clearCache();
+      final once = await lookup.resolve(read(const [Voted('ERC', 2), Voted('FRC', 1)]));
+      expect(once.confidence, Confidence.sicher, reason: once.steps.join('; '));
+      expect(once.best!.setCode, 'FRC');
+      // Beide Kürzel gelesen: keines entscheidet.
+      lookup.clearCache();
+      final both = await lookup.resolve(read(const [Voted('FRC', 1), Voted('ONE', 1)]));
+      expect(both.confidence, isNot(Confidence.sicher));
+      // Ein Kürzel, das mit der Nummer zu keiner Karte dieses Namens führt.
+      lookup.clearCache();
+      final other = await lookup.resolve(read(const [Voted('DMU', 2)]));
+      expect(other.confidence, isNot(Confidence.sicher));
+    });
+
     test('Nummer halb gelesen: genau ein passender Druck, mit Set oder Gesamtzahl sicher', () async {
       answers['/sets'] = {
         'data': [

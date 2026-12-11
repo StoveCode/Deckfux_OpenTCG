@@ -84,7 +84,16 @@ copyright line ("CI993-2010") counts as the year. "No questions" (double check
 mark in the scanner, or Settings, Scan; off by default) also adds a card that
 was not recognised with confidence right away, the most likely one; the
 confirmation says "Not certain, please check" and the entry stays "Check
-version".
+version". Since 1.23.1 the scanner also reads the set line of newer Magic
+cards when text recognition drops the small dot ("FRC DE", "FRC e DE") or
+attaches the artist's name, and a set code counts after a single frame when
+it leads to exactly one print together with the number and the title
+(White Sun's Twilight carries number 38 in both ONE and FRC). Tokens are
+recognised by the T before the number ("T 0011 · FRA"): in the data they
+belong to the token set (TFRA), not to the card FRA 11. English tokens are
+certain via set, number and name. Scryfall lists no German token names; a
+German token counts as certain when set and number are readable and the
+artwork in the picture matches, otherwise the scanner asks.
 The scan log shows the time per frame and when the game was recognised. Manual
 search forgives typos. While the scanner is open, the screen does not lock by
 itself.

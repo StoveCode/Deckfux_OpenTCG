@@ -20,6 +20,11 @@
 // NUR=p01,p10 eine Auswahl davon. MODUS stellt den Umschalter im Scan:
 // auto, magic oder yugioh mit beiden Spielen in den Einstellungen,
 // nur-yugioh und nur-magic mit nur einem Spiel.
+//
+// QUELLE=karten nimmt einzelne Kartenbilder (etwa Scans von Scryfall) aus
+// FOTO_URL: KARTEN=frc.png:909831:DE,one.png:692395:DE, je Bild Datei,
+// richtiges Cardmarket-Produkt (ohne Produkt, etwa bei Spielsteinen, Set und
+// Nummer: tok.png:TFRA-11:EN), Sprache und optional „yugioh“ (sonst Magic).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -81,6 +86,7 @@ const modus = String.fromEnvironment('MODUS', defaultValue: 'auto');
 const quelle = String.fromEnvironment('QUELLE', defaultValue: 'seiten');
 const fotoUrl = String.fromEnvironment('FOTO_URL', defaultValue: 'http://127.0.0.1:8765');
 const nur = String.fromEnvironment('NUR');
+const karten = String.fromEnvironment('KARTEN');
 const schritte = bool.fromEnvironment('SCHRITTE', defaultValue: true);
 // Über den 30 s, nach denen der Scan „Nicht erkannt“ zeigt (seit 1.22.2).
 const grenze = int.fromEnvironment('GRENZE', defaultValue: 35);
@@ -264,7 +270,7 @@ void main() {
     final trade = TradeStore(db, lookup.cardmarket, session);
     final ocr = TextRecognitionService();
     final temp = (await getTemporaryDirectory()).path;
-    final pages = quelle == 'fotos'
+    final pages = quelle != 'seiten'
         ? const <String, List<String>>{}
         : (jsonDecode((await http.get(Uri.parse('$seitenUrl/seiten.json'))).body) as Map<String, dynamic>)
             .map((k, v) => MapEntry(k, (v as List).cast<String>()));
@@ -289,6 +295,21 @@ void main() {
             : x.language == null || x.language == lang;
         cards.add((c.$1, image, rect.inflate(rect.width * 0.03), (x) => ok.contains(x.cardmarketId) && langOk(x)));
       }
+    } else if (quelle == 'karten') {
+      for (final k in karten.split(',')) {
+        final [file, id, lang, ...] = k.split(':');
+        final r = await http.get(Uri.parse('$fotoUrl/$file'));
+        expect(r.statusCode, 200, reason: 'Kartenbild $file nicht erreichbar');
+        final image = (await (await ui.instantiateImageCodec(r.bodyBytes)).getNextFrame()).image;
+        final rect = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
+        // Ohne Cardmarket-Produkt (Spielsteine) steht statt der Nummer Set und
+        // Nummer da: TFRA-11.
+        final [set, number] = id.contains('-') ? id.split('-') : ['', ''];
+        bool same(CardCandidate x) => id.contains('-')
+            ? x.setCode?.toUpperCase() == set && x.collectorNumber == number
+            : x.cardmarketId == int.parse(id);
+        cards.add((file, image, rect, (x) => same(x) && (x.language == null || x.language == lang)));
+      }
     } else {
       for (final name in fotos.split(',')) {
         final r = await http.get(Uri.parse('$seitenUrl/$name'));
@@ -307,7 +328,7 @@ void main() {
       }
     }
     // ignore: avoid_print
-    print('EINZEL ${cards.length} Karten aus ${quelle == 'fotos' ? 'den Einzelfotos' : fotos}, Modus $modus');
+    print('EINZEL ${cards.length} Karten aus ${quelle == 'fotos' ? 'den Einzelfotos' : quelle == 'karten' ? karten : fotos}, Modus $modus');
 
     final camera = StreamCamera();
     CameraPlatform.instance = camera;
@@ -418,7 +439,11 @@ void main() {
         if (got && modus == 'auto') {
           // Die Einzelfotos p01 bis p09 sind Magic, alles andere Yu-Gi-Oh.
           final number = int.tryParse(page.replaceAll(RegExp('[^0-9]'), '')) ?? 99;
-          final truth = quelle == 'fotos' && number <= 9 ? Game.magic : Game.yugioh;
+          final truth = quelle == 'karten'
+              ? (karten.split(',').firstWhere((k) => k.startsWith('$page:')).endsWith(':yugioh') ? Game.yugioh : Game.magic)
+              : quelle == 'fotos' && number <= 9
+                  ? Game.magic
+                  : Game.yugioh;
           final m = entry.steps.map(gameStep.firstMatch).nonNulls.firstOrNull;
           if (m == null) {
             gameNone[lage] = (gameNone[lage] ?? 0) + 1;

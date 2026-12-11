@@ -105,6 +105,44 @@ void main() {
       expect(read('Zeichner').collector, isNull);
     });
 
+    test('Spielstein: T vor der Nummer wird mitgelesen', () {
+      FrameReading read(String line) => SignalParser.parse([
+            l('Kernholz', 0.3, 0.05, w: 0.4),
+            l('Spielsteinartefakt — Kernholz', 0.08, 0.57),
+            l(line, 0.06, 0.93, w: 0.15),
+            l('FRA • DE', 0.06, 0.955, w: 0.2),
+            l('™ & © 2026 Wizards of the Coast', 0.55, 0.955),
+          ]);
+      for (final (line, letter) in [('T 0011', 'T'), ('T0011', 'T'), ('R 0038', 'R'), ('0011', null)]) {
+        final c = read(line).collector;
+        expect(c?.number, line == 'R 0038' ? '38' : '11', reason: line);
+        expect(c?.letter, letter, reason: line);
+      }
+      // Der Buchstabe gehört nicht zur Gleichheit der Nummer.
+      expect(const CollectorInfo('11', null, 'T'), const CollectorInfo('11'));
+    });
+
+    test('Set-Zeile, wie die Texterkennung sie auch liefert', () {
+      FrameReading read(String line) => SignalParser.parse([
+            l('Dämmerung der Weißen Sonne', 0.06, 0.05, w: 0.7),
+            l('Hexerei', 0.08, 0.57),
+            l('R 0038', 0.06, 0.93, w: 0.15),
+            l(line, 0.06, 0.955, w: 0.45),
+            l('™ & © 2026 Wizards of the Coast', 0.55, 0.955),
+          ]);
+      // Punkt fehlt, als Buchstabe oder anderes Zeichen gelesen, Zeichner
+      // ohne Pinselzeichen angehängt.
+      for (final line in ['FRC DE', 'FRC DE JULIAN KOK JOON WEN', 'FRC e DE', 'FRC o DE', 'FRC + DE', 'FRC ● DE', 'FRC • DEJULIAN KOK']) {
+        final r = read(line);
+        expect(r.setCode, 'FRC', reason: line);
+        expect(r.langCode, 'DE', reason: line);
+      }
+      // Zeichner und Kartentext sind keine Set-Zeile.
+      for (final line in ['RON SPENCER', 'DAN FRAZIER', 'Illus. Ron Spencer', 'und es ist', 'FRC DEJULIAN']) {
+        expect(read(line).setCode, isNull, reason: line);
+      }
+    });
+
     test('Nummer ohne Gesamtzahl ab 2023', () {
       final r = SignalParser.parse([
         l('Schneller Geselle', 0.07, 0.05),
@@ -356,6 +394,25 @@ void main() {
     final s = a.snapshot();
     expect(s.ygoCodeLines.single.value, 'MAMS O6');
     expect(s.textLang, 'DE');
+  });
+
+  test('Abstimmung: T vor der Nummer meist gelesen, dann ein Spielstein', () {
+    ScanSnapshot vote(List<String?> letters) {
+      final a = ScanAggregator();
+      final t0 = DateTime(2026, 12, 11);
+      for (var i = 0; i < letters.length; i++) {
+        a.add(
+          FrameReading(game: Game.magic, name: 'Kernholz', collector: CollectorInfo('11', null, letters[i])),
+          at: t0.add(Duration(milliseconds: 120 * i)),
+        );
+      }
+      return a.snapshot();
+    }
+
+    expect(vote(['T', 'T', null, 'I']).tokenMarked, isTrue);
+    expect(vote(['T', 'R']).tokenMarked, isFalse);
+    expect(vote(['R', 'R', 'T']).tokenMarked, isFalse);
+    expect(vote([null, null]).tokenMarked, isFalse);
   });
 
   group('Abstimmung über mehrere Bilder', () {

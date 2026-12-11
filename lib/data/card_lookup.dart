@@ -58,10 +58,10 @@ class CardLookup {
   /// Alles, wovon das Nachschlagen abhängt: Gleicher Schlüssel, gleiches
   /// Ergebnis. Auch einmal gelesene Druckcodes gehören dazu: Mit ihnen kann
   /// dieselbe Karte ein anderes, genaueres Ergebnis bekommen. Dasselbe gilt
-  /// für bruchstückhaft gelesene Druckcode-Zeilen, die Sprache des
-  /// Kartentexts.
+  /// für bruchstückhaft gelesene Druckcode-Zeilen, einmal gelesene
+  /// Magic-Set-Kürzel und die Sprache des Kartentexts.
   String keyOf(ScanSnapshot s) => '${s.signature}|${s.copyrightYear}|${s.langCode}|'
-      '${s.ygoSetCodesSeen.map((v) => v.value.printed).join(',')}|'
+      '${s.ygoSetCodesSeen.map((v) => v.value.printed).join(',')}|${s.setCodesSeen.map((v) => v.value).join(',')}|${s.tokenMarked ? 'T' : ''}|'
       '${s.ygoCodeLines.map((v) => v.value).join(',')}|${s.textLang}|${db.meta('ygo_ask_version')}';
 
   /// Das gespeicherte Ergebnis für diese Merkmale, ohne nachzuschlagen.

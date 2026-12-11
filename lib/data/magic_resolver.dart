@@ -501,6 +501,25 @@ class MagicResolver {
     }
   }
 
+  /// Ob es im Set [code] einen Druck mit Nummer [number] gibt, dessen
+  /// englischer oder deutscher Name zum gelesenen Titel passt (lokale Daten).
+  /// Gibt es den Druck [code] [number] in einem Spielstein-Set („… Tokens“)?
+  bool _isTokenPrint(String code, String number) => _db.db.select(
+        "SELECT 1 FROM mtg_prints WHERE set_code = ? AND collector_number = ? AND lang = 'en' AND set_name LIKE '% Tokens' LIMIT 1",
+        [code.toLowerCase(), number],
+      ).isNotEmpty;
+
+  bool _seenSetFits(String code, String number, String ocrName) {
+    final rows = _db.db.select(
+      "SELECT * FROM mtg_prints WHERE set_code = ? AND collector_number = ? AND lang = 'en' LIMIT 1",
+      [code.toLowerCase(), number],
+    );
+    if (rows.isEmpty) return false;
+    final card = _row(rows.first);
+    if (_names(card).any((n) => nameSimilarity(ocrName, n) >= 0.8)) return true;
+    return LocalNames(_db).allGerman(Game.magic, card['name'] as String).any((n) => nameSimilarity(ocrName, n) >= 0.8);
+  }
+
   Future<ScanResult> resolve(ScanSnapshot s) async {
     final before = _api.requests;
     final steps = <String>[];
@@ -515,6 +534,49 @@ class MagicResolver {
     await _cm.ensure(Game.magic);
     final collector = s.collector?.value;
     final ocrName = s.bestName;
+
+    // Das Set-Kürzel ist klein und kommt oft nur ein- oder zweimal gleich an
+    // (Stoves „Dämmerung der Weißen Sonne“ vom 11.12.2026: FRC und ONE tragen
+    // beide die Nummer 38, gelesen wurde nur „Nr. 38“). Führt genau eines der
+    // gelesenen Kürzel mit der Nummer zu einem Druck, dessen Name zum Titel
+    // passt, gilt es als gelesen: Drei Merkmale stimmen dann überein, ein
+    // verlesenes Kürzel träfe kaum ein Set, in dem diese Karte genau diese
+    // Nummer trägt.
+    if (s.setCode == null && collector != null && ocrName != null && _local && s.setCodesSeen.isNotEmpty) {
+      // Bei einem Spielstein (T vor der Nummer) zuerst im Spielstein-Set.
+      final fits = <(String, int)>[];
+      for (final v in s.setCodesSeen) {
+        for (final code in [if (s.tokenMarked) 'T${v.value}', v.value]) {
+          if (_seenSetFits(code, collector.number, ocrName)) {
+            fits.add((code, v.votes));
+            break;
+          }
+        }
+      }
+      if (fits.length == 1) {
+        final (code, votes) = fits.single;
+        steps.add(tr(
+          'Set $code $votes× gelesen, passt mit Nummer ${collector.number} und Titel zu einem Druck',
+          'Set $code read $votes×, fits one print with number ${collector.number} and the title',
+        ));
+        s = s.withSetCode(code);
+      }
+    }
+
+    // Spielsteine tragen das Kürzel ihres Sets („FRA“) und ein T vor der
+    // Nummer („T 0011“, Stoves Kernholz vom 11.12.2026). In den Daten liegen
+    // sie im Spielstein-Set (TFRA, „Reality Fracture Tokens“), dessen
+    // Nummern sich mit denen des Sets überschneiden: FRA 11 ist eine Karte,
+    // TFRA 11 der Spielstein. Passt der Titel zum Druck im Set selbst, war
+    // das T verlesen, und es bleibt beim Set.
+    if (s.tokenMarked && s.setCode != null && collector != null && _local) {
+      final token = 'T${s.setCode!.toUpperCase()}';
+      final fitsSet = ocrName != null && _seenSetFits(s.setCode!, collector.number, ocrName);
+      if (!fitsSet && _isTokenPrint(token, collector.number)) {
+        steps.add(tr('T vor der Nummer: Spielstein, Set $token', 'T before the number: token, set $token'));
+        s = s.withSetCode(token);
+      }
+    }
 
     // Neue Karten tragen Set-Kürzel und Nummer: Das führt direkt zum Druck.
     if (s.setCode != null && collector != null) {

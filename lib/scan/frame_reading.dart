@@ -116,10 +116,15 @@ class YgoSetCode {
 /// Sammlernummer einer Magic-Karte mit der gedruckten Gesamtzahl,
 /// zum Beispiel 53/248. Neue Karten tragen keine Gesamtzahl mehr.
 class CollectorInfo {
-  const CollectorInfo(this.number, [this.total]);
+  const CollectorInfo(this.number, [this.total, this.letter]);
 
   final String number;
   final int? total;
+
+  /// Seltenheitsbuchstabe neben der Nummer („R 0038“, „123/280 U“), wenn er
+  /// gelesen wurde. T steht auf Spielsteinen. Er gehört nicht zur Gleichheit:
+  /// Bilder mit und ohne gelesenen Buchstaben zählen für dieselbe Nummer.
+  final String? letter;
 
   String get printed => total == null ? number : '$number/$total';
 
