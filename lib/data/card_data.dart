@@ -14,6 +14,7 @@ import 'api_client.dart';
 import 'app_db.dart';
 import 'json_object_stream.dart';
 import 'models.dart';
+import 'ygo_texts.dart';
 
 /// Kartendaten auf dem Gerät. Der Nutzer wählt pro Spiel, ob er sie lädt.
 /// Mit lokalen Daten braucht der Scan für englische Magic-Karten und für
@@ -124,7 +125,7 @@ class CardData extends ChangeNotifier {
           _db.db.execute("DELETE FROM meta WHERE key IN ('cards_magic_rarity', 'cards_magic_finishes')");
         } else {
           _db.db.execute('DELETE FROM ygo_cards; DELETE FROM ygo_ids; DELETE FROM ygo_prints; DELETE FROM ygo_names;');
-          _db.db.execute('DELETE FROM ygo_name_checks; DELETE FROM ygo_prints_de;');
+          _db.db.execute('DELETE FROM ygo_name_checks; DELETE FROM ygo_prints_de; DELETE FROM ygo_texts; DELETE FROM ygo_text_df;');
           _db.db.execute("DELETE FROM meta WHERE key IN ($_ygoGermanMeta)");
         }
         _db.setMeta('cards_${g.name}_at', null);
@@ -171,6 +172,8 @@ class CardData extends ChangeNotifier {
           _db.db.execute("DELETE FROM meta WHERE key = 'names_de_magic_images'");
         } else {
           _db.db.execute('DELETE FROM ygo_names; DELETE FROM ygo_name_checks; DELETE FROM ygo_prints_de;');
+          _db.db.execute("DELETE FROM ygo_texts WHERE lang = 'de'");
+          YgoTexts.countWords(_db.db);
           _db.db.execute("DELETE FROM meta WHERE key IN ($_ygoGermanMeta)");
         }
         _db.db.execute('DELETE FROM meta WHERE key = ?', ['names_de_${g.name}_at']);
@@ -244,6 +247,18 @@ class CardData extends ChangeNotifier {
             (_db.meta('ygo_de_yaml_etag') == null || _db.meta('ygo_de_skill_etag') == null)) {
           try {
             await _downloadYgoGerman(force: false);
+          } catch (_) {}
+        }
+        // Nach dem Update von einer Fassung vor 1.22.2: Die Kartentexte, die
+        // der Scan als zweiten Beleg liest, werden einmal nachgeholt.
+        if (activeGames.contains(Game.yugioh) && loaded(Game.yugioh)) {
+          final texts = YgoTexts(_db.db);
+          try {
+            if (texts.count('en') == 0) {
+              await _downloadYgo();
+            } else if (germanLoaded(Game.yugioh) && texts.count('de') == 0) {
+              await _downloadYgoGerman(force: true);
+            }
           } catch (_) {}
         }
       });
@@ -466,7 +481,7 @@ class CardData extends ChangeNotifier {
     // Wer Deutsch gewählt hat, bekommt mit neuen Karten auch neue deutsche Namen.
     if (germanLoaded(Game.yugioh)) {
       try {
-        await _downloadYgoGerman(force: false);
+        await _downloadYgoGerman(force: YgoTexts(_db.db).count('de') == 0);
       } catch (_) {
         // Die deutschen Namen sind eine Zugabe: Die nächste Prüfung holt sie nach.
       }
@@ -593,6 +608,8 @@ typedef YgoGermanPrint = ({int? code, String? english, String setCode, String? s
 Future<int> importYamlYugiFile(String dbPath, String filePath, {required String source}) async {
   final names = <YgoGermanName>[];
   final prints = <YgoGermanPrint>[];
+  // Deutsche Kartentexte (seit 1.22.2): Kartentext und Pendeleffekt.
+  final texts = <({int? code, String? english, String text})>[];
   final stream = JsonObjectStream(
     elementDepth: 1,
     onObject: (c) {
@@ -602,6 +619,11 @@ Future<int> importYamlYugiFile(String dbPath, String filePath, {required String 
       final code = c['password'] is int ? c['password'] as int : null;
       if (code == null && english == null) return;
       if (german != null && german.isNotEmpty) names.add((code: code, english: english, german: german));
+      for (final field in ['pendulum_effect', 'text']) {
+        final t = c[field];
+        final de = t is Map ? t['de'] : null;
+        if (de is String && de.isNotEmpty) texts.add((code: code, english: english, text: de));
+      }
       final sets = c['sets'];
       final de = sets is Map ? sets['de'] : null;
       if (de is! List) return;
@@ -627,7 +649,14 @@ Future<int> importYamlYugiFile(String dbPath, String filePath, {required String 
   try {
     // Die Skill-Datei ist klein: Für sie gilt die Mindestzahl nicht.
     final n = writeYgoGermanNames(db, source, names, minimum: source == 'yamlyugi' ? 1000 : 1);
-    if (source == 'yamlyugi') writeYgoGermanPrints(db, prints);
+    if (source == 'yamlyugi') {
+      writeYgoGermanPrints(db, prints);
+      final cards = _YgoCards(db);
+      YgoTexts.write(db, 'de', [
+        for (final t in texts)
+          if (cards.find(t.code, t.english) case final id?) (id, t.text),
+      ]);
+    }
     return n;
   } finally {
     db.close();
@@ -834,6 +863,8 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
   final prints = db.prepare('INSERT INTO ygo_prints VALUES (?,?,?)');
   // Art der Karte (Monster, Zauber, Fusion …) für die Bereiche der Decks.
   final kinds = db.prepare('INSERT OR REPLACE INTO ygo_kinds VALUES (?,?)');
+  // Englische Kartentexte für den Scan (seit 1.22.2).
+  final texts = <(int, String)>[];
   var n = 0;
   try {
     db.execute('BEGIN IMMEDIATE');
@@ -858,6 +889,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
       };
       card.execute([id, name, normYgoName(name), jsonEncode(slim)]);
       if (c['frameType'] case final String kind when kind.isNotEmpty) kinds.execute([normYgoName(name), kind]);
+      if (c['desc'] case final String desc when desc.isNotEmpty) texts.add((id, desc));
       ids.execute([id, id]);
       for (final img in ((c['card_images'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
         if (img['id'] is int) ids.execute([img['id'], id]);
@@ -871,6 +903,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
       stream.add(chunk);
     }
     if (n == 0) throw FormatException(tr('Abzug ohne Karten', 'Data dump contains no cards'));
+    YgoTexts.write(db, 'en', texts);
     db.execute('COMMIT');
   } catch (_) {
     if (!db.autocommit) db.execute('ROLLBACK');

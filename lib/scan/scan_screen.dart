@@ -17,7 +17,9 @@ import '../data/card_search.dart';
 import '../data/card_texts.dart';
 import '../library/rarity_picker.dart';
 import '../core/cached_image.dart';
+import '../data/local_names.dart';
 import '../data/models.dart';
+import '../data/ygo_texts.dart';
 import 'art_match.dart';
 import 'art_matcher.dart';
 import 'auto_exposure.dart';
@@ -50,6 +52,39 @@ import 'text_recognition_service.dart';
 /// Mit `--dart-define=SCAN_DIAG=true` gebaut, schreibt der Scan alle zwei
 /// Sekunden Messwerte ins Geräteprotokoll (Bildgröße, gelesene Zeilen).
 const bool _scanDiagnostics = bool.fromEnvironment('SCAN_DIAG');
+
+/// Magic mit deutschem Titel und mehreren Drucken (seit 1.22.2): Die Drucke,
+/// die es laut den Daten auf Deutsch gibt, stehen vorn, die übrigen klappt
+/// die Rückfrage ein. Der Wildherz-Beschwörer hat 8 Drucke mit gleichem
+/// Motiv, 3 davon auf Deutsch. Eingeklappt, nicht gestrichen: Die deutschen
+/// Daten kennen nicht jeden Druck (neue Sets, Standardländer). Gibt das
+/// Ergebnis zurück und wie viele Drucke vorn stehen, null ohne Änderung.
+(ScanResult, int?) germanFirst(ScanResult r, LocalNames names) {
+  if (r.game != Game.magic || r.candidates.length < 2 || r.confidence == Confidence.sicher) return (r, null);
+  if (r.candidates.any((c) => c.language != 'DE')) return (r, null);
+  final german = [
+    for (final c in r.candidates)
+      if (names.germanMagicImage(c.setCode, c.collectorNumber) != null) c,
+  ];
+  if (german.isEmpty || german.length == r.candidates.length) return (r, null);
+  return (
+    ScanResult(
+      game: r.game,
+      confidence: r.confidence,
+      candidates: [...german, for (final c in r.candidates) if (!german.contains(c)) c],
+      summary: r.summary,
+      steps: [
+        ...r.steps,
+        tr('${german.length} der ${r.candidates.length} Drucke gibt es auf Deutsch: vorn',
+            '${german.length} of ${r.candidates.length} prints exist in German: first'),
+      ],
+      requests: r.requests,
+      needsSecondProof: r.needsSecondProof,
+      firstFits: r.firstFits && german.contains(r.candidates.first),
+    ),
+    german.length,
+  );
+}
 
 class ScanScreen extends StatefulWidget {
   const ScanScreen({
@@ -298,6 +333,26 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// unter dem Rahmen sagt es.
   bool _sameAsLast = false;
 
+  /// Seit wann eine Karte im Rahmen liegt, gelesen oder nicht. Danach
+  /// richtet sich die Obergrenze fürs Warten (seit 1.22.2): Bei wenig Licht
+  /// wartete der Scan sonst 12 s auf einen Druckcode, der jedes Mal anders
+  /// verlesen ankam, oder blieb ohne Ende bei „Gelesen: noch nichts“, wenn
+  /// nur der Kartentext lesbar war (Messung vom 11.12.2026).
+  DateTime? _cardSince;
+
+  /// Bilder ohne Karte in Folge; ab vier gilt die Karte als weg.
+  int _noCardFrames = 0;
+
+  /// Wann für die Karte im Rahmen zuletzt still nachgeschlagen wurde, ohne
+  /// dass sich etwas fand ([LookupGate.deadline]).
+  DateTime? _stuckAt;
+
+  /// Die Karte gilt als weg: Die Uhr der Obergrenze beginnt neu.
+  void _cardGone() {
+    _cardSince = null;
+    _stuckAt = null;
+  }
+
   /// So lange muss der Rahmen leer sein, bis dieselbe Karte wieder zählt.
   static const Duration _releaseAfter = Duration(milliseconds: 1000);
 
@@ -361,6 +416,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// eine Version) wird ohne Rückfrage übernommen. Ist Set oder Seltenheit
   /// offen, fragt die App immer.
   late bool _auto = widget.settings?.scanAuto ?? true;
+
+  /// „Keine Rückfragen“ ([AppSettings.scanNoAsk]): Mit [_auto] kommt auch
+  /// eine nicht sicher erkannte Karte sofort dazu, die wahrscheinlichste.
+  late bool _noAsk = widget.settings?.scanNoAsk ?? false;
 
   /// Der Knopf „Mehrere“ steht nur, wenn „Mehrere Karten“ in den
   /// Einstellungen an ist (seit 1.21.3, Vorgabe aus).
@@ -451,6 +510,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     // Die Automatik steht auch in den Einstellungen.
     final auto = widget.settings?.scanAuto;
     if (mounted && auto != null && auto != _auto) setState(() => _auto = auto);
+    final noAsk = widget.settings?.scanNoAsk;
+    if (mounted && noAsk != null && noAsk != _noAsk) setState(() => _noAsk = noAsk);
     // „Mehrere Karten“ wird in den Einstellungen eingeschaltet.
     if (mounted && _multi != (widget.settings?.multiScan ?? false)) setState(() => _multi = !_multi);
     final want = widget.settings?.scanHighRes;
@@ -1005,6 +1066,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     // Liegt eine Karte im Rahmen? Dann lohnt beim nächsten Bild der zweite
     // Durchgang von Anfang an.
     _cardInFrame = FinePrint.wanted(reading, inFrame.length + fineCount);
+    if (_cardInFrame) {
+      _noCardFrames = 0;
+      _cardSince ??= DateTime.now();
+    } else if (++_noCardFrames >= 4) {
+      _cardGone();
+    }
     if (!_cardInFrame) {
       _upperMisses = 0;
       _track.reset();
@@ -1086,6 +1153,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // Hinweis, warum nichts geschieht.
       if ((_held != null) != _sameAsLast) setState(() => _sameAsLast = _held != null);
       _resetTiming();
+      _cardGone();
       return;
     }
     _aggregator.add(kept);
@@ -1121,6 +1189,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // der Nachfahren“, am 09.12.2026).
       _aggregator.reset();
       _resetTiming();
+      _cardGone();
       return;
     }
     // Steht der Umschalter auf einem Spiel: Liegt eine Karte des anderen im
@@ -1133,8 +1202,19 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _otherAgg.add(free.game == null || free.game == forced ? const FrameReading() : free);
       if (await _offerOtherGame(snapshot)) return;
     }
-    if (oldCard || _gate.ready(snapshot, withoutTitle: _suppressed == null) || await _probe(snapshot)) {
-      await _lookup(snapshot, frame, cardInImage, [...frame.lines, ...fineLines]);
+    // Obergrenze: Liegt die Karte seit [LookupGate.deadline] im Rahmen, wird
+    // mit dem nachgeschlagen, was bis dahin gelesen ist, auch mit nichts
+    // (dann sucht das Motiv), und danach wieder alle [LookupGate.deadline].
+    // Sicher wird daraus nur, was auch sonst sicher wäre. Findet sich nichts,
+    // bleibt es still; erst nach [LookupGate.giveUp] kommt „Nicht erkannt“
+    // mit „Von Hand suchen“.
+    final since = _cardSince;
+    final now = DateTime.now();
+    final giveUp = since != null && now.difference(since) >= _gate.giveUp;
+    final retry = since != null && !giveUp && now.difference(_stuckAt ?? since) >= _gate.deadline;
+    final ready = oldCard || _gate.ready(snapshot, withoutTitle: _suppressed == null);
+    if (ready || giveUp || retry || await _probe(snapshot)) {
+      await _lookup(snapshot, frame, cardInImage, [...frame.lines, ...fineLines], quiet: !ready && !giveUp && retry);
     }
   }
 
@@ -1285,8 +1365,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// [lines] sind alle Textzeilen des Bildes, aus beiden Lesedurchgängen:
   /// Aus ihnen bestimmt der Bildvergleich, wo die Karte wirklich liegt.
-  Future<void> _lookup(ScanSnapshot snapshot, OcrFrame frame, Rect frameInImage, List<RawLine> lines) async {
+  /// [quiet]: von der Obergrenze ausgelöst, bevor „Nicht erkannt“ kommen
+  /// darf. Findet sich nichts, zeigt der Scan nichts und liest weiter.
+  Future<void> _lookup(ScanSnapshot snapshot, OcrFrame frame, Rect frameInImage, List<RawLine> lines, {bool quiet = false}) async {
     _pauseDepth++;
+    var stillLooking = false;
     try {
       setState(() => _status = tr('Suche Karte …', 'Searching for card …'));
       final readMs = _firstReadingAt == null ? 0 : DateTime.now().difference(_firstReadingAt!).inMilliseconds;
@@ -1306,6 +1389,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         },
       );
       final hits = result.candidates.length;
+      if (quiet && (hits == 0 || result.confidence == Confidence.nichtGefunden)) {
+        stillLooking = true;
+        _stuckAt = DateTime.now();
+        if (mounted) setState(() => _status = null);
+        return;
+      }
       final imageSize = '${frame.imageSize.width.round()}x${frame.imageSize.height.round()}';
       final brightness = '${exposureLabel(_exposure)}${_autoExposure ? ' (auto)' : ''}';
       ScanLog.instance.add(ScanLogEntry(
@@ -1339,6 +1428,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           if (_lastFineText.isNotEmpty)
             '${tr('Kleine Schrift', 'Small print')}${_lastBoostLabel.isEmpty ? '' : ' ($_lastBoostLabel)'}: '
                 '${_lastFineText.length > 360 ? '${_lastFineText.substring(0, 360)} …' : _lastFineText}',
+          // Was im Textfeld gelesen wurde: Daran sieht man, warum der
+          // Kartentext als Beleg reichte oder nicht.
+          if (result.game == Game.yugioh)
+            if (YgoTexts.textLines(frameInImage, lines) case final box when box.isNotEmpty)
+              '${tr('Textfeld', 'Text box')}: ${box.join(' | ')}',
         ],
       ));
       if (!mounted) return;
@@ -1350,10 +1444,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (_held != null && top != null && _held == _heldKey(top)) return;
       await _present(result, _readout(snapshot), preselect: ranking != null && ranking.unique || result.firstFits ? 0 : null);
     } finally {
-      _aggregator.reset();
-      _otherAgg.reset();
-      _probed = null;
-      _resetTiming();
+      // Still nichts gefunden: Das Gelesene bleibt und wächst weiter.
+      if (!stillLooking) {
+        _aggregator.reset();
+        _otherAgg.reset();
+        _probed = null;
+        _resetTiming();
+        _cardGone();
+      }
       _unpause();
     }
   }
@@ -1402,11 +1500,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Rahmen blitzt grün auf, oben im Bild steht kurz, was übernommen wurde.
   static String _heldKey(CardCandidate c) => '${c.game.name}|${normName(c.name)}';
 
-  void _confirmAdded(SessionEntry entry, DeckAdd? deck) {
+  /// [guess]: ohne Rückfrage übernommen, aber nicht sicher erkannt
+  /// („Keine Rückfragen“). Die Rückmeldung sagt es.
+  void _confirmAdded(SessionEntry entry, DeckAdd? deck, {bool guess = false}) {
     _held = _heldKey(entry.card);
     HapticFeedback.mediumImpact();
     _flashTimer?.cancel();
-    final note = _intoDeck(entry, deck) ?? _folderNote(entry);
+    final where = _intoDeck(entry, deck) ?? _folderNote(entry);
+    final note = guess ? [tr('Nicht sicher, bitte prüfen', 'Not certain, please check'), ?where].join(' · ') : where;
     setState(() {
       _lastAdded = entry;
       _flash = entry;
@@ -1480,6 +1581,27 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   Future<void> _present(ScanResult result, String readout, {bool ask = false, int? preselect}) async {
     final session = widget.session;
+    final preselected = preselect == null || preselect >= result.candidates.length ? null : result.candidates[preselect];
+    final (ordered, likely) = germanFirst(result, LocalNames(widget.lookup.db));
+    result = ordered;
+    preselect = preselected == null ? null : result.candidates.indexOf(preselected);
+    // „Keine Rückfragen“: Die wahrscheinlichste Karte kommt sofort dazu. Das
+    // ist die zuletzt gewählte Version dieser Karte, sonst die, für die
+    // Motiv oder Druckcode sprechen, sonst die erste der Liste.
+    if (!ask && _auto && _noAsk && result.confidence != Confidence.sicher && result.candidates.isNotEmpty) {
+      final known = session.remembered(result.candidates);
+      final guess = known ?? result.candidates[preselect ?? 0];
+      final deck = widget.trade?.scanBegin(_goal, guess);
+      // Nicht als Wahl gemerkt: Der Eintrag bleibt „Version prüfen“.
+      final entry = session.add(
+        guess,
+        alternatives: result.candidates.length > 1 ? result.candidates : const [],
+        versionOpen: result.candidates.length > 1,
+        folderId: _goal.folderId,
+      );
+      _confirmAdded(await _withDetails(entry, guess), deck, guess: true);
+      return;
+    }
     if (!ask && _auto && result.confidence == Confidence.sicher && result.best != null) {
       if (DateTime.now().isBefore(_photoUntil) && _photoCards.any((c) => ScanSession.sameCard(c, result.best!))) {
         // Eben mit dem Foto übernommen und noch unter der Kamera.
@@ -1517,6 +1639,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         result: result,
         readout: readout,
         initialIndex: initial,
+        likely: likely,
         onOpenCardmarket: (card) {
           Navigator.of(context).pop();
           widget.cardmarket.open(CardmarketUrls.product(card.game, card.cardmarketId!));
@@ -2076,26 +2199,44 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               }),
             ),
           ),
-          IconButton(
+          // Drei Stufen (seit 1.22.2 mit „Keine Rückfragen“): bei jeder
+          // Karte fragen, sicher erkannte sofort, die wahrscheinlichste
+          // sofort. Doppelhaken statt Blitz: Neben dem Licht sah ein Blitz
+          // wie ein zweiter Lichtschalter aus.
+          PopupMenuButton<int>(
             tooltip: tr('Sofort übernehmen', 'Add instantly'),
-            visualDensity: VisualDensity.compact,
-            color: _auto ? theme.colorScheme.primary : Colors.white54,
-            // Doppelhaken statt Blitz: Neben dem Licht sah ein Blitz wie ein
-            // zweiter Lichtschalter aus.
-            icon: const Icon(Icons.done_all),
-            onPressed: () {
-              setState(() => _auto = !_auto);
+            icon: Badge(
+              isLabelVisible: _auto && _noAsk,
+              smallSize: 8,
+              backgroundColor: Colors.amber,
+              child: Icon(Icons.done_all, color: _auto ? theme.colorScheme.primary : Colors.white54),
+            ),
+            style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+            initialValue: !_auto ? 0 : (_noAsk ? 2 : 1),
+            onSelected: (v) {
+              setState(() {
+                _auto = v > 0;
+                if (v > 0) _noAsk = v == 2;
+              });
               widget.settings?.scanAuto = _auto;
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(SnackBar(
-                  duration: const Duration(seconds: 3),
-                  content: Text(_auto
-                      ? tr('Sofort übernehmen an: Sicher erkannte Karten kommen ohne Rückfrage dazu.',
-                          'Add instantly on: confidently recognized cards are added without asking.')
-                      : tr('Sofort übernehmen aus: Die App fragt bei jeder Karte.', 'Add instantly off: the app asks for every card.')),
-                ));
+              if (v > 0) widget.settings?.scanNoAsk = _noAsk;
             },
+            itemBuilder: (context) => [
+              for (final (v, title, subtitle) in [
+                (0, tr('Bei jeder Karte fragen', 'Ask for every card'), null),
+                (1, tr('Sofort übernehmen', 'Add instantly'), tr('Sicher erkannte Karten', 'Confident matches')),
+                (2, tr('Keine Rückfragen', 'No questions'), tr('Auch unsichere: die wahrscheinlichste', 'Uncertain too: the most likely one')),
+              ])
+                CheckedPopupMenuItem<int>(
+                  value: v,
+                  checked: (!_auto ? 0 : (_noAsk ? 2 : 1)) == v,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(title),
+                    subtitle: subtitle == null ? null : Text(subtitle),
+                  ),
+                ),
+            ],
           ),
           IconButton(
             tooltip: tr('Licht', 'Flashlight'),

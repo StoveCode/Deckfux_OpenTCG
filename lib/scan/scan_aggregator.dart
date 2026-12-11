@@ -503,6 +503,7 @@ class LookupGate {
     this.extended = const Duration(milliseconds: 4500),
     this.second = const Duration(milliseconds: 1500),
     this.deadline = const Duration(milliseconds: 6500),
+    this.giveUp = const Duration(seconds: 30),
   });
 
   /// So oft muss ein Wert übereinstimmend gelesen sein.
@@ -522,6 +523,13 @@ class LookupGate {
   /// gleich ankam (seit 1.20.1): Bei Folie oder wenig Licht wartete der Scan
   /// sonst ohne Ende.
   final Duration deadline;
+
+  /// Liegt die Karte so lange im Rahmen, ohne dass sie gefunden wurde, kommt
+  /// „Nicht erkannt“ mit „Von Hand suchen“ (seit 1.22.2, Stove am
+  /// 11.12.2026: „obergenze für von hand suchen dann bei 30 sec“). Vorher
+  /// schlägt der Scan alle [deadline] still nach und zeigt nur eine
+  /// Rückfrage mit Vorschlägen.
+  final Duration giveUp;
 
   /// [withoutTitle]: Darf eine Magic-Karte ohne lesbaren Titel über Set und
   /// Nummer gesucht werden? Nicht, solange die eben behandelte Karte noch im

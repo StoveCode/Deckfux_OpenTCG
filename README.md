@@ -72,6 +72,19 @@ the next one (scanning a stack without an empty frame in between), a card
 that was discarded is read again right away, and the image hash also counts
 as the second proof when only an identifier was read. A Yu-Gi-Oh card that
 Cardmarket does not list yet is added anyway and gets its product later.
+Since 1.22.2 the card text read also counts as the second proof for Yu-Gi-Oh,
+for example when the title is unreadable and only the set code leads to a
+card. For this the app stores the card texts in English (YGOPRODeck) and,
+with the German data, in German (yaml-yugi), about 10 MB together. If a card
+lies in the frame for 6.5 s without being found, the scanner searches with
+what it has read so far and shows the suggestions; "Not recognized" with
+"Manual" only comes after 30 s. For Magic with a German title the prints that
+exist in German come first and the others are folded away, and a misread
+copyright line ("CI993-2010") counts as the year. "No questions" (double check
+mark in the scanner, or Settings, Scan; off by default) also adds a card that
+was not recognised with confidence right away, the most likely one; the
+confirmation says "Not certain, please check" and the entry stays "Check
+version".
 The scan log shows the time per frame and when the game was recognised. Manual
 search forgives typos. While the scanner is open, the screen does not lock by
 itself.

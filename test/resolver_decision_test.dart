@@ -265,6 +265,25 @@ void main() {
       }))).resolve(read('Borderland Ranger', const CollectorInfo('69', 244)));
       expect(ranger.confidence, Confidence.sicher, reason: ranger.steps.join('; '));
       expect(ranger.best!.collectorNumber, '169');
+      // „3/348“ trifft die Nummer der Promo F11 3 (ohne Gesamtzahl) genau,
+      // gemeint war ROE 53/248: nie sicher, ROE vorn.
+      db.db.execute('INSERT INTO mtg_prints VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          ['wo03', 'o-Wall of Omens', 'Wall of Omens', normName('Wall of Omens'), 'en', 'f11', 'Set f11', '3', '2011-01-01', 333, 0, 1, 1.0, 2.0, 'uncommon', null]);
+      answers['/sets'] = {
+        'data': [
+          ...(answers['/sets'] as Map)['data'] as List,
+          {'code': 'roe', 'printed_size': 248, 'card_count': 248, 'set_type': 'expansion'},
+        ],
+      };
+      db.setMeta('sf_sets_at', '2000-01-01T00:00:00');
+      final omens = await CardLookup(db, api: ApiClient(client: MockClient((req) async {
+        final answer = answers[req.url.path];
+        return answer == null
+            ? http.Response('{}', 404)
+            : http.Response.bytes(utf8.encode(jsonEncode(answer)), 200, headers: {'content-type': 'application/json'});
+      }))).resolve(read('Wall of Omens', const CollectorInfo('3', 348)));
+      expect(omens.confidence, isNot(Confidence.sicher), reason: omens.steps.join('; '));
+      expect(omens.candidates.first.collectorNumber, '53', reason: omens.steps.join('; '));
       lookup.clearCache();
       final open = await lookup.resolve(read('Karn, Living Legacy', const CollectorInfo('31', 281), set: 'DMU'));
       expect(open.confidence, isNot(Confidence.sicher), reason: open.steps.join('; '));

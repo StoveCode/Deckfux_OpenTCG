@@ -230,6 +230,8 @@ CREATE TABLE IF NOT EXISTS ygo_name_checks (id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS ygo_prints_de (id INTEGER NOT NULL, set_code TEXT NOT NULL, set_name TEXT, rarities TEXT);
 CREATE INDEX IF NOT EXISTS ygo_prints_de_id ON ygo_prints_de (id);
 CREATE INDEX IF NOT EXISTS ygo_prints_de_code ON ygo_prints_de (set_code);
+CREATE TABLE IF NOT EXISTS ygo_texts (id INTEGER NOT NULL, lang TEXT NOT NULL, words TEXT NOT NULL, PRIMARY KEY (id, lang)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ygo_text_df (word TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
 ''';
 
   String? meta(String key) {

@@ -23,6 +23,7 @@ class AppSettings extends ChangeNotifier {
     _ygoAskVersion = _db.meta('ygo_ask_version') == '1';
     _mtgAskFoil = _db.meta(mtgAskFoilKey) == '1';
     _scanAuto = _db.meta('scan_automatik') != '0';
+    _scanNoAsk = _db.meta(scanNoAskKey) == '1';
     _multiScan = _db.meta(multiScanKey) == '1';
     // Ohne Wahl bleibt die Vorgabe stehen; die App fragt beim Start.
     _language = AppLanguage.parse(_db.meta('app_language'));
@@ -61,6 +62,7 @@ class AppSettings extends ChangeNotifier {
   late bool _ygoAskVersion;
   late bool _mtgAskFoil;
   late bool _scanAuto;
+  late bool _scanNoAsk;
   late bool _multiScan;
   AppLanguage? _language;
   List<Game>? _games;
@@ -194,6 +196,22 @@ class AppSettings extends ChangeNotifier {
     if (value == _scanAuto) return;
     _scanAuto = value;
     _db.setMeta('scan_automatik', value ? '1' : '0');
+    notifyListeners();
+  }
+
+  static const String scanNoAskKey = 'scan_keine_rueckfragen';
+
+  /// „Keine Rückfragen“ (seit 1.22.2, Vorgabe aus; Stove am 11.12.2026:
+  /// „keine rückfragen modus beim scan das die wahrscheinlich richtige sofort
+  /// genommen wird“): Mit „Sofort übernehmen“ kommt auch eine nicht sicher
+  /// erkannte Karte ohne Rückfrage dazu, die wahrscheinlichste Version. Die
+  /// anderen bleiben am Eintrag zum Wechseln. Gilt nur mit [scanAuto].
+  bool get scanNoAsk => _scanNoAsk;
+
+  set scanNoAsk(bool value) {
+    if (value == _scanNoAsk) return;
+    _scanNoAsk = value;
+    _db.setMeta(scanNoAskKey, value ? '1' : '0');
     notifyListeners();
   }
 

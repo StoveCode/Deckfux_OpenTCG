@@ -13,7 +13,7 @@
 //       --dart-define=DB_URL=<Adresse einer Datenbank mit Kartendaten>
 //       [--dart-define=SEITEN_URL=http://127.0.0.1:8768]
 //       [--dart-define=FOTOS=app_foto6.png,app_foto9.png] [--dart-define=LAGEN=normal,wenig Licht]
-//       [--dart-define=MODUS=auto|magic|yugioh|nur-yugioh|nur-magic] [--dart-define=GRENZE=30]
+//       [--dart-define=MODUS=auto|magic|yugioh|nur-yugioh|nur-magic] [--dart-define=GRENZE=35]
 //
 // QUELLE=fotos nimmt statt der Binderseiten die 16 Einzelfotos des
 // Fototests (9 Magic, 7 Yu-Gi-Oh, FOTO_URL, Server auf fototest/fotos),
@@ -82,7 +82,11 @@ const quelle = String.fromEnvironment('QUELLE', defaultValue: 'seiten');
 const fotoUrl = String.fromEnvironment('FOTO_URL', defaultValue: 'http://127.0.0.1:8765');
 const nur = String.fromEnvironment('NUR');
 const schritte = bool.fromEnvironment('SCHRITTE', defaultValue: true);
-const grenze = int.fromEnvironment('GRENZE', defaultValue: 30);
+// Über den 30 s, nach denen der Scan „Nicht erkannt“ zeigt (seit 1.22.2).
+const grenze = int.fromEnvironment('GRENZE', defaultValue: 35);
+// „Keine Rückfragen“ (seit 1.22.2): Dann zählt jede übernommene Karte, auch
+// die wahrscheinlichste aus einer Rückfrage; „falsch“ heißt falsch geraten.
+const keineRueckfragen = bool.fromEnvironment('KEINE_RUECKFRAGEN');
 
 /// Größe der Kamerabilder: 1080 wie der Scan in Full HD, 2160 wie in 4K
 /// (BREITE=2160). Zeigt, wie viel die Auflösung beim Druckcode ausmacht.
@@ -308,6 +312,7 @@ void main() {
     final camera = StreamCamera();
     CameraPlatform.instance = camera;
     final settings = AppSettings(db)
+      ..scanNoAsk = keineRueckfragen
       ..games = switch (modus) {
         'nur-yugioh' => [Game.yugioh],
         'nur-magic' => [Game.magic],
@@ -466,6 +471,12 @@ void main() {
         if (got && schritte) {
           // ignore: avoid_print
           print('  SCHRITTE ${entry.steps.skip(2).map((x) => x.length > 160 ? '${x.substring(0, 160)} …' : x).join(' ‖ ')}');
+          // Das Textfeld ungekürzt, zum Abgleich mit den Kartentexten.
+          final box = entry.steps.where((x) => x.startsWith('Textfeld: ')).firstOrNull;
+          if (box != null) {
+            // ignore: avoid_print
+            print('  TEXTFELD "$lage" $page ‖ ${offered.where(right).firstOrNull?.name ?? '-'} ‖ ${box.substring(10)}');
+          }
         }
         // Zwei Sekunden leeres Bild.
         for (var i = 0; i < 20; i++) {

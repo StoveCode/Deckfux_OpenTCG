@@ -92,6 +92,12 @@ class SignalParser {
   static final RegExp _yearRange =
       RegExp('(?<![0-9])(?:19|20)[0-9]{2} ?[-‐-―~_.]? ?((?:19|20)[0-9]{2})(?![0-9])');
   static final RegExp _yearSingle = RegExp('(?:©|\\(c\\)|&) ?((?:19|20)[0-9]{2})(?![0-9])');
+
+  /// Die Copyright-Zeile älterer Karten verlesen (seit 1.22.2): „CI993-2010“,
+  /// „1993-201O“, „993-2009“. Der Anfang ist immer 1993, das Ende das Jahr
+  /// des Drucks; O und I/l stehen dort für 0 und 1.
+  static final RegExp _yearRangeLoose =
+      RegExp('(?<![0-9])[1Il|]?9[9O0]3 ?[-‐-―~_.] ?(2[0O][0-9OIl][0-9OIl])(?![0-9A-Za-z])');
   static const _mtgLangs = 'EN|DE|FR|IT|ES|SP|PT|JA|JP|KO|KR|RU|ZHS|ZHT|CS|CT|PH';
 
   /// Set-Kürzel mit Sprache auf neuen Karten, zum Beispiel "DOM • DE".
@@ -548,6 +554,14 @@ class SignalParser {
     for (final l in bottom) {
       final r = _yearRange.firstMatch(l.text);
       if (r != null) return int.parse(r.group(1)!);
+    }
+    // Vor dem einzelnen Jahr: In „&1993-201O“ ist 1993 nur der Anfang.
+    for (final l in bottom) {
+      final r = _yearRangeLoose.firstMatch(l.text);
+      if (r == null) continue;
+      final year = int.parse(r.group(1)!.replaceAll('O', '0').replaceAll(RegExp('[Il]'), '1'));
+      // Ältere Karten tragen die Spanne bis 2014, seither nur ein Jahr.
+      if (year >= 2003 && year <= 2015) return year;
     }
     for (final l in bottom) {
       if (!_context.hasMatch(l.text)) continue;

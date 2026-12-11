@@ -153,9 +153,14 @@ class ResultSheet extends StatefulWidget {
     required this.onManualSearch,
     this.initialIndex,
     this.onScanCode,
+    this.likely,
   });
 
   final ScanResult result;
+
+  /// So viele Vorschläge vorn sind wahrscheinlich, die übrigen stehen
+  /// eingeklappt darunter (Magic: Drucke, die es auf Deutsch gibt).
+  final int? likely;
 
   /// Was die Kamera gelesen hat, zur Kontrolle.
   final String readout;
@@ -180,11 +185,21 @@ class _ResultSheetState extends State<ResultSheet> {
   /// vorausgewählte soll dann oben sein das man nicht unnötig scrollen muss“).
   late final List<CardCandidate> _cands;
 
+  /// So viele Vorschläge stehen, bis „weitere“ aufklappt.
+  late final int _visible;
+  bool _expanded = false;
+
   @override
   void initState() {
     super.initState();
     final all = widget.result.candidates;
     final at = widget.initialIndex;
+    final likely = widget.likely;
+    // Ein vorgewählter Vorschlag aus dem eingeklappten Teil steht oben und
+    // bleibt sichtbar.
+    _visible = likely == null || likely <= 0 || likely >= all.length
+        ? all.length
+        : likely + (at != null && at >= likely ? 1 : 0);
     if (all.length == 1) {
       _cands = all;
       _selected = 0;
@@ -243,7 +258,7 @@ class _ResultSheetState extends State<ResultSheet> {
               Flexible(
                 child: ListView.separated(
                   shrinkWrap: true,
-                  itemCount: _cands.length,
+                  itemCount: _expanded ? _cands.length : _visible,
                   separatorBuilder: (_, _) => const SizedBox(height: Space.xs),
                   itemBuilder: (context, i) => CandidateTile(
                     card: _cands[i],
@@ -252,6 +267,17 @@ class _ResultSheetState extends State<ResultSheet> {
                     onOpenCardmarket:
                         widget.onOpenCardmarket == null ? null : () => widget.onOpenCardmarket!(_cands[i]),
                   ),
+                ),
+              ),
+            if (!_expanded && _cands.length > _visible)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('weitere-drucke'), // l10n-ok
+                  onPressed: () => setState(() => _expanded = true),
+                  icon: const Icon(Icons.expand_more, size: 18),
+                  label: Text(tr('${_cands.length - _visible} weitere Drucke, auf Deutsch nicht bekannt',
+                      '${_cands.length - _visible} more prints, not known in German')),
                 ),
               ),
             // Nur ein Rückfall, wenn das Foto den Druckcode nicht hergab: unter

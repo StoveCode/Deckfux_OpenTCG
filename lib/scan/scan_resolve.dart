@@ -6,6 +6,7 @@ import '../data/art_hash_index.dart';
 import '../data/card_lookup.dart';
 import '../data/magic_resolver.dart';
 import '../data/models.dart';
+import '../data/ygo_texts.dart';
 import 'art_decision.dart';
 import 'art_hash.dart';
 import 'art_match.dart';
@@ -162,6 +163,19 @@ class ScanResolve {
       try {
         final hit = artHit(lookup, [result.game], luma, cardInImage, lines);
         if (hit != null) result = ArtDecision.byHash(result, hit.step, hit.clear && hit.sameCard(result.best!));
+      } catch (_) {}
+    }
+    // Noch immer ohne zweiten Beleg: Bei Yu-Gi-Oh kann es der gelesene
+    // Kartentext sein (seit 1.22.2, Stoves Red Dragon Archfiend's Chains:
+    // Druckcode achtmal gleich, Titel unlesbar, Effekttext gut lesbar).
+    if (result.game == Game.yugioh &&
+        result.confidence == Confidence.auswahl &&
+        result.needsSecondProof &&
+        result.candidates.length == 1 &&
+        result.best != null) {
+      try {
+        final proof = YgoTexts(lookup.db.db).check(result.best!, cardInImage, lines);
+        if (proof != null) result = ArtDecision.byText(result, proof.step, proof.found);
       } catch (_) {}
     }
     // Der Titel kam nur in Bildern vor der Kennung an und passt nicht zu

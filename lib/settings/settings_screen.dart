@@ -447,16 +447,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return [
         Group(
           title: tr('Nach dem Scan', 'After scanning'),
-          footer: tr('„Sofort übernehmen“ schaltet im Scan auch der Doppelhaken oben.',
-              '“Add instantly” can also be toggled with the double check mark in the scan.'),
+          footer: tr('Beides lässt sich im Scan auch am Doppelhaken oben wählen.',
+              'Both can also be chosen with the double check mark in the scan.'),
           children: [
             GroupSwitch(
               key: const ValueKey('scan-automatik'), // l10n-ok
               title: tr('Sofort übernehmen', 'Add instantly'),
               subtitle: tr('Sicher erkannte Karten ohne Rückfrage', 'Confident matches without asking'),
               value: widget.settings.scanAuto,
-              onChanged: (v) => widget.settings.scanAuto = v,
+              onChanged: (v) => setState(() => widget.settings.scanAuto = v),
             ),
+            if (widget.settings.scanAuto)
+              GroupSwitch(
+                key: const ValueKey('scan-keine-rueckfragen'), // l10n-ok
+                title: tr('Keine Rückfragen', 'No questions'),
+                subtitle: tr('Auch unsichere Karten: die wahrscheinlichste', 'Uncertain cards too: the most likely one'),
+                value: widget.settings.scanNoAsk,
+                onChanged: (v) => setState(() => widget.settings.scanNoAsk = v),
+              ),
             if (activeGames.contains(Game.magic))
               GroupSwitch(
                 key: const ValueKey('scan-foil'), // l10n-ok

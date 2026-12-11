@@ -977,7 +977,23 @@ class MagicResolver {
         // Sets ohne gedruckte Gesamtzahl bei Scryfall bleiben im Rennen,
         // Sets mit abweichender Gesamtzahl nicht.
         final unknown = prints.where((p) => !sizes.containsKey(p['set'])).toList();
-        if (unknown.isNotEmpty) {
+        // Passt dagegen ein Druck mit bekannter Gesamtzahl locker zu Nummer
+        // und Gesamtzahl, ist eher die Nummer verlesen: Mauer der Omen
+        // „3/348“ war ROE 53/248, nicht die Promo F11 3 ohne Gesamtzahl
+        // (Messung bei sehr wenig Licht am 11.12.2026, sonst falsch sicher).
+        final c = collector!;
+        final rival = (local.isNotEmpty ? local : pool).any((p) =>
+            !_reprintSets.contains(p['set']) &&
+            p['collector_number'] != c.number &&
+            looseNumber(c.number, p['collector_number'] as String? ?? '') &&
+            looseTotal(c.total!, sizes[p['set']]));
+        if (rival) {
+          steps.add(tr('Nummer ${c.printed} passt genau nur zu einem Druck ohne Gesamtzahl, '
+                  'locker aber zu einem Druck mit dieser Gesamtzahl: zählt nicht als genau',
+              'Number ${c.printed} matches exactly only a print without total, '
+                  'loosely a print with this total: not counted as exact'));
+          numberMatched = false;
+        } else if (unknown.isNotEmpty) {
           prints = unknown;
           // Die Nummer passt, die Gesamtzahl lässt sich für dieses Set nur
           // nicht nachprüfen (Guild Kits, viele Sonderprodukte). Das ist

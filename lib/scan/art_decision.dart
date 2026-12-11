@@ -108,6 +108,27 @@ class ArtDecision {
   }
 
   /// Ein Treffer über eine Kennung, dem der zweite Beleg fehlt
+  /// ([ScanResult.needsSecondProof]): Passt der gelesene Kartentext zu genau
+  /// dieser Karte ([found]), ist das der zweite Beleg (seit 1.22.2). [step]
+  /// ist der Schritt des Textabgleichs fürs Protokoll.
+  static ScanResult byText(ScanResult r, String step, bool found) {
+    if (r.confidence != Confidence.auswahl || !r.needsSecondProof || r.candidates.length != 1) return r;
+    return ScanResult(
+      game: r.game,
+      confidence: found ? Confidence.sicher : r.confidence,
+      candidates: r.candidates,
+      summary: found
+          ? tr('Die Kennung führt zu genau dieser Version, und der gelesene Kartentext gehört zu dieser Karte.',
+              'The identifier leads to exactly this version, and the card text read belongs to this card.')
+          : r.summary,
+      steps: [...r.steps, step],
+      requests: r.requests,
+      needsSecondProof: !found,
+      firstFits: r.firstFits,
+    );
+  }
+
+  /// Ein Treffer über eine Kennung, dem der zweite Beleg fehlt
   /// ([ScanResult.needsSecondProof]): Hat der Bild-Hash unter allen Karten
   /// genau diese gefunden ([found]), ist das der zweite Beleg (seit 1.21.6).
   /// [step] ist der Schritt des Hashs fürs Protokoll.

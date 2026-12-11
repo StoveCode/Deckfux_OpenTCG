@@ -127,11 +127,20 @@ void main() {
     // Was der Scan selbst an Schaltern hat, steht auch hier und schreibt
     // dieselben Einträge, die der Scan liest.
     expect(settings.scanAuto, isTrue, reason: 'Automatik ist die Vorgabe');
+    // „Keine Rückfragen“ (seit 1.22.2): Vorgabe aus, steht nur mit „Sofort
+    // übernehmen“ da.
+    expect(settings.scanNoAsk, isFalse);
+    await show(find.byKey(const ValueKey('scan-keine-rueckfragen')), -200);
+    await tester.tap(find.byKey(const ValueKey('scan-keine-rueckfragen')));
+    await tester.pump();
+    expect(settings.scanNoAsk, isTrue);
+    expect(AppSettings(db).scanNoAsk, isTrue, reason: 'bleibt über einen Neustart');
     await show(find.byKey(const ValueKey('scan-automatik')), -200);
     await tester.tap(find.byKey(const ValueKey('scan-automatik')));
     await tester.pump();
     expect(settings.scanAuto, isFalse);
     expect(AppSettings(db).scanAuto, isFalse, reason: 'bleibt über einen Neustart');
+    expect(find.byKey(const ValueKey('scan-keine-rueckfragen')), findsNothing);
     // „Mehrere Karten“ ist seit 1.21.3 aus; erst eingeschaltet stehen seine
     // Schalter da (Stove, 09.12.2026).
     expect(settings.multiScan, isFalse);

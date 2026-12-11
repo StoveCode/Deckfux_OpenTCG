@@ -71,7 +71,20 @@ geht, was von einer eben übernommenen Karte gelesen wurde, nicht mehr auf die
 nächste über (ein Stapel ohne leeres Bild dazwischen), eine verworfene Karte
 wird gleich neu gelesen, und der Bild-Hash zählt auch als zweiter Beleg, wenn
 nur eine Kennung gelesen wurde. Eine Yu-Gi-Oh-Karte, die Cardmarket noch
-nicht führt, wird trotzdem übernommen und bekommt ihr Produkt später. Das Scan-Protokoll zeigt die Zeit je
+nicht führt, wird trotzdem übernommen und bekommt ihr Produkt später. Seit
+1.22.2 zählt bei Yu-Gi-Oh auch der gelesene Kartentext als zweiter Beleg,
+etwa wenn der Titel unlesbar ist und nur der Druckcode zu einer Karte führt.
+Die App speichert dafür die Kartentexte auf Englisch (YGOPRODeck) und, mit
+den deutschen Daten, auf Deutsch (yaml-yugi), zusammen rund 10 MB. Liegt eine
+Karte 6,5 s im Rahmen, ohne dass sie gefunden wurde, sucht der Scan mit dem,
+was er bis dahin gelesen hat, und zeigt die Vorschläge; „Nicht erkannt“ mit
+„Von Hand“ kommt erst nach 30 s. Bei Magic mit deutschem Titel stehen die
+Drucke vorn, die es auf Deutsch gibt, die übrigen sind eingeklappt, und eine
+verlesene Copyright-Zeile („CI993-2010“) zählt als Jahr. „Keine Rückfragen“
+(Doppelhaken im Scan oder Einstellungen, Scan; Vorgabe aus) übernimmt auch
+eine nicht sicher erkannte Karte sofort, die wahrscheinlichste; die
+Rückmeldung sagt „Nicht sicher, bitte prüfen“, und der Eintrag bleibt
+„Version prüfen“. Das Scan-Protokoll zeigt die Zeit je
 Bild und wann das Spiel erkannt war. Die Suche von Hand verzeiht
 Tippfehler. Solange der Scan offen ist, sperrt sich der Bildschirm nicht von
 selbst.
@@ -444,7 +457,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Ort, jeder Schalter mit einer kurzen Zeile statt langer Erklärung (seit
   1.21.0): „Nach dem Scan“ mit „Sofort übernehmen“ (sicher erkannte Karten
   ohne Rückfrage; derselbe Schalter wie der Doppelhaken im Scan, bis 1.20.1
-  „Automatik“ genannt), „Foil abfragen“ und „Seltenheit abfragen“; „Mehrere
+  „Automatik“ genannt), darunter seit 1.22.2 „Keine Rückfragen“ (auch
+  unsichere Karten, die wahrscheinlichste), „Foil abfragen“ und „Seltenheit abfragen“; „Mehrere
   Karten“ mit dem Schalter dafür (seit 1.21.3 aus), Selbst auslösen, Fokusreihe und voller Auflösung; „Kamera“ mit
   Auto-Zoom, Autofokus, automatischer Helligkeit, Lesbarkeit automatisch und
   Kamera in 4K; dazu das Scan-Protokoll. Die Regler selbst stehen
@@ -561,6 +575,13 @@ einer Version führen:
   Yu-Gi-Oh der Druckcode allein, bei Magic Set und Nummer einer deutschen
   Karte ohne deutsche Sprachdaten, oder der Name einer Karte, die überhaupt
   nur einen Druck hat.
+- Yu-Gi-Oh, seit 1.22.2: Führt nur der Druckcode zu genau einer Version,
+  zählt auch der gelesene Kartentext als zweiter Beleg
+  (`lib/data/ygo_texts.dart`). Jedes gelesene Wort im Textfeld wiegt nach
+  seiner Seltenheit in allen Kartentexten; die Karte braucht mindestens 6
+  passende Wörter, Gewicht 25 und 1,25-mal so viel wie jede andere Karte, die
+  ihre seltensten gelesenen Wörter enthält. Standardsätze wie „Du kannst
+  diese Karte in dem Spielzug aktivieren …“ zählen so kaum.
 - Bei Magic wird ein sicheres Ergebnis mit dem Bild gegengeprüft: Zeigt das
   Bild ein anderes Motiv, fragt die App nach.
 - Yu-Gi-Oh, seit 1.16.1: Führt der Druckcode zu einer Karte, der Titel aber
