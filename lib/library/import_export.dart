@@ -16,11 +16,13 @@ import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 import 'csv_exchange.dart';
 
-/// Blatt „Importieren“: Karten kommen als getippte oder eingefügte Liste
-/// oder als CSV-Datei aus einer anderen App. Liefert 'text' oder 'csv'.
+/// Blatt „Importieren“: Karten kommen als getippte oder eingefügte Liste,
+/// als CSV-Datei aus einer anderen App oder als geteilte Sammlung aus
+/// Deckfux. Liefert 'text', 'csv' oder 'shared'.
 Future<String?> showImportSheet(BuildContext context) => showModalBottomSheet<String>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => SheetBody(
         title: tr('Importieren', 'Import'),
@@ -45,6 +47,15 @@ Future<String?> showImportSheet(BuildContext context) => showModalBottomSheet<St
                     : tr('Aus Dragon Shield oder einer Tabelle', 'From Dragon Shield or a spreadsheet'),
                 onTap: () => Navigator.pop(context, 'csv'),
               ),
+              // Gemeinsam scannen: Wer mitscannt, teilt seine Sammlung, und
+              // hier kommt sie dazu (Stove, 12.12.2026).
+              GroupRow(
+                key: const ValueKey('import-geteilt'), // l10n-ok
+                leading: const Icon(Icons.people_outline, size: 22),
+                title: tr('Geteilte Sammlung öffnen', 'Open shared collection'),
+                subtitle: tr('Datei aus Deckfux, etwa vom gemeinsamen Scannen', 'File from Deckfux, e.g. from scanning together'),
+                onTap: () => Navigator.pop(context, 'shared'),
+              ),
             ],
           ),
         ],
@@ -55,14 +66,19 @@ Future<String?> showImportSheet(BuildContext context) => showModalBottomSheet<St
 /// für eine andere App. Liefert 'name', 'code', 'cardmarket', 'manabox'
 /// oder 'dragonshield'. Exportiert wird, was gerade zu sehen ist ([count]
 /// Einträge); ManaBox steht nur zur Wahl, wenn Magic-Karten dabei sind.
-Future<String?> showExportSheet(BuildContext context, {required int count, required bool hasMagic}) =>
+Future<String?> showExportSheet(
+  BuildContext context, {
+  required int count,
+  required bool hasMagic,
+  bool selection = false,
+}) =>
     showModalBottomSheet<String>(
       context: context,
       useSafeArea: true,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (context) => SheetBody(
-        title: tr('Exportieren', 'Export'),
+        title: selection ? tr('Auswahl exportieren', 'Export selection') : tr('Exportieren', 'Export'),
         children: [
           Group(
             title: tr('Als Text kopieren', 'Copy as text'),
@@ -92,10 +108,15 @@ Future<String?> showExportSheet(BuildContext context, {required int count, requi
           ),
           Group(
             title: tr('Als CSV-Datei', 'As CSV file'),
-            footer: tr(
-              'Exportiert wird, was gerade angezeigt wird: $count ${count == 1 ? 'Eintrag' : 'Einträge'}.',
-              'Exports what is shown right now: ${count == 1 ? '1 entry' : '$count entries'}.',
-            ),
+            footer: selection
+                ? tr(
+                    'Exportiert wird die Auswahl: $count ${count == 1 ? 'Eintrag' : 'Einträge'}.',
+                    'Exports the selection: ${count == 1 ? '1 entry' : '$count entries'}.',
+                  )
+                : tr(
+                    'Exportiert wird, was gerade angezeigt wird: $count ${count == 1 ? 'Eintrag' : 'Einträge'}.',
+                    'Exports what is shown right now: ${count == 1 ? '1 entry' : '$count entries'}.',
+                  ),
             children: [
               if (hasMagic)
                 GroupRow(

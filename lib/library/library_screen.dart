@@ -38,6 +38,7 @@ import 'price_history.dart';
 import 'price_version_sheet.dart';
 import 'proxy_dialogs.dart';
 import 'rarity_picker.dart';
+import 'selection_sheet.dart';
 import 'value_history.dart';
 import 'value_screen.dart';
 import '../core/text_fields.dart';
@@ -240,6 +241,140 @@ class _LibraryScreenState extends State<LibraryScreen> {
   /// Gilt gerade ein Filter (Spiel, Suche, Ordner oder Filterblatt)?
   bool get _anyFilter => _game != null || _query.isNotEmpty || _filter.any;
 
+  /// Mehrfachauswahl (Stove, 12.12.2026): „Auswählen“ im Menü oder langes
+  /// Drücken beginnt sie, Tippen nimmt dazu oder weg. Gewählt sind Einträge;
+  /// eine Zeile mit mehreren Versionen wählt alle. Die Auswahl bleibt, wenn
+  /// sich Suche oder Filter ändern: So sammelt man Karten aus mehreren
+  /// Ordnern oder Sets ein.
+  bool _selecting = false;
+  final Set<SessionEntry> _selected = Set.identity();
+
+  void _toggle(List<SessionEntry> group) => setState(() {
+        _selecting = true;
+        if (group.every(_selected.contains)) {
+          _selected.removeAll(group);
+        } else {
+          _selected.addAll(group);
+        }
+      });
+
+  void _endSelection() => setState(() {
+        _selecting = false;
+        _selected.clear();
+      });
+
+  /// Die gewählten Einträge in der Reihenfolge der Bibliothek.
+  List<SessionEntry> get _pickedInOrder => [
+        for (final e in _lib.entries)
+          if (_selected.contains(e)) e,
+      ];
+
+  /// Legt die gewählten Karten in einen Ordner. Das ist die häufigste
+  /// Aktion (Stove, 12.12.2026: „zb in ordner verschieben“) und hat deshalb
+  /// ihren eigenen Knopf.
+  Future<void> _folderSelection() async {
+    final folders = {for (final e in _selected) e.folderId};
+    final pick = await pickFolder(
+      context,
+      library: _lib,
+      current: folders.length == 1 ? folders.single ?? LibraryFilter.noFolder : null,
+    );
+    if (pick == null || !mounted) return;
+    final moved = _lib.moveToFolder(_selected.toList(), pick.target);
+    _endSelection();
+    _toast(_movedText(moved, pick.target));
+  }
+
+  /// Knopf „Mehr“: vormerken, teilen, exportieren, entfernen.
+  Future<void> _moreSelection() async {
+    final cards = _selected.fold<int>(0, (n, e) => n + e.quantity);
+    final action = await showSelectionMore(context, cards: cards);
+    if (action == null || !mounted) return;
+    return switch (action) {
+      'sell' => _offerSelection(),
+      'share' => _shareSelection(),
+      'export' => _export(),
+      _ => _removeSelection(),
+    };
+  }
+
+  /// Teilt nur die gewählten Karten als Datei, etwa als Angebot an jemanden.
+  Future<void> _shareSelection() async {
+    final picked = [for (final e in _pickedInOrder) if (!e.proxy) e];
+    if (picked.isEmpty) return _toast(tr('Proxys werden nicht geteilt.', 'Proxies are not shared.'));
+    await showShareSheet(context, library: _lib, db: widget.lookup.db, only: picked);
+  }
+
+  /// Blatt mit den Angaben, die für alle gewählten Karten gelten sollen.
+  Future<void> _editSelection() => showSelectionSheet(
+        context,
+        library: _lib,
+        selected: _selected,
+        onChanged: () {
+          if (mounted) setState(() {});
+        },
+      );
+
+  /// Merkt alle gewählten Karten zum Verkauf vor, soweit sie es nicht schon
+  /// sind. Proxys sind für den Verkauf gesperrt.
+  void _offerSelection() {
+    final picked = _selected.toList();
+    final real = picked.where((e) => !e.proxy).fold<int>(0, (n, e) => n + e.quantity);
+    if (real == 0) {
+      return _toast(tr('Proxys lassen sich nicht zum Verkauf vormerken.', 'Proxies cannot be planned for sale.'));
+    }
+    final planned = widget.trade.offerEntries(picked);
+    if (planned == 0) {
+      return _toast(tr(
+        'Diese Karten sind schon zum Verkauf vorgemerkt. Siehe Tab Handel.',
+        'These cards are already planned for sale. See the Trade tab.',
+      ));
+    }
+    _endSelection();
+    _toast([
+      tr(
+        '${selectionCards(planned)} zum Verkauf vorgemerkt. Siehe Tab Handel.',
+        '${selectionCards(planned)} planned for sale. See the Trade tab.',
+      ),
+      if (planned < real)
+        tr(
+          '${selectionCards(real - planned)} ${real - planned == 1 ? 'war' : 'waren'} es schon.',
+          '${selectionCards(real - planned)} already ${real - planned == 1 ? 'was' : 'were'}.',
+        ),
+    ].join(' '));
+  }
+
+  /// Entfernt die gewählten Karten nach einer Rückfrage.
+  Future<void> _removeSelection() async {
+    final picked = _selected.toList();
+    final n = picked.fold<int>(0, (a, e) => a + e.quantity);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('${selectionCards(n)} entfernen?', 'Remove ${selectionCards(n)}?')),
+        content: Text(tr(
+          '${n == 1 ? 'Sie verschwindet' : 'Sie verschwinden'} aus der Bibliothek. '
+              'Das lässt sich nur mit einer Sicherung rückgängig machen.',
+          '${n == 1 ? 'It is' : 'They are'} removed from the library. Only a backup can undo this.',
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Entfernen', 'Remove'))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    // Die Auswahl selbst, nicht die Liste von vor der Rückfrage: Kamen
+    // inzwischen Preise an, sind die Einträge neu eingelesen.
+    final removed = _lib.removeAll(_selected.toList());
+    _endSelection();
+    _toast(tr('${selectionCards(removed)} entfernt.', '${selectionCards(removed)} removed.'));
+  }
+
+  /// Drei Knöpfe nebeneinander: schmaler Rand, damit die Namen Platz haben.
+  static const ButtonStyle _compact =
+      ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)));
+
   void _resetFilters() {
     _search.clear();
     setState(() {
@@ -302,8 +437,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
     if (pick == null || !mounted) return;
     final moved = _lib.moveToFolder(list, pick.target);
-    final name = _lib.folder(pick.target)?.name;
-    _toast(moved == 0
+    _toast(_movedText(moved, pick.target));
+  }
+
+  /// Was nach dem Verschieben unten steht.
+  String _movedText(int moved, int? folderId) {
+    final name = _lib.folder(folderId)?.name;
+    return moved == 0
         ? tr('Die Karten liegen schon dort.', 'The cards are already there.')
         : name == null
             ? tr(
@@ -313,7 +453,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             : tr(
                 '$moved ${moved == 1 ? 'Karte liegt' : 'Karten liegen'} jetzt in „$name“.',
                 '${moved == 1 ? '1 card is' : '$moved cards are'} now in “$name”.',
-              ));
+              );
   }
 
   /// Die Gruppen des Filterblatts, in denen etwas gewählt ist: Schlüssel,
@@ -417,12 +557,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   /// Exportieren: ein Eintrag im Menü, die Form wählt man im Blatt, mit
   /// Beispiel. Exportiert wird, was gerade zu sehen ist.
+  /// Was Exportieren und Kopieren hinausgeben: die Auswahl, solange etwas
+  /// gewählt ist, sonst was die Liste zeigt.
+  List<SessionEntry> get _outgoing => _selecting && _selected.isNotEmpty ? _pickedInOrder : _filtered;
+
   Future<void> _export() async {
-    final list = _filtered;
+    final list = _outgoing;
     final style = await showExportSheet(
       context,
       count: list.length,
       hasMagic: list.any((e) => e.card.game == Game.magic),
+      selection: _selecting && _selected.isNotEmpty,
     );
     if (style == null || !mounted) return;
     return switch (style) {
@@ -437,6 +582,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final way = await showImportSheet(context);
     if (way == null || !mounted) return;
     if (way == 'text') return _importText();
+    // Eine geteilte Sammlung öffnet sich wie unter „Geteilte Sammlungen“,
+    // gleich mit der Frage, ob sie in die Bibliothek soll.
+    if (way == 'shared') {
+      return openSharedFile(context, store: _shared, trade: widget.trade, library: _lib, offerImport: true);
+    }
     await _csv.import(
       context,
       busy: (text) {
@@ -448,7 +598,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _copy(String style) async {
-    final list = _filtered;
+    final list = _outgoing;
     if (list.isEmpty) return _toast(tr('Es gibt nichts zu kopieren.', 'There is nothing to copy.'));
     await Clipboard.setData(ClipboardData(text: ScanSession.asText(list, style: style)));
     _toast(tr(
@@ -1042,15 +1192,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _switchVersion(SessionEntry e) async {
     final magic = e.card.game == Game.magic;
     setState(() => _busy = tr('Suche alle ${magic ? 'Versionen' : 'Drucke'} …', 'Searching all ${magic ? 'versions' : 'prints'} …'));
+    var searched = false;
     try {
       final all = await CardSearch(widget.lookup.db, widget.lookup).versions(e.card.game, e.card.name, language: e.language);
       if (all.length > e.alternatives.length) e.alternatives = all;
+      searched = true;
     } catch (_) {
       // Ohne Netz bleibt die Liste des Scans.
     }
     if (!mounted) return;
     setState(() => _busy = null);
     if (e.alternatives.length < 2) {
+      // Eine übernommene Karte kann als ungeprüft gelten, ohne dass es eine
+      // andere Version gibt: Dann ist nichts zu prüfen.
+      if (searched && e.versionOpen && _lib.entries.contains(e)) {
+        e.versionOpen = false;
+        _lib.update(e);
+      }
       return _toast(tr('Zu dieser Karte ist keine andere Version bekannt.', 'No other version of this card is known.'));
     }
     final now = await chooseVersion(context, _lib, e, cardmarket: widget.cardmarket);
@@ -1157,15 +1315,64 @@ class _LibraryScreenState extends State<LibraryScreen> {
         }
         final list = _filtered;
         final groups = _groupByCard(list);
-        final qty = list.fold<int>(0, (s, e) => s + e.quantity);
+        // Was nicht mehr in der Bibliothek liegt, ist auch nicht mehr gewählt.
+        // Nach neuen Preisen liest die Bibliothek ihre Einträge neu ein:
+        // Dieselbe Karte ist dann ein neues Objekt mit derselben Nummer und
+        // bleibt gewählt.
+        if (_selected.isNotEmpty) {
+          final alive = Set<SessionEntry>.identity()..addAll(_lib.entries);
+          if (!_selected.every(alive.contains)) {
+            final byId = {for (final e in _lib.entries) if (e.id != null) e.id!: e};
+            final kept = [
+              for (final e in _selected)
+                if (alive.contains(e)) e else if (byId[e.id] != null) byId[e.id]!,
+            ];
+            _selected
+              ..clear()
+              ..addAll(kept);
+          }
+        }
+        final picked = _selected.toList();
+        final pickedQty = picked.fold<int>(0, (s, e) => s + e.quantity);
+        // Oben stehen Wert und Zahl der Auswahl, solange etwas gewählt ist,
+        // sonst von dem, was die Liste zeigt.
+        final counted = picked.isNotEmpty ? picked : list;
+        final qty = counted.fold<int>(0, (s, e) => s + e.quantity);
         // Proxys zählen weder zum Wert noch zum Bezahlten.
-        final paid = list.fold<double>(0, (s, e) => s + (e.proxy ? 0 : (e.buyPrice ?? 0) * e.quantity));
-        final proxies = list.fold<int>(0, (s, e) => s + (e.proxy ? e.quantity : 0));
+        final paid = counted.fold<double>(0, (s, e) => s + (e.proxy ? 0 : (e.buyPrice ?? 0) * e.quantity));
+        final proxies = counted.fold<int>(0, (s, e) => s + (e.proxy ? e.quantity : 0));
         // Die Seite „Wert“ gilt der Sammlung (oder einem Spiel), nicht einer
         // Auswahl nach Suche, Ordner oder Filterblatt.
-        final opensValue = widget.history != null && _query.isEmpty && !_filter.any && _lib.entries.isNotEmpty;
-        return Scaffold(
-          appBar: AppBar(
+        final opensValue =
+            widget.history != null && _query.isEmpty && !_filter.any && _lib.entries.isNotEmpty && !_selecting;
+        return PopScope(
+          // Zurück beendet zuerst die Auswahl.
+          canPop: !_selecting,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _selecting) _endSelection();
+          },
+          child: Scaffold(
+          appBar: _selecting
+              ? AppBar(
+                  leading: IconButton(
+                    tooltip: tr('Auswahl beenden', 'End selection'),
+                    icon: const Icon(Icons.close),
+                    onPressed: _endSelection,
+                  ),
+                  title: Text(
+                    picked.isEmpty
+                        ? tr('Karten auswählen', 'Select cards')
+                        : tr('${selectionCards(pickedQty)} ausgewählt', '${selectionCards(pickedQty)} selected'),
+                  ),
+                  actions: [
+                    IconButton(
+                      tooltip: tr('Alle auswählen', 'Select all'),
+                      icon: const Icon(Icons.select_all),
+                      onPressed: list.isEmpty ? null : () => setState(() => _selected.addAll(list)),
+                    ),
+                  ],
+                )
+              : AppBar(
             title: Text(tr('Bibliothek', 'Library')),
             actions: [
               // Teilen als eigener Knopf (Stove am 02.12.2026), nicht im Menü versteckt.
@@ -1188,6 +1395,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
+                  'select' => setState(() => _selecting = true),
                   'import' => _import(),
                   'export' => _export(),
                   'folder' => _moveShown(),
@@ -1196,6 +1404,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   _ => _clear(),
                 },
                 itemBuilder: (context) => [
+                  // Mehrere Karten auf einmal bearbeiten, vormerken oder
+                  // entfernen; ein langer Druck auf eine Karte tut dasselbe.
+                  menuEntry('select', Icons.checklist, tr('Auswählen', 'Select'), enabled: _lib.entries.isNotEmpty),
+                  const PopupMenuDivider(),
                   // Alles, was Karten hinein- oder hinausbringt, steht hinter
                   // zwei Einträgen: Text und CSV-Datei wählt man im Blatt.
                   menuEntry('import', Icons.file_download_outlined, tr('Importieren', 'Import')),
@@ -1235,7 +1447,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  _anyFilter
+                                  _anyFilter || picked.isNotEmpty
                                       ? tr('Wert der Auswahl', 'Selection value')
                                       : tr('Wert der Sammlung', 'Collection value'),
                                   style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -1247,7 +1459,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                       child: FittedBox(
                                         fit: BoxFit.scaleDown,
                                         alignment: Alignment.centerLeft,
-                                        child: Text(formatEuro(ScanSession.valueOf(list)), style: theme.textTheme.displaySmall),
+                                        child: Text(formatEuro(ScanSession.valueOf(counted)), style: theme.textTheme.displaySmall),
                                       ),
                                     ),
                                     if (opensValue)
@@ -1275,7 +1487,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                         if (paid > 0)
                           Text(tr('bezahlt ${formatEuro(paid)}', 'paid ${formatEuro(paid)}'), style: theme.textTheme.bodySmall),
-                        if (list.any((e) => e.worth == null))
+                        if (counted.any((e) => e.worth == null))
                           Text(tr('teils ohne Preis', 'some without price'), style: theme.textTheme.bodySmall),
                         const SizedBox(height: 6),
                       ],
@@ -1424,18 +1636,33 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         onAction: _resetFilters,
                       )
                     : album
-                        ? _Album(groups: groups, onTap: _openGroup)
+                        ? _Album(
+                            groups: groups,
+                            selected: _selecting ? _selected : null,
+                            onTap: (group) => _selecting ? _toggle(group) : _openGroup(group),
+                            onLongPress: _toggle,
+                          )
                         : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(Space.s, Space.s, Space.s, Space.l),
                         itemCount: groups.length,
                         separatorBuilder: (_, _) => const SizedBox(height: Space.xs),
                         itemBuilder: (context, i) {
                           final group = groups[i];
-                          if (group.length > 1) return _GroupTile(entries: group, onTap: () => _openGroup(group));
+                          if (group.length > 1) {
+                            return _GroupTile(
+                              entries: group,
+                              selected: _selecting ? group.where(_selected.contains).length : null,
+                              onTap: () => _selecting ? _toggle(group) : _openGroup(group),
+                              onLongPress: () => _toggle(group),
+                            );
+                          }
                           final e = group.single;
+                          final isPicked = _selected.contains(e);
                           return CandidateTile(
                             card: e.shown,
-                            onTap: () => _edit(e),
+                            selected: isPicked,
+                            onTap: () => _selecting ? _toggle(group) : _edit(e),
+                            onLongPress: () => _toggle(group),
                             subtitle: [
                               if (e.rarity != null) e.rarity!,
                               e.condition,
@@ -1449,10 +1676,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             foil: e.isFoil,
                             // Die Stückzahl ändert sich im Blatt beim Antippen;
                             // die Zeile zeigt sie nur.
-                            trailing: e.quantity > 1
+                            trailing: _selecting || e.quantity > 1
                                 ? Padding(
                                     padding: const EdgeInsets.only(left: Space.s, top: 2),
-                                    child: Text('${e.quantity}×', style: theme.textTheme.titleSmall),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        if (e.quantity > 1) Text('${e.quantity}×', style: theme.textTheme.titleSmall),
+                                        if (_selecting) ...[
+                                          if (e.quantity > 1) const SizedBox(height: Space.s),
+                                          PickMark(isPicked ? 1 : 0, of: 1),
+                                        ],
+                                      ],
+                                    ),
                                   )
                                 : const SizedBox.shrink(),
                           );
@@ -1461,8 +1697,75 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ],
           ),
+          // Was mit der Auswahl geschieht, steht mit Namen unten, wie im
+          // Handel: der Ordner, die Angaben der Karten und der Rest.
+          bottomNavigationBar: !_selecting
+              ? null
+              : Material(
+                  color: theme.colorScheme.surfaceContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.l, 10, Space.l, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 4,
+                          child: FilledButton(
+                            key: const ValueKey('auswahl-ordner'), // l10n-ok
+                            style: _compact,
+                            onPressed: picked.isEmpty ? null : _folderSelection,
+                            child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Ordner', 'Folder'))),
+                          ),
+                        ),
+                        const SizedBox(width: Space.s),
+                        Expanded(
+                          flex: 4,
+                          child: OutlinedButton(
+                            key: const ValueKey('auswahl-bearbeiten'), // l10n-ok
+                            style: _compact,
+                            onPressed: picked.isEmpty ? null : _editSelection,
+                            child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Bearbeiten', 'Edit'))),
+                          ),
+                        ),
+                        const SizedBox(width: Space.s),
+                        Expanded(
+                          flex: 4,
+                          child: OutlinedButton(
+                            key: const ValueKey('auswahl-mehr'), // l10n-ok
+                            style: _compact,
+                            onPressed: picked.isEmpty ? null : _moreSelection,
+                            child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Mehr', 'More'))),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+          ),
         );
       },
+    );
+  }
+}
+
+/// Der Haken der Mehrfachauswahl an einer Zeile oder Kachel: leer, gewählt
+/// oder, bei einer Karte mit mehreren Versionen, zum Teil gewählt.
+class PickMark extends StatelessWidget {
+  const PickMark(this.picked, {super.key, required this.of});
+
+  /// Wie viele der [of] Einträge gewählt sind.
+  final int picked;
+  final int of;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return Icon(
+      picked == 0
+          ? Icons.radio_button_unchecked
+          : picked < of
+              ? Icons.remove_circle
+              : Icons.check_circle,
+      color: picked == 0 ? s.onSurfaceVariant : s.primary,
     );
   }
 }
@@ -1470,11 +1773,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
 /// Die Bibliothek als Album: Karten nebeneinander, wie in einer
 /// Sammelmappe. Stückzahl, Foil und offene Version stehen auf dem Bild.
 class _Album extends StatelessWidget {
-  const _Album({required this.groups, required this.onTap});
+  const _Album({required this.groups, required this.onTap, required this.onLongPress, this.selected});
 
   /// Je Karte eine Kachel, auch wenn es sie in mehreren Versionen gibt.
   final List<List<SessionEntry>> groups;
   final void Function(List<SessionEntry> group) onTap;
+  final void Function(List<SessionEntry> group) onLongPress;
+
+  /// Die Mehrfachauswahl, solange sie läuft; sonst null.
+  final Set<SessionEntry>? selected;
 
   @override
   Widget build(BuildContext context) {
@@ -1501,8 +1808,10 @@ class _Album extends StatelessWidget {
             final value = group.length == 1 ? e.worth : ScanSession.valueOf(group);
             // Ein einzelner Proxy zeigt „Proxy“ statt eines Werts.
             final proxy = group.every((x) => x.proxy);
+            final picked = selected == null ? 0 : group.where(selected!.contains).length;
             return Semantics(
               button: true,
+              selected: selected == null ? null : picked > 0,
               label: tr(
                 '$quantity mal ${e.shown.displayName}, ${proxy ? 'Proxy' : formatEuro(value)}',
                 '${quantity == 1 ? '1 copy' : '$quantity copies'} of ${e.shown.displayName}, ${proxy ? 'proxy' : formatEuro(value)}',
@@ -1511,11 +1820,32 @@ class _Album extends StatelessWidget {
               child: InkWell(
               borderRadius: BorderRadius.circular(8),
               onTap: () => onTap(group),
+              onLongPress: () => onLongPress(group),
               child: Column(
                 children: [
                   Stack(
                     children: [
                       CardImage(url: e.shown.imageUrl, width: width, label: e.shown.displayName),
+                      // Gewählt: Rahmen in der Farbe der App und der Haken oben links.
+                      if (picked > 0)
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(width * 0.045),
+                              border: Border.all(color: theme.colorScheme.primary, width: 3),
+                              color: theme.colorScheme.primary.withValues(alpha: 0.18),
+                            ),
+                          ),
+                        ),
+                      if (selected != null)
+                        Positioned(
+                          top: 4,
+                          left: 4,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(color: theme.colorScheme.surface, shape: BoxShape.circle),
+                            child: PickMark(picked, of: group.length),
+                          ),
+                        ),
                       if (quantity > 1)
                         Positioned(
                           top: 5,
@@ -1551,10 +1881,14 @@ class _Album extends StatelessWidget {
 /// Zeile für eine Karte, die es in der Bibliothek in mehreren Versionen gibt:
 /// Bild, Name, die Versionen in einer Zeile, Wert und Stückzahl zusammen.
 class _GroupTile extends StatelessWidget {
-  const _GroupTile({required this.entries, required this.onTap});
+  const _GroupTile({required this.entries, required this.onTap, required this.onLongPress, this.selected});
 
   final List<SessionEntry> entries;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  /// In der Mehrfachauswahl: wie viele der Versionen gewählt sind; sonst null.
+  final int? selected;
 
   @override
   Widget build(BuildContext context) {
@@ -1569,12 +1903,18 @@ class _GroupTile extends StatelessWidget {
             ? (e.shown.setCode ?? e.shown.setName)
             : [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' '),
     ];
+    final picked = (selected ?? 0) > 0;
+    final shape = RoundedRectangleBorder(
+      borderRadius: Corner.smallAll,
+      side: picked ? BorderSide(color: theme.colorScheme.primary, width: 1.5) : BorderSide.none,
+    );
     return Material(
-      color: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+      color: picked ? theme.colorScheme.primaryContainer : Colors.transparent,
+      shape: shape,
       child: InkWell(
-        customBorder: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+        customBorder: shape,
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.all(Space.s),
           child: Row(
@@ -1615,7 +1955,16 @@ class _GroupTile extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.only(left: Space.s, top: 2),
-                child: Text('$qty×', style: theme.textTheme.titleSmall),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('$qty×', style: theme.textTheme.titleSmall),
+                    if (selected != null) ...[
+                      const SizedBox(height: Space.s),
+                      PickMark(selected!, of: entries.length),
+                    ],
+                  ],
+                ),
               ),
             ],
           ),

@@ -14,6 +14,7 @@ class CandidateTile extends StatelessWidget {
     required this.card,
     this.selected = false,
     this.onTap,
+    this.onLongPress,
     this.onOpenCardmarket,
     this.trailing,
     this.subtitle,
@@ -23,6 +24,9 @@ class CandidateTile extends StatelessWidget {
   final CardCandidate card;
   final bool selected;
   final VoidCallback? onTap;
+
+  /// In der Bibliothek beginnt ein langer Druck die Mehrfachauswahl.
+  final VoidCallback? onLongPress;
   final VoidCallback? onOpenCardmarket;
   final Widget? trailing;
 
@@ -58,6 +62,7 @@ class CandidateTile extends StatelessWidget {
       child: InkWell(
         customBorder: shape,
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: Row(

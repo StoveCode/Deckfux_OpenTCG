@@ -202,6 +202,22 @@ einzelne Exemplare oder alles Angezeigte auf einmal hineinlegen, danach
 filtern. Ein Filterblatt fasst den Rest zusammen: Wert (etwa alles ab 10 €),
 Set, Seltenheit, Farbe, Zustand, Sprache und Foil.
 
+Mehrere Karten auf einmal (seit 1.24.0): Ein langer Druck auf eine Karte oder
+„Auswählen“ im Menü beginnt die Auswahl, Tippen nimmt Karten dazu oder weg.
+Oben stehen Zahl und Wert der Auswahl, unten drei Knöpfe: „Ordner“ legt die
+gewählten Karten in einen Ordner, „Bearbeiten“ setzt Zustand, Sprache, Foil,
+Seltenheit, Proxy und Einkaufspreis für alle, und hinter „Mehr“ stehen zum
+Verkauf vormerken, nur die Auswahl teilen oder exportieren und entfernen (mit
+Rückfrage).
+
+Gemeinsam scannen (seit 1.24.0): Wer mitscannt, teilt seine Sammlung als Datei.
+In der geöffneten Sammlung führt der Knopf „In meine Bibliothek übernehmen“
+zu einer Rückfrage: Sie nennt, wie viele Karten dazukommen, und lässt einen
+Ordner als Ziel wählen. Erst ihr Knopf legt die Karten in die eigene
+Bibliothek; „Rückgängig“ nimmt sie gleich danach wieder heraus. Schickt
+dieselbe Person später einen neuen Stand, weiß Deckfux, was schon übernommen
+ist, und nimmt auf Wunsch nur, was dazugekommen ist.
+
 Ein Tippen auf den Wert der Sammlung öffnet die Seite „Wert“: der Verlauf als
 Linie, die Gewinner und Verlierer unter deinen Karten und, für Karten mit
 Einkaufspreis, Gewinn und Verlust seit dem Kauf. Den Verlauf schreibt die App
@@ -354,9 +370,10 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   CSV-Export lassen sie weg, die Sicherung behält sie. Seit 1.22.1 nennt
   das Kartenblatt die Decks, in denen die Karte steht. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
-  Wert. Importieren: Kartenliste als Text einfügen oder eine CSV-Datei aus
-  ManaBox, Dragon Shield oder Delver Lens öffnen; Ordner, Zustand, Sprache
-  und Foil kommen mit, und vor dem Übernehmen zeigt die App, was in der Datei
+  Wert. Importieren: Kartenliste als Text einfügen, eine CSV-Datei aus
+  ManaBox, Dragon Shield oder Delver Lens öffnen oder eine aus Deckfux
+  geteilte Sammlung öffnen; bei CSV kommen Ordner, Zustand, Sprache
+  und Foil mit, und vor dem Übernehmen zeigt die App, was in der Datei
   steht. Exportieren: als Text in drei Formaten kopieren oder als CSV-Datei
   für ManaBox oder Dragon Shield. Die Spalten folgen der Anleitung von
   ManaBox und frei einsehbaren Lesern der beiden anderen Apps; mit
@@ -365,6 +382,19 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Exemplare oder die ganze Auswahl verschieben). Filterblatt mit Wert von/bis,
   Set, Seltenheit, Farbe (Magic), Zustand, Sprache und Foil; aktive Filter
   stehen als Chips unter der Filterzeile.
+  Mehrfachauswahl (seit 1.24.0) per langem Druck oder „Auswählen“ im Menü,
+  in Liste und Album; eine Karte mit mehreren Versionen wählt alle. Die
+  Auswahl bleibt, wenn sich Suche oder Filter ändern, und auch, wenn im
+  Hintergrund neue Preise ankommen. „Ordner“ öffnet das Ordnerblatt und
+  verschiebt alle gewählten Karten. „Bearbeiten“ zeigt dieselben Zeilen wie
+  das Blatt einer Karte (Zustand, Sprache, Foil nur für Magic, Seltenheit nur
+  für Yu-Gi-Oh, Proxy, Einkaufspreis je Karte); „Verschieden“ steht, wo sich
+  die Karten unterscheiden. Jede Änderung gilt sofort für alle; Einträge, die
+  danach gleich sind, gehen ineinander auf. „Mehr“: „Zum Verkauf vormerken“
+  merkt alle freien Exemplare vor (Proxys nie), „Teilen“ schreibt nur die
+  gewählten Karten in die Datei (Teil „Auswahl“, ohne Proxys), „Exportieren“
+  kopiert sie als Text oder schreibt die CSV-Datei, „Entfernen“ fragt vorher
+  nach.
 - **Wert** (Tippen auf den Wert oben in der Bibliothek): Wertverlauf über 7
   Tage, 30 Tage, ein Jahr oder alles, je Spiel wählbar; ein Finger auf der
   Linie zeigt Datum und Wert des Tages. Gewinner und Verlierer: Preis je
@@ -451,12 +481,25 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   der Dateien-App des iPhone-Simulators und im HTML-Betrachter von Android);
   ein Tipp aufs Bild holt das große. Wo Skripte laufen, im Browser und in
   manchen Betrachtern am Handy, sucht man darin, wählt Karten aus und kopiert
-  sie als Liste. Deckfux liest dieselbe Datei als eigene, nur
-  lesbare Sammlung ein („Geteilte Sammlungen“ oder direkt aus Dateien,
+  sie als Liste. Deckfux liest dieselbe Datei als eigene Sammlung zum
+  Ansehen ein („Geteilte Sammlungen“ oder direkt aus Dateien,
   WhatsApp und Mail über „Teilen“ bzw. „Öffnen mit“), getrennt von der
   eigenen, mit dem Filter „Fehlt in meinen Decks“ und „Was meinen Decks
   fehlt, auswählen“. Einkaufspreise und Proxys stehen nicht in der Datei,
   kein Server (`lib/share/`).
+- **Geteilte Sammlung übernehmen** (seit 1.24.0, für gemeinsames Scannen):
+  Knopf oben in der geöffneten Sammlung, oder Bibliothek, Menü,
+  „Importieren“, „Geteilte Sammlung öffnen“. Vor dem Übernehmen steht eine
+  Rückfrage mit Kartenzahl und Ordner als Ziel; ohne ihren Knopf ändert sich
+  nichts. Gleiche Karten zählt die Bibliothek zusammen, die eigenen bleiben.
+  Zustand, Sprache, Foil, Seltenheit (Yu-Gi-Oh) und „Version ungeprüft“
+  kommen mit; Preise stammen aus den eigenen Preisdaten. Deckfux merkt sich
+  je Person und Teil, welcher Stand übernommen ist: Derselbe Stand noch
+  einmal bringt eine Warnung, bei einem neueren ist „Nur was neu ist“
+  vorgewählt. Karten eines abgewählten Spiels bleiben draußen. Nach dem
+  Übernehmen steht unten „Rückgängig“. Dateien aus Versionen vor 1.24.0
+  lassen sich genauso übernehmen, nennen aber weder Seltenheit noch
+  „ungeprüft“.
 - **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
   Produktseite, zur Suche und zu den Wants.
 - **Einstellungen** (Zahnrad oben rechts): Sprache, Spiele (Magic, Yu-Gi-Oh

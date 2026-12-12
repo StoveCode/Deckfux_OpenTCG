@@ -361,10 +361,16 @@ class ScanSession extends ChangeNotifier {
   /// in der Bibliothek, steigt ihre Stückzahl. Mit [folderId] kommt sie in
   /// diesen Ordner (Scan direkt in einen Ordner), sonst in keinen. Zustand,
   /// Foil und Einkaufspreis bringt nur eine eingelesene Datei mit.
+  ///
+  /// [unverified] kennzeichnet die Version als ungeprüft, auch ohne
+  /// [alternatives]: So kommt eine Karte aus einer geteilten Sammlung an,
+  /// deren Version dort niemand bestätigt hat. Die anderen Versionen sucht
+  /// die Bibliothek, wenn man die Version antippt.
   SessionEntry add(
     CardCandidate card, {
     List<CardCandidate> alternatives = const [],
     bool versionOpen = false,
+    bool unverified = false,
     int quantity = 1,
     String? language,
     int? folderId,
@@ -420,7 +426,7 @@ class ScanSession extends ChangeNotifier {
       card,
       quantity: quantity,
       alternatives: alternatives,
-      versionOpen: versionOpen && alternatives.length > 1,
+      versionOpen: unverified || (versionOpen && alternatives.length > 1),
       language: lang,
       folderId: folderId,
       condition: condition,
@@ -919,6 +925,43 @@ class ScanSession extends ChangeNotifier {
   void remove(SessionEntry entry) {
     _delete(entry);
     notifyListeners();
+  }
+
+  /// Ändert mehrere Einträge in einem Zug (Mehrfachauswahl der Bibliothek).
+  /// [change] setzt die Angaben eines Eintrags: Zustand, Sprache, Foil,
+  /// Seltenheit, Ordner, Proxy oder Einkaufspreis. Einträge, die danach
+  /// gleich sind, gehen ineinander auf. Gibt die Einträge zurück, in denen
+  /// die Karten danach liegen, damit die Auswahl bei ihnen bleibt.
+  List<SessionEntry> changeAll(Iterable<SessionEntry> entries, void Function(SessionEntry e) change) {
+    final out = <SessionEntry>[];
+    _inTransaction(() {
+      for (final e in entries.toList()) {
+        if (!_entries.contains(e)) continue;
+        change(e);
+        // Ein Ordner, den es nicht mehr gibt, gilt als keiner.
+        if (folder(e.folderId) == null) e.folderId = null;
+        e.card = _forRarity(e.card, e.rarity);
+        final now = _merge(e);
+        if (!out.contains(now)) out.add(now);
+      }
+    });
+    notifyListeners();
+    return out;
+  }
+
+  /// Entfernt mehrere Einträge in einem Zug. Gibt die Zahl der Karten
+  /// zurück, die dabei die Bibliothek verlassen haben.
+  int removeAll(Iterable<SessionEntry> entries) {
+    var removed = 0;
+    _inTransaction(() {
+      for (final e in entries.toList()) {
+        if (!_entries.contains(e)) continue;
+        removed += e.quantity;
+        _delete(e);
+      }
+    });
+    if (removed > 0) notifyListeners();
+    return removed;
   }
 
   /// Leert die Bibliothek. Karten eines ausgeblendeten Spiels bleiben: Was

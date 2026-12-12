@@ -137,3 +137,52 @@ class _RarityPickerState extends State<_RarityPicker> {
     );
   }
 }
+
+/// Seltenheit für mehrere Yu-Gi-Oh-Karten auf einmal (Mehrfachauswahl der
+/// Bibliothek): vorn [first], die Seltenheiten aus den Sets der Auswahl,
+/// darunter alle übrigen. Rückgabe wie bei [pickRarity]. Mit [mixed] haben
+/// die Karten verschiedene Seltenheiten; dann ist nichts angehakt.
+Future<String?> pickRarityFrom(
+  BuildContext context, {
+  List<String> first = const [],
+  String? current,
+  bool mixed = false,
+}) =>
+    showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+      builder: (context) {
+        Widget row(String r) => GroupCheck(
+              title: r,
+              selected: !mixed && current == r,
+              onTap: () => Navigator.pop(context, r),
+            );
+        final others = [for (final r in ygoRarities) if (!first.contains(r)) r];
+        return SheetBody(
+          title: tr('Seltenheit', 'Rarity'),
+          children: [
+            if (first.isNotEmpty)
+              Group(
+                title: tr('In den Sets der Auswahl', 'In the sets of the selection'),
+                children: [for (final r in first) row(r)],
+              ),
+            Group(
+              title: first.isEmpty ? null : tr('Andere', 'Other'),
+              children: [for (final r in others) row(r)],
+            ),
+            Group(
+              children: [
+                GroupCheck(
+                  title: tr('Keine Angabe', 'Not specified'),
+                  selected: !mixed && current == null,
+                  onTap: () => Navigator.pop(context, ''),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );

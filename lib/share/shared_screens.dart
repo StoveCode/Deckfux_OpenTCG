@@ -14,6 +14,7 @@ import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 import '../trade/trade_store.dart';
 import 'collection_share.dart';
+import 'shared_import.dart';
 import 'shared_store.dart';
 import '../core/text_fields.dart';
 
@@ -33,6 +34,48 @@ String _date(SharedCollection c) => tr('Stand ${formatDate(c.createdAt)}', 'As o
 String _count(SharedCollection c) =>
     tr('${c.cards} ${c.cards == 1 ? 'Karte' : 'Karten'}', c.cards == 1 ? '1 card' : '${c.cards} cards');
 
+/// Lässt eine Datei wählen und öffnet sie als geteilte Sammlung. Sie liegt
+/// danach unter „Geteilte Sammlungen“. Mit [offerImport] fragt die Seite
+/// gleich, ob die Karten in die eigene Bibliothek sollen (Weg über
+/// „Importieren“ in der Bibliothek).
+Future<void> openSharedFile(
+  BuildContext context, {
+  required SharedStore store,
+  required TradeStore trade,
+  required ScanSession library,
+  bool offerImport = false,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context);
+  try {
+    final text = await (SharedListScreen.pick ?? _pickFile)();
+    if (text == null) return;
+    final c = store.add(SharedCollection.parse(text));
+    await navigator.push(MaterialPageRoute<void>(
+      builder: (_) => SharedCollectionScreen(
+        collection: c,
+        store: store,
+        trade: trade,
+        library: library,
+        offerImport: offerImport,
+      ),
+    ));
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(
+      content: Text(tr(
+        'Die Datei ließ sich nicht öffnen: ${e is FormatException ? e.message : e}',
+        'Could not open the file: ${e is FormatException ? e.message : e}',
+      )),
+    ));
+  }
+}
+
+Future<String?> _pickFile() async {
+  final picked = await FilePicker.pickFiles(type: FileType.any);
+  final path = picked.isEmpty ? null : picked.first.path;
+  return path == null ? null : File(path).readAsString();
+}
+
 /// Die geteilten Sammlungen anderer auf diesem Gerät, und der Weg, eine
 /// neue Datei zu öffnen.
 class SharedListScreen extends StatelessWidget {
@@ -42,26 +85,12 @@ class SharedListScreen extends StatelessWidget {
   final TradeStore trade;
   final ScanSession library;
 
-  Future<void> _openFile(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
-    try {
-      final picked = await FilePicker.pickFiles(type: FileType.any);
-      final path = picked.isEmpty ? null : picked.first.path;
-      if (path == null) return;
-      final c = store.add(SharedCollection.parse(await File(path).readAsString()));
-      await navigator.push(MaterialPageRoute<void>(
-        builder: (_) => SharedCollectionScreen(collection: c, store: store, trade: trade, library: library),
-      ));
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(
-        content: Text(tr(
-          'Die Datei ließ sich nicht öffnen: ${e is FormatException ? e.message : e}',
-          'Could not open the file: ${e is FormatException ? e.message : e}',
-        )),
-      ));
-    }
-  }
+  /// Liefert den Inhalt der gewählten Datei. Tests ersetzen damit den
+  /// Dateidialog des Geräts.
+  @visibleForTesting
+  static Future<String?> Function()? pick;
+
+  Future<void> _openFile(BuildContext context) => openSharedFile(context, store: store, trade: trade, library: library);
 
   @override
   Widget build(BuildContext context) {
@@ -75,9 +104,9 @@ class SharedListScreen extends StatelessWidget {
               ? EmptyState(
                   tr(
                     'Noch keine. Wer seine Sammlung in Deckfux teilt, schickt dir eine Datei. Speichere sie und öffne '
-                        'sie hier. Sie bleibt getrennt von deiner Sammlung und lässt sich nur ansehen.',
+                        'sie hier. Sie bleibt getrennt von deiner Sammlung, bis du sie in deine Bibliothek übernimmst.',
                     'None yet. Anyone who shares their collection in Deckfux sends you a file. Save it and open '
-                        'it here. It stays separate from your collection and can only be viewed.',
+                        'it here. It stays separate from your collection until you add it to your library.',
                   ),
                 )
               : ListView(
@@ -85,14 +114,20 @@ class SharedListScreen extends StatelessWidget {
                   children: [
                     Group(
                       footer: tr(
-                        'Nur zum Ansehen. Deine eigene Sammlung bleibt, wie sie ist.',
-                        'View only. Your own collection stays as it is.',
+                        'Getrennt von deiner Sammlung. In deine Bibliothek kommt nur, was du in der geöffneten '
+                            'Sammlung übernimmst.',
+                        'Separate from your collection. Only what you add from an opened collection goes into '
+                            'your library.',
                       ),
                       children: [
                         for (final c in all)
                           GroupRow(
                             title: _title(c),
-                            subtitle: _stand(c),
+                            // Was schon in der eigenen Bibliothek liegt, steht dabei.
+                            subtitle: [
+                              _stand(c),
+                              if (store.lastImport(c)?.createdAt == c.createdAt) tr('übernommen', 'added'),
+                            ].join(' · '),
                             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                               builder: (_) =>
                                   SharedCollectionScreen(collection: c, store: store, trade: trade, library: library),
@@ -118,9 +153,11 @@ class SharedListScreen extends StatelessWidget {
   }
 }
 
-/// Eine geteilte Sammlung, nur zum Ansehen: suchen, nach Spiel filtern,
-/// Karten auswählen und als Liste kopieren. Dazu der Abgleich mit den
-/// eigenen Decks: Was dort fehlt und der andere hat, ist markiert.
+/// Eine geteilte Sammlung zum Ansehen: suchen, nach Spiel filtern, Karten
+/// auswählen und als Liste kopieren. Dazu der Abgleich mit den eigenen
+/// Decks: Was dort fehlt und der andere hat, ist markiert. Seit 1.24.0
+/// lässt sie sich nach einer Rückfrage in die eigene Bibliothek übernehmen
+/// (gemeinsames Scannen).
 class SharedCollectionScreen extends StatefulWidget {
   const SharedCollectionScreen({
     super.key,
@@ -128,12 +165,17 @@ class SharedCollectionScreen extends StatefulWidget {
     required this.store,
     required this.trade,
     required this.library,
+    this.offerImport = false,
   });
 
   final SharedCollection collection;
   final SharedStore store;
   final TradeStore trade;
   final ScanSession library;
+
+  /// Die Seite fragt gleich nach dem Öffnen, ob die Karten in die eigene
+  /// Bibliothek sollen.
+  final bool offerImport;
 
   @override
   State<SharedCollectionScreen> createState() => _SharedCollectionScreenState();
@@ -146,10 +188,31 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
   final Map<int, int> _picked = {};
 
   /// Je Kartenname, was den eigenen Decks fehlt: Anzahl und Decknamen.
-  late final Map<String, (int, List<String>)> _needed = _neededByName();
+  late Map<String, (int, List<String>)> _needed = _neededByName();
 
   /// Je Kartenname, wie viele man selbst besitzt.
-  late final Map<String, int> _own = _ownCounts();
+  late Map<String, int> _own = _ownCounts();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.offerImport) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _import();
+      });
+    }
+  }
+
+  /// In die eigene Bibliothek übernehmen, nach der Rückfrage im Blatt.
+  Future<void> _import() async {
+    await showSharedImport(context, collection: widget.collection, store: widget.store, library: widget.library);
+    if (!mounted) return;
+    // Was man selbst hat und was den Decks fehlt, hat sich geändert.
+    setState(() {
+      _own = _ownCounts();
+      _needed = _neededByName();
+    });
+  }
 
   Map<String, int> _ownCounts() {
     final out = <String, int>{};
@@ -268,6 +331,13 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
           ],
         ),
         actions: [
+          // Das Gegenstück zum Teilen: als eigener Knopf, nicht im Menü.
+          IconButton(
+            key: const ValueKey('uebernehmen'), // l10n-ok
+            tooltip: tr('In meine Bibliothek übernehmen', 'Add to my library'),
+            icon: const Icon(Icons.library_add_outlined),
+            onPressed: _import,
+          ),
           PopupMenuButton<String>(
             onSelected: (v) => v == 'needed' ? _pickNeeded() : _delete(),
             itemBuilder: (context) => [
@@ -421,10 +491,12 @@ class _SharedTile extends StatelessWidget {
                 Text(
                   [
                     tr('${entry.quantity}× vorhanden', '${entry.quantity}× available'),
+                    ?entry.rarity,
                     entry.condition,
                     entry.language,
                     if (entry.isFoil) 'Foil',
                     if (entry.unitValue != null) formatEuro(entry.unitValue),
+                    if (entry.unverified) tr('Version ungeprüft', 'Version unverified'),
                   ].join(' · '),
                   style: small,
                 ),

@@ -201,8 +201,9 @@ editing. Search in German and English, list or album, share the collection
 as a read-only HTML file with card images (all of it, one game or single
 folders); Deckfux opens such a file straight from Files, WhatsApp or Mail.
 
-Import and export sit behind two menu entries. Import: paste a card list, or
-open a CSV file from ManaBox, Dragon Shield or Delver Lens. Folders,
+Import and export sit behind two menu entries. Import: paste a card list,
+open a CSV file from ManaBox, Dragon Shield or Delver Lens, or open a
+collection shared from Deckfux. For CSV, folders,
 condition, language and foil come along, and you see what the file holds
 before anything is added. Export: copy as text in three formats, or write a
 CSV file for ManaBox or Dragon Shield. The columns follow ManaBox's own guide
@@ -213,6 +214,20 @@ Folders say where a card is kept, such as a box or a binder: move single
 copies or everything shown at once, then filter by folder. One filter sheet
 holds the rest: value (say, everything from €10 up), set, rarity, color,
 condition, language and foil.
+
+Several cards at once (since 1.24.0): a long press on a card, or Select in
+the menu, starts a selection; tapping adds or removes cards. The top shows
+count and value of the selection, the bottom three buttons: Folder moves the
+selected cards into a folder, Edit sets condition, language, foil, rarity,
+proxy and purchase price for all of them, and More holds plan to sell, share
+or export just the selection, and remove (after asking).
+
+Scanning together (since 1.24.0): whoever scans along shares their collection
+as a file. In the opened collection the button "Add to my library" leads to
+a confirmation that names how many cards will be added and lets you pick a
+folder. Only its button puts the cards into your own library; Undo takes them
+out again right after. If the same person sends a newer file later, Deckfux
+knows what you already added and can add only what is new.
 
 Tap the collection value to open the Value page: the history as a line, the
 winners and losers among your cards and, for cards with a purchase price, gain

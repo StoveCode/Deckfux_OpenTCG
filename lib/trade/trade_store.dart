@@ -1540,6 +1540,46 @@ class TradeStore extends ChangeNotifier {
     return ids;
   }
 
+  /// Merkt die Karten mehrerer Einträge der Bibliothek zum Verkauf vor
+  /// (Mehrfachauswahl): je Eintrag alle Exemplare, die noch nicht vorgemerkt
+  /// sind. Proxys bleiben draußen. Gibt die Zahl der Karten zurück, die neu
+  /// vorgemerkt sind.
+  int offerEntries(Iterable<SessionEntry> entries) {
+    // Was schon vorgemerkt ist, einmal gelesen und im Lauf mitgeführt.
+    final rows = [
+      for (final s in _trades('verkauf'))
+        if (s.status == 'vorgemerkt') _Planned(s.id, s.card, s.copy == null ? null : jsonEncode(s.copy), s.quantity),
+    ];
+    var planned = 0;
+    _db.db.execute('BEGIN');
+    try {
+      for (final e in entries) {
+        if (e.proxy) continue;
+        final have = _library.copiesOf(e.card).fold<int>(0, (sum, x) => sum + x.quantity);
+        final taken = rows.where((r) => ScanSession.sameCard(r.card, e.card)).fold<int>(0, (sum, r) => sum + r.quantity);
+        final free = have - taken;
+        final n = free < e.quantity ? free : e.quantity;
+        if (n <= 0) continue;
+        final copy = jsonEncode(_copyOf(e));
+        final same = rows.where((r) => r.copy == copy && ScanSession.sameCard(r.card, e.card)).firstOrNull;
+        if (same != null) {
+          _db.db.execute('UPDATE sales SET quantity = quantity + ?, updated_at = ? WHERE id = ?',
+              [n, DateTime.now().toIso8601String(), same.id]);
+          same.quantity += n;
+        } else {
+          rows.add(_Planned(_offer(e, n), e.card, copy, n));
+        }
+        planned += n;
+      }
+      _db.db.execute('COMMIT');
+    } catch (_) {
+      if (!_db.db.autocommit) _db.db.execute('ROLLBACK');
+      rethrow;
+    }
+    if (planned > 0) notifyListeners();
+    return planned;
+  }
+
   /// Nimmt Einträge des Handels wieder heraus, etwa eine Vormerkung, die
   /// gleich zurückgenommen wird.
   void removeSales(Iterable<int> ids) {
@@ -1697,4 +1737,15 @@ class TradeStore extends ChangeNotifier {
     _db.db.execute('DELETE FROM sales WHERE id = ?', [s.id]);
     notifyListeners();
   }
+}
+
+/// Eine Vormerkung zum Verkauf, wie [TradeStore.offerEntries] sie im Lauf
+/// mitführt: Eintrag, Karte, Angaben des Exemplars und Stückzahl.
+class _Planned {
+  _Planned(this.id, this.card, this.copy, this.quantity);
+
+  final int id;
+  final CardCandidate card;
+  final String? copy;
+  int quantity;
 }

@@ -72,13 +72,15 @@ String _cards(int n) => tr('$n ${n == 1 ? 'Karte' : 'Karten'}', n == 1 ? '1 card
 ///
 /// [game] und [folder] sind das, was die Bibliothek gerade zeigt; damit
 /// beginnt die Auswahl. Die Wahl nach Spiel und Ordner steht nur da, wenn es
-/// etwas zu wählen gibt.
+/// etwas zu wählen gibt. Mit [only] teilt das Blatt genau diese Einträge
+/// (die Mehrfachauswahl der Bibliothek) und fragt nur nach dem Namen.
 Future<void> showShareSheet(
   BuildContext context, {
   required ScanSession library,
   required AppDb db,
   Game? game,
   int? folder,
+  List<SessionEntry>? only,
 }) =>
     showModalBottomSheet<void>(
       context: context,
@@ -86,16 +88,19 @@ Future<void> showShareSheet(
       isScrollControlled: true,
       showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
-      builder: (context) => ShareSheet(library: library, db: db, game: game, folder: folder),
+      builder: (context) => ShareSheet(library: library, db: db, game: game, folder: folder, only: only),
     );
 
 class ShareSheet extends StatefulWidget {
-  const ShareSheet({super.key, required this.library, required this.db, this.game, this.folder});
+  const ShareSheet({super.key, required this.library, required this.db, this.game, this.folder, this.only});
 
   final ScanSession library;
   final AppDb db;
   final Game? game;
   final int? folder;
+
+  /// Nur diese Einträge teilen: die Mehrfachauswahl der Bibliothek.
+  final List<SessionEntry>? only;
 
   /// Unter diesem Schlüssel merkt sich die App den Namen fürs nächste Mal.
   static const String ownerKey = 'teilen_name';
@@ -124,6 +129,20 @@ class _ShareSheetState extends State<ShareSheet> {
   int _total = 0;
 
   ScanSession get _lib => widget.library;
+
+  /// Die Nummern der Einträge einer festen Auswahl. Über die Nummer, nicht
+  /// das Objekt: Kommen Preise an, liest die Bibliothek ihre Einträge neu.
+  late final Set<int>? _onlyIds = widget.only == null ? null : {for (final e in widget.only!) ?e.id};
+
+  /// Was geteilt wird: die feste Auswahl oder was Spiel und Ordner ergeben.
+  List<SessionEntry> get _picked {
+    final ids = _onlyIds;
+    if (ids == null) return _choice.pick(_lib.entries);
+    return [
+      for (final e in _lib.entries)
+        if (!e.proxy && ids.contains(e.id)) e,
+    ];
+  }
 
   /// Die Spiele, von denen es Karten zum Teilen gibt.
   List<Game> get _games => [
@@ -160,7 +179,7 @@ class _ShareSheetState extends State<ShareSheet> {
       });
 
   Future<void> _share() async {
-    final picked = _choice.pick(_lib.entries);
+    final picked = _picked;
     if (picked.isEmpty || _busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
@@ -169,7 +188,7 @@ class _ShareSheetState extends State<ShareSheet> {
     final collection = SharedCollection.fromLibrary(
       typed.isEmpty ? tr('Unbekannt', 'Unknown') : typed,
       picked,
-      part: _choice.label(_lib),
+      part: _onlyIds == null ? _choice.label(_lib) : tr('Auswahl', 'Selection'),
     );
     setState(() {
       _busy = true;
@@ -217,16 +236,18 @@ class _ShareSheetState extends State<ShareSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final games = _games;
-    final options = _choice.folderOptions(_lib);
-    final count = _choice.pick(_lib.entries).fold<int>(0, (n, e) => n + e.quantity);
+    // Mit einer festen Auswahl gibt es weder Spiel noch Ordner zu wählen.
+    final fixed = _onlyIds != null;
+    final games = fixed ? const <Game>[] : _games;
+    final options = fixed ? const <(int, String, int)>[] : _choice.folderOptions(_lib);
+    final count = _picked.fold<int>(0, (n, e) => n + e.quantity);
     final inGame =
         _lib.entries.where((e) => !e.proxy && (_choice.game == null || e.card.game == _choice.game)).fold<int>(0, (n, e) => n + e.quantity);
     Widget check(bool on) =>
         on ? Icon(Icons.check, size: 20, color: s.primary) : const SizedBox(width: 20);
 
     return SheetBody(
-      title: tr('Sammlung teilen', 'Share collection'),
+      title: fixed ? tr('Auswahl teilen', 'Share selection') : tr('Sammlung teilen', 'Share collection'),
       children: [
         // Bei nur einem Spiel gibt es nichts zu wählen.
         if (games.length > 1)
@@ -277,9 +298,11 @@ class _ShareSheetState extends State<ShareSheet> {
         Group(
           footer: tr(
             'Eine Datei mit den Bildern der Karten, die jeder ohne App ansehen kann. In Deckfux öffnet sie sich '
-                'als eigene, nur lesbare Sammlung. Einkaufspreise und Proxys stehen nicht darin.',
+                'als eigene Sammlung zum Ansehen; wer will, übernimmt sie von dort in seine Bibliothek. '
+                'Einkaufspreise und Proxys stehen nicht darin.',
             'A file with the card images that anyone can view without the app. In Deckfux it opens as a '
-                'separate, read-only collection. Purchase prices and proxies are not included.',
+                'separate collection to look at; from there it can be added to the library. '
+                'Purchase prices and proxies are not included.',
           ),
           children: [
             GroupField(

@@ -14,6 +14,8 @@ class SharedEntry {
     this.condition = 'NM',
     this.language = 'EN',
     this.foil = false,
+    this.rarity,
+    this.unverified = false,
   });
 
   final CardCandidate card;
@@ -21,6 +23,37 @@ class SharedEntry {
   final String condition;
   final String language;
   final bool foil;
+
+  /// Seltenheit des Exemplars (Yu-Gi-Oh), wenn der Besitzer sie führt. Seit
+  /// 1.24.0 in der Datei, damit sie beim Übernehmen in die eigene Bibliothek
+  /// nicht verloren geht; ältere Dateien nennen sie nicht.
+  final String? rarity;
+
+  /// Die Version hat beim Besitzer noch niemand bestätigt („Version
+  /// ungeprüft“). Wer die Karte übernimmt, sieht das auch.
+  final bool unverified;
+
+  SharedEntry withQuantity(int n) => SharedEntry(
+        card: card,
+        quantity: n,
+        condition: condition,
+        language: language,
+        foil: foil,
+        rarity: rarity,
+        unverified: unverified,
+      );
+
+  /// Woran dasselbe Exemplar in zwei Ständen einer Sammlung wiederzuerkennen
+  /// ist: Version, Zustand, Sprache, Foil und Seltenheit. Danach rechnet die
+  /// App aus, was seit dem letzten Übernehmen dazugekommen ist.
+  String get key => [
+        card.game.name,
+        card.cardmarketId ?? '${card.name}|${card.setName}|${card.collectorNumber ?? ''}',
+        condition,
+        language,
+        isFoil ? 'foil' : '',
+        rarity ?? '',
+      ].join('|');
 
   /// Die Karte, benannt in der Sprache des Exemplars.
   CardCandidate get shown => card.named(language);
@@ -46,6 +79,8 @@ class SharedEntry {
         'condition': condition,
         'language': language,
         if (isFoil) 'foil': true,
+        if (rarity != null) 'rarity': rarity,
+        if (unverified) 'versionOpen': true,
       };
 
   static SharedEntry? fromJson(Object? j) {
@@ -62,6 +97,8 @@ class SharedEntry {
       condition: j['condition'] as String? ?? 'NM',
       language: j['language'] as String? ?? 'EN',
       foil: j['foil'] == true,
+      rarity: j['rarity'] is String && (j['rarity'] as String).trim().isNotEmpty ? (j['rarity'] as String).trim() : null,
+      unverified: j['versionOpen'] == true,
     );
   }
 }
@@ -97,7 +134,15 @@ class SharedCollection {
         entries: [
           // Proxys sind keine Karten zum Tauschen oder Leihen.
           for (final e in library.where((e) => !e.proxy))
-            SharedEntry(card: e.card, quantity: e.quantity, condition: e.condition, language: e.language, foil: e.foil),
+            SharedEntry(
+              card: e.card,
+              quantity: e.quantity,
+              condition: e.condition,
+              language: e.language,
+              foil: e.foil,
+              rarity: e.rarity,
+              unverified: e.versionOpen,
+            ),
         ],
       );
 
@@ -266,6 +311,7 @@ class SharedCollection {
       ].where((t) => t.isNotEmpty).join(' · ');
       final facts = [
         tr('${e.quantity}× vorhanden', '${e.quantity}× available'),
+        ?e.rarity,
         e.condition,
         e.language,
         if (e.isFoil) 'Foil',
