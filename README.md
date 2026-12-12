@@ -219,8 +219,10 @@ Several cards at once (since 1.24.0): a long press on a card, or Select in
 the menu, starts a selection; tapping adds or removes cards. The top shows
 count and value of the selection, the bottom three buttons: Folder moves the
 selected cards into a folder, Edit sets condition, language, foil, rarity,
-proxy and purchase price for all of them, and More holds plan to sell, share
-or export just the selection, and remove (after asking).
+proxy and purchase price for all of them, and More holds add to deck (since
+1.25.0: the deck gets as many of each selected card as it still lacks up to
+the selected number, so nothing is doubled), plan to sell, share or export
+just the selection, and remove (after asking).
 
 Scanning together (since 1.24.0): whoever scans along shares their collection
 as a file. In the opened collection the button "Add to my library" leads to

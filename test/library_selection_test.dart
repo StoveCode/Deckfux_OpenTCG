@@ -107,6 +107,64 @@ void main() {
       expect(ScanSession(db, lookup.cardmarket).entries, hasLength(1));
     });
 
+    test('planFill: Das Deck bekommt, was ihm bis zur gewählten Zahl fehlt; nichts verdoppelt sich', () {
+      final deck = trade.createDeck(Game.magic, 'Jace', const [(2, 'Adler')]);
+      final a = lib.add(magic('Adler', 1, 2), quantity: 4);
+      final z = lib.add(magic('Zebra', 2, 5), quantity: 3);
+      final y = lib.add(ygo('Dark Magician', 5, 40));
+
+      // Vier Adler gewählt, zwei stehen auf der Liste: zwei kommen dazu.
+      var plan = trade.planFill(deck, [a, z, y]);
+      expect(plan.added, 5);
+      expect(plan.present, 2);
+      expect(plan.foreign, 1, reason: 'Yu-Gi-Oh passt nicht in ein Magic-Deck');
+      trade.fill(plan);
+      int listed(String name) =>
+          trade.lines(deck).where((l) => l.name == name).fold<int>(0, (n, l) => n + l.quantity);
+      expect(listed('Adler'), 4);
+      expect(listed('Zebra'), 3);
+      // Was dazukommt, trägt die Version der gewählten Karte.
+      expect(trade.lines(deck).where((l) => l.name == 'Zebra').single.card?.cardmarketId, 2);
+      expect(trade.lines(deck).every((l) => l.missing == 0), isTrue, reason: 'alles liegt in der Bibliothek');
+
+      // Dieselbe Auswahl noch einmal: nichts kommt dazu.
+      plan = trade.planFill(deck, [a, z, y]);
+      expect(plan.added, 0);
+      expect(plan.present, 7);
+      trade.fill(plan);
+      expect(listed('Adler'), 4);
+      expect(trade.cardCount(deck), 7);
+    });
+
+    test('planFill: dieselbe Karte in zwei Zuständen und zwei Versionen zählt zusammen', () {
+      final deck = trade.createDeck(Game.magic, 'Jace', const []);
+      trade.addCard(deck, 'Adler', version: magic('Adler', 1, 2), quantity: 3);
+      final nm = lib.add(magic('Adler', 1, 2), quantity: 2);
+      final ex = lib.add(magic('Adler', 1, 2), quantity: 2, condition: 'EX');
+      final other = lib.add(magic('Adler', 7, 3, number: '9'), quantity: 2);
+
+      // Sechs gewählt, drei auf der Liste (alle in Version 1): Es fehlen drei.
+      // Von Version 1 fehlt dem Deck eine (vier gewählt, drei da), der Rest
+      // kommt in Version 7.
+      final plan = trade.planFill(deck, [nm, ex, other]);
+      expect([for (final (card, n) in plan.adds) (card.cardmarketId, n)], [(1, 1), (7, 2)]);
+      expect(plan.present, 3);
+      trade.fill(plan);
+      expect(trade.cardCount(deck), 6);
+      expect(trade.planFill(deck, [nm, ex, other]).added, 0);
+    });
+
+    test('planFill: Was im Sideboard steht, zählt mit', () {
+      final deck = trade.createDeck(Game.magic, 'Jace', const []);
+      trade.addCard(deck, 'Adler', quantity: 2, zone: DeckZone.side);
+      final a = lib.add(magic('Adler', 1, 2), quantity: 3);
+      final plan = trade.planFill(deck, [a]);
+      expect(plan.added, 1);
+      trade.fill(plan);
+      expect(trade.cardCount(deck), 1);
+      expect(trade.cardCount(deck, side: true), 2);
+    });
+
     test('offerEntries merkt alle freien Exemplare vor, Proxys nie, nichts doppelt', () {
       final a = lib.add(magic('Adler', 1, 2), quantity: 2);
       final b = lib.add(magic('Zebra', 2, 5), quantity: 3);
@@ -403,6 +461,40 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Ins Deck legen: Blatt nennt je Deck, was dazukäme; danach steht es im Deck', (tester) async {
+      final jace = trade.createDeck(Game.magic, 'Jace', const [(2, 'Adler')]);
+      trade.createDeck(Game.magic, 'Voll', const [(2, 'Adler'), (3, 'Zebra')]);
+      trade.createDeck(Game.yugioh, 'Drachen', const []);
+      lib.add(magic('Zebra', 2, 5), quantity: 3);
+      lib.add(magic('Adler', 1, 2), quantity: 2);
+      await open(tester);
+      await tester.longPress(find.text('Adler'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Zebra'));
+      await tester.pumpAndSettle();
+      await more(tester, 'auswahl-deck');
+      expect(find.text('Ins Deck legen'), findsOneWidget);
+      // Nur Decks des gewählten Spiels; daneben, was dazukäme.
+      expect(find.text('Drachen'), findsNothing);
+      expect(find.descendant(of: find.byKey(ValueKey('auswahl-deck-${jace.id}')), matching: find.text('+3')), findsOneWidget);
+      expect(find.text('schon drin'), findsOneWidget);
+      expect(find.text('Neues Deck'), findsOneWidget);
+
+      // Ein Deck, in dem schon alles steht: nichts ändert sich, die Auswahl bleibt.
+      await tester.tap(find.text('Voll'));
+      await tester.pumpAndSettle();
+      expect(find.text('Die Karten stehen schon im Deck „Voll“.'), findsOneWidget);
+      expect(find.text('5 Karten ausgewählt'), findsOneWidget);
+
+      await more(tester, 'auswahl-deck');
+      await tester.tap(find.byKey(ValueKey('auswahl-deck-${jace.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('3 Karten liegen jetzt im Deck „Jace“. 2 standen schon dort.'), findsOneWidget);
+      expect(trade.cardCount(jace), 5);
+      expect(find.byKey(const ValueKey('auswahl-bearbeiten')), findsNothing, reason: 'die Auswahl ist beendet');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Vormerken legt die gewählten Karten in den Handel und beendet die Auswahl', (tester) async {
       lib.add(magic('Zebra', 2, 5), quantity: 3);
       lib.add(magic('Adler', 1, 2), quantity: 2);
@@ -474,6 +566,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('auswahl-mehr')));
       await tester.pumpAndSettle();
+      expect(find.text('Add to deck'), findsOneWidget);
       expect(find.text('Plan to sell'), findsOneWidget);
       expect(find.text('Share'), findsOneWidget);
       expect(find.text('Export'), findsOneWidget);

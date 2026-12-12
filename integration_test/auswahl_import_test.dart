@@ -1,6 +1,7 @@
 // Sichttest „Mehrere Karten auswählen“ und „Geteilte Sammlung übernehmen“
 // (seit 1.24.0): Auswahl in Liste und Album, „Bearbeiten“, „Ordner“ und
-// „Mehr“ (teilen, exportieren, vormerken), danach kommt eine geteilte
+// „Mehr“ (ins Deck legen seit 1.25.0, teilen, exportieren, vormerken),
+// danach kommt eine geteilte
 // Sammlung von außen herein und wird nach der
 // Rückfrage in einen Ordner übernommen; ein neuerer Stand derselben Person
 // bietet „Nur was neu ist“ an. An jeder Station wartet der Test, damit von
@@ -23,6 +24,7 @@ import 'package:tcg_collector/main.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/share/collection_share.dart';
+import 'package:tcg_collector/trade/trade_store.dart';
 
 const sprache = String.fromEnvironment('SPRACHE', defaultValue: 'de');
 
@@ -64,6 +66,11 @@ void main() {
     lib.add(archfiend, quantity: 3);
     lib.add(magician);
     lib.addFolder('Kiste 2');
+    // Zwei Decks für „Ins Deck legen“: Im Yu-Gi-Oh-Deck steht eine der drei
+    // Karten schon auf der Liste.
+    final decks = TradeStore(db, cm, lib);
+    decks.createDeck(Game.magic, 'Jace', const [(4, 'See Beyond')]);
+    final fiend = decks.createDeck(Game.yugioh, 'Fiend', const [(1, 'Bone Archfiend')]);
     lib.addFolder(sprache == 'en' ? 'Scanned with Mia' : 'Mit Mia gescannt');
 
     // Mias Bibliothek, aus der die geteilten Dateien entstehen: erst zwei
@@ -134,13 +141,31 @@ void main() {
     expect(stand().where((e) => e.folderId != null).length, 3);
     expect(find.byKey(const ValueKey('auswahl-bearbeiten')), findsNothing);
 
-    // „Mehr“: teilen, exportieren, vormerken, entfernen.
-    await tester.longPress(find.textContaining('Boros Signet').hitTestable().first);
-    await settle();
-    await tap(find.textContaining('Bone Archfiend'));
+    // „Mehr“: ins Deck legen, teilen, exportieren, vormerken, entfernen.
+    Future<void> waehlen() async {
+      await tester.longPress(find.textContaining('Boros Signet').hitTestable().first);
+      await settle();
+      await tap(find.textContaining('Bone Archfiend'));
+    }
+
+    await waehlen();
     await tap(find.byKey(const ValueKey('auswahl-mehr')));
     expect(find.byKey(const ValueKey('auswahl-teilen')), findsOneWidget);
     await station('mehr');
+    // „Ins Deck legen“: Das Blatt nennt je Deck, was dazukäme. Von den drei
+    // Bone Archfiend steht einer schon im Deck, zwei kommen dazu.
+    await tap(find.byKey(const ValueKey('auswahl-deck')));
+    expect(find.text('+2'), findsOneWidget);
+    await station('ins-deck');
+    await tap(find.text('Fiend'));
+    await station('ins-deck-danach', seconds: 3);
+    expect(
+      db.db.select('SELECT SUM(quantity) AS n FROM deck_entries WHERE deck_id = ?', [fiend.id]).first['n'],
+      3,
+    );
+    expect(find.byKey(const ValueKey('auswahl-bearbeiten')), findsNothing);
+    await waehlen();
+    await tap(find.byKey(const ValueKey('auswahl-mehr')));
     await tap(find.byKey(const ValueKey('auswahl-teilen')));
     expect(find.byKey(const ValueKey('teilen-los')), findsOneWidget);
     await station('auswahl-teilen');

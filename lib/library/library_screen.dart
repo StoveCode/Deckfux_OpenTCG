@@ -285,17 +285,59 @@ class _LibraryScreenState extends State<LibraryScreen> {
     _toast(_movedText(moved, pick.target));
   }
 
-  /// Knopf „Mehr“: vormerken, teilen, exportieren, entfernen.
+  /// Knopf „Mehr“: ins Deck legen, vormerken, teilen, exportieren, entfernen.
   Future<void> _moreSelection() async {
     final cards = _selected.fold<int>(0, (n, e) => n + e.quantity);
     final action = await showSelectionMore(context, cards: cards);
     if (action == null || !mounted) return;
     return switch (action) {
+      'deck' => _deckSelection(),
       'sell' => _offerSelection(),
       'share' => _shareSelection(),
       'export' => _export(),
       _ => _removeSelection(),
     };
+  }
+
+  /// Legt die gewählten Karten in ein Deck. Die Regel steht bei
+  /// [TradeStore.planFill]: Was schon auf der Liste steht, kommt nicht
+  /// doppelt hinein.
+  Future<void> _deckSelection() async {
+    final deck = await showSelectionDecks(context, trade: widget.trade, entries: _pickedInOrder);
+    if (deck == null || !mounted) return;
+    final plan = widget.trade.planFill(deck, _pickedInOrder);
+    final name = deck.name;
+    if (plan.added == 0) {
+      // Nichts geändert: Die Auswahl bleibt, etwa für ein anderes Deck.
+      return _toast(plan.present > 0
+          ? tr(
+              '${plan.present == 1 ? 'Die Karte steht' : 'Die Karten stehen'} schon im Deck „$name“.',
+              '${plan.present == 1 ? 'The card is' : 'The cards are'} already in the deck “$name”.',
+            )
+          : tr(
+              'Keine der gewählten Karten passt in ein ${deck.game.label}-Deck.',
+              'None of the selected cards fits a ${deck.game.label} deck.',
+            ));
+    }
+    widget.trade.fill(plan);
+    _endSelection();
+    final n = plan.added;
+    _toast([
+      tr(
+        '$n ${n == 1 ? 'Karte liegt' : 'Karten liegen'} jetzt im Deck „$name“.',
+        '${n == 1 ? '1 card is' : '$n cards are'} now in the deck “$name”.',
+      ),
+      if (plan.present > 0)
+        tr(
+          '${plan.present} ${plan.present == 1 ? 'stand' : 'standen'} schon dort.',
+          '${plan.present} ${plan.present == 1 ? 'was' : 'were'} already there.',
+        ),
+      if (plan.foreign > 0)
+        tr(
+          '${plan.foreign} ${plan.foreign == 1 ? 'gehört' : 'gehören'} zu einem anderen Spiel.',
+          '${plan.foreign} ${plan.foreign == 1 ? 'belongs' : 'belong'} to another game.',
+        ),
+    ].join(' '));
   }
 
   /// Teilt nur die gewählten Karten als Datei, etwa als Angebot an jemanden.

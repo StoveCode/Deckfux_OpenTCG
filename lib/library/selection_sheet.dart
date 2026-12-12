@@ -4,14 +4,17 @@ import '../core/grouped.dart';
 import '../core/language.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
+import '../scan/scan_target.dart';
+import '../trade/new_deck_screen.dart';
+import '../trade/trade_store.dart';
 import 'rarity_picker.dart';
 
 /// „12 Karten“.
 String selectionCards(int n) => tr('$n ${n == 1 ? 'Karte' : 'Karten'}', n == 1 ? '1 card' : '$n cards');
 
-/// Was sich mit der Auswahl sonst noch tun lässt (Knopf „Mehr“): zum Verkauf
-/// vormerken, teilen, exportieren, entfernen. Gibt 'sell', 'share', 'export'
-/// oder 'remove' zurück, null beim Schließen.
+/// Was sich mit der Auswahl sonst noch tun lässt (Knopf „Mehr“): ins Deck
+/// legen, zum Verkauf vormerken, teilen, exportieren, entfernen. Gibt 'deck',
+/// 'sell', 'share', 'export' oder 'remove' zurück, null beim Schließen.
 Future<String?> showSelectionMore(BuildContext context, {required int cards}) => showModalBottomSheet<String>(
       context: context,
       useSafeArea: true,
@@ -24,6 +27,17 @@ Future<String?> showSelectionMore(BuildContext context, {required int cards}) =>
           children: [
             Group(
               children: [
+                GroupRow(
+                  key: const ValueKey('auswahl-deck'), // l10n-ok
+                  leading: const Icon(Icons.layers_outlined, size: 22),
+                  title: tr('Ins Deck legen', 'Add to deck'),
+                  subtitle: tr(
+                    'Was dort schon steht, kommt nicht doppelt hinein',
+                    'What is already listed there is not added twice',
+                  ),
+                  chevron: false,
+                  onTap: () => Navigator.pop(context, 'deck'),
+                ),
                 GroupRow(
                   key: const ValueKey('auswahl-vormerken'), // l10n-ok
                   leading: const Icon(Icons.sell_outlined, size: 22),
@@ -61,6 +75,66 @@ Future<String?> showSelectionMore(BuildContext context, {required int cards}) =>
                   title: tr('Entfernen', 'Remove'),
                   destructive: true,
                   onTap: () => Navigator.pop(context, 'remove'),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+
+/// Blatt „Ins Deck legen“: die Decks, in die Karten der Auswahl passen, mit
+/// der Zahl der Karten, die dazukämen, und „Neues Deck“. Gibt das gewählte
+/// Deck zurück.
+Future<Deck?> showSelectionDecks(
+  BuildContext context, {
+  required TradeStore trade,
+  required List<SessionEntry> entries,
+}) =>
+    showModalBottomSheet<Deck>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) {
+        final s = Theme.of(context).colorScheme;
+        final picked = {for (final e in entries) e.card.game};
+        final decks = [
+          for (final d in scanDecks(trade))
+            if (picked.contains(d.game)) d,
+        ];
+        final games = {for (final d in decks) d.game};
+        return SheetBody(
+          title: tr('Ins Deck legen', 'Add to deck'),
+          children: [
+            Group(
+              children: [
+                for (final d in decks)
+                  GroupRow(
+                    key: ValueKey('auswahl-deck-${d.id}'), // l10n-ok
+                    leading: const Icon(Icons.layers_outlined, size: 22),
+                    title: d.name,
+                    subtitle: [
+                      // Das Spiel steht nur dabei, wenn es etwas unterscheidet.
+                      if (games.length > 1) d.game.label,
+                      cardsCount(trade.cardCount(d) + trade.cardCount(d, side: true)),
+                    ].join(' · '),
+                    value: switch (trade.planFill(d, entries).added) {
+                      0 => tr('schon drin', 'already in'),
+                      final n => '+$n',
+                    },
+                    chevron: false,
+                    onTap: () => Navigator.pop(context, d),
+                  ),
+                GroupRow(
+                  key: const ValueKey('auswahl-deck-neu'), // l10n-ok
+                  leading: Icon(Icons.add, size: 22, color: s.primary),
+                  title: tr('Neues Deck', 'New deck'),
+                  action: true,
+                  onTap: () async {
+                    final made = await createDeckFromPage(context, trade);
+                    if (made != null && context.mounted) Navigator.pop(context, made.$1);
+                  },
                 ),
               ],
             ),

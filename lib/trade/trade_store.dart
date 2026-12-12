@@ -499,6 +499,73 @@ class TradeStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Was „Ins Deck legen“ mit einer Auswahl der Bibliothek tut (seit 1.25.0).
+  ///
+  /// Die gewählten Karten liegen schon in der Bibliothek, das Deck zählt sie
+  /// dort also schon als vorhanden. Deshalb gilt: Das Deck bekommt von jeder
+  /// Karte so viele, wie ihm bis zur gewählten Zahl fehlen. Stehen von vier
+  /// gewählten schon zwei auf der Liste, kommen zwei dazu; zweimal dieselbe
+  /// Auswahl verdoppelt nichts. Gezählt wird über alle Bereiche und über
+  /// alle Versionen der Karte. Was dazukommt, trägt die Version der gewählten
+  /// Karte und steht im Hauptdeck (bei Yu-Gi-Oh entscheidet die Karte
+  /// zwischen Main und Extra Deck). Karten eines anderen Spiels bleiben draußen.
+  DeckFill planFill(Deck deck, Iterable<SessionEntry> entries) {
+    // Je Karte (über den Namen) die gewählten Versionen mit ihrer Stückzahl.
+    final picked = <String, List<(CardCandidate, int)>>{};
+    var foreign = 0;
+    for (final e in entries) {
+      if (e.card.game != deck.game) {
+        foreign += e.quantity;
+        continue;
+      }
+      final versions = picked[nameKey(deck.game, e.card.name)] ??= [];
+      final at = versions.indexWhere((v) => ScanSession.sameCard(v.$1, e.card));
+      if (at < 0) {
+        versions.add((e.card, e.quantity));
+      } else {
+        versions[at] = (versions[at].$1, versions[at].$2 + e.quantity);
+      }
+    }
+    final listed = lines(deck);
+    final adds = <(CardCandidate, int)>[];
+    var present = 0;
+    for (final MapEntry(key: key, value: versions) in picked.entries) {
+      final onList = [
+        for (final l in listed)
+          if (nameKey(deck.game, l.name) == key) l,
+      ];
+      final wanted = versions.fold<int>(0, (n, v) => n + v.$2);
+      var open = wanted - onList.fold<int>(0, (n, l) => n + l.quantity);
+      if (open <= 0) {
+        present += wanted;
+        continue;
+      }
+      present += wanted - open;
+      // Zuerst die Versionen, von denen dem Deck selbst etwas fehlt.
+      for (final (card, quantity) in versions) {
+        if (open == 0) break;
+        final same = onList
+            .where((l) => l.card != null && ScanSession.sameCard(l.card!, card))
+            .fold<int>(0, (n, l) => n + l.quantity);
+        final lack = quantity - same;
+        final take = lack < open ? lack : open;
+        if (take <= 0) continue;
+        adds.add((card, take));
+        open -= take;
+      }
+    }
+    return DeckFill._(deck, adds, present: present, foreign: foreign);
+  }
+
+  /// Führt [planFill] aus: legt die Karten ins Deck.
+  void fill(DeckFill plan) {
+    if (plan.adds.isEmpty) return;
+    for (final (card, quantity) in plan.adds) {
+      _add(plan.deck, card.name.trim(), quantity, version: card);
+    }
+    notifyListeners();
+  }
+
   void _add(
     Deck deck,
     String name,
@@ -1741,6 +1808,25 @@ class TradeStore extends ChangeNotifier {
 
 /// Eine Vormerkung zum Verkauf, wie [TradeStore.offerEntries] sie im Lauf
 /// mitführt: Eintrag, Karte, Angaben des Exemplars und Stückzahl.
+/// Ergebnis von [TradeStore.planFill]: was ins Deck käme.
+class DeckFill {
+  DeckFill._(this.deck, this.adds, {required this.present, required this.foreign});
+
+  final Deck deck;
+
+  /// Was dazukommt: die Version und wie viele Exemplare.
+  final List<(CardCandidate, int)> adds;
+
+  /// Gewählte Exemplare, die schon auf der Liste stehen.
+  final int present;
+
+  /// Gewählte Exemplare eines anderen Spiels.
+  final int foreign;
+
+  /// Wie viele Karten dazukommen.
+  int get added => adds.fold(0, (n, a) => n + a.$2);
+}
+
 class _Planned {
   _Planned(this.id, this.card, this.copy, this.quantity);
 

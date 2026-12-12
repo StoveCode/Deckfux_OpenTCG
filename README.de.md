@@ -206,9 +206,9 @@ Mehrere Karten auf einmal (seit 1.24.0): Ein langer Druck auf eine Karte oder
 „Auswählen“ im Menü beginnt die Auswahl, Tippen nimmt Karten dazu oder weg.
 Oben stehen Zahl und Wert der Auswahl, unten drei Knöpfe: „Ordner“ legt die
 gewählten Karten in einen Ordner, „Bearbeiten“ setzt Zustand, Sprache, Foil,
-Seltenheit, Proxy und Einkaufspreis für alle, und hinter „Mehr“ stehen zum
-Verkauf vormerken, nur die Auswahl teilen oder exportieren und entfernen (mit
-Rückfrage).
+Seltenheit, Proxy und Einkaufspreis für alle, und hinter „Mehr“ stehen ins
+Deck legen (seit 1.25.0), zum Verkauf vormerken, nur die Auswahl teilen oder
+exportieren und entfernen (mit Rückfrage).
 
 Gemeinsam scannen (seit 1.24.0): Wer mitscannt, teilt seine Sammlung als Datei.
 In der geöffneten Sammlung führt der Knopf „In meine Bibliothek übernehmen“
@@ -390,8 +390,14 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   das Blatt einer Karte (Zustand, Sprache, Foil nur für Magic, Seltenheit nur
   für Yu-Gi-Oh, Proxy, Einkaufspreis je Karte); „Verschieden“ steht, wo sich
   die Karten unterscheiden. Jede Änderung gilt sofort für alle; Einträge, die
-  danach gleich sind, gehen ineinander auf. „Mehr“: „Zum Verkauf vormerken“
-  merkt alle freien Exemplare vor (Proxys nie), „Teilen“ schreibt nur die
+  danach gleich sind, gehen ineinander auf. „Mehr“: „Ins Deck legen“ (seit
+  1.25.0) zeigt die Decks des Spiels und daneben, wie viele Karten dazukämen,
+  dazu „Neues Deck“. Das Deck bekommt von jeder gewählten Karte so viele, wie
+  ihm bis zur gewählten Zahl fehlen: Stehen von vier gewählten schon zwei auf
+  der Liste, kommen zwei dazu, und dieselbe Auswahl ein zweites Mal verdoppelt
+  nichts. Was dazukommt, trägt die Version der gewählten Karte und steht im
+  Hauptdeck (bei Yu-Gi-Oh im Main oder Extra Deck, je nach Karte). „Zum
+  Verkauf vormerken“ merkt alle freien Exemplare vor (Proxys nie), „Teilen“ schreibt nur die
   gewählten Karten in die Datei (Teil „Auswahl“, ohne Proxys), „Exportieren“
   kopiert sie als Text oder schreibt die CSV-Datei, „Entfernen“ fragt vorher
   nach.
