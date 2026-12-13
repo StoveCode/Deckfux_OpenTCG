@@ -12,6 +12,7 @@ import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 import 'api_client.dart';
 import 'app_db.dart';
+import 'card_props.dart';
 import 'json_object_stream.dart';
 import 'models.dart';
 import 'ygo_texts.dart';
@@ -254,7 +255,9 @@ class CardData extends ChangeNotifier {
         if (activeGames.contains(Game.yugioh) && loaded(Game.yugioh)) {
           final texts = YgoTexts(_db.db);
           try {
-            if (texts.count('en') == 0) {
+            // Ebenso nach dem Update von einer Fassung vor 1.26.0 die
+            // Eigenschaften der Karten für den Filter der Bibliothek.
+            if (texts.count('en') == 0 || _db.meta('cards_yugioh_props') == null) {
               await _downloadYgo();
             } else if (germanLoaded(Game.yugioh) && texts.count('de') == 0) {
               await _downloadYgoGerman(force: true);
@@ -411,11 +414,12 @@ class CardData extends ChangeNotifier {
       final code = s['code'] as String;
       _say(tr('Lade Magic-Set ${s['name']} …', 'Loading Magic set ${s['name']} …'));
       final stmt = prepareMagicInsert(_db.db);
+      final props = MagicPropsWriter(_db.db);
       try {
         await _searchPages('e:$code game:paper', (cards) {
           _db.db.execute('BEGIN');
           for (final c in cards) {
-            insertMagicCard(_db.db, stmt, c);
+            insertMagicCard(_db.db, stmt, c, props: props);
           }
           _db.db.execute('COMMIT');
           changed = true;
@@ -423,6 +427,7 @@ class CardData extends ChangeNotifier {
       } finally {
         if (!_db.db.autocommit) _db.db.execute('ROLLBACK');
         stmt.close();
+        props.close();
       }
       if (german) {
         final batch = MagicGermanBatch();
@@ -476,6 +481,8 @@ class CardData extends ChangeNotifier {
     _db.setMeta('cards_yugioh_version', version);
     _db.setMeta('cards_yugioh_at', DateTime.now().toIso8601String());
     _db.setMeta('cards_yugioh_checked', DateTime.now().toIso8601String());
+    // Ab 1.26.0 stehen die Eigenschaften jeder Karte in den Daten.
+    _db.setMeta('cards_yugioh_props', '1');
     // Die Kartenlisten der Sets kommen jetzt aus den lokalen Daten.
     _db.db.execute('DELETE FROM ygo_set_names; DELETE FROM ygo_set_map;');
     // Wer Deutsch gewählt hat, bekommt mit neuen Karten auch neue deutsche Namen.
@@ -795,8 +802,11 @@ class PreparedStatementCache {
 }
 
 /// Schreibt eine Scryfall-Karte als Druck in die Datenbank. Bei doppelseitigen
-/// Karten wird zusätzlich der Name jeder Seite als Suchname vermerkt.
-void insertMagicCard(Database db, PreparedStatement stmt, Map<String, dynamic> c) {
+/// Karten wird zusätzlich der Name jeder Seite als Suchname vermerkt. Mit
+/// [props] kommen die Eigenschaften der Karte dazu (seit 1.26.0).
+void insertMagicCard(Database db, PreparedStatement stmt, Map<String, dynamic> c, {MagicPropsWriter? props}) {
+  // Typ, Farben, Manawert und Schlüsselwörter für den Filter der Bibliothek.
+  props?.add(c);
   final faces = (c['card_faces'] as List?)?.cast<Map<String, dynamic>>();
   final oracle = c['oracle_id'] ?? faces?.firstOrNull?['oracle_id'];
   final name = c['name'] as String? ?? '';
@@ -830,13 +840,16 @@ void insertMagicCard(Database db, PreparedStatement stmt, Map<String, dynamic> c
 Future<int> importScryfallFile(String dbPath, String filePath) async {
   final db = AppDb.openAt(dbPath);
   final stmt = prepareMagicInsert(db);
+  final props = MagicPropsWriter(db);
   var n = 0;
   db.execute('BEGIN IMMEDIATE');
   try {
+    // Wonach vergeblich gefragt wurde, kennen die neuen Daten vielleicht.
+    db.execute("DELETE FROM mtg_props WHERE type_line = '${CardProps.unknown}'");
     final lines = File(filePath).openRead().transform(gzip.decoder).transform(utf8.decoder).transform(const LineSplitter());
     await for (final line in lines) {
       if (line.length < 2) continue;
-      insertMagicCard(db, stmt, jsonDecode(line) as Map<String, dynamic>);
+      insertMagicCard(db, stmt, jsonDecode(line) as Map<String, dynamic>, props: props);
       n++;
       // In Abschnitten festschreiben, damit die Datenbank für den Scan frei bleibt.
       if (n % 5000 == 0) {
@@ -850,6 +863,7 @@ Future<int> importScryfallFile(String dbPath, String filePath) async {
     rethrow;
   } finally {
     stmt.close();
+    props.close();
     db.close();
   }
   return n;
@@ -863,6 +877,9 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
   final prints = db.prepare('INSERT INTO ygo_prints VALUES (?,?,?)');
   // Art der Karte (Monster, Zauber, Fusion …) für die Bereiche der Decks.
   final kinds = db.prepare('INSERT OR REPLACE INTO ygo_kinds VALUES (?,?)');
+  // Attribut, Typ, Stufe, ATK und DEF für den Filter der Bibliothek (seit
+  // 1.26.0).
+  final props = CardProps.prepareYgo(db);
   // Englische Kartentexte für den Scan (seit 1.22.2).
   final texts = <(int, String)>[];
   var n = 0;
@@ -871,6 +888,8 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
     db.execute('DELETE FROM ygo_cards');
     db.execute('DELETE FROM ygo_ids');
     db.execute('DELETE FROM ygo_prints');
+    // Wonach vergeblich gefragt wurde, kennen die neuen Daten vielleicht.
+    db.execute("DELETE FROM ygo_props WHERE frame = '${CardProps.unknown}'");
     // Stückweise lesen: Die Datei ist ungepackt rund 25 MB groß.
     final stream = JsonObjectStream(onObject: (c) {
       if (c['id'] is! int || c['name'] is! String) return;
@@ -889,6 +908,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
       };
       card.execute([id, name, normYgoName(name), jsonEncode(slim)]);
       if (c['frameType'] case final String kind when kind.isNotEmpty) kinds.execute([normYgoName(name), kind]);
+      CardProps.writeYgo(props, c);
       if (c['desc'] case final String desc when desc.isNotEmpty) texts.add((id, desc));
       ids.execute([id, id]);
       for (final img in ((c['card_images'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
@@ -913,6 +933,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
     ids.close();
     prints.close();
     kinds.close();
+    props.close();
     db.close();
   }
   return n;

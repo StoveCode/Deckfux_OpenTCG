@@ -161,12 +161,14 @@ void main() {
 
     await tester.pumpWidget(TcgCollectorApp(db: db));
     await tester.pump(const Duration(seconds: 1));
-    await tap(find.byIcon(Icons.collections_bookmark_outlined));
+    await tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('Bibliothek', 'Library'))));
     await station('bibliothek', seconds: 6);
 
-    // Filterblatt: oben Wert, Set, Seltenheit, Farbe.
+    // Filterblatt: oben das Spiel, darunter Wert, Set, Seltenheit und, sobald
+    // ein Spiel gewählt ist, dessen Eigenschaften mit der Farbe.
     await tap(find.byKey(const ValueKey('filter-knopf')));
     await station('filterblatt', seconds: 6);
+    await tap(find.byKey(const ValueKey('filter-spiel-magic')));
     await tap(find.text(tr('ab 5 €', '€5 and up')));
     await tap(find.byTooltip(tr('Rot', 'Red')));
     await station('filterblatt-gewaehlt');

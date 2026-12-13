@@ -235,6 +235,12 @@ CREATE INDEX IF NOT EXISTS ygo_prints_de_id ON ygo_prints_de (id);
 CREATE INDEX IF NOT EXISTS ygo_prints_de_code ON ygo_prints_de (set_code);
 CREATE TABLE IF NOT EXISTS ygo_texts (id INTEGER NOT NULL, lang TEXT NOT NULL, words TEXT NOT NULL, PRIMARY KEY (id, lang)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ygo_text_df (word TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS mtg_props (
+  k TEXT PRIMARY KEY, type_line TEXT NOT NULL, identity TEXT NOT NULL, colors TEXT NOT NULL, cmc REAL,
+  keywords TEXT NOT NULL, power TEXT, toughness TEXT, loyalty TEXT) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ygo_props (
+  name_norm TEXT PRIMARY KEY, frame TEXT NOT NULL, types TEXT NOT NULL, race TEXT, attribute TEXT,
+  level INTEGER, link INTEGER, scale INTEGER, atk INTEGER, def INTEGER, archetype TEXT) WITHOUT ROWID;
 ''';
 
   String? meta(String key) {

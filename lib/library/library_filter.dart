@@ -3,12 +3,16 @@ import 'package:flutter/foundation.dart';
 import '../core/language.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
+import 'card_properties.dart';
 
-/// Was die Bibliothek gerade zeigen soll, über Spiel und Name hinaus:
-/// Ordner, Wert, Set, Seltenheit, Farbe, Zustand, Sprache und Foil. Innerhalb
-/// einer Gruppe erweitert jede Wahl die Auswahl (NM oder EX), zwischen den
-/// Gruppen engt sie ein (NM und Deutsch). Wer etwas ändert, ruft danach
-/// [changed], damit Bibliothek und Filterblatt neu zeichnen.
+/// Was die Bibliothek gerade zeigen soll, über den Namen hinaus: Spiel,
+/// Ordner, Wert, Set, Seltenheit, Zustand und Sprache, dazu die Eigenschaften
+/// der Karten des gewählten Spiels (bei Magic etwa Kartentyp, Farbe und
+/// Manawert, bei Yu-Gi-Oh Kartenart, Attribut und Stufe, siehe
+/// [CardProperties]). Innerhalb einer Gruppe erweitert jede Wahl die Auswahl
+/// (NM oder EX), zwischen den Gruppen engt sie ein (NM und Deutsch). Wer
+/// etwas ändert, ruft danach [changed], damit Bibliothek und Filterblatt neu
+/// zeichnen.
 class LibraryFilter extends ChangeNotifier {
   /// Wert für [folder]: Karten, die in keinem Ordner liegen.
   static const int noFolder = 0;
@@ -19,11 +23,21 @@ class LibraryFilter extends ChangeNotifier {
   /// Schlüssel in [colors] für farblose Karten.
   static const String colorless = 'C';
 
+  /// Schlüssel in [colors] für Karten mit mehr als einer Farbe.
+  static const String multicolor = 'M';
+
   /// Vorgaben für „Wert ab“, in Euro.
   static const List<double> valueSteps = [1, 5, 10, 20, 50];
 
   /// Reihenfolge der Seltenheiten von Magic.
   static const List<String> magicRarities = ['Common', 'Uncommon', 'Rare', 'Mythic', 'Special', 'Bonus'];
+
+  /// Das Spiel: null für alle. Es steht in der Filterzeile der Bibliothek
+  /// und oben im Filterblatt; die Eigenschaften der Karten gibt es je Spiel
+  /// (Stove, 13.12.2026: „man soll auswählen können für welches Spiel man
+  /// die Filter nimmt, die entsprechenden Filter werden dann nur noch
+  /// angezeigt“).
+  Game? game;
 
   /// Der Ordner: null für alle, [noFolder] für Karten ohne Ordner, sonst
   /// die Nummer des Ordners.
@@ -40,17 +54,45 @@ class LibraryFilter extends ChangeNotifier {
   final Set<String> languages = {};
   final Set<String> rarities = {};
 
-  /// Farben von Magic (W, U, B, R, G) und [colorless].
+  /// Farben von Magic (W, U, B, R, G), [colorless] und [multicolor].
   final Set<String> colors = {};
 
   /// true: nur Foil, false: ohne Foil, null: beides.
   bool? foil;
 
+  /// Die Wahl je Eigenschaft der Karten, unter dem Schlüssel der
+  /// Eigenschaft ([CardProperty.id]); ohne Wahl fehlt der Eintrag.
+  final Map<String, Set<String>> props = {};
+
+  /// Von … bis je Eigenschaft mit Zahlenwert ([CardRange.id]); ohne Grenze
+  /// fehlt der Eintrag.
+  final Map<String, (int?, int?)> ranges = {};
+
   bool get hasValue => minValue != null || maxValue != null;
 
-  /// Zahl der Gruppen des Filterblatts, in denen etwas gewählt ist. Der
-  /// Ordner zählt nicht mit: Er hat seinen eigenen Platz in der Filterzeile.
-  int get count => [
+  Set<String> chosen(String property) => props[property] ?? const {};
+
+  /// Nimmt einen Wert einer Eigenschaft in die Wahl oder wieder heraus.
+  void toggleProp(String property, String value) {
+    final set = props.putIfAbsent(property, () => {});
+    if (!set.remove(value)) set.add(value);
+    if (set.isEmpty) props.remove(property);
+    notifyListeners();
+  }
+
+  void setRange(String property, int? min, int? max) {
+    if (min == null && max == null) {
+      ranges.remove(property);
+    } else {
+      ranges[property] = (min, max);
+    }
+    notifyListeners();
+  }
+
+  /// Zahl der Gruppen des Filterblatts, in denen etwas gewählt ist. Spiel
+  /// und Ordner zählen nicht mit: Sie haben ihren Platz in der Filterzeile.
+  int get count =>
+      [
         hasValue,
         set != null,
         conditions.isNotEmpty,
@@ -58,7 +100,38 @@ class LibraryFilter extends ChangeNotifier {
         rarities.isNotEmpty,
         colors.isNotEmpty,
         foil != null,
-      ].where((on) => on).length;
+      ].where((on) => on).length +
+      props.length +
+      ranges.length;
+
+  /// Gilt etwas, das es nur für ein Spiel gibt (Farbe, Foil, Eigenschaften)?
+  bool get hasGameChoice => colors.isNotEmpty || foil != null || props.isNotEmpty || ranges.isNotEmpty;
+
+  /// Lässt von dem, was es nur für ein Spiel gibt, allein die Wahl für
+  /// [only] stehen; ohne Spiel bleibt nichts davon. So gilt nie ein Filter,
+  /// den das Blatt gerade nicht zeigt. Meldet nichts: Wer etwas geändert
+  /// sehen will, ruft [changed]. Rückgabe: ob etwas weggefallen ist.
+  bool limitTo(Game? only) {
+    var dropped = false;
+    if (only != Game.magic && (colors.isNotEmpty || foil != null)) {
+      colors.clear();
+      foil = null;
+      dropped = true;
+    }
+    for (final id in props.keys.toList()) {
+      if (CardProperties.byId(id)?.game != only) {
+        props.remove(id);
+        dropped = true;
+      }
+    }
+    for (final id in ranges.keys.toList()) {
+      if (CardProperties.rangeById(id)?.game != only) {
+        ranges.remove(id);
+        dropped = true;
+      }
+    }
+    return dropped;
+  }
 
   bool get any => folder != null || count > 0;
 
@@ -74,6 +147,8 @@ class LibraryFilter extends ChangeNotifier {
     rarities.clear();
     colors.clear();
     foil = null;
+    props.clear();
+    ranges.clear();
     notifyListeners();
   }
 
@@ -93,9 +168,17 @@ class LibraryFilter extends ChangeNotifier {
     return magicRarities.contains(rarity) ? rarity : null;
   }
 
-  /// Passt der Eintrag? [colorsOf] nennt die Farben einer Magic-Karte, etwa
-  /// „WU“, leer für farblos, null oder „?“, wenn sie unbekannt sind.
-  bool matches(SessionEntry e, {String? Function(String name)? colorsOf}) {
+  /// Passt der Eintrag? [factsOf] nennt die Eigenschaften seiner Karte,
+  /// null, wenn sie unbekannt sind: Dann passt er zu keinem Filter nach
+  /// einer Eigenschaft. [colorsOf] nennt ersatzweise die Farben einer
+  /// Magic-Karte, etwa „WU“, leer für farblos, null oder „?“, wenn sie
+  /// unbekannt sind.
+  bool matches(
+    SessionEntry e, {
+    String? Function(String name)? colorsOf,
+    CardFacts? Function(SessionEntry entry)? factsOf,
+  }) {
+    if (game != null && e.card.game != game) return false;
     if (folder != null && (folder == noFolder ? e.folderId != null : e.folderId != folder)) return false;
     if (hasValue) {
       // Ohne Preis lässt sich nicht sagen, ob die Karte in den Bereich fällt.
@@ -110,12 +193,31 @@ class LibraryFilter extends ChangeNotifier {
     if (languages.isNotEmpty && !languages.contains(e.language)) return false;
     if (rarities.isNotEmpty && !rarities.contains(rarityOf(e) ?? noRarity)) return false;
     if (foil != null && e.isFoil != foil) return false;
+    final needsFacts = props.isNotEmpty || ranges.isNotEmpty;
+    final facts = needsFacts || colors.isNotEmpty ? factsOf?.call(e) : null;
     if (colors.isNotEmpty) {
       if (e.card.game != Game.magic) return false;
-      final own = colorsOf?.call(e.card.name);
+      final own = facts?.magic?.identity ?? colorsOf?.call(e.card.name);
       if (own == null || own == '?') return false;
-      if (own.isEmpty) return colors.contains(colorless);
-      if (!own.split('').any(colors.contains)) return false;
+      final hit = own.isEmpty
+          ? colors.contains(colorless)
+          : own.split('').any(colors.contains) || (own.length > 1 && colors.contains(multicolor));
+      if (!hit) return false;
+    }
+    if (needsFacts) {
+      if (facts == null) return false;
+      for (final MapEntry(key: id, value: chosen) in props.entries) {
+        final property = CardProperties.byId(id);
+        if (property == null) continue;
+        if (e.card.game != property.game || !property.valuesOf(facts).any(chosen.contains)) return false;
+      }
+      for (final MapEntry(key: id, value: (min, max)) in ranges.entries) {
+        final range = CardProperties.rangeById(id);
+        if (range == null) continue;
+        if (e.card.game != range.game) return false;
+        final value = range.valueOf(facts);
+        if (value == null || (min != null && value < min) || (max != null && value > max)) return false;
+      }
     }
     return true;
   }

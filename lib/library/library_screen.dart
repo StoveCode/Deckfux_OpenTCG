@@ -18,6 +18,7 @@ import '../core/language.dart';
 import '../data/card_lookup.dart';
 import '../data/card_search.dart';
 import '../data/card_texts.dart';
+import '../data/card_props.dart';
 import '../data/magic_colors.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
@@ -33,6 +34,7 @@ import 'filter_sheet.dart';
 import 'csv_exchange.dart';
 import 'folder_sheet.dart';
 import 'import_export.dart';
+import 'card_properties.dart';
 import 'library_filter.dart';
 import 'price_history.dart';
 import 'price_version_sheet.dart';
@@ -192,7 +194,11 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
-  Game? _game;
+  /// Das gewählte Spiel gehört zum Filter: So wählt man es in der
+  /// Filterzeile und im Filterblatt an derselben Stelle.
+  Game? get _game => _filter.game;
+  set _game(Game? game) => _filter.game = game;
+
   String _query = '';
   String? _busy;
 
@@ -200,11 +206,27 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   final TextEditingController _search = TextEditingController();
 
-  /// Der Ordner und die Wahl des Filterblatts (Wert, Set, Seltenheit, Farbe,
-  /// Zustand, Sprache, Foil). Die Seite zeichnet neu, wenn er sich ändert.
+  /// Spiel, Ordner und die Wahl des Filterblatts (Wert, Set, Seltenheit,
+  /// Zustand, Sprache und die Eigenschaften der Karten des Spiels). Die Seite
+  /// zeichnet neu, wenn er sich ändert.
   final LibraryFilter _filter = LibraryFilter();
 
   late final MagicColors _colors = MagicColors(widget.lookup.db, widget.lookup.api);
+
+  /// Eigenschaften der Karten (Kartentyp, Attribut, Stufe …) für den Filter.
+  late final CardProps _props = CardProps(widget.lookup.db, widget.lookup.api);
+
+  CardFacts? _factsOf(SessionEntry e) {
+    if (e.card.game == Game.magic) {
+      final p = _props.magic(e.card);
+      return p == null ? null : CardFacts(magic: p, tokenPrint: CardProps.isTokenPrint(e.card));
+    }
+    final p = _props.ygo(e.card);
+    return p == null ? null : CardFacts(ygo: p);
+  }
+
+  /// Die Spiele zur Wahl: die gewählten und jedes, von dem Karten da sind.
+  List<Game> get _games => gamesToFilter(_lib.entries.map((e) => e.card.game));
 
   /// Farben je Kartenname, damit der Farbfilter nicht für jede Zeile die
   /// Datenbank fragt. Unbekannte Farben bleiben draußen und werden wieder
@@ -219,22 +241,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return fresh;
   }
 
-  bool _colorsBusy = false;
+  bool _propsBusy = false;
 
-  /// Kommt eine Magic-Karte dazu, während der Farbfilter gilt, fehlen ihre
-  /// Farben noch: Sie werden nachgeladen, sonst bliebe die Karte unsichtbar.
-  Future<void> _ensureColors() async {
-    if (_colorsBusy || _filter.colors.isEmpty) return;
-    final names = {
+  /// Kommt eine Karte dazu, während ein Filter nach einer Eigenschaft gilt,
+  /// fehlen ihre Eigenschaften noch: Sie werden nachgeladen, sonst bliebe
+  /// die Karte unsichtbar.
+  Future<void> _ensureProps() async {
+    if (_propsBusy || !_filter.hasGameChoice) return;
+    final cards = [
       for (final e in _lib.entries)
-        if (e.card.game == Game.magic && _colorsOf(e.card.name) == null) e.card.name,
-    };
-    if (names.isEmpty) return;
-    _colorsBusy = true;
+        if (!_props.knows(e.card) && !_props.asked(e.card)) e.card,
+    ];
+    if (cards.isEmpty) return;
+    _propsBusy = true;
     try {
-      if (await _colors.load(names) && mounted) _filter.changed();
+      if (await _props.load(cards) && mounted) _filter.changed();
     } finally {
-      _colorsBusy = false;
+      _propsBusy = false;
     }
   }
 
@@ -429,12 +452,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
-    _lib.addListener(_ensureColors);
+    _lib.addListener(_ensureProps);
   }
 
   @override
   void dispose() {
-    _lib.removeListener(_ensureColors);
+    _lib.removeListener(_ensureProps);
     _filter.dispose();
     _search.dispose();
     super.dispose();
@@ -444,8 +467,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         context,
         filter: _filter,
         library: _lib,
-        game: _game,
-        colors: _colors,
+        games: () => _games,
+        props: _props,
+        factsOf: _factsOf,
         shown: () => _filtered,
       );
 
@@ -539,11 +563,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
             children: [
               for (final c in MagicColors.order)
                 if (f.colors.contains(c)) Padding(padding: const EdgeInsets.only(right: 3), child: ManaSymbol(c, size: 18)),
-              if (f.colors.contains(LibraryFilter.colorless)) Text(tr('Farblos', 'Colorless')),
+              if ([
+                if (f.colors.contains(LibraryFilter.colorless)) tr('Farblos', 'Colorless'),
+                if (f.colors.contains(LibraryFilter.multicolor)) tr('Mehrfarbig', 'Multicolor'),
+              ] case final words when words.isNotEmpty)
+                Text(words.join(', ')),
             ],
           ),
           clearing(f.colors.clear),
         ),
+      // Die Eigenschaften der Karten in der Reihenfolge des Filterblatts.
+      for (final p in [...CardProperties.magic, ...CardProperties.yugioh])
+        if (f.props[p.id] case final chosen?) (p.id, text(p.summary(chosen)), clearing(() => f.props.remove(p.id))),
+      for (final r in [...CardProperties.magicRanges, ...CardProperties.yugiohRanges])
+        if (f.ranges[r.id] case (final min, final max))
+          (r.id, text('${r.name} ${CardRange.rangeLabel(min, max)}'), clearing(() => f.ranges.remove(r.id))),
       if (f.foil case final foil?) ('foil', text(foil ? 'Foil' : tr('Ohne Foil', 'No foil')), clearing(() => f.foil = null)),
     ];
   }
@@ -570,7 +604,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final list = [
       for (final e in _lib.entries)
         if ((_game == null || e.card.game == _game) &&
-            (!_filter.any || _filter.matches(e, colorsOf: _colorsOf)) &&
+            (!_filter.any || _filter.matches(e, colorsOf: _colorsOf, factsOf: _factsOf)) &&
             (_query.isEmpty ||
                 // Deutsch oder englisch, Umlaute und Großschreibung egal.
                 [e.card.name, e.card.printedName, e.card.germanName]
@@ -1347,9 +1381,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
         if (_filter.folder case final id? when id != LibraryFilter.noFolder && _lib.folder(id) == null) {
           _filter.folder = null;
         }
-        // Spiele zur Wahl: die gewählten und jedes, von dem Karten da sind.
-        final games = gamesToFilter(_lib.entries.map((e) => e.card.game));
+        final games = _games;
         if (_game != null && (games.length < 2 || !games.contains(_game))) _game = null;
+        // Was es nur für ein Spiel gibt (Farbe, Kartentyp, Attribut …), gilt
+        // allein, solange dieses Spiel gewählt oder das einzige ist.
+        _filter.limitTo(_game ?? (games.length == 1 ? games.single : null));
         final active = _activeFilters();
         // Das gewählte Set kann es im gewählten Spiel nicht mehr geben.
         if (_filter.set case final set? when !_lib.entries.any((e) => (_game == null || e.card.game == _game) && e.card.setName == set)) {

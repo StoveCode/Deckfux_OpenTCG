@@ -39,24 +39,36 @@ void main() {
   /// Was Scryfall im Test antwortet; ohne Angabe kennt es keine Karte.
   late String scryfall;
 
+  /// Mit welchem Status; 500 steht für „kein Netz“.
+  late int status;
+
   setUp(() {
     db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
     requests = 0;
     scryfall = '{"data":[],"not_found":[]}';
+    status = 200;
     lookup = CardLookup(
       db,
       api: ApiClient(client: MockClient((request) async {
         requests++;
-        return http.Response(scryfall, 200);
+        return http.Response(scryfall, status);
       })),
     );
     lib = ScanSession(db, lookup.cardmarket);
     trade = TradeStore(db, lookup.cardmarket, lib);
+    // Nur Magic gewählt: Das Blatt zeigt die Filter des Spiels ohne Spielwahl.
+    activeGames = [Game.magic];
   });
-  tearDown(() => appLanguage = AppLanguage.de);
+  tearDown(() {
+    appLanguage = AppLanguage.de;
+    activeGames = Game.values;
+  });
 
-  void color(String name, String colors) =>
-      db.db.execute('INSERT OR REPLACE INTO mtg_colors (name_norm, colors) VALUES (?, ?)', [normName(name), colors]);
+  /// Die Eigenschaften der Karte liegen auf dem Gerät, mit dieser Farbe.
+  void color(String name, String colors) => db.db.execute(
+        'INSERT OR REPLACE INTO mtg_props VALUES (?,?,?,?,?,?,?,?,?)',
+        [normName(name), 'Creature — Beast', colors, colors, 2.0, '', '2', '2', null],
+      );
 
   Future<void> open(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -102,7 +114,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('filter-knopf')));
     await tester.pumpAndSettle();
     expect(summary(tester), '4 Karten · ${formatEuro(2 * 1.5 + 9 + 0.25)}');
-    expect(requests, 0, reason: 'alle Farben sind bekannt');
+    expect(requests, 0, reason: 'alle Eigenschaften sind bekannt');
     // Nur was es gibt: zwei Zustände, zwei Seltenheiten. Eine einzige Sprache
     // und Foil ohne Foil-Karten filtern nichts und bleiben weg.
     for (final shown in ['NM', 'EX', 'Common', 'Rare', 'Farblos']) {
@@ -171,22 +183,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Farben: Was fehlt, fragt das Blatt beim Öffnen einmal nach', (tester) async {
+  testWidgets('Eigenschaften: Was fehlt, fragt das Blatt beim Öffnen einmal nach', (tester) async {
     lib.add(card('Adler', 2, 9));
     lib.add(card('Zebra', 1, 1.5));
     color('Zebra', 'U');
     await open(tester);
-    // Scryfall antwortet nicht mit der Karte: Der Hinweis sagt, was offen ist.
+    // Ohne Netz: Der Hinweis sagt, was offen ist.
+    status = 500;
     await tester.tap(find.byKey(const ValueKey('filter-knopf')));
     await tester.pumpAndSettle();
     expect(requests, 1);
-    expect(find.textContaining('Die Farben von 1 Karte fehlen noch.'), findsOneWidget);
+    expect(find.textContaining('Die Eigenschaften von 1 Karte fehlen noch.'), findsOneWidget);
     await tester.tap(find.byTooltip('Rot'));
     await tester.pumpAndSettle();
     expect(summary(tester), 'Kein Eintrag passt.');
     await closeSheet(tester);
     // Beim nächsten Öffnen kommt die Farbe, und die Karte passt.
-    scryfall = '{"data":[{"name":"Adler","color_identity":["R"]}],"not_found":[]}';
+    status = 200;
+    scryfall = '{"data":[{"name":"Adler","type_line":"Creature \\u2014 Bird","color_identity":["R"],"cmc":3}],"not_found":[]}';
     await tester.tap(find.byKey(const ValueKey('filter-knopf')));
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();

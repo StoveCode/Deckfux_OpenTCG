@@ -119,12 +119,12 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
     Group(
       title: tr('Decks und Kartentexte', 'Decks and card texts'),
       footer: tr(
-          'Wann: wenn du Decks öffnest, in der Bibliothek nach Farbe filterst oder einen Kartentext aufrufst '
+          'Wann: wenn du Decks öffnest, in der Bibliothek das Filterblatt öffnest oder einen Kartentext aufrufst '
               'und die Angaben auf dem Gerät fehlen; danach sind sie gemerkt. Die Listen der verbotenen Karten '
               'und der Game Changer kommen höchstens einmal am Tag.\n'
               'Was: die Namen der betroffenen Karten.'
               '${magic ? ' An Commander Spellbook geht die Kartenliste eines Commander-Decks, wenn sie sich seit der letzten Prüfung geändert hat.' : ''}',
-          'When: when you open decks, filter the library by color or open a card text and the details are '
+          'When: when you open decks, open the filter sheet in the library or open a card text and the details are '
               'missing on the device; after that they are remembered. The lists of banned cards and game '
               'changers arrive at most once a day.\n'
               'What: the names of the cards concerned.'
@@ -132,10 +132,12 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
       children: [
         if (magic)
           host('api.scryfall.com',
-              tr('Scryfall · Farben, Manawert, Typ, Legalität, Kartentext', 'Scryfall · colors, mana value, type, legality, card text')),
+              tr('Scryfall · Farben, Manawert, Typ, Eigenschaften, Legalität, Kartentext',
+                  'Scryfall · colors, mana value, type, properties, legality, card text')),
         if (yugioh)
           host('db.ygoprodeck.com',
-              tr('YGOPRODeck · Kartenart, Kartentext, verbotene Karten', 'YGOPRODeck · card kind, card text, banned cards')),
+              tr('YGOPRODeck · Kartenart, Eigenschaften, Kartentext, verbotene Karten',
+                  'YGOPRODeck · card kind, properties, card text, banned cards')),
         if (magic)
           host('backend.commanderspellbook.com',
               tr('Commander Spellbook · Bracket und Combos', 'Commander Spellbook · bracket and combos')),

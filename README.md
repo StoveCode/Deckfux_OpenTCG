@@ -212,8 +212,21 @@ against files exported by the apps themselves.
 
 Folders say where a card is kept, such as a box or a binder: move single
 copies or everything shown at once, then filter by folder. One filter sheet
-holds the rest: value (say, everything from €10 up), set, rarity, color,
-condition, language and foil.
+holds the rest: value (say, everything from €10 up), set, rarity, condition,
+language and foil.
+
+Card properties (since 1.26.0): pick the game at the top of the filter sheet
+and only that game's properties are listed below. For Magic: card type
+(creature, sorcery, instant, token …), color including multicolor, mana value
+and supertype, plus subtype, keyword, power and toughness. For Yu-Gi-Oh: card
+kind (monster, spell, trap, token), monster kind (normal, effect, ritual,
+fusion, synchro, Xyz, link, pendulum), attribute, level or rank, spell and
+trap kind and ability (tuner, flip …), plus type, archetype, link rating,
+pendulum scale, ATK and DEF. Only what occurs in your library is offered. A
+game switched off in the settings does not appear; with a single game there
+is nothing to pick. Within one property the choices are alternatives, across
+properties all must hold. Magic subtypes and keywords are shown in English,
+and color means color identity.
 
 Several cards at once (since 1.24.0): a long press on a card, or Select in
 the menu, starts a selection; tapping adds or removes cards. The top shows

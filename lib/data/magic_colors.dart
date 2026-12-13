@@ -122,60 +122,75 @@ class MagicColors {
   /// bleiben sie unbekannt. Rückgabe: ob neue Farben dazugekommen sind.
   Future<bool> load(Iterable<String> names) => _fetch({for (final n in names) if (of(n) == null) n}.toList());
 
+  /// Merkt, was eine Karte von Scryfall über sich sagt: Farbidentität,
+  /// Formate, Typ und Manawert, unter ihrem Namen und, bei doppelseitigen,
+  /// unter jeder Seite. Auch die Eigenschaften für den Filter der Bibliothek
+  /// (`CardProps`) kommen aus derselben Antwort und rufen dies auf.
+  static void remember(AppDb db, Map<String, dynamic> c) {
+    final colors = [
+      for (final x in order)
+        if (((c['color_identity'] as List?) ?? const []).contains(x)) x,
+    ].join();
+    final name = c['name'] as String? ?? '';
+    final legal = c['legalities'] is Map ? jsonEncode(c['legalities']) : null;
+    final type = c['type_line'] as String? ??
+        ((c['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['type_line'] as String?);
+    final lead = canLead(c) ? 1 : 0;
+    final cmc = (c['cmc'] as num?)?.toDouble();
+    final cost = c['mana_cost'] as String? ??
+        ((c['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['mana_cost'] as String?) ??
+        '';
+    // Unter dem Namen der Karte und, bei doppelseitigen, unter jeder Seite.
+    for (final n in {name, ...name.split(' // ')}) {
+      db.db.execute('INSERT OR REPLACE INTO mtg_colors (name_norm, colors) VALUES (?,?)', [normName(n), colors]);
+      // Dieselbe Antwort nennt die Formate, in denen die Karte erlaubt ist.
+      if (legal != null) {
+        db.db.execute('INSERT OR REPLACE INTO mtg_legal (name_norm, legal_json) VALUES (?,?)', [normName(n), legal]);
+      }
+      // Und den Typ, etwa „Legendary Creature — Elf Druid“: Daran
+      // erkennt die App, wer Commander sein kann.
+      if (type != null) {
+        db.db.execute(
+          'INSERT OR REPLACE INTO mtg_types (name_norm, type_line, lead) VALUES (?,?,?)',
+          [normName(n), type, lead],
+        );
+      }
+      // Manawert und Kosten für die Statistik des Decks.
+      if (cmc != null) {
+        db.db.execute(
+          'INSERT OR REPLACE INTO mtg_stats (name_norm, cmc, mana_cost) VALUES (?,?,?)',
+          [normName(n), cmc, cost],
+        );
+      }
+    }
+  }
+
+  /// Name der Vorderseite: „Fire“ zu „Fire // Ice“.
+  static String frontName(String name) => name.split(' // ').first.trim();
+
   Future<bool> _fetch(List<String> missing) async {
     var added = false;
     for (var i = 0; i < missing.length; i += 75) {
       final part = missing.sublist(i, i + 75 > missing.length ? missing.length : i + 75);
       try {
+        // Scryfall findet eine doppelseitige oder geteilte Karte nur unter dem
+        // Namen ihrer Vorderseite, nicht unter „Fire // Ice“.
         final res = await _api.postJson(Uri.parse('https://api.scryfall.com/cards/collection'), {
-          'identifiers': [for (final n in part) {'name': n}],
+          'identifiers': [for (final n in {for (final n in part) frontName(n)}) {'name': n}],
         });
         final data = (res as Map<String, dynamic>)['data'] as List? ?? const [];
         for (final c in data.cast<Map<String, dynamic>>()) {
-          final colors = [
-            for (final x in order)
-              if (((c['color_identity'] as List?) ?? const []).contains(x)) x,
-          ].join();
-          final name = c['name'] as String? ?? '';
-          final legal = c['legalities'] is Map ? jsonEncode(c['legalities']) : null;
-          final type = c['type_line'] as String? ??
-              ((c['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['type_line'] as String?);
-          final lead = canLead(c) ? 1 : 0;
-          final cmc = (c['cmc'] as num?)?.toDouble();
-          final cost = c['mana_cost'] as String? ??
-              ((c['card_faces'] as List?)?.cast<Map<String, dynamic>>().firstOrNull?['mana_cost'] as String?) ??
-              '';
-          // Unter dem Namen der Karte und, bei doppelseitigen, unter jeder Seite.
-          for (final n in {name, ...name.split(' // ')}) {
-            _db.db.execute('INSERT OR REPLACE INTO mtg_colors (name_norm, colors) VALUES (?,?)', [normName(n), colors]);
-            // Dieselbe Antwort nennt die Formate, in denen die Karte erlaubt ist.
-            if (legal != null) {
-              _db.db.execute('INSERT OR REPLACE INTO mtg_legal (name_norm, legal_json) VALUES (?,?)', [normName(n), legal]);
-            }
-            // Und den Typ, etwa „Legendary Creature — Elf Druid“: Daran
-            // erkennt die App, wer Commander sein kann.
-            if (type != null) {
-              _db.db.execute(
-                'INSERT OR REPLACE INTO mtg_types (name_norm, type_line, lead) VALUES (?,?,?)',
-                [normName(n), type, lead],
-              );
-            }
-            // Manawert und Kosten für die Statistik des Decks.
-            if (cmc != null) {
-              _db.db.execute(
-                'INSERT OR REPLACE INTO mtg_stats (name_norm, cmc, mana_cost) VALUES (?,?,?)',
-                [normName(n), cmc, cost],
-              );
-            }
-          }
+          remember(_db, c);
           added = true;
         }
         // Namen, die Scryfall nicht kennt (etwa deutsch aus einer Liste),
         // werden nicht erneut gefragt.
         for (final nf in ((res['not_found'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
           final n = nf['name'] as String?;
-          if (n != null) {
-            _db.db.execute('INSERT OR IGNORE INTO mtg_colors (name_norm, colors) VALUES (?, ?)', [normName(n), '?']);
+          if (n == null) continue;
+          // Auch unter dem vollen Namen, nach dem gefragt war.
+          for (final asked in {n, ...part.where((p) => frontName(p) == n)}) {
+            _db.db.execute('INSERT OR IGNORE INTO mtg_colors (name_norm, colors) VALUES (?, ?)', [normName(asked), '?']);
           }
         }
       } catch (_) {

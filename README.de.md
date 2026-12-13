@@ -200,7 +200,19 @@ kopieren, Liste einfügen, Sammlung als HTML-Datei mit Kartenbildern teilen
 Ordner sagen, wo eine Karte liegt, etwa in einer Kiste oder einer Mappe:
 einzelne Exemplare oder alles Angezeigte auf einmal hineinlegen, danach
 filtern. Ein Filterblatt fasst den Rest zusammen: Wert (etwa alles ab 10 €),
-Set, Seltenheit, Farbe, Zustand, Sprache und Foil.
+Set, Seltenheit, Zustand, Sprache und Foil.
+
+Karteneigenschaften (seit 1.26.0): Oben im Filterblatt wählst du das Spiel,
+darunter stehen nur noch dessen Eigenschaften. Bei Magic sind das Kartentyp
+(Kreatur, Hexerei, Spontanzauber, Spielstein …), Farbe samt „Mehrfarbig“,
+Manawert und Übertyp, dazu Untertyp, Schlüsselwort, Stärke und
+Widerstandskraft. Bei Yu-Gi-Oh sind es Kartenart (Monster, Zauber, Falle,
+Spielmarke), Monsterart (Normal, Effekt, Ritual, Fusion, Synchro, Xyz, Link,
+Pendel), Attribut, Stufe oder Rang, Zauber- und Fallenart und Fähigkeit
+(Empfänger, Flipp …), dazu Typ, Archetyp, Link-Wert, Pendelbereich, ATK und
+DEF. Zur Wahl steht nur, was in deiner Bibliothek vorkommt. Ein Spiel, das in
+den Einstellungen abgewählt ist, taucht nicht auf; mit nur einem Spiel
+entfällt die Wahl.
 
 Mehrere Karten auf einmal (seit 1.24.0): Ein langer Druck auf eine Karte oder
 „Auswählen“ im Menü beginnt die Auswahl, Tippen nimmt Karten dazu oder weg.
@@ -380,8 +392,19 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Exportdateien aus den Apps selbst ist das nicht geprüft.
   Ordner als Lagerort (jeder Eintrag liegt in höchstens einem; einzelne
   Exemplare oder die ganze Auswahl verschieben). Filterblatt mit Wert von/bis,
-  Set, Seltenheit, Farbe (Magic), Zustand, Sprache und Foil; aktive Filter
+  Set, Seltenheit, Zustand, Sprache und Foil; aktive Filter
   stehen als Chips unter der Filterzeile.
+  Karteneigenschaften im Filterblatt (seit 1.26.0): Spielwahl oben (nur bei
+  mehr als einem Spiel, gekoppelt an die Spiel-Chips der Bibliothek), darunter
+  nur die Eigenschaften dieses Spiels. Innerhalb einer Eigenschaft gilt
+  „oder“, zwischen Eigenschaften „und“. Untertyp, Schlüsselwort, Typ, Archetyp,
+  Link-Wert und Pendelbereich öffnen eine Liste mit Suche und Kartenzahl;
+  Stärke, Widerstandskraft, ATK und DEF nehmen einen Bereich von/bis. Die
+  Angaben kommen mit den Kartendaten (Scryfall, YGOPRODeck); was auf dem Gerät
+  fehlt, fragt das Blatt beim Öffnen einmal nach und merkt es sich. Magic:
+  Untertypen und Schlüsselwörter stehen auf Englisch, die Quelle nennt sie
+  nicht auf Deutsch; Farbe meint die Farbidentität. Ein Spielstein zählt über
+  seinen Druck als Spielstein, auch wenn eine Karte gleichen Namens existiert.
   Mehrfachauswahl (seit 1.24.0) per langem Druck oder „Auswählen“ im Menü,
   in Liste und Album; eine Karte mit mehreren Versionen wählt alle. Die
   Auswahl bleibt, wenn sich Suche oder Filter ändern, und auch, wenn im
