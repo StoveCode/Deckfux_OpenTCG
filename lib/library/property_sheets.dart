@@ -68,8 +68,18 @@ class _PickerSheetState extends State<_PickerSheet> {
         ];
         return SheetBody(
           title: property.name,
+          pinned: FilterResult(
+            text: widget.summary(),
+            textKey: const ValueKey('auswahl-ergebnis'),
+            resetKey: const ValueKey('auswahl-zuruecksetzen'),
+            onReset: chosen.isEmpty
+                ? null
+                : () {
+                    widget.filter.props.remove(property.id);
+                    widget.filter.changed();
+                  },
+          ),
           children: [
-            Text(widget.summary(), key: const ValueKey('auswahl-ergebnis'), style: theme.textTheme.bodyMedium),
             const SizedBox(height: Space.m),
             if (all.length >= 10)
               Padding(
@@ -107,23 +117,49 @@ class _PickerSheetState extends State<_PickerSheet> {
                     ),
                 ],
               ),
-            Group(
-              children: [
-                GroupRow(
-                  title: tr('Auswahl aufheben', 'Clear selection'),
-                  action: true,
-                  onTap: chosen.isEmpty
-                      ? null
-                      : () {
-                          widget.filter.props.remove(property.id);
-                          widget.filter.changed();
-                        },
-                ),
-              ],
-            ),
           ],
         );
       },
+    );
+  }
+}
+
+/// Die Zeile unter der Überschrift eines Filterblatts. Sie bleibt beim
+/// Scrollen stehen: links, was die Bibliothek mit der Wahl zeigt, rechts
+/// „Zurücksetzen“, sobald es in diesem Blatt etwas zurückzusetzen gibt. Die
+/// Höhe ist fest, damit das Blatt nicht springt, wenn der Knopf dazukommt.
+class FilterResult extends StatelessWidget {
+  const FilterResult({super.key, required this.text, required this.textKey, required this.onReset, this.resetKey});
+
+  final String text;
+  final Key textKey;
+  final Key? resetKey;
+
+  /// Null: Es ist nichts gewählt, der Knopf steht nicht da.
+  final VoidCallback? onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(text, key: textKey, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
+          ),
+          if (onReset != null)
+            TextButton(
+              key: resetKey,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: Space.s),
+              ),
+              onPressed: onReset,
+              child: Text(tr('Zurücksetzen', 'Reset')),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -185,14 +221,24 @@ class _RangeSheetState extends State<_RangeSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return ListenableBuilder(
       listenable: widget.filter,
       builder: (context, _) => SheetBody(
         title: widget.range.name,
+        pinned: FilterResult(
+          text: widget.summary(),
+          textKey: const ValueKey('auswahl-ergebnis'),
+          resetKey: const ValueKey('auswahl-zuruecksetzen'),
+          onReset: widget.filter.ranges.containsKey(widget.range.id)
+              ? () {
+                  _min.clear();
+                  _max.clear();
+                  _apply();
+                }
+              : null,
+        ),
         children: [
-          Text(widget.summary(), key: const ValueKey('auswahl-ergebnis'), style: theme.textTheme.bodyMedium),
-          const SizedBox(height: Space.l),
+          const SizedBox(height: Space.m),
           Group(
             children: [
               GroupField(
@@ -210,21 +256,6 @@ class _RangeSheetState extends State<_RangeSheet> {
                 number: true,
                 hint: tr('offen', 'any'),
                 onChanged: (_) => _apply(),
-              ),
-            ],
-          ),
-          Group(
-            children: [
-              GroupRow(
-                title: tr('Bereich aufheben', 'Clear range'),
-                action: true,
-                onTap: widget.filter.ranges.containsKey(widget.range.id)
-                    ? () {
-                        _min.clear();
-                        _max.clear();
-                        _apply();
-                      }
-                    : null,
               ),
             ],
           ),

@@ -565,6 +565,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 if (f.colors.contains(c)) Padding(padding: const EdgeInsets.only(right: 3), child: ManaSymbol(c, size: 18)),
               if ([
                 if (f.colors.contains(LibraryFilter.colorless)) tr('Farblos', 'Colorless'),
+                if (f.colors.contains(LibraryFilter.single)) tr('Einfarbig', 'Single color'),
                 if (f.colors.contains(LibraryFilter.multicolor)) tr('Mehrfarbig', 'Multicolor'),
               ] case final words when words.isNotEmpty)
                 Text(words.join(', ')),

@@ -26,6 +26,7 @@ class CardProperty {
     this.labels = const {},
     this.picker = false,
     this.numeric = false,
+    this.titled = false,
   });
 
   /// Schlüssel, unter dem der Filter die Wahl führt, etwa „mtg.typ“.
@@ -51,6 +52,11 @@ class CardProperty {
   /// Die Werte sind Zahlen und werden als solche geordnet.
   final bool numeric;
 
+  /// Die Werte sagen allein nicht, wozu sie gehören („Normal“ gibt es bei
+  /// Monstern wie bei Zaubern): Der Chip unter der Filterzeile nennt die
+  /// Überschrift mit.
+  final bool titled;
+
   String get name => tr(title.$1, title.$2);
 
   String label(String value) => switch (labels[value]) { (final de, final en) => tr(de, en), null => value };
@@ -71,7 +77,7 @@ class CardProperty {
   /// langen Listen mit der Überschrift davor („Stufe / Rang 4, 8“).
   String summary(Set<String> selected) {
     final text = sorted(selected).map(label).join(', ');
-    return numeric || picker ? '$name $text' : text;
+    return numeric || picker || titled ? '$name $text' : text;
   }
 }
 
@@ -148,7 +154,7 @@ abstract final class CardProperties {
       order: const ['Legendary', 'Basic', 'Snow'],
       labels: const {
         'Legendary': ('Legendär', 'Legendary'), // l10n-ok
-        'Basic': ('Standard', 'Basic'),
+        'Basic': ('Standardland', 'Basic'),
         'Snow': ('Verschneit', 'Snow'),
         'World': ('Welt', 'World'),
       },
@@ -260,6 +266,7 @@ abstract final class CardProperties {
         if (f.ygo case final p? when p.isSpell || p.isTrap) ?p.race,
       ],
       order: const ['Normal', 'Quick-Play', 'Continuous', 'Field', 'Equip', 'Ritual', 'Counter'],
+      titled: true,
       labels: const {
         'Normal': ('Normal', 'Normal'),
         'Quick-Play': ('Schnell', 'Quick-Play'),

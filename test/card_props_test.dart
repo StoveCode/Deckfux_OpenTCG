@@ -367,6 +367,32 @@ void main() {
       expect(f.ranges, isEmpty);
     });
 
+    test('Farbe: ohne Zusatz eine der Farben, „Einfarbig“ und „Mehrfarbig“ grenzen ein', () {
+      // Die Karten einer Sammlung nach ihren Farben.
+      const cards = ['', 'B', 'R', 'G', 'BR', 'BG', 'UBR', 'WUBRG'];
+      List<String> shown(Iterable<String> chosen) {
+        final f = LibraryFilter()..colors.addAll(chosen);
+        return [for (final c in cards) if (f.matchesColors(c)) c];
+      }
+
+      const one = LibraryFilter.single, many = LibraryFilter.multicolor, none = LibraryFilter.colorless;
+      // Wie bisher: Schwarz und Rot zeigt alles, was schwarz oder rot ist.
+      expect(shown(['B', 'R']), ['B', 'R', 'BR', 'BG', 'UBR', 'WUBRG']);
+      expect(shown([none]), ['']);
+      // Stoves Fall: Schwarz, Rot und „Mehrfarbig“ zeigt nur die schwarz-roten.
+      expect(shown(['B', 'R', many]), ['BR']);
+      expect(shown(['U', 'B', 'R', many]), ['UBR']);
+      // Eine Farbe mit „Mehrfarbig“: alle mehrfarbigen Karten mit ihr.
+      expect(shown(['R', many]), ['BR', 'UBR', 'WUBRG']);
+      expect(shown([many]), ['BR', 'BG', 'UBR', 'WUBRG']);
+      // „Einfarbig“: genau eine Farbe, und zwar eine der gewählten.
+      expect(shown([one]), ['B', 'R', 'G']);
+      expect(shown(['B', 'R', one]), ['B', 'R']);
+      // Farblos kommt dazu, ohne den Rest zu ändern.
+      expect(shown(['B', 'R', many, none]), ['', 'BR']);
+      expect(shown(['G', one, none]), ['', 'G']);
+    });
+
     test('Spiel: Es gilt nur, was zum gewählten Spiel gehört', () {
       final f = LibraryFilter()..game = Game.magic;
       f.toggleProp('mtg.typ', 'Creature');

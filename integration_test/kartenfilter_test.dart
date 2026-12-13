@@ -132,6 +132,15 @@ void main() {
       await ruhe();
     }
 
+    /// Das offene Blatt bis ans Ende schieben.
+    Future<void> nachUnten() async {
+      await tester.drag(
+        find.descendant(of: find.byType(BottomSheet), matching: find.byType(SingleChildScrollView)).last,
+        const Offset(0, -2000),
+      );
+      await ruhe();
+    }
+
     Future<void> schliessen() => tap(find.byTooltip(tr('Schließen', 'Close')));
     Finder key(String k) => find.byKey(ValueKey(k));
 
@@ -145,28 +154,45 @@ void main() {
     await tap(key('filter-knopf'));
     await station('blatt-alle', seconds: 8);
 
-    // Magic: Kartentyp, Farbe, Manawert, Übertyp, darunter die Listen.
+    // Magic: Kartentyp, Farbe, Manawert, Übertyp und die Listen stehen
+    // gleich unter der Wahl des Spiels, danach Wert, Set und Seltenheit.
     await tap(key('filter-spiel-magic'));
     await station('blatt-magic');
-    await zeigen(key('filter-zuruecksetzen'));
+    await nachUnten();
     await station('blatt-magic-unten');
+
+    // Farbe: Blau und Rot mit „Mehrfarbig“ zeigt nur die blau-roten Karten.
+    await zeigen(find.byTooltip(tr('Blau', 'Blue')));
+    await tap(find.byTooltip(tr('Blau', 'Blue')));
+    await tap(find.byTooltip(tr('Rot', 'Red')));
+    await zeigen(key('farbe-M'));
+    await tap(key('farbe-M'));
+    await station('blatt-magic-farbe');
+    await schliessen();
+    await station('bibliothek-farbe');
+    await tap(key('aktiv-zuruecksetzen'));
+    await tap(key('filter-knopf'));
+    await tap(key('filter-spiel-magic'));
     await zeigen(key('mtg.typ-Creature'));
     await tap(key('mtg.typ-Creature'));
     await zeigen(key('mtg.typ-Token'));
     await tap(key('mtg.typ-Token'));
     await station('blatt-magic-gewaehlt');
+    // Erst der Bereich, dann die Liste: Mit nur einem Zombie gäbe es bei der
+    // Stärke nichts mehr zu wählen, und der Chip stünde nicht mehr da.
+    await zeigen(key('mehr-mtg.power'));
+    await tap(key('mehr-mtg.power'));
+    await station('bereich-staerke', seconds: 3);
+    await tester.enterText(key('bereich-von'), '2');
+    await ruhe();
+    await station('bereich-staerke-gesetzt', seconds: 3);
+    await schliessen();
     await zeigen(key('mehr-mtg.sub'));
     await tap(key('mehr-mtg.sub'));
     await station('liste-untertyp');
     await zeigen(key('wert-Zombie'));
     await tap(key('wert-Zombie'));
     await station('liste-untertyp-gewaehlt', seconds: 3);
-    await schliessen();
-    await tap(key('mehr-mtg.power'));
-    await station('bereich-staerke', seconds: 3);
-    await tester.enterText(key('bereich-von'), '2');
-    await ruhe();
-    await station('bereich-staerke-gesetzt', seconds: 3);
     await schliessen();
     await station('blatt-magic-alles-gewaehlt', seconds: 3);
     await schliessen();
@@ -179,8 +205,13 @@ void main() {
     await tap(key('filter-knopf'));
     await tap(key('filter-spiel-yugioh'));
     await station('blatt-ygo');
-    await zeigen(key('filter-zuruecksetzen'));
+    await nachUnten();
     await station('blatt-ygo-unten');
+    // Von oben nach unten: Mit „Zauber“ fallen die Abschnitte der Monster weg.
+    await zeigen(key('ygo.art-spell'));
+    await tap(key('ygo.art-spell'));
+    await station('blatt-ygo-zauber', seconds: 3);
+    await tap(key('filter-zuruecksetzen'));
     await zeigen(key('ygo.monster-link'));
     await tap(key('ygo.monster-link'));
     await zeigen(key('ygo.monster-synchro'));

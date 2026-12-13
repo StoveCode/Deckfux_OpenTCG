@@ -169,11 +169,12 @@ void main() {
     await tap(find.byKey(const ValueKey('filter-knopf')));
     await station('filterblatt', seconds: 6);
     await tap(find.byKey(const ValueKey('filter-spiel-magic')));
-    await tap(find.text(tr('ab 5 €', '€5 and up')));
     await tap(find.byTooltip(tr('Rot', 'Red')));
     await station('filterblatt-gewaehlt');
-    await tester.ensureVisible(find.byKey(const ValueKey('filter-zuruecksetzen')));
+    // Wert, Set und Seltenheit stehen unter den Eigenschaften der Karte.
+    await tester.ensureVisible(find.text(tr('ab 5 €', '€5 and up')));
     await ruhe();
+    await tap(find.text(tr('ab 5 €', '€5 and up')));
     await station('filterblatt-unten');
     await schliessen();
     await station('bibliothek-gefiltert');

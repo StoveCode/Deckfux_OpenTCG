@@ -154,10 +154,11 @@ void main() {
     await tester.tap(find.widgetWithText(RawChip, 'Farblos'));
     await tester.pumpAndSettle();
     expect(summary(tester), '1 Karte · ${formatEuro(0.25)}');
-    await tester.ensureVisible(find.byKey(const ValueKey('filter-zuruecksetzen')));
+    // „Zurücksetzen“ steht fest unter der Überschrift, solange etwas gilt.
     await tester.tap(find.byKey(const ValueKey('filter-zuruecksetzen')));
     await tester.pumpAndSettle();
     expect(summary(tester), '4 Karten · ${formatEuro(2 * 1.5 + 9 + 0.25)}');
+    expect(find.byKey(const ValueKey('filter-zuruecksetzen')), findsNothing);
 
     await tester.ensureVisible(find.text('Eigener Bereich'));
     await tester.tap(find.text('Eigener Bereich'));
@@ -319,9 +320,17 @@ void main() {
     expect(find.textContaining('NM · EN · Box 1'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('filter-knopf')));
     await tester.pumpAndSettle();
-    for (final text in ['Value per card', '€5 and up', 'Custom range', 'Color', 'Colorless', 'Reset filters']) {
+    for (final text in ['Value per card', '€5 and up', 'Custom range', 'Color', 'Colorless']) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
+    // „Reset“ steht erst da, wenn etwas gewählt ist.
+    expect(find.byKey(const ValueKey('filter-zuruecksetzen')), findsNothing);
+    await tester.tap(find.widgetWithText(RawChip, 'Colorless'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const ValueKey('filter-zuruecksetzen')), matching: find.text('Reset')), findsOneWidget);
+    // Der zweite Chip mit dem Text steht in der Filterzeile hinter dem Blatt.
+    await tester.tap(find.widgetWithText(RawChip, 'Colorless').last);
+    await tester.pumpAndSettle();
     // Nur eine Karte: Zustand, Sprache und Foil hätten nur eine Wahl.
     for (final text in ['Condition', 'Language', 'Foil only']) {
       expect(find.text(text), findsNothing, reason: text);

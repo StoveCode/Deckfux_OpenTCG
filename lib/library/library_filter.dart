@@ -26,6 +26,9 @@ class LibraryFilter extends ChangeNotifier {
   /// Schlüssel in [colors] für Karten mit mehr als einer Farbe.
   static const String multicolor = 'M';
 
+  /// Schlüssel in [colors] für Karten mit genau einer Farbe.
+  static const String single = '1';
+
   /// Vorgaben für „Wert ab“, in Euro.
   static const List<double> valueSteps = [1, 5, 10, 20, 50];
 
@@ -168,6 +171,28 @@ class LibraryFilter extends ChangeNotifier {
     return magicRarities.contains(rarity) ? rarity : null;
   }
 
+  /// Passt eine Karte mit den Farben [own] („WU“, leer für farblos) zur
+  /// Wahl der Farben?
+  ///
+  /// Ohne Zusatz reicht eine der gewählten Farben: Rot und Schwarz zeigt
+  /// alles, was rot oder schwarz ist. [single] und [multicolor] grenzen ein:
+  /// „Einfarbig“ zeigt Karten mit genau einer Farbe (einer der gewählten),
+  /// „Mehrfarbig“ Karten mit mehreren Farben, und zwar mit genau den
+  /// gewählten (Rot und Schwarz: nur die rot-schwarzen). Ist neben
+  /// „Mehrfarbig“ nur eine Farbe gewählt, zeigt es alle mehrfarbigen Karten
+  /// mit dieser Farbe. [colorless] steht für sich und kommt immer dazu.
+  bool matchesColors(String own) {
+    if (own.isEmpty) return colors.contains(colorless);
+    final wanted = colors.where(const {'W', 'U', 'B', 'R', 'G'}.contains).toSet();
+    final one = colors.contains(single), many = colors.contains(multicolor);
+    final letters = own.split('');
+    if (!one && !many) return letters.any(wanted.contains);
+    if (letters.length == 1) return one && (wanted.isEmpty || wanted.contains(own));
+    if (!many) return false;
+    if (wanted.length < 2) return wanted.every(letters.contains);
+    return letters.length == wanted.length && wanted.every(letters.contains);
+  }
+
   /// Passt der Eintrag? [factsOf] nennt die Eigenschaften seiner Karte,
   /// null, wenn sie unbekannt sind: Dann passt er zu keinem Filter nach
   /// einer Eigenschaft. [colorsOf] nennt ersatzweise die Farben einer
@@ -199,10 +224,7 @@ class LibraryFilter extends ChangeNotifier {
       if (e.card.game != Game.magic) return false;
       final own = facts?.magic?.identity ?? colorsOf?.call(e.card.name);
       if (own == null || own == '?') return false;
-      final hit = own.isEmpty
-          ? colors.contains(colorless)
-          : own.split('').any(colors.contains) || (own.length > 1 && colors.contains(multicolor));
-      if (!hit) return false;
+      if (!matchesColors(own)) return false;
     }
     if (needsFacts) {
       if (facts == null) return false;

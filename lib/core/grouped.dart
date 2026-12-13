@@ -394,9 +394,14 @@ class GroupStepper extends StatelessWidget {
 /// Inhalt eines Blatts von unten: oben die Karte, darunter Gruppen. Rand,
 /// Abstände und Tastatur sind für alle Blätter gleich.
 class SheetBody extends StatelessWidget {
-  const SheetBody({super.key, required this.children, this.title});
+  const SheetBody({super.key, required this.children, this.title, this.pinned});
 
   final List<Widget> children;
+
+  /// Steht unter der Überschrift und bleibt mit ihr stehen, wenn der Inhalt
+  /// scrollt, etwa das Ergebnis eines Filters, das man bei jeder Wahl sehen
+  /// soll.
+  final Widget? pinned;
 
   /// Überschrift oben links. Rechts steht immer ein Knopf zum Schließen,
   /// damit jedes Blatt einen sichtbaren Weg zurück hat, nicht nur das
@@ -430,6 +435,11 @@ class SheetBody extends StatelessWidget {
               ],
             ),
           ),
+          if (pinned != null) ...[
+            Padding(padding: const EdgeInsets.symmetric(horizontal: Space.l), child: pinned),
+            // Die Linie zeigt, wo der Inhalt darunter durchläuft.
+            const Divider(height: 1),
+          ],
           Flexible(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: Space.l),

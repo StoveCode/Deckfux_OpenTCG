@@ -226,7 +226,12 @@ pendulum scale, ATK and DEF. Only what occurs in your library is offered. A
 game switched off in the settings does not appear; with a single game there
 is nothing to pick. Within one property the choices are alternatives, across
 properties all must hold. Magic subtypes and keywords are shown in English,
-and color means color identity.
+and color means color identity. Since 1.26.1 the sheet reads from top to
+bottom: each section lists only what fits the choices above it (pick spell
+and monster kind, attribute and level go away), and the result and Reset stay
+in place below the title. For colors, any of the chosen ones is enough by
+default; Multicolor shows only cards with exactly the chosen colors (black
+and red: only the black-red ones), Single color only cards with one color.
 
 Several cards at once (since 1.24.0): a long press on a card, or Select in
 the menu, starts a selection; tapping adds or removes cards. The top shows

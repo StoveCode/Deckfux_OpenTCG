@@ -151,7 +151,9 @@ void main() {
     for (final title in ['Kartentyp', 'Farbe', 'Manawert', 'Übertyp', 'Weitere Eigenschaften']) {
       expect(inSheet(title), findsOneWidget, reason: title);
     }
-    for (final shown in ['Kreatur', 'Spontanzauber', 'Hexerei', 'Land', 'Spielstein', 'Mehrfarbig', 'Legendär', 'Standard']) {
+    // Was die Karte ist, steht vor Wert, Set und Seltenheit.
+    expect(tester.getTopLeft(inSheet('Kartentyp')).dy, lessThan(tester.getTopLeft(inSheet('Wert je Karte')).dy));
+    for (final shown in ['Kreatur', 'Spontanzauber', 'Hexerei', 'Land', 'Spielstein', 'Einfarbig', 'Mehrfarbig', 'Legendär', 'Standardland']) {
       expect(chip(shown), findsOneWidget, reason: shown);
     }
     for (final hidden in ['Artefakt', 'Planeswalker', 'Monster', 'Zauber']) {
@@ -245,9 +247,16 @@ void main() {
     await tester.enterText(find.byType(TextField).last, 'hex');
     await tester.pumpAndSettle();
     expect(find.text('Drache'), findsNothing);
+    expect(find.byKey(const ValueKey('auswahl-zuruecksetzen')), findsNothing, reason: 'noch nichts gewählt');
     await tester.tap(find.text('Hexer'));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.byKey(const ValueKey('auswahl-ergebnis'))).data, '1 Karte · ${formatEuro(2)}');
+    // „Zurücksetzen“ in der Liste nimmt nur die Wahl dieser Liste weg.
+    await tester.tap(find.byKey(const ValueKey('auswahl-zuruecksetzen')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('auswahl-ergebnis'))).data, '13 Karten · ${formatEuro(26)}');
+    await tester.tap(find.text('Hexer'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '');
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Drache'));
@@ -288,7 +297,7 @@ void main() {
     for (final text in ['Card type', 'Color', 'Mana value', 'Supertype', 'More properties']) {
       expect(inSheet(text), findsOneWidget, reason: text);
     }
-    for (final shown in ['Creature', 'Sorcery', 'Instant', 'Token', 'Multicolor', 'Legendary', 'Basic', 'Subtype', 'Power']) {
+    for (final shown in ['Creature', 'Sorcery', 'Instant', 'Token', 'Single color', 'Multicolor', 'Legendary', 'Basic', 'Subtype', 'Power']) {
       expect(find.text(shown), findsOneWidget, reason: shown);
     }
     await tapKey(tester, 'filter-spiel-yugioh');
@@ -304,6 +313,75 @@ void main() {
     await closeSheet(tester);
     expect(find.descendant(of: find.byKey(const ValueKey('mehr-ygo.atk')), matching: find.text('ATK up to 1500')), findsOneWidget);
     expect(summary(tester), '1 card · €2.00');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Farbe: „Mehrfarbig“ und „Einfarbig“ grenzen die gewählten Farben ein', (tester) async {
+    sample();
+    magic('Terminate', 'Instant', colors: 'BR', cmc: 2);
+    magic('Doom Blade', 'Instant', colors: 'B', cmc: 2);
+    magic('Shock', 'Instant', colors: 'R', cmc: 1);
+    magic('Kolaghan\'s Command', 'Instant', colors: 'BR', cmc: 3);
+    activeGames = [Game.magic];
+    await open(tester);
+    Future<void> color(String name) async {
+      await tester.ensureVisible(find.byTooltip(name));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(name));
+      await tester.pumpAndSettle();
+    }
+
+    await color('Schwarz');
+    await color('Rot');
+    // Fire // Ice ist blau-rot und zählt ohne Zusatz mit.
+    expect(summary(tester), '5 Karten · ${formatEuro(5)}', reason: 'alles, was schwarz oder rot ist');
+    await tapChip(tester, 'Mehrfarbig');
+    expect(summary(tester), '2 Karten · ${formatEuro(2)}', reason: 'nur die schwarz-roten');
+    // „Einfarbig“ löst „Mehrfarbig“ ab.
+    await tapChip(tester, 'Einfarbig');
+    expect(tester.widget<FilterChip>(find.byKey(const ValueKey('farbe-M'))).selected, isFalse);
+    expect(summary(tester), '2 Karten · ${formatEuro(2)}', reason: 'Doom Blade und Shock');
+    await tapChip(tester, 'Mehrfarbig');
+    await closeSheet(tester);
+    expect(find.text('Terminate'), findsOneWidget);
+    expect(find.text('Doom Blade'), findsNothing);
+    expect(find.text('Fire // Ice'), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('aktiv-farbe')), matching: find.text('Mehrfarbig')), findsOneWidget);
+    expect(find.byTooltip('Filter, 1 aktiv'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Von oben nach unten: Ein Abschnitt zeigt nur, was zur Wahl darüber passt', (tester) async {
+    sample();
+    ygo('Raigeki', 'spell', race: 'Normal');
+    activeGames = [Game.yugioh];
+    await open(tester);
+    for (final title in ['Kartenart', 'Monsterart', 'Attribut', 'Stufe / Rang', 'Zauber- und Fallenart', 'Fähigkeit']) {
+      expect(inSheet(title), findsOneWidget, reason: title);
+    }
+    // Zauber haben weder Monsterart noch Attribut, Stufe oder Fähigkeit.
+    await tapChip(tester, 'Zauber');
+    expect(summary(tester), '2 Karten · ${formatEuro(4)}');
+    for (final title in ['Monsterart', 'Attribut', 'Stufe / Rang', 'Fähigkeit']) {
+      expect(inSheet(title), findsNothing, reason: title);
+    }
+    // Was darüber steht, bleibt, wie es ist.
+    for (final shown in ['monster', 'spell', 'trap', 'token']) {
+      expect(find.byKey(ValueKey('ygo.art-$shown')), findsOneWidget, reason: shown);
+    }
+    expect(chip('Schnell'), findsOneWidget);
+    expect(chip('Normal'), findsOneWidget);
+    expect(chip('Konter'), findsNothing, reason: 'Konter gibt es nur bei Fallen');
+    await tapChip(tester, 'Zauber');
+    await tapChip(tester, 'Monster');
+    expect(inSheet('Zauber- und Fallenart'), findsNothing);
+    expect(inSheet('Monsterart'), findsOneWidget);
+    // Eine Wahl weiter unten bleibt stehen, auch wenn sie nicht mehr passt.
+    await tapChip(tester, 'Synchro');
+    await tapChip(tester, 'Monster');
+    await tapChip(tester, 'Falle');
+    expect(find.byKey(const ValueKey('ygo.monster-synchro')), findsOneWidget);
+    expect(summary(tester), 'Kein Eintrag passt.');
     expect(tester.takeException(), isNull);
   });
 

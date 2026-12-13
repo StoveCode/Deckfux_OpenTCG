@@ -135,17 +135,40 @@ class _FilterSheetState extends State<_FilterSheet> {
         onSelected: (_) => _toggle(set, key),
       );
 
-  /// Farbe (Farbidentität) der Magic-Karten: die fünf Symbole, farblos und,
-  /// wenn es welche gibt, mehrfarbig.
-  Widget _colorSection(bool multicolor) => _section(tr('Farbe', 'Color'), [
+  /// Farbe (Farbidentität) der Magic-Karten: in der ersten Reihe die fünf
+  /// Symbole und farblos, darunter „Einfarbig“ und „Mehrfarbig“. Die beiden
+  /// stehen nur da, wenn es beides gibt ([mixed]), und schließen einander
+  /// aus: Sie grenzen die gewählten Farben ein
+  /// ([LibraryFilter.matchesColors]).
+  Widget _colorSection(bool mixed) {
+    Widget mode(String key, String other, String label) => FilterChip(
+          key: ValueKey('farbe-$key'),
+          label: Text(label),
+          selected: _f.colors.contains(key),
+          onSelected: (on) {
+            _f.colors.remove(other);
+            on ? _f.colors.add(key) : _f.colors.remove(key);
+            _f.changed();
+          },
+        );
+    const one = LibraryFilter.single, many = LibraryFilter.multicolor;
+    return _section(
+      tr('Farbe', 'Color'),
+      [
         for (final c in MagicColors.order)
           ManaToggle(color: c, selected: _f.colors.contains(c), onTap: () => _toggle(_f.colors, c)),
         _multi(_f.colors, LibraryFilter.colorless, tr('Farblos', 'Colorless')),
-        if (multicolor || _f.colors.contains(LibraryFilter.multicolor))
-          _multi(_f.colors, LibraryFilter.multicolor, tr('Mehrfarbig', 'Multicolor')),
-      ]);
+      ],
+      second: [
+        if (mixed || _f.colors.contains(one)) mode(one, many, tr('Einfarbig', 'Single color')),
+        if (mixed || _f.colors.contains(many)) mode(many, one, tr('Mehrfarbig', 'Multicolor')),
+      ],
+    );
+  }
 
-  Widget _section(String title, List<Widget> chips, {String? footer, double runSpacing = 0}) {
+  /// Ein Abschnitt des Blatts: Überschrift und Chips; [second] ist eine
+  /// zweite Reihe, die immer unter der ersten beginnt.
+  Widget _section(String title, List<Widget> chips, {List<Widget> second = const [], String? footer, double runSpacing = 0}) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.l),
@@ -155,6 +178,8 @@ class _FilterSheetState extends State<_FilterSheet> {
           Text(title, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           const SizedBox(height: Space.xs),
           Wrap(spacing: Space.s, runSpacing: runSpacing, crossAxisAlignment: WrapCrossAlignment.center, children: chips),
+          if (second.isNotEmpty)
+            Wrap(spacing: Space.s, runSpacing: runSpacing, crossAxisAlignment: WrapCrossAlignment.center, children: second),
           if (footer != null)
             Padding(
               padding: const EdgeInsets.only(top: Space.xs),
@@ -195,32 +220,71 @@ class _FilterSheetState extends State<_FilterSheet> {
         final hasMagic = game == Game.magic && scope.any((e) => e.card.game == Game.magic);
 
         // Die Eigenschaften der Karten des Spiels: je Eigenschaft die Werte,
-        // die es in der Bibliothek gibt, mit der Zahl der Karten.
+        // die es gibt, mit der Zahl der Karten. Das Blatt liest sich von oben
+        // nach unten: Jeder Abschnitt zeigt, was es unter den Karten gibt,
+        // die zur Wahl darüber passen. Wer „Zauber“ wählt, sieht darunter
+        // keine Monsterart mehr, wer „Land“ wählt, keinen Manawert. Was über
+        // dem angetippten Chip steht, bleibt dabei, wie es ist, damit unter
+        // dem Finger nichts verrutscht.
         final properties = game == null ? const <CardProperty>[] : CardProperties.of(game);
         final ranges = game == null ? const <CardRange>[] : CardProperties.rangesOf(game);
         final counts = {for (final p in properties) p.id: <String, int>{}};
         final rangeValues = {for (final r in ranges) r.id: <int>{}};
-        var known = 0, unknown = 0, unasked = 0;
-        var multicolor = false;
+        // Zahl der Karten, aus denen ein Abschnitt wählt.
+        final among = <String, int>{};
+        var unknown = 0, unasked = 0;
+        var mono = false, multi = false;
         if (game != null) {
+          var pool = <(SessionEntry, CardFacts)>[];
           for (final e in scope) {
             if (e.card.game != game) continue;
             final facts = widget.factsOf(e);
             if (facts == null) {
               unknown += e.quantity;
               if (!widget.props.asked(e.card)) unasked += e.quantity;
-              continue;
+            } else {
+              pool.add((e, facts));
             }
-            known += e.quantity;
-            if ((facts.magic?.identity.length ?? 0) > 1) multicolor = true;
-            for (final p in properties) {
-              final own = counts[p.id]!;
+          }
+          void take(CardProperty p) {
+            final own = counts[p.id]!;
+            among[p.id] = pool.fold(0, (n, x) => n + x.$1.quantity);
+            for (final (e, facts) in pool) {
               for (final v in p.valuesOf(facts)) {
                 own[v] = (own[v] ?? 0) + e.quantity;
               }
             }
-            for (final r in ranges) {
+            final chosen = _f.chosen(p.id);
+            if (chosen.isNotEmpty) pool = [for (final x in pool) if (p.valuesOf(x.$2).any(chosen.contains)) x];
+          }
+
+          // In der Reihenfolge des Blatts: erst die Abschnitte mit Chips (die
+          // Farbe gleich nach dem Kartentyp), dann die Listen, dann die Bereiche.
+          for (final p in properties.where((p) => !p.picker)) {
+            take(p);
+            if (p.id != 'mtg.typ') continue;
+            for (final (_, facts) in pool) {
+              final colors = facts.magic?.identity.length ?? 0;
+              if (colors == 1) mono = true;
+              if (colors > 1) multi = true;
+            }
+            if (_f.colors.isNotEmpty) {
+              pool = [
+                for (final x in pool)
+                  if (x.$2.magic?.identity case final own? when _f.matchesColors(own)) x,
+              ];
+            }
+          }
+          properties.where((p) => p.picker).forEach(take);
+          for (final r in ranges) {
+            for (final (_, facts) in pool) {
               if (r.valueOf(facts) case final v?) rangeValues[r.id]!.add(v);
+            }
+            if (_f.ranges[r.id] case (final min, final max)) {
+              pool = [
+                for (final x in pool)
+                  if (r.valueOf(x.$2) case final v? when (min == null || v >= min) && (max == null || v <= max)) x,
+              ];
             }
           }
         }
@@ -230,7 +294,7 @@ class _FilterSheetState extends State<_FilterSheet> {
         // Karten), grenzt sie ein und steht zur Wahl.
         bool offers(CardProperty p) {
           final own = counts[p.id]!;
-          return own.length > 1 || own.values.any((n) => n < known) || _f.chosen(p.id).isNotEmpty;
+          return own.length > 1 || own.values.any((n) => n < among[p.id]!) || _f.chosen(p.id).isNotEmpty;
         }
         final more = [
           for (final p in properties)
@@ -255,11 +319,74 @@ class _FilterSheetState extends State<_FilterSheet> {
               ),
         ];
 
+        // Was die Karte ist, steht vor dem, was das Exemplar ausmacht (Wert,
+        // Set, Seltenheit, Zustand, Sprache): Kartentyp und Farbe sind das,
+        // wonach man zuerst sucht.
+        final cardSections = <Widget>[
+          for (final p in properties)
+            if (!p.picker && offers(p)) ...[
+              _section(p.name, [
+                for (final v in p.sorted({...counts[p.id]!.keys, ..._f.chosen(p.id)}))
+                  FilterChip(
+                    key: ValueKey('${p.id}-$v'),
+                    // Eine einzelne Ziffer ergäbe einen Chip unter der
+                    // Mindestbreite zum Antippen; dann rückt er ein und
+                    // steht nicht mehr in der Flucht der anderen.
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 24),
+                      child: Text(p.label(v), textAlign: TextAlign.center),
+                    ),
+                    selected: _f.chosen(p.id).contains(v),
+                    onSelected: (_) => _f.toggleProp(p.id, v),
+                  ),
+              ]),
+              // Die Farbe steht bei Magic gleich unter dem Kartentyp.
+              if (p.id == 'mtg.typ' && hasMagic) _colorSection(mono && multi),
+            ],
+          if (hasMagic && !offers(CardProperties.magic.first)) _colorSection(mono && multi),
+          if (more.isNotEmpty) _section(tr('Weitere Eigenschaften', 'More properties'), more, runSpacing: Space.s),
+          if (unknown > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.l),
+              child: Text(
+                _loading
+                    ? tr(
+                        'Die Eigenschaften von $unknown ${unknown == 1 ? 'Karte' : 'Karten'} werden geladen …',
+                        'Loading the properties of ${unknown == 1 ? '1 card' : '$unknown cards'} …',
+                      )
+                    : unasked > 0
+                        ? tr(
+                            'Die Eigenschaften von $unknown ${unknown == 1 ? 'Karte' : 'Karten'} fehlen noch. '
+                                'Sie kommen beim nächsten Öffnen mit Netz.',
+                            'The properties of ${unknown == 1 ? '1 card' : '$unknown cards'} are still missing. '
+                                'They load the next time you open this with a connection.',
+                          )
+                        : tr(
+                            'Zu $unknown ${unknown == 1 ? 'Karte' : 'Karten'} nennen die Kartendaten keine Eigenschaften.',
+                            'The card data lists no properties for ${unknown == 1 ? '1 card' : '$unknown cards'}.',
+                          ),
+                key: const ValueKey('filter-eigenschaften-offen'),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+        ];
+
         return SheetBody(
           title: 'Filter',
+          pinned: FilterResult(
+            text: _summary(),
+            textKey: const ValueKey('filter-ergebnis'),
+            resetKey: const ValueKey('filter-zuruecksetzen'),
+            onReset: _f.count == 0
+                ? null
+                : () {
+                    setState(() => _custom = false);
+                    _f.clearSheet();
+                    _syncFields();
+                  },
+          ),
           children: [
-            Text(_summary(), key: const ValueKey('filter-ergebnis'), style: theme.textTheme.bodyMedium),
-            const SizedBox(height: Space.l),
+            const SizedBox(height: Space.m),
             // Bei nur einem Spiel gibt es nichts zu wählen.
             if (games.length > 1)
               _section(
@@ -279,10 +406,11 @@ class _FilterSheetState extends State<_FilterSheet> {
                 footer: _f.game != null
                     ? null
                     : tr(
-                        'Wähle ein Spiel, dann stehen hier auch die Eigenschaften seiner Karten zur Wahl.',
-                        'Choose a game to filter by the properties of its cards as well.',
+                        'Wähle ein Spiel für Kartentyp, Farbe, Attribut und mehr.',
+                        'Choose a game for card type, color, attribute and more.',
                       ),
               ),
+            ...cardSections,
             _section(tr('Wert je Karte', 'Value per card'), [
               for (final step in LibraryFilter.valueSteps)
                 ChoiceChip(
@@ -360,52 +488,6 @@ class _FilterSheetState extends State<_FilterSheet> {
                 for (final r in rarities)
                   _multi(_f.rarities, r, r == LibraryFilter.noRarity ? tr('Keine Angabe', 'Not specified') : r),
               ]),
-            for (final p in properties)
-              if (!p.picker && offers(p)) ...[
-                _section(p.name, [
-                  for (final v in p.sorted({...counts[p.id]!.keys, ..._f.chosen(p.id)}))
-                    FilterChip(
-                      key: ValueKey('${p.id}-$v'),
-                      // Eine einzelne Ziffer ergäbe einen Chip unter der
-                      // Mindestbreite zum Antippen; dann rückt er ein und
-                      // steht nicht mehr in der Flucht der anderen.
-                      label: ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 24),
-                        child: Text(p.label(v), textAlign: TextAlign.center),
-                      ),
-                      selected: _f.chosen(p.id).contains(v),
-                      onSelected: (_) => _f.toggleProp(p.id, v),
-                    ),
-                ]),
-                // Die Farbe steht bei Magic gleich unter dem Kartentyp.
-                if (p.id == 'mtg.typ' && hasMagic) _colorSection(multicolor),
-              ],
-            if (hasMagic && !offers(CardProperties.magic.first)) _colorSection(multicolor),
-            if (more.isNotEmpty) _section(tr('Weitere Eigenschaften', 'More properties'), more, runSpacing: Space.s),
-            if (unknown > 0)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Space.l),
-                child: Text(
-                  _loading
-                      ? tr(
-                          'Die Eigenschaften von $unknown ${unknown == 1 ? 'Karte' : 'Karten'} werden geladen …',
-                          'Loading the properties of ${unknown == 1 ? '1 card' : '$unknown cards'} …',
-                        )
-                      : unasked > 0
-                          ? tr(
-                              'Die Eigenschaften von $unknown ${unknown == 1 ? 'Karte' : 'Karten'} fehlen noch. '
-                                  'Sie kommen beim nächsten Öffnen mit Netz.',
-                              'The properties of ${unknown == 1 ? '1 card' : '$unknown cards'} are still missing. '
-                                  'They load the next time you open this with a connection.',
-                            )
-                          : tr(
-                              'Zu $unknown ${unknown == 1 ? 'Karte' : 'Karten'} nennen die Kartendaten keine Eigenschaften.',
-                              'The card data lists no properties for ${unknown == 1 ? '1 card' : '$unknown cards'}.',
-                            ),
-                  key: const ValueKey('filter-eigenschaften-offen'),
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
             if (conditions.length > 1 || _f.conditions.isNotEmpty)
               _section(tr('Zustand', 'Condition'), [for (final c in conditions) _multi(_f.conditions, c, c)]),
             if (languages.length > 1 || _f.languages.isNotEmpty)
@@ -429,22 +511,6 @@ class _FilterSheetState extends State<_FilterSheet> {
                     },
                   ),
               ]),
-            Group(
-              children: [
-                GroupRow(
-                  key: const ValueKey('filter-zuruecksetzen'),
-                  title: tr('Filter zurücksetzen', 'Reset filters'),
-                  action: true,
-                  onTap: _f.count == 0
-                      ? null
-                      : () {
-                          setState(() => _custom = false);
-                          _f.clearSheet();
-                          _syncFields();
-                        },
-                ),
-              ],
-            ),
           ],
         );
       },

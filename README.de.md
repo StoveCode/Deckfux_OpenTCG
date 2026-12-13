@@ -212,7 +212,13 @@ Pendel), Attribut, Stufe oder Rang, Zauber- und Fallenart und Fähigkeit
 (Empfänger, Flipp …), dazu Typ, Archetyp, Link-Wert, Pendelbereich, ATK und
 DEF. Zur Wahl steht nur, was in deiner Bibliothek vorkommt. Ein Spiel, das in
 den Einstellungen abgewählt ist, taucht nicht auf; mit nur einem Spiel
-entfällt die Wahl.
+entfällt die Wahl. Seit 1.26.1 liest sich das Blatt von oben nach unten: Jeder
+Abschnitt zeigt nur, was zur Wahl darüber passt (mit „Zauber“ fallen
+Monsterart, Attribut und Stufe weg), und unter der Überschrift bleiben das
+Ergebnis und „Zurücksetzen“ stehen. Bei den Farben reicht ohne Zusatz eine der
+gewählten; „Mehrfarbig“ zeigt nur Karten mit genau den gewählten Farben
+(Schwarz und Rot: nur die schwarz-roten), „Einfarbig“ nur Karten mit einer
+einzigen Farbe.
 
 Mehrere Karten auf einmal (seit 1.24.0): Ein langer Druck auf eine Karte oder
 „Auswählen“ im Menü beginnt die Auswahl, Tippen nimmt Karten dazu oder weg.
@@ -405,6 +411,14 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Untertypen und Schlüsselwörter stehen auf Englisch, die Quelle nennt sie
   nicht auf Deutsch; Farbe meint die Farbidentität. Ein Spielstein zählt über
   seinen Druck als Spielstein, auch wenn eine Karte gleichen Namens existiert.
+  Seit 1.26.1: Die Eigenschaften der Karte stehen vor Wert, Set und
+  Seltenheit. Jeder Abschnitt zählt nur die Karten, die zur Wahl in den
+  Abschnitten darüber passen; was über dem angetippten Chip steht, ändert sich
+  nicht. Farben: ohne Zusatz „oder“; mit „Mehrfarbig“ genau die gewählten
+  Farben, bei nur einer gewählten Farbe alle mehrfarbigen Karten mit ihr; mit
+  „Einfarbig“ genau eine der gewählten Farben; „Farblos“ kommt immer dazu.
+  Ergebnis und „Zurücksetzen“ stehen fest unter der Überschrift, auch in den
+  Listen und Bereichen.
   Mehrfachauswahl (seit 1.24.0) per langem Druck oder „Auswählen“ im Menü,
   in Liste und Album; eine Karte mit mehreren Versionen wählt alle. Die
   Auswahl bleibt, wenn sich Suche oder Filter ändern, und auch, wenn im
