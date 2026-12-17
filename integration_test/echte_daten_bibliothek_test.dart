@@ -115,11 +115,19 @@ void main() {
     }
 
     if (several != null) {
-      await tap(find.text(several));
+      // Über die Suche, denn in 1000 Karten steht die Zeile selten oben.
+      final field = find.widgetWithText(TextField, tr('Karte suchen', 'Search cards'));
+      await tester.enterText(field, several);
+      await pumpFor(1500);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await pumpFor(800);
+      await tap(find.descendant(of: find.byType(ListView), matching: find.text(several)));
       await station('gruppe');
       await dragUp(find.byType(SheetBody).last);
       await station('gruppe-unten');
       await closeSheet();
+      await tapIf(find.byTooltip(tr('Eingabe löschen', 'Clear input')));
+      await pumpFor(800);
     }
 
     await tap(find.byKey(const ValueKey('filter-knopf')));
