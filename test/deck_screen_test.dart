@@ -475,7 +475,7 @@ void main() {
     await tester.tap(copy);
     await tester.pumpAndSettle();
     expect(find.text('In der Bibliothek'), findsOneWidget);
-    expect(find.text('Im Deck: Orcust'), findsOneWidget);
+    expect(find.text('Im Deck: 3× Orcust'), findsOneWidget);
 
     // Dort bekommt eines der drei Exemplare eine Seltenheit.
     final entry = library.entries.single;

@@ -28,6 +28,34 @@ import 'rarity_picker.dart';
 import 'value_history.dart';
 import 'value_screen.dart' show gainColor;
 
+/// Fragt, bevor [cards] Karten die Bibliothek verlassen. Überall dieselbe
+/// Rückfrage, im Kartenblatt wie in der Mehrfachauswahl: Entfernte Karten
+/// bringt nur eine Sicherung zurück.
+Future<bool> confirmRemoval(BuildContext context, int cards) async {
+  final many = cards != 1;
+  final count = tr('$cards ${many ? 'Karten' : 'Karte'}', many ? '$cards cards' : '1 card');
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(tr('$count entfernen?', 'Remove $count?')),
+      content: Text(tr(
+        '${many ? 'Sie verschwinden' : 'Sie verschwindet'} aus der Bibliothek. '
+            'Das lässt sich nur mit einer Sicherung rückgängig machen.',
+        '${many ? 'They are' : 'It is'} removed from the library. Only a backup can undo this.',
+      )),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
+        FilledButton(
+          key: const ValueKey('entfernen-bestaetigen'), // l10n-ok
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(tr('Entfernen', 'Remove')),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
 /// Das Blatt einer Karte der Bibliothek: oben Bild und Kartentext, darunter
 /// jedes Exemplar mit Stückzahl, Druck, Seltenheit, Ordner, Zustand, Sprache,
 /// Proxy und Einkaufspreis.
@@ -79,7 +107,11 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
     final key = cardKey(like);
     final expanded = <SessionEntry>{?open};
     final prices = <SessionEntry, TextEditingController>{};
-    final inDecks = [for (final d in cardTrade.decksWith(like.card.game, like.card.name)) d.name];
+    // Mit Stückzahl: „1× Red Rockket“ neben „2 Karten“ sagt, wie viele der
+    // Exemplare das Deck braucht.
+    final inDecks = [
+      for (final (deck, n) in cardTrade.copiesInDecks(like.card.game, like.card.name)) '$n× ${deck.name}',
+    ];
     // Was das Blatt schließt und danach geschehen soll.
     final picked = await showModalBottomSheet<(String, SessionEntry)>(
       context: context,
@@ -307,7 +339,11 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                 GroupRow(
                   title: tr('Aus der Bibliothek entfernen', 'Remove from library'),
                   destructive: true,
-                  onTap: () {
+                  // Mit Rückfrage wie in der Mehrfachauswahl: Entfernte
+                  // Karten bringt nur eine Sicherung zurück.
+                  onTap: () async {
+                    if (!await confirmRemoval(context, e.quantity)) return;
+                    if (!cardLibrary.entries.contains(e)) return;
                     expanded.remove(e);
                     cardLibrary.remove(e);
                   },

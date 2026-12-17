@@ -172,7 +172,7 @@ void main() {
       expect(owned(deck), 4);
     });
 
-    test('Eine Zeile mit genau dieser Version deckt der Scan, eine mit anderer Version nicht', () {
+    test('Fehlt die Karte, deckt der Scan sie auch in einer anderen Version', () {
       final deck = trade.createDeck(Game.magic, 'Elfen', const []);
       final a = card(Game.magic, 'Llanowar Elves', 1);
       final b = card(Game.magic, 'Llanowar Elves', 2);
@@ -180,9 +180,58 @@ void main() {
       final goal = ScanTarget.deck(deck.id);
       expect(scan(goal, a)!.grew, [false]);
       expect((trade.cardCount(deck), owned(deck)), (2, 1));
-      // Version B ist nicht die verlangte: Sie kommt dazu.
+      // Version B ist nicht die verlangte, aber dem Deck fehlt die Karte noch:
+      // Es rechnet B der Zeile an (seit 1.21.7), also wächst es nicht.
+      expect(scan(goal, b)!.grew, [false]);
+      expect((trade.cardCount(deck), owned(deck)), (2, 2));
+      expect(trade.lines(deck).single.ownedOtherUsed, 1);
+      // Jetzt fehlt nichts mehr: Ein weiteres Exemplar kommt mit seiner Version dazu.
       expect(scan(goal, b)!.grew, [true]);
-      expect((trade.cardCount(deck), owned(deck)), (3, 2));
+      expect((trade.cardCount(deck), owned(deck)), (3, 3));
+    });
+
+    test('Fehlt die Karte in einem anderen Bereich, füllt der Scan sie dort: Das Deck wächst nicht', () {
+      // Stoves Fall vom 17.12.2026: Red Dragon Archfiend stand einmal im
+      // Extra Deck und fehlte, der Umschalter stand vom Vorabend noch auf
+      // „Side“. Der Scan trug die Karte ein zweites Mal ins Side Deck ein:
+      // 71 statt 70 Karten, und eine fehlte immer noch.
+      final deck = trade.createDeck(Game.yugioh, 'Red Rockket', const []);
+      const german = CardCandidate(
+        game: Game.yugioh,
+        name: 'Red Dragon Archfiend',
+        setName: '25th Anniversary Tin: Dueling Mirrors',
+        setCode: 'MP24-DE025',
+        cardmarketId: 788457,
+        language: 'DE',
+      );
+      const english = CardCandidate(
+        game: Game.yugioh,
+        name: 'Red Dragon Archfiend',
+        setName: '25th Anniversary Tin: Dueling Mirrors',
+        setCode: 'MP24-EN025',
+        cardmarketId: 788457,
+        language: 'EN',
+      );
+      trade.addCard(deck, german.name, version: german);
+      expect((trade.cardCount(deck), owned(deck)), (1, 0));
+      final side = ScanTarget.deck(deck.id, side: true);
+      expect(scan(side, english)!.grew, [false], reason: 'die Karte fehlt dem Deck, also füllt der Scan');
+      expect((trade.cardCount(deck), trade.cardCount(deck, side: true), owned(deck)), (1, 0, 1));
+      expect(trade.lines(deck).single.missing, 0);
+      // Erst das nächste Exemplar ist eines mehr: Es kommt ins Side Deck.
+      expect(scan(side, english)!.grew, [true]);
+      expect((trade.cardCount(deck), trade.cardCount(deck, side: true), owned(deck)), (1, 1, 2));
+    });
+
+    test('„Eine mehr“ nach dem Scan füllt ebenfalls zuerst, was in einem anderen Bereich fehlt', () {
+      final deck = trade.createDeck(Game.magic, 'Elfen', const [(2, 'Naturalize')]);
+      final c = card(Game.magic, 'Naturalize', 2);
+      final add = scan(ScanTarget.deck(deck.id, side: true), c)!;
+      final entry = lib.entries.single;
+      trade.scanStep(add, lib, entry, 1);
+      trade.scanStep(add, lib, entry, 1);
+      expect(add.grew, [false, false, true]);
+      expect((trade.cardCount(deck), trade.cardCount(deck, side: true), owned(deck)), (2, 1, 3));
     });
 
     test('Dieselbe Karte in Haupt- und Sideboard: Die Reihenfolge der Scans ist gleich', () {

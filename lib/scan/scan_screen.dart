@@ -1778,6 +1778,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           : tr('Nur in der Bibliothek: anderes Spiel als das Deck', 'Library only: different game than the deck');
     }
     widget.trade!.scanCommit(add, entry);
+    // Das Deck ist nicht gewachsen: Die Karte stand schon auf der Liste und
+    // fehlte. Die Rückmeldung sagt das, statt „hinzugefügt“.
+    if (!add.grew.last) {
+      return tr('Fehlte in ${add.deck.name} · jetzt da', 'Was missing in ${add.deck.name} · now owned');
+    }
     return tr('Hinzugefügt in ${add.deck.name}', 'Added to ${add.deck.name}') +
         (add.zone == DeckZone.side ? ' · ${DeckZone.side.label(add.deck.game)}' : '');
   }

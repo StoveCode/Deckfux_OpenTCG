@@ -265,19 +265,27 @@ class TradeStore extends ChangeNotifier {
   /// Die Decks, auf deren Liste eine Karte dieses Namens steht, in
   /// beliebiger Version (seit 1.22.1). So zeigt die Bibliothek, wo eine
   /// Karte gespielt wird, ohne dass man es dort einträgt.
-  List<Deck> decksWith(Game game, String name) {
+  List<Deck> decksWith(Game game, String name) => [for (final (deck, _) in copiesInDecks(game, name)) deck];
+
+  /// Wie [decksWith], dazu je Deck, wie oft die Karte dort steht: über alle
+  /// Bereiche und Versionen. So sagt das Kartenblatt der Bibliothek auch,
+  /// wie viele der Exemplare ein Deck braucht (Stove, 17.12.2026: „es steht
+  /// auch nicht, wie viele davon im Deck sind“).
+  List<(Deck, int)> copiesInDecks(Game game, String name) {
     final key = nameKey(game, name);
-    final ids = {
-      for (final r in _db.db.select(
-        'SELECT e.deck_id, e.name FROM deck_entries e JOIN decks d ON d.id = e.deck_id WHERE d.game = ?',
-        [game.name],
-      ))
-        if (nameKey(game, r['name'] as String) == key) r['deck_id'] as int,
-    };
-    if (ids.isEmpty) return const [];
+    final counts = <int, int>{};
+    for (final r in _db.db.select(
+      'SELECT e.deck_id, e.name, e.quantity FROM deck_entries e JOIN decks d ON d.id = e.deck_id WHERE d.game = ?',
+      [game.name],
+    )) {
+      if (nameKey(game, r['name'] as String) != key) continue;
+      final id = r['deck_id'] as int;
+      counts[id] = (counts[id] ?? 0) + (r['quantity'] as int);
+    }
+    if (counts.isEmpty) return const [];
     return [
       for (final d in decks)
-        if (ids.contains(d.id)) d,
+        if (counts[d.id] case final n?) (d, n),
     ];
   }
 

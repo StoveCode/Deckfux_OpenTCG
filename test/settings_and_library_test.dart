@@ -388,6 +388,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(lib.entries.firstWhere((e) => e.card.setCode == 'SDY-006').rarity, 'Secret Rare');
     expect(find.textContaining('Secret Rare · NM'), findsOneWidget);
+    // Entfernen fragt nach: Abbrechen lässt die Karte liegen.
+    final remove = find.text('Aus der Bibliothek entfernen');
+    await tester.ensureVisible(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.text('1 Karte entfernen?'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(lib.entries.where((e) => e.card.setCode == 'SDY-006'), hasLength(1));
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('entfernen-bestaetigen')));
+    await tester.pumpAndSettle();
+    expect(lib.entries.where((e) => e.card.setCode == 'SDY-006'), isEmpty);
+    expect(lib.entries.where((e) => e.card.setCode == 'LOB-005').single.quantity, 2, reason: 'der andere Druck bleibt');
     expect(tester.takeException(), isNull);
   });
 

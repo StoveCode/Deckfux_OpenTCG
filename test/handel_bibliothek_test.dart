@@ -189,6 +189,11 @@ void main() {
     store.createDeck(Game.magic, 'EDH', const [(1, 'Bone Archfiend')]);
     expect([for (final d in store.decksWith(Game.yugioh, 'bone archfiend')) d.name], ['Orcust']);
     expect(store.decksWith(Game.yugioh, 'Fehlt'), isEmpty);
+    // Mit Stückzahl, über alle Bereiche des Decks.
+    final orcust = store.decks.firstWhere((d) => d.name == 'Orcust');
+    store.addCard(orcust, 'Bone Archfiend', zone: DeckZone.side);
+    expect([for (final (d, n) in store.copiesInDecks(Game.yugioh, 'Bone Archfiend')) (d.name, n)], [('Orcust', 3)]);
+    expect(store.copiesInDecks(Game.yugioh, 'Fehlt'), isEmpty);
   });
 
   test('Sicherung: Eine unlesbare Zeile im Handel verhindert sie nicht', () {

@@ -432,22 +432,8 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
   Future<void> _removeSelection() async {
     final picked = _selected.toList();
     final n = picked.fold<int>(0, (a, e) => a + e.quantity);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('${selectionCards(n)} entfernen?', 'Remove ${selectionCards(n)}?')),
-        content: Text(tr(
-          '${n == 1 ? 'Sie verschwindet' : 'Sie verschwinden'} aus der Bibliothek. '
-              'Das lässt sich nur mit einer Sicherung rückgängig machen.',
-          '${n == 1 ? 'It is' : 'They are'} removed from the library. Only a backup can undo this.',
-        )),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Entfernen', 'Remove'))),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    final ok = await confirmRemoval(context, n);
+    if (!ok || !mounted) return;
     // Die Auswahl selbst, nicht die Liste von vor der Rückfrage: Kamen
     // inzwischen Preise an, sind die Einträge neu eingelesen.
     final removed = _lib.removeAll(_selected.toList());

@@ -112,26 +112,27 @@ class DeckAdd {
 
 /// Was mit einer gescannten Karte geschieht, wenn ein Deck das Ziel ist.
 ///
-/// In die Bibliothek kommt sie immer. Im Deck gilt: Steht die Karte im
-/// gewählten Bereich schon auf der Liste und fehlen dem Deck noch Exemplare
-/// von ihr, deckt der Scan eines davon; die Liste bleibt, wie sie ist. So
-/// lässt sich ein Deck, dessen Liste schon steht, Karte für Karte abhaken,
-/// ohne dass sich etwas verdoppelt. Sonst kommt die Karte als weiteres
-/// Exemplar dazu, mit ihrer Version: So zählt das Deck sie als vorhanden.
+/// In die Bibliothek kommt sie immer. Im Deck gilt „erst füllen“: Fehlt dem
+/// Deck noch ein Exemplar dieser Karte, deckt der Scan es; die Liste bleibt,
+/// wie sie ist. So lässt sich ein Deck, dessen Liste schon steht, Karte für
+/// Karte abhaken, ohne dass sich etwas verdoppelt. Erst wenn nichts mehr
+/// fehlt, kommt die Karte als weiteres Exemplar in den gewählten Bereich,
+/// mit ihrer Version: So zählt das Deck sie als vorhanden.
 extension ScanIntoDeck on TradeStore {
-  /// Deckt ein weiteres Exemplar von [card] eine Karte, die im Bereich schon
-  /// auf der Liste steht und noch fehlt? Zu fragen, bevor das Exemplar in
-  /// der Bibliothek liegt. Es zählen Zeilen ohne festgelegte Version und
-  /// solche mit genau dieser; eine Zeile, die eine andere Version verlangt,
-  /// deckt der Scan nicht.
-  bool scanCovers(Deck deck, DeckZone zone, CardCandidate card) {
+  /// Deckt ein weiteres Exemplar von [card] eine Karte, die dem Deck noch
+  /// fehlt? Zu fragen, bevor das Exemplar in der Bibliothek liegt.
+  ///
+  /// Es zählt, was das Deck selbst als fehlend zeigt ([lines]): jede Zeile
+  /// dieser Karte, gleich in welchem Bereich und in welcher Version. Denn
+  /// sobald das Exemplar in der Bibliothek liegt, rechnet das Deck es dieser
+  /// Zeile an, auch in einem anderen Druck (seit 1.21.7). Bis 1.29.1 zählte
+  /// nur der gewählte Bereich und die genaue Version: Stand der Umschalter
+  /// noch auf „Side“, bekam das Side Deck die Karte ein zweites Mal, obwohl
+  /// sie nur im Extra Deck fehlte, und das Deck hatte eine Karte zu viel
+  /// (Stove, 17.12.2026: „von 69 auf 71“).
+  bool scanCovers(Deck deck, CardCandidate card) {
     final key = TradeStore.nameKey(deck.game, card.name);
-    final listed = [
-      for (final l in lines(deck))
-        if (TradeStore.nameKey(deck.game, l.name) == key && (l.card == null || ScanSession.sameCard(l.card!, card))) l,
-    ];
-    final side = zone == DeckZone.side;
-    return listed.any((l) => (l.zone == DeckZone.side) == side) && listed.any((l) => l.missing > 0);
+    return lines(deck).any((l) => l.missing > 0 && TradeStore.nameKey(deck.game, l.name) == key);
   }
 
   /// Beginnt das Ablegen von [card] im Deck von [goal], bevor die Karte in
@@ -140,7 +141,7 @@ extension ScanIntoDeck on TradeStore {
   DeckAdd? scanBegin(ScanTarget goal, CardCandidate card) {
     final deck = goal.deckOf(this);
     if (deck == null || deck.game != card.game) return null;
-    return DeckAdd(deck, goal.zone, card)..grew.add(!scanCovers(deck, goal.zone, card));
+    return DeckAdd(deck, goal.zone, card)..grew.add(!scanCovers(deck, card));
   }
 
   /// Schließt [scanBegin] ab, sobald die Karte als [entry] in der Bibliothek
@@ -155,7 +156,7 @@ extension ScanIntoDeck on TradeStore {
   /// wie beim Scan. „Eine weniger“ nimmt das letzte Exemplar zurück.
   void scanStep(DeckAdd add, ScanSession library, SessionEntry entry, int delta) {
     if (delta > 0) {
-      final grows = !scanCovers(add.deck, add.zone, add.card);
+      final grows = !scanCovers(add.deck, add.card);
       library.setQuantity(entry, entry.quantity + 1);
       if (grows) addCard(add.deck, add.card.name, version: add.card, zone: add.zone);
       add.grew.add(grows);

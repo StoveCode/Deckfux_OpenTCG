@@ -104,7 +104,10 @@ Bibliothek, gleich in einen Ordner oder in ein Deck (Hauptdeck oder Sideboard;
 bei Yu-Gi-Oh entscheidet die Karte selbst zwischen Main und Extra Deck). Jede
 gescannte Karte liegt in der Bibliothek. Im Deck füllt sie zuerst, was auf der
 Liste noch fehlt, sonst kommt sie dazu: So hakt man eine fertige Liste ab oder
-baut ein Deck aus dem Stapel. Ist ein Deck das Ziel, steht seit 1.27.0 der
+baut ein Deck aus dem Stapel. Seit 1.29.2 gilt das für das ganze Deck: Fehlt
+die Karte im Extra Deck und der Umschalter steht auf „Side“, füllt der Scan das
+Extra Deck, statt die Karte ein zweites Mal ins Side Deck zu legen, und die
+Rückmeldung sagt „Fehlte in … · jetzt da“. Ist ein Deck das Ziel, steht seit 1.27.0 der
 Umschalter „Main | Side“ daneben: Ein Tippen, und die nächsten Karten gehen ins
 Side Deck (bei Magic ins Sideboard) statt ins Main Deck. Wer nur Yu-Gi-Oh nutzt, findet den Schalter
 „Seltenheit abfragen“ direkt oben im Scan, wer nur Magic nutzt, dort „Foil
@@ -409,7 +412,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Proxys lassen sich nicht zum Verkauf vormerken, zählen nicht zum Wert und
   decken im Deck die Karte als vorhanden („· 1 Proxy“); Teilen und
   CSV-Export lassen sie weg, die Sicherung behält sie. Seit 1.22.1 nennt
-  das Kartenblatt die Decks, in denen die Karte steht. Suche auf Deutsch und Englisch, beide Namen an
+  das Kartenblatt die Decks, in denen die Karte steht, seit 1.29.2 mit der Stückzahl dort („Im Deck: 1× …“);
+  „Aus der Bibliothek entfernen“ fragt seitdem nach, wie die Mehrfachauswahl. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Importieren: Kartenliste als Text einfügen, eine CSV-Datei aus
   ManaBox, Dragon Shield oder Delver Lens öffnen oder eine aus Deckfux
