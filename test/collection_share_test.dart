@@ -86,6 +86,159 @@ void main() {
     expect(lib.entries, hasLength(1), reason: 'die eigene Bibliothek bleibt, wie sie ist');
   });
 
+  test('Eine Datei aus einem späteren Format weist die App ab und rät zum Aktualisieren', () {
+    Matcher refused(String message) =>
+        throwsA(isA<FormatException>().having((e) => e.message, 'message', message));
+    expect(
+      () => SharedCollection.parse('{"format":"deckfux-sammlung","version":2,"owner":"Alex","entries":[]}'),
+      refused('Die Datei stammt aus einer neueren Deckfux-Version. Aktualisiere die App.'),
+    );
+    // Die eigene Nummer und eine Datei ganz ohne Nummer bleiben lesbar.
+    expect(SharedCollection.parse('{"format":"deckfux-sammlung","version":1,"owner":"Alex","entries":[]}').owner, 'Alex');
+    expect(SharedCollection.parse('{"format":"deckfux-sammlung","owner":"Alex","entries":[]}').owner, 'Alex');
+  });
+
+  test('Felder von anderer Art als erwartet: „beschädigt“ statt eines Dart-Fehlers', () {
+    Matcher damaged() =>
+        throwsA(isA<FormatException>().having((e) => e.message, 'message', 'Die Datei ist beschädigt.'));
+    expect(() => SharedCollection.parse('{"format":"deckfux-sammlung","owner":"Alex","entries":"viele"}'), damaged());
+    expect(() => SharedCollection.parse('{"format":"deckfux-sammlung","owner":7,"entries":[]}'), damaged());
+    expect(
+      () => SharedCollection.parse(
+        '{"format":"deckfux-sammlung","owner":"Alex","entries":[{"card":{"game":"magic","name":"Lightning Bolt",'
+        '"setName":"Magic 2010","cardmarketId":"eins"},"quantity":1}]}',
+      ),
+      damaged(),
+    );
+  });
+
+  test('„Datei öffnen“ mit einem Foto: „keine geteilte Sammlung“, kein Fehler der Zeichenkodierung', () async {
+    final photo = File('${Directory.systemTemp.createTempSync('foto').path}/bild.jpg')
+      ..writeAsBytesSync(const [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0xC3, 0x28]);
+    final text = await readSharedFile(photo.path);
+    expect(
+      () => SharedCollection.parse(text),
+      throwsA(isA<FormatException>().having((e) => e.message, 'message', 'Das ist keine geteilte Deckfux-Sammlung.')),
+    );
+  });
+
+  test('„Version ungeprüft“ steht auch auf der Seite, wie in der App', () {
+    lib.add(_bolt, alternatives: const [_bolt, _magician], versionOpen: true);
+    lib.add(_magician);
+    final html = SharedCollection.fromLibrary('Alex', lib.entries, now: DateTime(2026, 12, 2)).toHtml();
+    expect(html, contains('1× vorhanden · NM · EN · 1,20 € · Version ungeprüft'));
+    expect('Version ungeprüft'.allMatches(html).length, 1, reason: 'nur an der Karte, deren Version offen ist');
+  });
+
+  Future<void> openShared(WidgetTester tester, SharedStore store, List<SharedEntry> entries) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final c = store.add(SharedCollection(owner: 'Alex', createdAt: DateTime(2026, 12, 2), entries: entries));
+    await tester.pumpWidget(MaterialApp(
+      home: SharedCollectionScreen(collection: c, store: store, trade: trade, library: lib),
+    ));
+  }
+
+  testWidgets('Fehlt dir: Was davon schon im Einkauf steht, sagt die Zeile dazu, höchstens was fehlt', (tester) async {
+    trade.createDeck(Game.yugioh, 'Magier', const [(3, 'Dark Magician')]);
+    trade.createDeck(Game.magic, 'Burn', const [(2, 'Lightning Bolt')]);
+    trade.planPurchase(_magician, quantity: 2);
+    // Mehr bestellt, als dem Deck fehlt.
+    trade.planPurchase(_bolt, quantity: 4);
+    await openShared(tester, SharedStore(db), const [
+      SharedEntry(card: _magician, quantity: 2),
+      SharedEntry(card: _bolt, quantity: 4),
+    ]);
+    expect(find.text('Fehlt dir: 3 in Magier · 2 im Einkauf'), findsOneWidget);
+    expect(find.text('Fehlt dir: 2 in Burn · 2 im Einkauf'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Hat die Sammlung nichts, was den Decks fehlt, gibt es dazu weder Filter noch Auswahl', (tester) async {
+    // Dem Deck fehlt etwas, aber nichts, was Alex hat.
+    trade.createDeck(Game.yugioh, 'Drachen', const [(3, 'Blue-Eyes White Dragon')]);
+    await openShared(tester, SharedStore(db), const [SharedEntry(card: _bolt, quantity: 4)]);
+    expect(find.text('Fehlt in meinen Decks'), findsNothing);
+    expect(find.byType(ChoiceChip), findsNothing, reason: 'nur ein Spiel: die Zeile der Chips fällt ganz weg');
+    expect(find.text('Lightning Bolt'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    final entry = tester.widget<PopupMenuItem<String>>(find.ancestor(
+      of: find.text('Was meinen Decks fehlt, auswählen'),
+      matching: find.byType(PopupMenuItem<String>),
+    ));
+    expect(entry.enabled, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Was von Hand gewählt ist, bleibt, wenn die App dazuwählt, was den Decks fehlt', (tester) async {
+    trade.createDeck(Game.yugioh, 'Magier', const [(3, 'Dark Magician')]);
+    await openShared(tester, SharedStore(db), const [
+      SharedEntry(card: _magician, quantity: 2),
+      SharedEntry(card: _bolt, quantity: 4),
+    ]);
+    expect(find.text('Tippe auf + bei den Karten, die du brauchst.'), findsOneWidget);
+    // Die Liste ist nach Namen sortiert: Der Blitzschlag steht unten.
+    await tester.tap(find.byTooltip('Eine mehr').last);
+    await tester.pump();
+    expect(find.text('1 Karte gewählt, Trend zusammen 1,20 €'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Was meinen Decks fehlt, auswählen'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 Karten gewählt, Trend zusammen 37,20 €'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Was den Decks fehlt: Von Hand Gewähltes zählt mit und wird nicht gekürzt', (tester) async {
+    // Dem Deck fehlt eine Karte, Alex hat sie in zwei Drucken.
+    trade.createDeck(Game.yugioh, 'Magier', const [(1, 'Dark Magician')]);
+    const other = CardCandidate(
+      game: Game.yugioh,
+      name: 'Dark Magician',
+      setName: 'Starter Deck: Yugi',
+      setCode: 'SDY-006',
+      cardmarketId: 9,
+    );
+    await openShared(tester, SharedStore(db), const [
+      SharedEntry(card: _magician, quantity: 4),
+      SharedEntry(card: other, quantity: 2),
+    ]);
+    // Den zweiten Druck von Hand: Damit ist gedeckt, was dem Deck fehlt.
+    await tester.tap(find.byTooltip('Eine mehr').last);
+    await tester.pump();
+    expect(find.textContaining('1 Karte gewählt'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Was meinen Decks fehlt, auswählen'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 Karte gewählt'), findsOneWidget, reason: 'nicht zwei, wo eine fehlt');
+    // Mehr von Hand, als fehlt: Die Zahl bleibt stehen.
+    await tester.tap(find.byTooltip('Eine mehr').last);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Eine mehr').last);
+    await tester.pump();
+    expect(find.textContaining('3 Karten gewählt'), findsNothing, reason: 'der zweite Druck hat nur zwei');
+    expect(find.textContaining('2 Karten gewählt'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Was meinen Decks fehlt, auswählen'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 Karten gewählt'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Auswahl ohne Preis: Die Fußzeile nennt nur die Zahl', (tester) async {
+    await openShared(tester, SharedStore(db), const [
+      SharedEntry(card: CardCandidate(game: Game.magic, name: 'Counterspell', setName: 'Tempest'), quantity: 1),
+    ]);
+    await tester.tap(find.byTooltip('Eine mehr'));
+    await tester.pump();
+    expect(find.text('1 Karte gewählt'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Fremde Sammlung: was den Decks fehlt, auswählen und kopieren', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
@@ -118,11 +271,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Was meinen Decks fehlt, auswählen'));
     await tester.pumpAndSettle();
-    expect(find.text('2 Karten gewählt'), findsOneWidget);
+    expect(find.text('2 Karten gewählt, Trend zusammen 36,00 €'), findsOneWidget);
     // Von Hand eine Karte dazu.
     await tester.tap(find.byTooltip('Eine mehr').last);
     await tester.pump();
-    expect(find.text('3 Karten gewählt'), findsOneWidget);
+    expect(find.text('3 Karten gewählt, Trend zusammen 37,20 €'), findsOneWidget);
     await tester.tap(find.text('Auswahl kopieren'));
     await tester.pump();
     expect(copied!.split('\n'), unorderedEquals(['2 Dark Magician (Legend of Blue Eyes White Dragon)', '1 Lightning Bolt (Magic 2010)']));

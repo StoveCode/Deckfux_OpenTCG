@@ -1418,10 +1418,9 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                 ? tr('Was fehlt, steht schon im Einkauf.', 'What is missing is already among your purchases.')
                 : tr('Es fehlt nichts.', 'Nothing is missing.')
           : tr(
-              '$cards ${cards == 1 ? 'Karte' : 'Karten'} zum Kauf vorgemerkt. Du findest sie unter Handel, Einkauf.',
-              cards == 1
-                  ? '1 card planned for purchase. You can find it under Trade, Purchases.'
-                  : '$cards cards planned for purchase. You can find them under Trade, Purchases.',
+              // Derselbe Hinweis wie beim Vormerken zum Verkauf.
+              '$cards ${cards == 1 ? 'Karte' : 'Karten'} zum Kauf vorgemerkt. Siehe Tab Handel, Einkauf.',
+              '${cards == 1 ? '1 card' : '$cards cards'} planned for purchase. See the Trade tab, Purchases.',
             ),
     );
   }

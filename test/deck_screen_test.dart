@@ -705,7 +705,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('1 zum Kauf vormerken'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('1 Karte zum Kauf vorgemerkt'), findsOneWidget);
+    // Derselbe Hinweis wie beim Vormerken zum Verkauf: „Siehe Tab Handel“.
+    expect(find.text('1 Karte zum Kauf vorgemerkt. Siehe Tab Handel, Einkauf.'), findsOneWidget);
     expect(store.purchases.single.quantity, 2);
     expect(find.text('1 von 3 da · 2 fehlen · 2 im Einkauf'), findsOneWidget);
 
@@ -1615,6 +1616,87 @@ void main() {
     expect(store.sales, hasLength(1), reason: 'der Einkauf landet nicht im Verkauf');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Handel: Verkauf aus der Suche meint das eine Exemplar der Bibliothek, nicht öfter, als es da ist', (tester) async {
+    library.add(_dingirsu(1), condition: 'EX');
+    lookup.candidates = [_dingirsu(1), _dingirsu(2)];
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
+    ));
+    await tester.enterText(find.byType(TextField), 'abendst');
+    await tester.pump();
+    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_dingirsuName));
+    await tester.pumpAndSettle();
+    // Wie aus dem Kartenblatt: mit Zustand und Sprache des Exemplars.
+    await tester.tap(find.byTooltip('Zum Verkauf vormerken').first);
+    await tester.pump();
+    expect(find.textContaining('zum Verkauf vorgemerkt'), findsOneWidget);
+    expect((store.sales.single.copyText, store.sales.single.quantity), ('EX · EN', 1));
+    // Ein zweites gibt es nicht.
+    await tester.tap(find.byTooltip('Zum Verkauf vormerken').first);
+    await tester.pump();
+    expect(find.text('Alle Exemplare dieser Karte sind schon zum Verkauf vorgemerkt.'), findsOneWidget);
+    expect(store.sales.single.quantity, 1);
+    // Die andere Version liegt nicht in der Bibliothek: Sie wird wie bisher
+    // ohne Exemplar vorgemerkt, auch mehrfach.
+    await tester.tap(find.byTooltip('Zum Verkauf vormerken').last);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Zum Verkauf vormerken').last);
+    await tester.pump();
+    final other = store.sales.firstWhere((s) => s.card.cardmarketId == 2);
+    expect((other.copyText, other.quantity), (null, 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Handel: Zurück aus der Suche ohne Vormerken lässt Eingabe und Filter stehen', (tester) async {
+    library.add(_dingirsu(1));
+    store.offer(library.add(_bone, quantity: 2), quantity: 2);
+    store.addFromSearch(_dingirsu(2), purchase: false);
+    store.setStatus(store.sales.firstWhere((s) => s.card.cardmarketId == 2), 'verkauft');
+    lookup.candidates = [_dingirsu(1), _dingirsu(2)];
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
+    ));
+    await tester.ensureVisible(find.text('Verkauft 1'));
+    await tester.tap(find.text('Verkauft 1'));
+    await tester.pumpAndSettle();
+    bool chosen(String chip) => tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, chip)).selected;
+    String typed() => tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+    // In die Suche und zurück, ohne etwas vorzumerken.
+    await tester.enterText(find.byType(TextField), 'abendst');
+    await tester.pump();
+    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(typed(), 'abendst');
+    expect(chosen('Verkauft 1'), isTrue);
+
+    // Mit einer Vormerkung zeigt die Liste danach das Vorgemerkte.
+    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_dingirsuName));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Zum Verkauf vormerken').first);
+    await tester.pump();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(typed(), isEmpty);
+    expect(chosen('Vorgemerkt 3'), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   group('Bereiche, Statistik und Probehand', () {
     /// Ein Magic-Deck, dessen Daten schon auf dem Gerät liegen.
     Deck burn({String? format}) {

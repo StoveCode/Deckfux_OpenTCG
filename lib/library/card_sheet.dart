@@ -30,19 +30,24 @@ import 'value_screen.dart' show gainColor;
 
 /// Fragt, bevor [cards] Karten die Bibliothek verlassen. Überall dieselbe
 /// Rückfrage, im Kartenblatt wie in der Mehrfachauswahl: Entfernte Karten
-/// bringt nur eine Sicherung zurück.
-Future<bool> confirmRemoval(BuildContext context, int cards) async {
+/// bringt nur eine Sicherung zurück. [planned]: Davon ist etwas zum Verkauf
+/// vorgemerkt und hat danach kein Exemplar mehr; die Rückfrage sagt, dass
+/// der Handel folgt ([TradeStore.trimPlanned]).
+Future<bool> confirmRemoval(BuildContext context, int cards, {bool planned = false}) async {
   final many = cards != 1;
   final count = tr('$cards ${many ? 'Karten' : 'Karte'}', many ? '$cards cards' : '1 card');
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(tr('$count entfernen?', 'Remove $count?')),
-      content: Text(tr(
-        '${many ? 'Sie verschwinden' : 'Sie verschwindet'} aus der Bibliothek. '
-            'Das lässt sich nur mit einer Sicherung rückgängig machen.',
-        '${many ? 'They are' : 'It is'} removed from the library. Only a backup can undo this.',
-      )),
+      content: Text([
+        tr(
+          '${many ? 'Sie verschwinden' : 'Sie verschwindet'} aus der Bibliothek. '
+              'Das lässt sich nur mit einer Sicherung rückgängig machen.',
+          '${many ? 'They are' : 'It is'} removed from the library. Only a backup can undo this.',
+        ),
+        if (planned) tr('Die Vormerkung im Handel geht mit.', 'The planned sale in Trade goes with it.'),
+      ].join(' ')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
         FilledButton(
@@ -110,8 +115,6 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
     // Mit Stückzahl: „1× Red Rockket“ neben „2 Karten“ sagt, wie viele der
     // Exemplare das Deck braucht.
     final inDecks = cardTrade.inDecksLine(like.card.game, like.card.name);
-    // Ebenso, was davon im Handel zum Verkauf vorgemerkt ist.
-    final planned = cardTrade.plannedForSale(like.card.game, like.card.name);
     // Was das Blatt schließt und danach geschehen soll.
     final picked = await showModalBottomSheet<(String, SessionEntry)>(
       context: context,
@@ -135,6 +138,10 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
             final first = entries.first.shown;
             final magic = first.game == Game.magic;
             final qty = entries.fold<int>(0, (n, e) => n + e.quantity);
+            // Was davon im Handel zum Verkauf vorgemerkt ist. Hier gelesen
+            // und nicht einmal vor dem Blatt: Wer Exemplare entfernt, nimmt
+            // ihre Vormerkung mit, die Zeile folgt.
+            final planned = cardTrade.plannedForSale(like.card.game, like.card.name);
             final indent = Space.l;
 
             Widget editor(SessionEntry e) {
@@ -148,7 +155,16 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                 () => TextEditingController(text: e.buyPrice == null ? '' : formatNumber(e.buyPrice!)),
               );
               final rows = <Widget>[
-                GroupStepper(label: tr('Stückzahl', 'Quantity'), value: e.quantity, onChanged: (v) => cardLibrary.setQuantity(e, v)),
+                GroupStepper(
+                  label: tr('Stückzahl', 'Quantity'),
+                  value: e.quantity,
+                  onChanged: (v) {
+                    final fewer = v < e.quantity;
+                    cardLibrary.setQuantity(e, v);
+                    // Was es nicht mehr gibt, steht nicht weiter zum Verkauf.
+                    if (fewer) cardTrade.trimPlanned(e.card);
+                  },
+                ),
                 GroupRow(
                   title: magic ? 'Version' : tr('Druck', 'Print'),
                   value: magic
@@ -272,9 +288,15 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                   suffix: appLanguage == AppLanguage.en ? null : '€',
                   hint: formatNumber(0),
                   // Was ein Exemplar seit dem Kauf gewonnen oder verloren hat.
+                  // Bei mehreren sagt die Zeile, dass sie für eines gilt:
+                  // Die Seite „Wert“ nennt zum selben Eintrag den Gewinn
+                  // aller Exemplare.
                   subtitle: switch ((e.buyPrice, e.proxy ? null : e.unitValue)) {
                     (final paid?, final now?) => [
-                        now < paid ? tr('Verlust', 'Loss') : tr('Gewinn', 'Gain'),
+                        if (e.quantity > 1)
+                          now < paid ? tr('Verlust pro Stück', 'Loss per copy') : tr('Gewinn pro Stück', 'Gain per copy')
+                        else
+                          now < paid ? tr('Verlust', 'Loss') : tr('Gewinn', 'Gain'),
                         formatEuro((now - paid).abs()),
                         if (paid > 0) '(${formatPercent((now - paid) / paid)})',
                       ].join(' '),
@@ -342,10 +364,11 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                   // Mit Rückfrage wie in der Mehrfachauswahl: Entfernte
                   // Karten bringt nur eine Sicherung zurück.
                   onTap: () async {
-                    if (!await confirmRemoval(context, e.quantity)) return;
+                    if (!await confirmRemoval(context, e.quantity, planned: cardTrade.plannedBeyond([e]) > 0)) return;
                     if (!cardLibrary.entries.contains(e)) return;
                     expanded.remove(e);
                     cardLibrary.remove(e);
+                    cardTrade.trimPlanned(e.card);
                   },
                 ),
               ];
@@ -479,16 +502,40 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
         await _switchVersion(e);
       case 'offer':
         // Mehr als da ist, lässt sich nicht vormerken.
-        if (cardTrade.unplanned(e) == 0) {
+        final free = cardTrade.unplannedOf(e);
+        if (free == 0) {
           cardToast(tr('Alle Exemplare dieser Karte sind schon zum Verkauf vorgemerkt. Siehe Tab Handel.',
               'All copies of this card are already planned for sale. See the Trade tab.'));
           break;
         }
-        cardTrade.offer(e);
-        cardToast(tr(
-          'Vorgemerkt mit ${formatEuro(e.unitValue)} als Preisvorschlag. Siehe Tab Handel.',
-          'Planned for sale, suggested price ${formatEuro(e.unitValue)}. See the Trade tab.',
-        ));
+        // Mit mehreren freien Exemplaren fragt das Blatt, wie viele gemeint
+        // sind, wie bei Ordner, Seltenheit und Proxy; die Mehrfachauswahl
+        // merkt unter demselben Namen alle vor.
+        var n = 1;
+        if (free > 1) {
+          final count = await askCopyCount(
+            context,
+            free,
+            title: tr('Wie viele vormerken?', 'How many to plan?'),
+            label: tr('Zum Verkauf', 'For sale'),
+            confirm: tr('Vormerken', 'Plan'),
+          );
+          if (count == null || !mounted) break;
+          n = count;
+        }
+        cardTrade.offer(e, quantity: n);
+        final price = formatEuro(e.unitValue);
+        cardToast(switch ((n, e.unitValue)) {
+          // Ohne Preis gibt es keinen Vorschlag zu nennen.
+          (1, null) => tr('Zum Verkauf vorgemerkt, noch ohne Preis. Siehe Tab Handel.',
+              'Planned for sale, no price yet. See the Trade tab.'),
+          (_, null) => tr('$n Karten zum Verkauf vorgemerkt, noch ohne Preis. Siehe Tab Handel.',
+              '$n cards planned for sale, no price yet. See the Trade tab.'),
+          (1, _) => tr('Vorgemerkt mit $price als Preisvorschlag. Siehe Tab Handel.',
+              'Planned for sale, suggested price $price. See the Trade tab.'),
+          _ => tr('$n Karten zum Verkauf vorgemerkt, Preisvorschlag $price pro Stück. Siehe Tab Handel.',
+              '$n cards planned for sale, suggested price $price each. See the Trade tab.'),
+        });
       case 'cardmarket':
         cardOpenMarket(CardmarketUrls.product(e.card.game, e.card.cardmarketId!));
       case 'price':

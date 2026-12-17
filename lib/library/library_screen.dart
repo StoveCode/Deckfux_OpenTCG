@@ -433,11 +433,14 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
   Future<void> _removeSelection() async {
     final picked = _selected.toList();
     final n = picked.fold<int>(0, (a, e) => a + e.quantity);
-    final ok = await confirmRemoval(context, n);
+    final ok = await confirmRemoval(context, n, planned: widget.trade.plannedBeyond(picked) > 0);
     if (!ok || !mounted) return;
     // Die Auswahl selbst, nicht die Liste von vor der Rückfrage: Kamen
     // inzwischen Preise an, sind die Einträge neu eingelesen.
-    final removed = _lib.removeAll(_selected.toList());
+    final gone = _selected.toList();
+    final removed = _lib.removeAll(gone);
+    // Was entfernt ist, steht nicht weiter zum Verkauf.
+    widget.trade.trimPlannedOf(gone);
     _endSelection();
     _toast(tr('${selectionCards(removed)} entfernt.', '${selectionCards(removed)} removed.'));
   }

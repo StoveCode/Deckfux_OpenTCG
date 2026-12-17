@@ -364,7 +364,28 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
   }
 
   void _add(CardCandidate card) {
-    final n = widget.store.addFromSearch(card, purchase: widget.purchase);
+    // Verkauf einer Karte, die genau einmal in der Bibliothek liegt: Dann
+    // ist dieses Exemplar gemeint, wie beim Vormerken aus dem Kartenblatt,
+    // mit Zustand, Sprache, Foil und seinem Preis, und nicht öfter, als es
+    // da ist. Ohne oder mit mehreren Einträgen rät die App nichts.
+    final mine = widget.purchase ? const <SessionEntry>[] : widget.session?.copiesOf(card) ?? const <SessionEntry>[];
+    final int n;
+    if (mine.length == 1) {
+      if (widget.store.unplanned(mine.single) == 0) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(tr('Alle Exemplare dieser Karte sind schon zum Verkauf vorgemerkt.',
+                'All copies of this card are already planned for sale.')),
+          ));
+        return;
+      }
+      widget.store.offer(mine.single);
+      n = widget.store.planned(card, purchase: false);
+    } else {
+      n = widget.store.addFromSearch(card, purchase: widget.purchase);
+    }
     final where = card.setName.isEmpty ? tr('beliebige Version', 'any version') : card.setName;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -419,8 +440,8 @@ class _TradeVersionPickerState extends State<TradeVersionPicker> {
     final planned = widget.pick == null ? widget.store.planned(card, purchase: widget.purchase) : 0;
     return [
       ?widget.pick?.note?.call(card),
-      if (planned > 0) tr('vorgemerkt $planned', 'planned $planned'),
-      if (owned > 0) tr('besitzt $owned', 'owned $owned'),
+      if (planned > 0) tr('vorgemerkt $planned', '$planned planned'),
+      if (owned > 0) tr('besitzt $owned', '$owned owned'),
     ].join(' · ').nullIfEmpty;
   }
 

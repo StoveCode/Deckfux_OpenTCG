@@ -37,12 +37,29 @@ class SharedImportPlan {
         } {
     // Je Exemplar abziehen, was schon übernommen ist; der Rest ist neu.
     final rest = Map.of(last?.counts ?? const <String, int>{});
-    for (final e in all) {
-      final known = rest[e.key] ?? 0;
-      final skip = known < e.quantity ? known : e.quantity;
-      if (skip > 0) rest[e.key] = known - skip;
-      if (e.quantity > skip) fresh.add(e.withQuantity(e.quantity - skip));
+    int known(String key, int want) {
+      final have = rest[key] ?? 0;
+      final n = have < want ? have : want;
+      if (n > 0) rest[key] = have - n;
+      return n;
     }
+
+    // Auch die Karten abgewählter Spiele werden abgezogen: Sie stehen noch
+    // in der Datei und gelten nicht als abgegeben.
+    final entries = collection.entries;
+    final open = [for (final e in entries) e.quantity - known(e.key, e.quantity)];
+    // Erst danach, was damals ohne Produkt oder ohne Seltenheit dastand: Wer
+    // gemeinsam scannt, trägt beides nach, und die Karte läge sonst zweimal
+    // in der Bibliothek. In dieser Reihenfolge nimmt eine nachgetragene
+    // Karte keiner unveränderten den Platz weg.
+    for (final (i, e) in entries.indexed) {
+      var left = open[i];
+      for (final k in e.earlierKeys) {
+        left -= known(k, left);
+      }
+      if (left > 0 && gameShown(e.card.game)) fresh.add(e.withQuantity(left));
+    }
+    gone = rest.values.fold(0, (a, b) => a + b);
   }
 
   /// Der Stand, der zuletzt übernommen wurde; null beim ersten Mal.
@@ -51,8 +68,16 @@ class SharedImportPlan {
   /// Alle Karten der Sammlung, ohne die abgewählter Spiele.
   final List<SharedEntry> all;
 
-  /// Was seit [last] dazugekommen ist. Ohne [last] dasselbe wie [all].
+  /// Was seit [last] dazugekommen ist, und was sich beim Besitzer so
+  /// geändert hat, dass es nicht wiederzuerkennen ist. Ohne [last] dasselbe
+  /// wie [all].
   final List<SharedEntry> fresh = [];
+
+  /// Karten aus [last], die so nicht mehr in der Datei stehen: beim Besitzer
+  /// geändert (Version, Seltenheit, Zustand, Sprache) oder abgegeben. Aus
+  /// der eigenen Bibliothek nimmt sie niemand heraus; das Blatt nennt nur
+  /// ihre Zahl.
+  late final int gone;
 
   /// Karten abgewählter Spiele: Sie bleiben draußen, sonst lägen sie
   /// unsichtbar in der Bibliothek.
@@ -201,6 +226,10 @@ class _ImportSheetState extends State<_ImportSheet> {
     final s = theme.colorScheme;
     final c = widget.collection;
     final last = _plan.last;
+    // Zwei Stände vom selben Tag sind beim gemeinsamen Scannen die Regel:
+    // Ohne Uhrzeit läse sich der neue wie der schon übernommene.
+    final sameDay = last != null && DateUtils.isSameDay(last.createdAt, c.createdAt);
+    String stand(DateTime d) => sameDay ? formatDateTime(d) : formatDate(d);
     final entries = _onlyNew ? _plan.fresh : _plan.all;
     final n = SharedImportPlan.count(entries);
     // Ein Ordner, der inzwischen gelöscht wurde, gilt als keiner.
@@ -216,7 +245,7 @@ class _ImportSheetState extends State<_ImportSheet> {
             [
               tr('Sammlung von ${c.owner}', "${c.owner}'s collection"),
               ?c.part,
-              tr('Stand ${formatDate(c.createdAt)}', 'As of ${formatDate(c.createdAt)}'),
+              tr('Stand ${stand(c.createdAt)}', 'As of ${stand(c.createdAt)}'),
             ].join(' · '),
             style: theme.textTheme.bodyMedium,
           ),
@@ -234,16 +263,34 @@ class _ImportSheetState extends State<_ImportSheet> {
                 Expanded(
                   child: Text(
                     [
-                      tr(
-                        'Von ${c.owner} hast du am ${formatDate(last.importedAt)} schon den Stand vom '
-                            '${formatDate(last.createdAt)} übernommen (${_cards(last.cards)}).',
-                        'On ${formatDate(last.importedAt)} you already added ${c.owner}\'s collection as of '
-                            '${formatDate(last.createdAt)} (${_cards(last.cards)}).',
-                      ),
+                      // Am Tag des Stands übernommen: Das Datum steht einmal.
+                      if (formatDate(last.importedAt) == formatDate(last.createdAt))
+                        tr(
+                          'Von ${c.owner} hast du den Stand vom ${stand(last.createdAt)} schon übernommen '
+                              '(${_cards(last.cards)}).',
+                          'You already added ${c.owner}\'s collection as of ${stand(last.createdAt)} '
+                              '(${_cards(last.cards)}).',
+                        )
+                      else
+                        tr(
+                          'Von ${c.owner} hast du am ${formatDate(last.importedAt)} schon den Stand vom '
+                              '${stand(last.createdAt)} übernommen (${_cards(last.cards)}).',
+                          'On ${formatDate(last.importedAt)} you already added ${c.owner}\'s collection as of '
+                              '${stand(last.createdAt)} (${_cards(last.cards)}).',
+                        ),
                       if (_plan.nothingNew)
                         tr(
                           'Seitdem ist nichts dazugekommen. Noch einmal übernehmen legt die Karten doppelt an.',
                           'Nothing has been added since. Adding it again puts the cards in twice.',
+                        ),
+                      if (_plan.gone > 0)
+                        tr(
+                          '${_cards(_plan.gone)} von damals ${_plan.gone == 1 ? 'steht' : 'stehen'} so nicht mehr in '
+                              'der Datei (geändert oder abgegeben) und ${_plan.gone == 1 ? 'bleibt' : 'bleiben'} '
+                              'in deiner Bibliothek.',
+                          '${_cards(_plan.gone)} from last time ${_plan.gone == 1 ? 'is' : 'are'} no longer in the '
+                              'file like that (changed or given away) and ${_plan.gone == 1 ? 'stays' : 'stay'} '
+                              'in your library.',
                         ),
                     ].join(' '),
                     style: theme.textTheme.bodyMedium,
@@ -258,9 +305,11 @@ class _ImportSheetState extends State<_ImportSheet> {
               GroupRow(
                 key: const ValueKey('uebernehmen-neu'), // l10n-ok
                 title: tr('Nur was neu ist', 'Only what is new'),
+                // Auch was der Besitzer seitdem geändert hat, kommt als neue
+                // Karte: Die alte Fassung bleibt daneben liegen.
                 subtitle: tr(
-                  '${_cards(_plan.freshCards)}, seit dem letzten Mal dazugekommen',
-                  '${_cards(_plan.freshCards)} added since last time',
+                  '${_cards(_plan.freshCards)}, neu oder geändert',
+                  '${_cards(_plan.freshCards)}, new or changed',
                 ),
                 trailing: check(_onlyNew),
                 onTap: () => setState(() => _onlyNew = true),

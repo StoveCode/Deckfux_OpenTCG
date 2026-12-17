@@ -46,13 +46,26 @@ class SharedEntry {
   /// Woran dasselbe Exemplar in zwei Ständen einer Sammlung wiederzuerkennen
   /// ist: Version, Zustand, Sprache, Foil und Seltenheit. Danach rechnet die
   /// App aus, was seit dem letzten Übernehmen dazugekommen ist.
-  String get key => [
+  String get key => _key(product: true, rarity: true);
+
+  /// Unter welchen Schlüsseln dasselbe Exemplar in einem älteren Stand
+  /// gestanden haben kann: ohne Cardmarket-Produkt, ohne Seltenheit oder
+  /// ohne beides. Beides kommt oft erst nach dem Scan dazu, das Produkt
+  /// sogar von selbst ([ScanSession.mapMissingProducts]). Der Schlüssel ist
+  /// danach ein anderer, die Karte dieselbe.
+  List<String> get earlierKeys => [
+        if (card.cardmarketId != null) _key(product: false, rarity: true),
+        if (rarity != null) _key(product: true, rarity: false),
+        if (card.cardmarketId != null && rarity != null) _key(product: false, rarity: false),
+      ];
+
+  String _key({required bool product, required bool rarity}) => [
         card.game.name,
-        card.cardmarketId ?? '${card.name}|${card.setName}|${card.collectorNumber ?? ''}',
+        (product ? card.cardmarketId : null) ?? '${card.name}|${card.setName}|${card.collectorNumber ?? ''}',
         condition,
         language,
         isFoil ? 'foil' : '',
-        rarity ?? '',
+        (rarity ? this.rarity : null) ?? '',
       ].join('|');
 
   /// Die Karte, benannt in der Sprache des Exemplars.
@@ -124,6 +137,11 @@ class SharedCollection {
 
   static const String format = 'deckfux-sammlung';
 
+  /// Nummer des Formats. Nur erhöhen, wenn eine ältere App die Datei nicht
+  /// mehr richtig lesen könnte: Sie weist jede höhere Nummer ab ([parse]).
+  /// Ein Feld, das nur dazukommt, braucht keine neue Nummer.
+  static const int version = 1;
+
   int get cards => entries.fold(0, (s, e) => s + e.quantity);
 
   factory SharedCollection.fromLibrary(String owner, Iterable<SessionEntry> library, {DateTime? now, String? part}) =>
@@ -148,7 +166,7 @@ class SharedCollection {
 
   Map<String, dynamic> toJson() => {
         'format': format,
-        'version': 1,
+        'version': version,
         'owner': owner,
         if (part != null) 'part': part,
         'createdAt': createdAt.toIso8601String(),
@@ -177,18 +195,33 @@ class SharedCollection {
     if (data is! Map<String, dynamic> || data['format'] != format) {
       throw FormatException(tr('Das ist keine geteilte Deckfux-Sammlung.', 'This is not a shared Deckfux collection.'));
     }
-    final entries = [
-      for (final e in (data['entries'] as List?) ?? const []) ?SharedEntry.fromJson(e),
-    ];
-    return SharedCollection(
-      id: id,
-      owner: (data['owner'] as String?)?.trim().isNotEmpty == true
-          ? (data['owner'] as String).trim()
-          : tr('Unbekannt', 'Unknown'),
-      part: partOf(data),
-      createdAt: DateTime.tryParse(data['createdAt'] as String? ?? '') ?? DateTime.now(),
-      entries: entries,
-    );
+    // Eine Datei aus einem späteren Format läse diese App falsch oder nur
+    // halb. Das muss sie heute schon merken: Nachträglich lernt es keine App,
+    // die schon installiert ist.
+    final v = data['version'];
+    if (v is num && v > version) {
+      throw FormatException(tr(
+        'Die Datei stammt aus einer neueren Deckfux-Version. Aktualisiere die App.',
+        'This file comes from a newer Deckfux version. Update the app.',
+      ));
+    }
+    try {
+      final entries = [
+        for (final e in (data['entries'] as List?) ?? const []) ?SharedEntry.fromJson(e),
+      ];
+      return SharedCollection(
+        id: id,
+        owner: (data['owner'] as String?)?.trim().isNotEmpty == true
+            ? (data['owner'] as String).trim()
+            : tr('Unbekannt', 'Unknown'),
+        part: partOf(data),
+        createdAt: DateTime.tryParse(data['createdAt'] as String? ?? '') ?? DateTime.now(),
+        entries: entries,
+      );
+    } catch (_) {
+      // Ein Feld von anderer Art als erwartet: kein Dart-Fehler als Meldung.
+      throw FormatException(tr('Die Datei ist beschädigt.', 'The file is damaged.'));
+    }
   }
 
   /// Der Teil aus den Daten einer Datei, null für die ganze Sammlung.
@@ -316,6 +349,9 @@ class SharedCollection {
         e.language,
         if (e.isFoil) 'Foil',
         if (e.unitValue != null) formatEuro(e.unitValue),
+        // Wie in der App: Wer ohne sie nach der Karte fragt, soll wissen,
+        // dass den Druck noch niemand bestätigt hat.
+        if (e.unverified) tr('Version ungeprüft', 'Version unverified'),
       ].join(' · ');
       out.write('<div class="karte" data-i="$i" data-g="${c.game.name}">$img'
           '<div class="info"><div class="name">${_escape(c.displayName)}</div>');

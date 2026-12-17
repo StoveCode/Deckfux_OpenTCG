@@ -211,6 +211,97 @@ void main() {
     expect(store.plannedForSale(Game.yugioh, 'Bone Archfiend'), 0);
   });
 
+  test('Entfernt: Die Vormerkung des Exemplars geht mit, die der übrigen bleibt', () {
+    final ex = library.add(bone, condition: 'EX');
+    final nm = library.add(bone, quantity: 2);
+    store.offer(nm, quantity: 2);
+    store.offer(ex);
+    // Über die Suche vorgemerkt, ohne Exemplar: hängt nicht an der Bibliothek.
+    store.addFromSearch(loose, purchase: false);
+    expect(store.plannedBeyond([ex]), 1);
+    library.remove(ex);
+    expect(store.trimPlanned(bone), 1);
+    expect([for (final s in store.sales) (s.card.name, s.copyText, s.quantity)]..sort((a, b) => a.$1.compareTo(b.$1)),
+        [('Bone Archfiend', 'NM · EN', 2), ('Neue Karte', null, 1)]);
+    // Nichts mehr zu kürzen.
+    expect(store.trimPlanned(bone), 0);
+    expect(store.plannedBeyond([nm]), 2);
+    library.remove(nm);
+    expect(store.trimPlanned(bone), 2);
+    expect([for (final s in store.sales) s.card.name], ['Neue Karte']);
+  });
+
+  test('Stückzahl gesenkt: Die Vormerkung schrumpft auf das, was noch da ist', () {
+    final nm = library.add(bone, quantity: 3);
+    store.offer(nm, quantity: 3);
+    library.setQuantity(nm, 2);
+    // Zwei liegen noch da und bleiben vorgemerkt.
+    expect(store.trimPlanned(bone), 1);
+    expect(store.sales.single.quantity, 2);
+    // Verkauftes bleibt, wie es ist: Seine Exemplare haben die Bibliothek
+    // schon verlassen.
+    store.setStatus(store.sales.single, 'verkauft');
+    expect(library.entries, isEmpty);
+    expect(store.trimPlanned(bone), 0);
+    expect((store.sales.single.status, store.sales.single.quantity), ('verkauft', 2));
+  });
+
+  test('Entfernen ohne Folgen für den Handel: Es liegt noch genug da, ein Proxy deckt keinen Verkauf', () {
+    final nm = library.add(bone, quantity: 2);
+    final ex = library.add(bone, condition: 'EX');
+    store.offer(nm, quantity: 2);
+    // Das Exemplar in EX ist nicht vorgemerkt, zwei bleiben für die Vormerkung.
+    expect(store.plannedBeyond([ex]), 0);
+    library.remove(ex);
+    expect(store.trimPlanned(bone), 0);
+    expect(store.sales.single.quantity, 2);
+    // Ein Proxy zählt nicht als Exemplar: Geht er, fehlt dem Handel nichts.
+    final proxy = library.markProxy(library.add(bone, condition: 'GD'), true);
+    expect(store.plannedBeyond([proxy]), 0);
+  });
+
+  test('Frei zum Vormerken ist nur, was der Eintrag selbst noch hat', () {
+    final nm = library.add(bone, quantity: 5);
+    final ex = library.add(bone, condition: 'EX');
+    store.offer(nm, quantity: 4);
+    // Über die ganze Karte sind zwei frei, im Eintrag NM aber nur eines:
+    // Das andere ist das Exemplar in EX.
+    expect(store.unplanned(nm), 2);
+    expect(store.unplannedOf(nm), 1);
+    expect(store.unplannedOf(ex), 1);
+    store.offer(nm);
+    expect(store.unplannedOf(nm), 0);
+    expect(store.unplannedOf(ex), 1);
+  });
+
+  test('Mehrere entfernt: Gekürzt wird je Karte einmal, ohne Vormerkung gar nicht', () {
+    final nm = library.add(bone, quantity: 2);
+    final ex = library.add(bone, condition: 'EX');
+    expect(store.trimPlannedOf([nm, ex]), 0, reason: 'nichts vorgemerkt');
+    store.offer(nm, quantity: 2);
+    store.offer(ex);
+    expect(store.plannedBeyond([nm, ex]), 3);
+    library.removeAll([nm, ex]);
+    expect(store.trimPlannedOf([nm, ex]), 3);
+    expect(store.sales, isEmpty);
+  });
+
+  test('Stückzahl einer Vormerkung aus der Bibliothek: nicht mehr, als dort liegt', () {
+    final nm = library.add(bone, quantity: 3);
+    final ex = library.add(bone, condition: 'EX');
+    store.offer(ex);
+    store.offer(nm);
+    final planned = store.sales.firstWhere((s) => s.copyText == 'NM · EN');
+    expect(store.plannedLimit(planned), 3, reason: 'vier Exemplare, eines hält die andere Vormerkung');
+    // Ohne Grenze: aus der Suche, Einkäufe, und was nicht mehr vorgemerkt ist.
+    store.addFromSearch(loose, purchase: false);
+    expect(store.plannedLimit(store.sales.firstWhere((s) => s.card.name == 'Neue Karte')), isNull);
+    store.planPurchase(bone);
+    expect(store.plannedLimit(store.purchases.single), isNull);
+    store.setStatus(planned, 'verkauft');
+    expect(store.plannedLimit(planned), isNull);
+  });
+
   test('Sicherung: Eine unlesbare Zeile im Handel verhindert sie nicht', () {
     store.offer(library.add(bone));
     db.db.execute(

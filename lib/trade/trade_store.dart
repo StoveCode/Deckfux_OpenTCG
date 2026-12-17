@@ -1658,6 +1658,143 @@ class TradeStore extends ChangeNotifier {
     return have > planned ? have - planned : 0;
   }
 
+  /// Wie viele Exemplare dieses Eintrags selbst noch frei sind: höchstens
+  /// [unplanned] der Karte und nie mehr, als der Eintrag hat, ohne das, was
+  /// schon unter genau seinen Angaben vorgemerkt ist. Sonst böte das
+  /// Kartenblatt das Exemplar eines anderen Eintrags derselben Karte (anderer
+  /// Zustand, anderer Ordner) unter diesem an.
+  int unplannedOf(SessionEntry entry) {
+    final copy = jsonEncode(_copyOf(entry));
+    final own = _plannedCopies(entry.card)
+        .where((s) => jsonEncode(s.copy) == copy)
+        .fold<int>(0, (a, s) => a + s.quantity);
+    final free = entry.quantity - own;
+    final card = unplanned(entry);
+    final n = free < card ? free : card;
+    return n > 0 ? n : 0;
+  }
+
+  /// Wie viele Karten ein Verkauf höchstens führen kann, der aus der
+  /// Bibliothek vorgemerkt wurde: die echten Exemplare der Karte ohne das,
+  /// was andere Vormerkungen halten (die Gegenrechnung zu [unplanned]). Null
+  /// heißt ohne Grenze: Einkäufe, Karten aus der Suche und alles, was nicht
+  /// mehr vorgemerkt ist.
+  int? plannedLimit(Sale s) {
+    if (s.isPurchase || s.status != 'vorgemerkt' || s.copy == null) return null;
+    final have = _library.copiesOf(s.card).fold<int>(0, (sum, e) => sum + e.quantity);
+    final others = [
+      for (final x in _trades('verkauf'))
+        if (x.id != s.id && x.status == 'vorgemerkt' && ScanSession.sameCard(x.card, s.card)) x.quantity,
+    ].fold<int>(0, (a, b) => a + b);
+    return have - others;
+  }
+
+  /// Die vorgemerkten Verkäufe von [card], die aus der Bibliothek kamen (mit
+  /// [Sale.copy]). Was über die Suche vorgemerkt wurde, hängt an keinem
+  /// Exemplar und bleibt, auch wenn die Karte die Bibliothek verlässt.
+  List<Sale> _plannedCopies(CardCandidate card) => [
+        for (final s in _plannedFromLibrary())
+          if (ScanSession.sameCard(s.card, card)) s,
+      ];
+
+  /// Alle vorgemerkten Verkäufe, die an einem Exemplar der Bibliothek hängen.
+  List<Sale> _plannedFromLibrary() => [
+        for (final s in _trades('verkauf'))
+          if (s.status == 'vorgemerkt' && s.copy != null) s,
+      ];
+
+  /// Wie viele vorgemerkte Karten ihr Exemplar verlören, wenn die Einträge
+  /// [leaving] die Bibliothek verlassen. Damit sagt die Rückfrage vor dem
+  /// Entfernen, dass die Vormerkung mitgeht ([trimPlanned]).
+  int plannedBeyond(List<SessionEntry> leaving) {
+    // Einmal lesen, nicht je Karte: Bei „Alle auswählen“ sind es Hunderte.
+    final rows = _plannedFromLibrary();
+    if (rows.isEmpty) return 0;
+    final seen = <CardCandidate>[];
+    var n = 0;
+    for (final e in leaving) {
+      if (seen.any((c) => ScanSession.sameCard(c, e.card))) continue;
+      seen.add(e.card);
+      final planned =
+          rows.where((s) => ScanSession.sameCard(s.card, e.card)).fold<int>(0, (a, s) => a + s.quantity);
+      if (planned == 0) continue;
+      // Proxys decken keinen Verkauf: Gehen sie, fehlt dem Handel nichts.
+      final gone = leaving
+          .where((x) => !x.proxy && ScanSession.sameCard(x.card, e.card))
+          .fold<int>(0, (a, x) => a + x.quantity);
+      final have = _library.copiesOf(e.card).fold<int>(0, (a, x) => a + x.quantity) - gone;
+      if (planned > have) n += have > 0 ? planned - have : planned;
+    }
+    return n;
+  }
+
+  /// Kürzt nach dem Entfernen mehrerer Einträge die Vormerkungen ihrer
+  /// Karten ([trimPlanned]) und liest die Verkäufe dafür nur einmal: Karten
+  /// ohne Vormerkung kosten nichts.
+  int trimPlannedOf(List<SessionEntry> removed) {
+    final rows = _plannedFromLibrary();
+    if (rows.isEmpty) return 0;
+    final seen = <CardCandidate>[];
+    var cut = 0;
+    for (final e in removed) {
+      if (seen.any((c) => ScanSession.sameCard(c, e.card))) continue;
+      seen.add(e.card);
+      if (rows.any((s) => ScanSession.sameCard(s.card, e.card))) cut += trimPlanned(e.card);
+    }
+    return cut;
+  }
+
+  /// Kürzt die Vormerkungen von [card] auf die echten Exemplare, die noch in
+  /// der Bibliothek liegen, und nimmt Einträge ohne Exemplar aus dem Handel:
+  /// Wer eine Karte entfernt, bietet sie danach nicht weiter an (Stove,
+  /// 10.12.2026: „alles verzahnen“). Gibt zurück, wie viele Karten aus den
+  /// Vormerkungen fielen.
+  ///
+  /// Gerufen wird das nach dem Entfernen von Hand, nicht als Zuhörer der
+  /// Bibliothek: Beim Verkaufen nimmt [setStatus] die Exemplare heraus,
+  /// solange sein Eintrag in der Tabelle noch „vorgemerkt“ ist. Ein Zuhörer
+  /// löschte den Verkauf, der gerade stattfindet.
+  int trimPlanned(CardCandidate card) {
+    final rows = _plannedCopies(card);
+    if (rows.isEmpty) return 0;
+    final keep = {for (final s in rows) s.id: 0};
+    // Erst behält jede Vormerkung die Exemplare, die genau ihre sind
+    // (Zustand, Sprache, Foil, Seltenheit, Ordner): Geht das Exemplar in EX,
+    // fällt dessen Vormerkung und nicht die der Karten in NM daneben.
+    var spare = 0;
+    for (final e in _library.copiesOf(card)) {
+      final copy = jsonEncode(_copyOf(e));
+      var left = e.quantity;
+      for (final s in rows) {
+        if (left == 0) break;
+        if (jsonEncode(s.copy) != copy) continue;
+        final open = s.quantity - keep[s.id]!;
+        final take = left < open ? left : open;
+        keep[s.id] = keep[s.id]! + take;
+        left -= take;
+      }
+      spare += left;
+    }
+    // Was übrig ist, deckt die übrigen Vormerkungen: Ein Exemplar, dessen
+    // Zustand seit dem Vormerken geändert wurde, ist weiter da.
+    var cut = 0;
+    for (final s in rows) {
+      final open = s.quantity - keep[s.id]!;
+      final take = spare < open ? spare : open;
+      spare -= take;
+      final stay = keep[s.id]! + take;
+      if (stay == s.quantity) continue;
+      cut += s.quantity - stay;
+      if (stay == 0) {
+        _db.db.execute('DELETE FROM sales WHERE id = ?', [s.id]);
+      } else {
+        _db.db.execute('UPDATE sales SET quantity = ? WHERE id = ?', [stay, s.id]);
+      }
+    }
+    if (cut > 0) notifyListeners();
+    return cut;
+  }
+
   int _offer(SessionEntry entry, int quantity) {
     final now = DateTime.now().toIso8601String();
     _db.db.execute(

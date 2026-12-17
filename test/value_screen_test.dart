@@ -275,6 +275,16 @@ void main() {
       expect(find.text('Gewinn 2,00 € (200\u00A0%)'), findsOneWidget);
     });
 
+    testWidgets('mehrere Exemplare: Das Blatt nennt den Gewinn „pro Stück“, die Seite „Wert“ den aller', (tester) async {
+      lib.add(card('Adler', 1, 3), quantity: 3, buyPrice: 1);
+      await openLibrary(tester);
+      await tester.tap(find.text('Adler'));
+      await tester.pumpAndSettle();
+      expect(find.text('In der Bibliothek'), findsOneWidget);
+      expect(find.text('Gewinn pro Stück 2,00 € (200\u00A0%)'), findsOneWidget);
+      expect(ValueHistory.holdings(lib.entries).single.gain, 6, reason: 'die Seite „Wert“ rechnet mit allen drei');
+    });
+
     testWidgets('mit Suche oder leerer Bibliothek führt der Wert nirgends hin', (tester) async {
       await openLibrary(tester);
       expect(find.byIcon(Icons.chevron_right), findsNothing);

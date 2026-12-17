@@ -462,6 +462,111 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  /// Öffnet das Blatt der Karte und tippt eine Zeile ihres Exemplars an.
+  Future<void> tapInSheet(WidgetTester tester, String card, String row) async {
+    await tester.tap(find.text(card).first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(row));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(row));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Kartenblatt: „Zum Verkauf vormerken“ fragt bei mehreren freien Exemplaren, wie viele', (tester) async {
+    await phone(tester);
+    lib.add(card('Adler', 2, 9), quantity: 5);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    await tapInSheet(tester, 'Adler', 'Zum Verkauf vormerken');
+    expect(find.text('Wie viele vormerken?'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(trade.sales, isEmpty, reason: 'Abbrechen merkt nichts vor');
+
+    // Vorgewählt sind alle fünf; vier davon gehen in den Handel.
+    await tapInSheet(tester, 'Adler', 'Zum Verkauf vormerken');
+    await tester.tap(find.byTooltip('Eine weniger'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Vormerken'));
+    await tester.pumpAndSettle();
+    expect(trade.sales.single.quantity, 4);
+    expect(find.text('4 Karten zum Verkauf vorgemerkt, Preisvorschlag 9,00 € pro Stück. Siehe Tab Handel.'), findsOneWidget);
+
+    // Bei einem freien Exemplar gibt es nichts zu fragen.
+    await tapInSheet(tester, 'Adler', 'Zum Verkauf vormerken');
+    expect(find.text('Wie viele vormerken?'), findsNothing);
+    expect(trade.sales.single.quantity, 5);
+    expect(find.text('Vorgemerkt mit 9,00 € als Preisvorschlag. Siehe Tab Handel.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Kartenblatt: Vormerken ohne Preis nennt keinen Preisvorschlag', (tester) async {
+    await phone(tester);
+    // Seit 1.21.6 gibt es Yu-Gi-Oh-Karten ohne Cardmarket-Produkt.
+    lib.add(const CardCandidate(game: Game.yugioh, name: 'Neue Karte', setName: 'Neues Set', setCode: 'NEUS-EN001'));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    await tapInSheet(tester, 'Neue Karte', 'Zum Verkauf vormerken');
+    expect(trade.sales.single.price, isNull);
+    expect(find.text('Zum Verkauf vorgemerkt, noch ohne Preis. Siehe Tab Handel.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Kartenblatt: Sinkt die Stückzahl unter das Vorgemerkte, schrumpft die Vormerkung mit', (tester) async {
+    await phone(tester);
+    trade.offer(lib.add(card('Adler', 2, 9), quantity: 3), quantity: 3);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('Adler').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Zum Verkauf vorgemerkt: 3'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eine weniger'));
+    await tester.pumpAndSettle();
+    expect(lib.entries.single.quantity, 2);
+    expect(trade.sales.single.quantity, 2);
+    // Die Zeile im Blatt folgt, ohne dass man es neu öffnet.
+    expect(find.text('Zum Verkauf vorgemerkt: 2'), findsOneWidget);
+    // Mehr Exemplare merken nichts von selbst vor.
+    await tester.tap(find.byTooltip('Eine mehr'));
+    await tester.pumpAndSettle();
+    expect(trade.sales.single.quantity, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Kartenblatt: Entfernen sagt, dass die Vormerkung im Handel mitgeht', (tester) async {
+    await phone(tester);
+    trade.offer(lib.add(card('Adler', 2, 9)));
+    lib.add(card('Zebra', 1, 1.5));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    // Nichts vorgemerkt: Die Rückfrage sagt nichts vom Handel.
+    await tapInSheet(tester, 'Zebra', 'Aus der Bibliothek entfernen');
+    expect(find.text('1 Karte entfernen?'), findsOneWidget);
+    expect(find.textContaining('Vormerkung'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('entfernen-bestaetigen')));
+    await tester.pumpAndSettle();
+
+    await tapInSheet(tester, 'Adler', 'Aus der Bibliothek entfernen');
+    expect(find.textContaining('Die Vormerkung im Handel geht mit.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('entfernen-bestaetigen')));
+    await tester.pumpAndSettle();
+    expect(lib.entries, isEmpty);
+    expect(trade.sales, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Bibliothek: Wert oben, Sortierung und Album', (tester) async {
     await phone(tester);
     final settings = AppSettings(db);

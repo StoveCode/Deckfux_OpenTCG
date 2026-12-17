@@ -185,10 +185,15 @@ class _ShareSheetState extends State<ShareSheet> {
     final navigator = Navigator.of(context);
     final typed = _name.text.trim();
     widget.db.setMeta(ShareSheet.ownerKey, typed);
+    final now = DateTime.now();
     final collection = SharedCollection.fromLibrary(
       typed.isEmpty ? tr('Unbekannt', 'Unknown') : typed,
       picked,
-      part: _onlyIds == null ? _choice.label(_lib) : tr('Auswahl', 'Selection'),
+      now: now,
+      // Eine Auswahl ist eine einmalige Liste, nicht der nächste Stand
+      // derselben Sammlung. Mit der Uhrzeit im Teil ersetzt die zweite beim
+      // Empfänger nicht die erste und wird auch nicht mit ihr verrechnet.
+      part: _onlyIds == null ? _choice.label(_lib) : '${tr('Auswahl', 'Selection')} ${formatDateTime(now)}',
     );
     setState(() {
       _busy = true;

@@ -533,7 +533,12 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Die Einkaufsliste lässt sich für die Wants bei Cardmarket kopieren (je
   Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen). Die Zeile mit den
   Stationen steht seit 1.29.3 erst da, wenn mehr als eine belegt ist, und
-  das Blatt eines Verkaufs nennt die Decks, in denen die Karte steht.
+  das Blatt eines Verkaufs nennt die Decks, in denen die Karte steht. Seit
+  1.29.4 steht bei einer Vormerkung der Trend von heute neben dem
+  eingetragenen Preis, wenn beide abweichen; „Löschen“ im Blatt fragt nach;
+  eine Vormerkung aus der Bibliothek führt nie mehr Karten, als dort liegen,
+  und geht mit, wenn die Karte die Bibliothek verlässt; für die Wants zählt
+  nur, was noch vorgemerkt ist.
 - **Verkaufsvorschlag** (Knopf unten im Handel unter „Verkauf“): alle
   Exemplare der Bibliothek, die einzeln mindestens den gewählten Betrag wert
   sind (1, 5, 10, 20, 50 € oder ein eigener Betrag; Vorgabe 5 €),
@@ -590,7 +595,11 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   vorgewählt. Karten eines abgewählten Spiels bleiben draußen. Nach dem
   Übernehmen steht unten „Rückgängig“. Dateien aus Versionen vor 1.24.0
   lassen sich genauso übernehmen, nennen aber weder Seltenheit noch
-  „ungeprüft“.
+  „ungeprüft“. Seit 1.29.4 erkennt „Nur was neu ist“ eine Karte wieder,
+  deren Version oder Seltenheit der andere inzwischen nachgetragen hat
+  (vorher lag sie danach doppelt in der Bibliothek), jede geteilte Auswahl
+  ist eine eigene Sammlung, und „Fehlt dir“ nennt, was schon im Einkauf
+  steht.
 - **Cardmarket:** eingebettete Seite mit dem eigenen Konto, Sprung zur
   Produktseite, zur Suche und zu den Wants.
 - **Einstellungen** (Zahnrad oben rechts): Sprache, Spiele (Magic, Yu-Gi-Oh

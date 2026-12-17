@@ -102,12 +102,21 @@ class _SalesScreenState extends State<SalesScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(tr('In die Bibliothek übernehmen?', 'Add to library?')),
-        content: Text(tr(
-          '${s.quantity} × ${s.card.name} mit ${formatEuro(s.price)} als Einkaufspreis. '
-              'Wenn du die Lieferung lieber scannst, wähle Nein, sonst sind die Karten doppelt.',
-          '${s.quantity} × ${s.card.name} at ${formatEuro(s.price)} as purchase price. '
-              'If you would rather scan the delivery, choose No, otherwise the cards will be there twice.',
-        )),
+        // Ohne Preis gibt es keinen Einkaufspreis zu nennen („mit kein
+        // Preis als Einkaufspreis“ war kein Satz).
+        content: Text(s.price == null
+            ? tr(
+                '${s.quantity} × ${s.card.name}. '
+                    'Wenn du die Lieferung lieber scannst, wähle Nein, sonst sind die Karten doppelt.',
+                '${s.quantity} × ${s.card.name}. '
+                    'If you would rather scan the delivery, choose No, otherwise the cards will be there twice.',
+              )
+            : tr(
+                '${s.quantity} × ${s.card.name} mit ${formatEuro(s.price)} als Einkaufspreis. '
+                    'Wenn du die Lieferung lieber scannst, wähle Nein, sonst sind die Karten doppelt.',
+                '${s.quantity} × ${s.card.name} at ${formatEuro(s.price)} as purchase price. '
+                    'If you would rather scan the delivery, choose No, otherwise the cards will be there twice.',
+              )),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false), child: Text(tr('Nein, ich scanne', 'No, I will scan'))),
@@ -126,7 +135,15 @@ class _SalesScreenState extends State<SalesScreen> {
   /// Was dieser Eintrag in der Bibliothek bewegt hat; null, wenn nichts.
   static String? _movedNote(Sale s) {
     final n = s.moved.fold<int>(0, (a, m) => a + ((m['quantity'] as num?) ?? 0).toInt());
-    if (n == 0) return null;
+    if (n == 0) {
+      // Ein Einkauf ohne festgelegte Version kommt an, ohne etwas zu
+      // bewegen. Die Meldung dazu läge hinter dem offenen Blatt, darum steht
+      // hier, was noch zu tun ist: Sonst böte das Deck den Kauf wieder an.
+      return s.isPurchase && s.status == 'angekommen' && !TradeStore.hasVersion(s)
+          ? tr('Version stand nicht fest: Beim Scannen landet die richtige in der Bibliothek.',
+              'The version was not set: scanning the card puts the right one into the library.')
+          : null;
+    }
     return s.isPurchase
         ? tr('$n × in die Bibliothek übernommen', '$n × added to the library')
         : tr('$n × aus der Bibliothek genommen', '$n × removed from the library');
@@ -154,6 +171,10 @@ class _SalesScreenState extends State<SalesScreen> {
     final search = _search;
     if (search == null) return;
     final buying = _buying;
+    int planned() => (buying ? widget.store.purchases : widget.store.sales)
+        .where((x) => x.status == 'vorgemerkt')
+        .fold(0, (a, x) => a + x.quantity);
+    final before = planned();
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => TradeSearchScreen(
         store: widget.store,
@@ -164,14 +185,17 @@ class _SalesScreenState extends State<SalesScreen> {
         initialQuery: initial,
       ),
     ));
-    // Zurück in der Liste: die Suche leeren, das Vorgemerkte zeigen.
+    // Wer zurückkommt, ohne etwas vorgemerkt zu haben, findet die Liste, wie
+    // er sie verlassen hat: mit seiner Eingabe und seinem Filter.
+    if (!mounted || planned() <= before) return;
+    // Sonst die Suche leeren und das Vorgemerkte zeigen.
     _query.clear();
     // Was eben vorgemerkt wurde, steht unter „Vorgemerkt“.
     // Mit nur einer belegten Station gibt es nichts einzugrenzen: Die Zeile
     // der Chips bliebe sonst mit „Alle 12“ und „Vorgemerkt 12“ stehen. Dann
     // zeigt die Liste alles, auch wenn vorher eine inzwischen leere Station
     // gewählt war.
-    if (mounted && _buying == buying) setState(() => _filter = _severalStatuses ? 'vorgemerkt' : null);
+    if (_buying == buying) setState(() => _filter = _severalStatuses ? 'vorgemerkt' : null);
   }
 
   /// Mehr als eine Station belegt: Erst dann gibt es bei den Chips etwas zu
@@ -217,12 +241,15 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   /// Kopiert die angezeigten Einkäufe für die Wants bei Cardmarket: je
-  /// Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen.
+  /// Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen. Nur was noch
+  /// vorgemerkt ist: Bestelltes und Angekommenes stünde sonst wieder als
+  /// gesucht in den Wants und würde doppelt gekauft.
   Future<void> _copyWants(List<Sale> list) async {
-    if (list.isEmpty) return _toast(tr('In dieser Liste ist nichts zum Kopieren.', 'There is nothing to copy in this list.'));
-    final game = await pickGame(context, _perGame(list));
+    final open = [for (final s in list) if (s.status == 'vorgemerkt') s];
+    if (open.isEmpty) return _toast(tr('In dieser Liste ist nichts zum Kopieren.', 'There is nothing to copy in this list.'));
+    final game = await pickGame(context, _perGame(open));
     if (game == null || !mounted) return;
-    final mine = [for (final s in list) if (s.card.game == game) s];
+    final mine = [for (final s in open) if (s.card.game == game) s];
     var withSet = false;
     if (mine.any(TradeStore.hasVersion)) {
       final answer = await askWithSet(context);
@@ -270,7 +297,9 @@ class _SalesScreenState extends State<SalesScreen> {
         builder: (context, setLocal) => SheetBody(
           title: s.isPurchase ? tr('Einkauf', 'Purchase') : tr('Verkauf', 'Sale'),
           children: [
-            CandidateTile(card: _shown(s), subtitle: s.copyText),
+            // Wie in der Bibliothek: Beim Foil-Exemplar ist der Foil-Trend
+            // der Hauptpreis, er steht auch im Feld darunter.
+            CandidateTile(card: _shown(s), subtitle: s.copyText, foil: s.copy?['foil'] == true),
             // Handel und Bibliothek greifen ineinander: Das Blatt sagt, was
             // dieser Eintrag dort bewegt hat.
             if (_movedNote(s) case final note?)
@@ -313,14 +342,22 @@ class _SalesScreenState extends State<SalesScreen> {
                   prefix: appLanguage == AppLanguage.en ? '€' : null,
                   suffix: appLanguage == AppLanguage.en ? null : '€',
                   hint: formatNumber(0),
+                  subtitle: switch (_trendBeside(s)) {
+                    final trend? => tr('Trend heute ${formatEuro(trend)}', 'Trend today ${formatEuro(trend)}'),
+                    _ => null,
+                  },
                   onChanged: (v) {
                     s.price = parseNumber(v);
                     widget.store.updateSale(s);
+                    // Der Trend daneben folgt der Eingabe.
+                    setLocal(() {});
                   },
                 ),
                 GroupStepper(
                   label: tr('Stückzahl', 'Quantity'),
                   value: s.quantity,
+                  // Aus der Bibliothek vorgemerkt: nicht mehr, als dort liegt.
+                  max: widget.store.plannedLimit(s),
                   onChanged: (v) {
                     // Sind die Karten schon aus der Bibliothek oder dort
                     // angekommen, zieht sie mit.
@@ -367,9 +404,12 @@ class _SalesScreenState extends State<SalesScreen> {
                 GroupRow(
                   title: tr('Löschen', 'Delete'),
                   destructive: true,
+                  // Mit derselben Rückfrage wie in der Mehrfachauswahl: Ein
+                  // verkaufter Eintrag weiß als einziger, welche Exemplare er
+                  // aus der Bibliothek genommen hat.
                   onTap: () {
                     Navigator.pop(context);
-                    widget.store.deleteSale(s);
+                    _deleteAll([s]);
                   },
                 ),
               ],
@@ -487,8 +527,11 @@ class _SalesScreenState extends State<SalesScreen> {
           '${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'} löschen?',
           picked.length == 1 ? 'Delete 1 entry?' : 'Delete ${picked.length} entries?',
         )),
-        content: Text(tr('Sie verschwinden aus der Liste. Die Bibliothek bleibt, wie sie ist.',
-            'They are removed from the list. The library stays as it is.')),
+        content: Text(picked.length == 1
+            ? tr('Er verschwindet aus der Liste. Die Bibliothek bleibt, wie sie ist.',
+                'It is removed from the list. The library stays as it is.')
+            : tr('Sie verschwinden aus der Liste. Die Bibliothek bleibt, wie sie ist.',
+                'They are removed from the list. The library stays as it is.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Löschen', 'Delete'))),
@@ -537,7 +580,9 @@ class _SalesScreenState extends State<SalesScreen> {
         final byStatus = [for (final x in all) if (_filter == null || x.status == _filter) x];
         final list = [for (final x in byStatus) if (_matches(x, q)) x];
         final picked = [for (final x in all) if (_selected.contains(x.id)) x];
-        int n(String st) => all.where((x) => x.status == st).length;
+        // Karten, nicht Einträge: dieselbe Einheit wie die Kartenzahl oben
+        // rechts, unter der die Zeile „n zu verschicken“ steht.
+        int n(String st) => all.where((x) => x.status == st).fold(0, (a, x) => a + x.quantity);
         final cards = list.fold<int>(0, (a, x) => a + x.quantity);
         final sum = list.fold<double>(0, (a, x) => a + x.sum);
         return PopScope(
@@ -701,7 +746,7 @@ class _SalesScreenState extends State<SalesScreen> {
                         Padding(
                           padding: const EdgeInsets.only(right: Space.s),
                           child: ChoiceChip(
-                            label: Text('$l ${v == null ? all.length : n(v)}'),
+                            label: Text('$l ${v == null ? all.fold<int>(0, (a, x) => a + x.quantity) : n(v)}'),
                             selected: _filter == v,
                             onSelected: (_) => setState(() => _filter = v),
                           ),
@@ -858,7 +903,7 @@ class _SalesScreenState extends State<SalesScreen> {
                         children: [
                           Expanded(
                             child: FilledButton(
-                              onPressed: list.isEmpty ? null : () => _copyWants(list),
+                              onPressed: list.any((x) => x.status == 'vorgemerkt') ? () => _copyWants(list) : null,
                               child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Für Wants kopieren', 'Copy for Wants'))),
                             ),
                           ),
@@ -878,6 +923,20 @@ class _SalesScreenState extends State<SalesScreen> {
       },
     );
   }
+}
+
+/// Der Trend von heute für ein Stück eines vorgemerkten Eintrags, wenn er
+/// vom eingetragenen Preis abweicht; sonst null. Der Preis eines Eintrags
+/// stammt vom Tag des Vormerkens und ist zugleich der Wunschpreis: Die App
+/// überschreibt ihn nicht, sie stellt den Trend daneben, damit Handel und
+/// Bibliothek für dasselbe Exemplar nicht zwei Werte zeigen. Beim
+/// Foil-Exemplar zählt der Foil-Trend.
+double? _trendBeside(Sale sale) {
+  final price = sale.price;
+  if (sale.status != 'vorgemerkt' || price == null) return null;
+  final now = sale.card.price;
+  final trend = sale.copy?['foil'] == true ? (now?.foilValue ?? now?.value) : now?.value;
+  return trend != null && (trend - price).abs() >= 0.005 ? trend : null;
 }
 
 /// Ein Eintrag im Handel als Kachel: Bild, Name, Version, Status als
@@ -950,7 +1009,12 @@ class _TradeTile extends StatelessWidget {
                       children: [
                         Tag(saleStatusLabel(sale.status), attention: attention),
                         Text(
-                          ['${sale.quantity} × ${formatEuro(sale.price)}', ?sale.buyer].join(' · '),
+                          [
+                            // Ohne Preis steht „kein Preis“ einmal, rechts.
+                            sale.price == null ? '${sale.quantity} ×' : '${sale.quantity} × ${formatEuro(sale.price)}',
+                            if (_trendBeside(sale) case final trend?) 'Trend ${formatEuro(trend)}',
+                            ?sale.buyer,
+                          ].join(' · '),
                           style: theme.textTheme.bodySmall,
                         ),
                       ],
@@ -962,7 +1026,7 @@ class _TradeTile extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(formatEuro(sale.sum), style: theme.textTheme.titleMedium),
+                  Text(formatEuro(sale.price == null ? null : sale.sum), style: theme.textTheme.titleMedium),
                   if (selecting)
                     Padding(
                       padding: const EdgeInsets.all(8),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -23,11 +24,16 @@ String _title(SharedCollection c) => tr('Sammlung von ${c.owner}', "${c.owner}'s
 
 /// „Stand 02.12.2026 · 4 Karten“, bei einem Teil der Sammlung mit dem Teil
 /// davor: „Magic · Stand 02.12.2026 · 4 Karten“.
-String _stand(SharedCollection c) => [?c.part, _date(c), _count(c)].join(' · ');
+String _stand(SharedCollection c) => [?c.part, if (!_dated(c)) _date(c), _count(c)].join(' · ');
 
 /// Dasselbe für die schmale Kopfzeile der geöffneten Sammlung: Dort steht
 /// das Datum hinten, denn was nicht mehr passt, fällt am Ende ab.
-String _standShort(SharedCollection c) => c.part == null ? _stand(c) : [c.part, _count(c), _date(c)].join(' · ');
+String _standShort(SharedCollection c) =>
+    c.part == null ? _stand(c) : [c.part, _count(c), if (!_dated(c)) _date(c)].join(' · ');
+
+/// Eine geteilte Auswahl trägt Tag und Uhrzeit schon im Namen
+/// („Auswahl 17.12.2026 20:30“): Dann steht der Tag nicht noch einmal da.
+bool _dated(SharedCollection c) => c.part?.contains(formatDate(c.createdAt)) ?? false;
 
 String _date(SharedCollection c) => tr('Stand ${formatDate(c.createdAt)}', 'As of ${formatDate(c.createdAt)}');
 
@@ -73,8 +79,14 @@ Future<void> openSharedFile(
 Future<String?> _pickFile() async {
   final picked = await FilePicker.pickFiles(type: FileType.any);
   final path = picked.isEmpty ? null : picked.first.path;
-  return path == null ? null : File(path).readAsString();
+  return path == null ? null : readSharedFile(path);
 }
+
+/// Liest eine Datei als Text. Der Dateidialog lässt jede Datei zu: Ein Foto
+/// oder PDF soll als „keine geteilte Sammlung“ enden, nicht an seiner
+/// Zeichenkodierung scheitern (wie bei „Öffnen mit Deckfux“).
+@visibleForTesting
+Future<String> readSharedFile(String path) async => utf8.decode(await File(path).readAsBytes(), allowMalformed: true);
 
 /// Die geteilten Sammlungen anderer auf diesem Gerät, und der Weg, eine
 /// neue Datei zu öffnen.
@@ -103,10 +115,12 @@ class SharedListScreen extends StatelessWidget {
           body: all.isEmpty
               ? EmptyState(
                   tr(
-                    'Noch keine. Wer seine Sammlung in Deckfux teilt, schickt dir eine Datei. Speichere sie und öffne '
-                        'sie hier. Sie bleibt getrennt von deiner Sammlung, bis du sie in deine Bibliothek übernimmst.',
-                    'None yet. Anyone who shares their collection in Deckfux sends you a file. Save it and open '
-                        'it here. It stays separate from your collection until you add it to your library.',
+                    'Noch keine. Wer seine Sammlung in Deckfux teilt, schickt dir eine Datei. Öffne sie über '
+                        '„Teilen“ mit Deckfux oder hier über „Datei öffnen“. Sie bleibt getrennt von deiner '
+                        'Sammlung, bis du sie in deine Bibliothek übernimmst.',
+                    'None yet. Anyone who shares their collection in Deckfux sends you a file. Open it with '
+                        'Deckfux via Share, or here with “Open file”. It stays separate from your collection '
+                        'until you add it to your library.',
                   ),
                 )
               : ListView(
@@ -190,12 +204,23 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
   /// Je Kartenname, was den eigenen Decks fehlt: Anzahl und Decknamen.
   late Map<String, (int, List<String>)> _needed = _neededByName();
 
+  /// Je Spiel und Kartenname, was schon im Einkauf steht (Handel). Die Zeile
+  /// „Fehlt dir“ sagt es dazu, wie die Deckzeile.
+  late Map<Game, Map<String, int>> _incoming = _incomingByName();
+
   /// Je Kartenname, wie viele man selbst besitzt.
   late Map<String, int> _own = _ownCounts();
+
+  /// Ob die Sammlung etwas hat, das den eigenen Decks fehlt. Nur dann gibt
+  /// es dazu etwas zu filtern und auszuwählen.
+  late bool _hasNeeded = _anyNeeded();
 
   @override
   void initState() {
     super.initState();
+    // „Rückgängig“ nach dem Übernehmen kommt, wenn das Blatt längst zu ist.
+    // Der Speicher meldet es, und die Seite rechnet neu.
+    widget.store.addListener(_refresh);
     if (widget.offerImport) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _import();
@@ -203,15 +228,31 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
     }
   }
 
-  /// In die eigene Bibliothek übernehmen, nach der Rückfrage im Blatt.
-  Future<void> _import() async {
-    await showSharedImport(context, collection: widget.collection, store: widget.store, library: widget.library);
+  @override
+  void dispose() {
+    widget.store.removeListener(_refresh);
+    super.dispose();
+  }
+
+  /// Rechnet neu, was man selbst hat und was den Decks fehlt: nach dem
+  /// Übernehmen und nach „Rückgängig“.
+  void _refresh() {
     if (!mounted) return;
-    // Was man selbst hat und was den Decks fehlt, hat sich geändert.
     setState(() {
       _own = _ownCounts();
       _needed = _neededByName();
+      _incoming = _incomingByName();
+      _hasNeeded = _anyNeeded();
+      // Fehlt den Decks von hier nichts mehr, steht der Filter nicht mehr
+      // zur Wahl: Bliebe er an, wäre die Liste leer und nicht zu verlassen.
+      if (!_hasNeeded) _onlyNeeded = false;
     });
+  }
+
+  /// In die eigene Bibliothek übernehmen, nach der Rückfrage im Blatt.
+  Future<void> _import() async {
+    await showSharedImport(context, collection: widget.collection, store: widget.store, library: widget.library);
+    _refresh();
   }
 
   Map<String, int> _ownCounts() {
@@ -236,6 +277,10 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
     return out;
   }
 
+  bool _anyNeeded() => widget.collection.entries.any((e) => _needed.containsKey(_key(e)));
+
+  Map<Game, Map<String, int>> _incomingByName() => {for (final g in Game.values) g: widget.trade.incoming(g)};
+
   static String _key(SharedEntry e) => TradeStore.nameKey(e.card.game, e.card.name);
 
   List<(int, SharedEntry)> get _shown {
@@ -256,17 +301,26 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
 
   void _set(int i, int n) => setState(() => n <= 0 ? _picked.remove(i) : _picked[i] = n);
 
-  /// Alles, was den eigenen Decks fehlt, so weit der andere es hat.
+  /// Alles, was den eigenen Decks fehlt, so weit der andere es hat. Was
+  /// schon von Hand gewählt ist, bleibt daneben stehen.
   void _pickNeeded() {
     final rest = {for (final e in _needed.entries) e.key: e.value.$1};
+    // Was von Hand gewählt ist, zählt mit und bleibt: Der Eintrag füllt nur
+    // auf, was den Decks danach noch fehlt, und kürzt keine Zahl.
+    for (final p in _picked.entries) {
+      final k = _key(widget.collection.entries[p.key]);
+      if (rest.containsKey(k)) rest[k] = rest[k]! - p.value;
+    }
     setState(() {
-      _picked.clear();
       for (final (i, e) in widget.collection.entries.indexed) {
         final k = _key(e);
         final want = rest[k] ?? 0;
         if (want <= 0) continue;
-        final n = want < e.quantity ? want : e.quantity;
-        _picked[i] = n;
+        final have = _picked[i] ?? 0;
+        final room = e.quantity - have;
+        final n = want < room ? want : room;
+        if (n <= 0) continue;
+        _picked[i] = have + n;
         rest[k] = want - n;
       }
     });
@@ -313,6 +367,10 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
     final games = {for (final e in c.entries) e.card.game};
     final shown = _shown;
     final pickedCards = _picked.values.fold(0, (a, b) => a + b);
+    // Die Summe steht auch auf der geteilten Seite im Browser.
+    final pickedValue = _picked.entries.fold(0.0, (sum, p) => sum + (c.entries[p.key].unitValue ?? 0) * p.value);
+    // Gewählt bleibt der Filter stehen, damit er sich abschalten lässt.
+    final needChip = _hasNeeded || _onlyNeeded;
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -345,7 +403,7 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
                 'needed',
                 Icons.checklist,
                 tr('Was meinen Decks fehlt, auswählen', 'Select what my decks are missing'),
-                enabled: _needed.isNotEmpty,
+                enabled: _hasNeeded,
               ),
               const PopupMenuDivider(),
               menuEntry('delete', Icons.delete_outline, tr('Von diesem Gerät entfernen', 'Remove from this device'), destructive: true),
@@ -368,32 +426,38 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
               onChanged: (v) => setState(() => _query = v),
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xs),
-            child: Row(
-              children: [
-                // Vorn, weil es der Grund ist, warum man fremde Sammlungen ansieht.
-                FilterChip(
-                  label: Text(tr('Fehlt in meinen Decks', 'Missing in my decks')),
-                  selected: _onlyNeeded,
-                  onSelected: _needed.isEmpty ? null : (v) => setState(() => _onlyNeeded = v),
-                ),
-                if (games.length > 1) ...[
-                  const SizedBox(width: Space.s),
-                  for (final g in [null, ...Game.values.where(games.contains)])
-                    Padding(
-                      padding: const EdgeInsets.only(right: Space.s),
-                      child: ChoiceChip(
-                        label: Text(g?.label ?? tr('Alle', 'All')),
-                        selected: _game == g,
-                        onSelected: (_) => setState(() => _game = g),
+          if (needChip || games.length > 1)
+            // Volle Breite, damit die Chips links beginnen und nicht mittig stehen.
+            SizedBox(
+              width: double.infinity,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xs),
+                child: Row(
+                  children: [
+                    // Vorn, weil es der Grund ist, warum man fremde Sammlungen ansieht.
+                    if (needChip)
+                      FilterChip(
+                        label: Text(tr('Fehlt in meinen Decks', 'Missing in my decks')),
+                        selected: _onlyNeeded,
+                        onSelected: (v) => setState(() => _onlyNeeded = v),
                       ),
-                    ),
-                ],
-              ],
+                    if (games.length > 1) ...[
+                      if (needChip) const SizedBox(width: Space.s),
+                      for (final g in [null, ...Game.values.where(games.contains)])
+                        Padding(
+                          padding: const EdgeInsets.only(right: Space.s),
+                          child: ChoiceChip(
+                            label: Text(g?.label ?? tr('Alle', 'All')),
+                            selected: _game == g,
+                            onSelected: (_) => setState(() => _game = g),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
             ),
-          ),
           Expanded(
             child: shown.isEmpty
                 ? EmptyState(_onlyNeeded
@@ -405,10 +469,14 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, i) {
                       final (index, e) = shown[i];
+                      final needed = _needed[_key(e)];
+                      final bought = _incoming[e.card.game]?[_key(e)] ?? 0;
                       return _SharedTile(
                         entry: e,
                         picked: _picked[index] ?? 0,
-                        needed: _needed[_key(e)],
+                        needed: needed,
+                        // Höchstens, was fehlt: Mehr vom Einkauf geht die Decks nichts an.
+                        coming: needed == null ? 0 : (bought < needed.$1 ? bought : needed.$1),
                         own: _own[_key(e)] ?? 0,
                         onChanged: (n) => _set(index, n.clamp(0, e.quantity)),
                       );
@@ -427,11 +495,15 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
                 Expanded(
                   child: Text(
                     pickedCards == 0
-                        ? tr('Plus bei den Karten, die du brauchst.', 'Tap + on the cards you need.')
-                        : tr(
-                            '$pickedCards ${pickedCards == 1 ? 'Karte' : 'Karten'} gewählt',
-                            pickedCards == 1 ? '1 card selected' : '$pickedCards cards selected',
-                          ),
+                        ? tr('Tippe auf + bei den Karten, die du brauchst.', 'Tap + on the cards you need.')
+                        : [
+                            tr(
+                              '$pickedCards ${pickedCards == 1 ? 'Karte' : 'Karten'} gewählt',
+                              pickedCards == 1 ? '1 card selected' : '$pickedCards cards selected',
+                            ),
+                            if (pickedValue > 0)
+                              tr(', Trend zusammen ${formatEuro(pickedValue)}', ', Trend total ${formatEuro(pickedValue)}'),
+                          ].join(),
                     style: theme.textTheme.titleSmall,
                   ),
                 ),
@@ -453,6 +525,7 @@ class _SharedTile extends StatelessWidget {
     required this.entry,
     required this.picked,
     required this.needed,
+    required this.coming,
     required this.own,
     required this.onChanged,
   });
@@ -460,6 +533,9 @@ class _SharedTile extends StatelessWidget {
   final SharedEntry entry;
   final int picked;
   final (int, List<String>)? needed;
+
+  /// Wie viele der fehlenden Exemplare schon im Einkauf stehen.
+  final int coming;
   final int own;
   final ValueChanged<int> onChanged;
 
@@ -502,10 +578,14 @@ class _SharedTile extends StatelessWidget {
                 ),
                 if (needed != null)
                   Text(
-                    tr(
-                      'Fehlt dir: ${needed!.$1} in ${needed!.$2.join(', ')}',
-                      'You need ${needed!.$1} for ${needed!.$2.join(', ')}',
-                    ),
+                    [
+                      tr(
+                        'Fehlt dir: ${needed!.$1} in ${needed!.$2.join(', ')}',
+                        'You need ${needed!.$1} for ${needed!.$2.join(', ')}',
+                      ),
+                      // Dieselben Worte wie in der Deckzeile.
+                      if (coming > 0) tr('$coming im Einkauf', '$coming in purchases'),
+                    ].join(' · '),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: small?.copyWith(color: s.primary, fontWeight: FontWeight.w600),

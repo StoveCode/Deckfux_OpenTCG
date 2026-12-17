@@ -154,6 +154,75 @@ void main() {
       // Ein anderer Teil derselben Person ist eine andere Quelle.
       expect(store.lastImport(alex(DateTime(2026, 12, 12), const [], part: 'Magic')), isNull);
     });
+
+    // Wer gemeinsam scannt, trägt Version und Seltenheit nach dem Scan nach;
+    // das Cardmarket-Produkt kommt sogar von selbst (mapMissingProducts).
+    const noProduct = CardCandidate(
+      game: Game.yugioh,
+      name: 'Bone Archfiend',
+      setName: 'Phantom Nightmare',
+      setCode: 'PHNI-EN001',
+      collectorNumber: 'PHNI-EN001',
+    );
+
+    test('Dieselbe Karte mit nachgetragenem Produkt oder nachgetragener Seltenheit ist nicht neu', () {
+      final first = alex(DateTime(2026, 12, 10), const [
+        SharedEntry(card: noProduct, quantity: 2),
+        SharedEntry(card: _magician, quantity: 1),
+        SharedEntry(card: _bolt, quantity: 3),
+      ]);
+      final record = store.rememberImport(first, first.entries);
+
+      final second = alex(DateTime(2026, 12, 12), [
+        // Das Produkt kam dazu, bei einem der beiden auch die Seltenheit.
+        SharedEntry(card: noProduct.withProduct(77), quantity: 1),
+        SharedEntry(card: noProduct.withProduct(77), quantity: 1, rarity: 'Super Rare'),
+        // Dasselbe Produkt, jetzt mit Seltenheit.
+        const SharedEntry(card: _magician, quantity: 1, rarity: 'Ultra Rare'),
+        const SharedEntry(card: _bolt, quantity: 3),
+        const SharedEntry(card: _counterspell, quantity: 2),
+      ]);
+      final plan = SharedImportPlan(second, record);
+      expect({for (final e in plan.fresh) '${e.card.name} ${e.quantity}'}, {'Counterspell 2'});
+      expect(plan.gone, 0);
+    });
+
+    test('Eine unveränderte Karte geht vor: Die nachgetragene nimmt ihr den Platz nicht weg', () {
+      final first = alex(DateTime(2026, 12, 10), const [SharedEntry(card: _magician, quantity: 1)]);
+      final record = store.rememberImport(first, first.entries);
+      // Die mit Seltenheit steht in der Datei vorn und ist doch die neue.
+      final second = alex(DateTime(2026, 12, 12), const [
+        SharedEntry(card: _magician, quantity: 1, rarity: 'Ultra Rare'),
+        SharedEntry(card: _magician, quantity: 1),
+      ]);
+      final plan = SharedImportPlan(second, record);
+      expect(plan.fresh.single.rarity, 'Ultra Rare');
+      expect(plan.freshCards, 1);
+      expect(plan.gone, 0);
+    });
+
+    test('Was von damals so nicht mehr in der Datei steht, zählt der Plan; es bleibt in der Bibliothek', () {
+      final first = alex(DateTime(2026, 12, 10), const [
+        SharedEntry(card: _bolt, quantity: 3),
+        SharedEntry(card: _magician, quantity: 1),
+      ]);
+      importShared(lib, first.entries);
+      final record = store.rememberImport(first, first.entries);
+      // Ein Blitzschlag ist abgegeben, einer jetzt EX; der Magier ist weg.
+      final second = alex(DateTime(2026, 12, 12), const [
+        SharedEntry(card: _bolt, quantity: 1),
+        SharedEntry(card: _bolt, quantity: 1, condition: 'EX'),
+      ]);
+      final plan = SharedImportPlan(second, record);
+      expect(plan.gone, 3);
+      expect({for (final e in plan.fresh) '${e.card.name} ${e.condition} ${e.quantity}'}, {'Lightning Bolt EX 1'});
+      importShared(lib, plan.fresh);
+      expect(lib.count, 5, reason: 'nichts wird von selbst entfernt');
+
+      // Ein abgewähltes Spiel steht noch in der Datei: nicht abgegeben.
+      activeGames = [Game.magic];
+      expect(SharedImportPlan(first, record).gone, 0);
+    });
   });
 
   group('Übernehmen', () {
@@ -263,7 +332,12 @@ void main() {
       await openCollection(tester, first);
       await tester.tap(find.byKey(const ValueKey('uebernehmen')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('hast du am 11.12.2026 schon den Stand vom 10.12.2026 übernommen (3 Karten)'), findsOneWidget);
+      // Derselbe Tag wie der Stand der Datei: mit Uhrzeit, hier dieselbe.
+      expect(find.text('Sammlung von Alex · Stand 10.12.2026 00:00'), findsOneWidget);
+      expect(
+        find.textContaining('hast du am 11.12.2026 schon den Stand vom 10.12.2026 00:00 übernommen (3 Karten)'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Noch einmal übernehmen legt die Karten doppelt an.'), findsOneWidget);
       expect(find.text('3 Karten noch einmal übernehmen'), findsOneWidget);
       await tester.tap(find.byTooltip('Schließen').last);
@@ -278,7 +352,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('uebernehmen')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('uebernehmen-neu')), findsOneWidget);
-      expect(find.text('3 Karten, seit dem letzten Mal dazugekommen'), findsOneWidget);
+      expect(find.text('3 Karten, neu oder geändert'), findsOneWidget);
+      expect(find.textContaining('von damals'), findsNothing, reason: 'vom ersten Stand fehlt nichts');
+      expect(find.text('Sammlung von Alex · Stand 12.12.2026'), findsOneWidget, reason: 'anderer Tag: ohne Uhrzeit');
       expect(find.text('3 Karten übernehmen'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('uebernehmen-alles')));
       await tester.pumpAndSettle();
@@ -290,6 +366,109 @@ void main() {
       expect(lib.count, 6, reason: '3 vom ersten Mal und die 3 neuen');
       expect(lib.entries.firstWhere((e) => e.card.name == 'Lightning Bolt').quantity, 5);
       expect(store.lastImport(second)!.createdAt, DateTime(2026, 12, 12));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Das Blatt nennt, was von damals so nicht mehr in der Datei steht', (tester) async {
+      final first = store.add(alex(DateTime(2026, 12, 10), const [SharedEntry(card: _bolt, quantity: 3)]));
+      importShared(lib, first.entries);
+      store.rememberImport(first, first.entries, now: DateTime(2026, 12, 11));
+      // Ein Blitzschlag ist jetzt EX, dazu kam eine neue Karte.
+      final second = store.add(alex(DateTime(2026, 12, 12), const [
+        SharedEntry(card: _bolt, quantity: 2),
+        SharedEntry(card: _bolt, quantity: 1, condition: 'EX'),
+        SharedEntry(card: _counterspell, quantity: 1),
+      ]));
+      await openCollection(tester, second);
+      await tester.tap(find.byKey(const ValueKey('uebernehmen')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('uebernehmen-schon')),
+          matching: find.textContaining(
+            '1 Karte von damals steht so nicht mehr in der Datei (geändert oder abgegeben) und bleibt in deiner Bibliothek.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('2 Karten, neu oder geändert'), findsOneWidget);
+      await tester.tap(find.text('2 Karten übernehmen'));
+      await tester.pumpAndSettle();
+      expect(lib.count, 5, reason: 'die drei von damals bleiben, zwei kommen dazu');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Zwei Stände vom selben Tag stehen mit Uhrzeit da', (tester) async {
+      final first = store.add(alex(DateTime(2026, 12, 17, 18, 2), const [SharedEntry(card: _bolt, quantity: 3)]));
+      store.rememberImport(first, first.entries, now: DateTime(2026, 12, 17, 18, 5));
+      final second = store.add(alex(DateTime(2026, 12, 17, 20, 14), const [
+        SharedEntry(card: _bolt, quantity: 3),
+        SharedEntry(card: _counterspell, quantity: 1),
+      ]));
+      await openCollection(tester, second);
+      await tester.tap(find.byKey(const ValueKey('uebernehmen')));
+      await tester.pumpAndSettle();
+      expect(find.text('Sammlung von Alex · Stand 17.12.2026 20:14'), findsOneWidget);
+      expect(
+        find.textContaining('Von Alex hast du den Stand vom 17.12.2026 18:02 schon übernommen (3 Karten).'),
+        findsOneWidget,
+        reason: 'am Tag des Stands übernommen: das Datum einmal',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Eine geteilte Auswahl nennt ihren Tag einmal, nicht im Namen und im Stand', (tester) async {
+      final when = DateTime(2026, 12, 17, 20, 30);
+      store.add(SharedCollection(
+        owner: 'Alex',
+        part: 'Auswahl ${formatDateTime(when)}',
+        createdAt: when,
+        entries: const [SharedEntry(card: _bolt, quantity: 1)],
+      ));
+      await tester.pumpWidget(MaterialApp(home: SharedListScreen(store: store, trade: trade, library: lib)));
+      expect(find.text('Auswahl 17.12.2026 20:30 · 1 Karte'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Nach „Rückgängig“ zeigt die geöffnete Sammlung wieder, was vorher galt', (tester) async {
+      trade.createDeck(Game.magic, 'Burn', const [(2, 'Lightning Bolt')]);
+      final c = store.add(alex(DateTime(2026, 12, 10), const [SharedEntry(card: _bolt, quantity: 3)]));
+      await openCollection(tester, c);
+      expect(find.text('Fehlt dir: 2 in Burn'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('uebernehmen')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3 Karten übernehmen'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hast du selbst: 3'), findsOneWidget);
+      expect(find.text('Fehlt dir: 2 in Burn'), findsNothing);
+
+      await tester.tap(find.text('Rückgängig'));
+      await tester.pumpAndSettle();
+      expect(lib.count, 0);
+      expect(find.text('Hast du selbst: 3'), findsNothing);
+      expect(find.text('Fehlt dir: 2 in Burn'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Der Filter „Fehlt in meinen Decks“ geht aus, wenn nach dem Übernehmen nichts mehr fehlt', (tester) async {
+      trade.createDeck(Game.magic, 'Burn', const [(2, 'Lightning Bolt')]);
+      final c = store.add(alex(DateTime(2026, 12, 10), const [
+        SharedEntry(card: _bolt, quantity: 2),
+        SharedEntry(card: _counterspell, quantity: 1),
+      ]));
+      await openCollection(tester, c);
+      await tester.tap(find.text('Fehlt in meinen Decks'));
+      await tester.pump();
+      expect(find.text('Counterspell'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('uebernehmen')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3 Karten übernehmen'));
+      await tester.pumpAndSettle();
+      // Bis 1.29.3 blieb der Filter gewählt und gesperrt, die Liste leer.
+      expect(find.text('Nichts davon fehlt in deinen Decks.'), findsNothing);
+      expect(find.text('Counterspell'), findsOneWidget);
+      expect(find.text('Fehlt in meinen Decks'), findsNothing, reason: 'es fehlt nichts mehr, was hier zu holen wäre');
       expect(tester.takeException(), isNull);
     });
 

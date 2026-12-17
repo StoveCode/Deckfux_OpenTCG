@@ -7,21 +7,45 @@ import '../scan/scan_session.dart';
 
 /// Fragt, wie viele von [copies] Exemplaren eines Eintrags Proxys sind;
 /// vorgewählt sind alle, mit [preset] so viele. Null heißt abgebrochen.
-Future<int?> askProxyCount(BuildContext context, int copies, {int? preset}) {
+Future<int?> askProxyCount(BuildContext context, int copies, {int? preset}) => askCopyCount(
+      context,
+      copies,
+      title: tr('Wie viele sind Proxys?', 'How many are proxies?'),
+      note: tr('Die übrigen bleiben echte Karten.', 'The others stay real cards.'),
+      label: tr('Proxys', 'Proxies'),
+      confirm: tr('Übernehmen', 'Apply'),
+      preset: preset,
+    );
+
+/// Die Frage „für wie viele“ mit einem Zähler, für alles, was nur einem
+/// Teil der [copies] Exemplare eines Eintrags gelten kann (Proxy, zum
+/// Verkauf vormerken): überall derselbe Dialog. Vorgewählt sind alle, mit
+/// [preset] so viele. Null heißt abgebrochen.
+Future<int?> askCopyCount(
+  BuildContext context,
+  int copies, {
+  required String title,
+  required String label,
+  required String confirm,
+  String? note,
+  int? preset,
+}) {
   var count = (preset ?? copies).clamp(1, copies);
   return showDialog<int>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setLocal) => AlertDialog(
-        title: Text(tr('Wie viele sind Proxys?', 'How many are proxies?')),
+        title: Text(title),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(tr('Die übrigen bleiben echte Karten.', 'The others stay real cards.')),
-            const SizedBox(height: Space.s),
+            if (note != null) ...[
+              Text(note),
+              const SizedBox(height: Space.s),
+            ],
             GroupStepper(
-              label: tr('Proxys', 'Proxies'),
+              label: label,
               value: count,
               max: copies,
               onChanged: (v) => setLocal(() => count = v),
@@ -30,7 +54,7 @@ Future<int?> askProxyCount(BuildContext context, int copies, {int? preset}) {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, count), child: Text(tr('Übernehmen', 'Apply'))),
+          FilledButton(onPressed: () => Navigator.pop(context, count), child: Text(confirm)),
         ],
       ),
     ),

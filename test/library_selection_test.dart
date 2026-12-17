@@ -430,7 +430,9 @@ void main() {
       }
       await tester.pumpAndSettle();
       final shared = SharedCollection.parse(html!);
-      expect(shared.part, 'Auswahl');
+      // Jede Auswahl ist ein eigener Teil: Mit der Uhrzeit ersetzt die nächste
+      // beim Empfänger nicht diese und wird nicht mit ihr verrechnet.
+      expect(shared.part, 'Auswahl ${formatDateTime(shared.createdAt)}');
       expect([for (final e in shared.entries) (e.card.name, e.quantity)], [('Adler', 2)]);
       // Teilen ändert nichts: Die Auswahl steht noch.
       expect(find.text('3 Karten ausgewählt'), findsOneWidget);
@@ -529,6 +531,30 @@ void main() {
       expect(lib.entries.map((e) => e.card.name), ['Adler']);
       expect(find.text('3 Karten entfernt.'), findsOneWidget);
       expect(find.text('Bibliothek'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Entfernen nimmt die Vormerkung im Handel mit und sagt es in der Rückfrage', (tester) async {
+      final zebra = lib.add(magic('Zebra', 2, 5), quantity: 3);
+      lib.add(magic('Adler', 1, 2), quantity: 2);
+      trade.offer(zebra, quantity: 2);
+      await open(tester);
+      await tester.longPress(find.text('Zebra'));
+      await tester.pumpAndSettle();
+      await more(tester, 'auswahl-entfernen');
+      expect(find.text('3 Karten entfernen?'), findsOneWidget);
+      expect(find.textContaining('Die Vormerkung im Handel geht mit.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Entfernen'));
+      await tester.pumpAndSettle();
+      expect(lib.entries.map((e) => e.card.name), ['Adler']);
+      expect(trade.sales, isEmpty);
+
+      // Ohne Vormerkung sagt die Rückfrage nichts vom Handel.
+      await tester.longPress(find.text('Adler'));
+      await tester.pumpAndSettle();
+      await more(tester, 'auswahl-entfernen');
+      expect(find.text('2 Karten entfernen?'), findsOneWidget);
+      expect(find.textContaining('Vormerkung'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
