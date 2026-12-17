@@ -230,12 +230,72 @@ class Sale {
 /// Decks, Verkaufsliste und Verkaufsprotokoll. Alles liegt auf dem Gerät.
 class TradeStore extends ChangeNotifier {
   TradeStore(this._db, this._cm, this._library) {
-    _library.addListener(notifyListeners);
+    _library.addListener(_onLibrary);
   }
 
   final AppDb _db;
   final CardmarketData _cm;
   final ScanSession _library;
+
+  /// Die Bibliothek hat sich geändert: Was sie jetzt deckt, braucht keinen
+  /// Proxy mehr ([_clearStaleProxies]), danach zeichnen die Seiten neu.
+  void _onLibrary() {
+    _clearStaleProxies();
+    notifyListeners();
+  }
+
+  /// „Als Proxy spielen“ gilt dem, was einer Zeile fehlt. Füllen echte Karten
+  /// sie später (Scan, Einkauf), oder wird ein Proxy der Bibliothek wieder
+  /// echt, verliert die Zeile die Markierung. Sonst zeigte der Schalter
+  /// „Aus“, und fehlte danach wieder ein Exemplar, fiele es still aus den
+  /// Wants und aus „zu kaufen“. Die Stückzahlen bleiben, wie sie sind.
+  ///
+  /// Nicht beim Lesen der Zeilen ([lines]): [proxyOn] setzt die Markierung,
+  /// bevor die Bibliothek ihre Proxys bekommt.
+  void _clearStaleProxies({int? deckId}) {
+    final rows = [
+      for (final r in _db.db.select(
+        'SELECT e.deck_id, e.name, e.quantity, d.game FROM deck_entries e JOIN decks d ON d.id = e.deck_id '
+        'WHERE e.proxy = 1',
+      ))
+        if (deckId == null || r['deck_id'] == deckId) r,
+    ];
+    if (rows.isEmpty) return;
+    // Erst ohne [lines], das je Deck alle Zeilen liest, ihre Versionen
+    // auspackt und Preise nachschlägt: Hält die Bibliothek von einer Karte
+    // weniger Exemplare (echt oder Proxy), als ihre Zeile braucht, kann die
+    // Zeile nicht voll sein. Das bleibt billig, auch wenn ein Deck eine
+    // fehlende Karte dauerhaft als Proxy spielt und das Einlesen einer
+    // CSV-Datei die Bibliothek je Zeile meldet.
+    final games = {for (final r in rows) _game(r['game'])};
+    final have = <String, int>{};
+    for (final e in _library.entries) {
+      final game = e.card.game;
+      if (!games.contains(game)) continue;
+      final key = '${game.name}|${_libraryKey(game, e.card.name)}';
+      have[key] = (have[key] ?? 0) + e.quantity;
+    }
+    final flagged = <int>{};
+    for (final r in rows) {
+      final game = _game(r['game']);
+      final copies = have['${game.name}|${nameKey(game, r['name'] as String)}'] ?? 0;
+      if (copies >= (r['quantity'] as int)) flagged.add(r['deck_id'] as int);
+    }
+    if (flagged.isEmpty) return;
+    for (final deck in _allDecks) {
+      if (!flagged.contains(deck.id)) continue;
+      for (final l in lines(deck)) {
+        if (l.proxy && l.missing == 0 && l.ownedProxy == 0) {
+          _db.db.execute('UPDATE deck_entries SET proxy = 0 WHERE id = ?', [l.id]);
+        }
+      }
+    }
+  }
+
+  /// [nameKey] der Kartennamen in der Bibliothek, je Name einmal gerechnet:
+  /// [_clearStaleProxies] fragt bei jeder Änderung der Bibliothek nach allen.
+  final Map<Game, Map<String, String>> _libraryKeys = {};
+  String _libraryKey(Game game, String name) => (_libraryKeys[game] ??= {})[name] ??= nameKey(game, name);
 
   // --- Decks --------------------------------------------------------------
 
@@ -289,12 +349,15 @@ class TradeStore extends ChangeNotifier {
     ];
   }
 
-  /// [copiesInDecks] als Zeile: „Im Deck: 1× Red Rockket, 3× Jace“. Null,
-  /// wenn die Karte in keinem Deck steht. Dieselbe Zeile steht im Kartenblatt
-  /// der Bibliothek und am Verkauf im Handel.
+  /// [copiesInDecks] als Zeile: „Im Deck: 3× Orcust“, bei mehreren „In Decks:
+  /// 1× Red Rockket, 3× Jace“. Null, wenn die Karte in keinem Deck steht.
+  /// Dieselbe Zeile steht im Kartenblatt der Bibliothek und am Verkauf im
+  /// Handel.
   String? inDecksLine(Game game, String name) {
-    final list = [for (final (deck, n) in copiesInDecks(game, name)) '$n× ${deck.name}'].join(', ');
-    return list.isEmpty ? null : tr('Im Deck: $list', 'In deck: $list');
+    final rows = copiesInDecks(game, name);
+    if (rows.isEmpty) return null;
+    final list = [for (final (deck, n) in rows) '$n× ${deck.name}'].join(', ');
+    return rows.length == 1 ? tr('Im Deck: $list', 'In deck: $list') : tr('In Decks: $list', 'In decks: $list');
   }
 
   List<Deck> get _allDecks {
@@ -458,16 +521,18 @@ class TradeStore extends ChangeNotifier {
   }
 
   /// Legt eine Zeile in einen anderen Bereich. Steht die Karte dort in
-  /// derselben Version schon, gehen beide Zeilen in einer auf.
-  void setLineZone(DeckLine line, DeckZone zone) {
+  /// derselben Version schon, gehen beide Zeilen in einer auf. Gibt die
+  /// Nummer der Zeile zurück, in der die Karten danach stehen: Ein offenes
+  /// Blatt zeigt dann diese weiter.
+  int setLineZone(DeckLine line, DeckZone zone) {
     final rows = _db.db.select(
       'SELECT e.*, d.game FROM deck_entries e JOIN decks d ON d.id = e.deck_id WHERE e.id = ?',
       [line.id],
     );
-    if (rows.isEmpty) return;
+    if (rows.isEmpty) return line.id;
     final row = rows.first;
     final stored = _stored(_game(row['game']), row['name'] as String, zone);
-    if (row['zone'] == stored) return;
+    if (row['zone'] == stored) return line.id;
     final twin = _db.db.select(
       'SELECT id FROM deck_entries WHERE deck_id = ? AND name = ? AND version_key = ? AND zone = ? AND id <> ?',
       [row['deck_id'], row['name'], row['version_key'], stored, line.id],
@@ -492,6 +557,7 @@ class TradeStore extends ChangeNotifier {
       rethrow;
     }
     notifyListeners();
+    return twin.isEmpty ? line.id : twin.first['id'] as int;
   }
 
   /// Sagt allen Seiten, dass sich etwas geändert hat, das nicht in der
@@ -621,12 +687,16 @@ class TradeStore extends ChangeNotifier {
   }
 
   /// Setzt die Stückzahl einer Zeile. Null oder weniger löscht die Zeile.
+  /// Fehlt danach nichts mehr, gilt auch der Proxy nicht mehr
+  /// ([_clearStaleProxies]).
   void setLineQuantity(DeckLine line, int quantity) {
+    final deck = _db.db.select('SELECT deck_id FROM deck_entries WHERE id = ?', [line.id]).firstOrNull?['deck_id'] as int?;
     if (quantity <= 0) {
       _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [line.id]);
     } else {
       _db.db.execute('UPDATE deck_entries SET quantity = ? WHERE id = ?', [quantity, line.id]);
     }
+    if (deck != null) _clearStaleProxies(deckId: deck);
     notifyListeners();
   }
 
@@ -733,6 +803,21 @@ class TradeStore extends ChangeNotifier {
 
   /// Das angezeigte Deck mit dieser Nummer, sonst null.
   Deck? deckById(int id) => decks.where((d) => d.id == id).firstOrNull;
+
+  /// Wie viele Exemplare je Karte im Deck stehen, über alle Bereiche und
+  /// Versionen, nach [nameKey]. Ohne den Abgleich mit der Bibliothek, den
+  /// [lines] macht: Die Suche im Deck fragt das bei jedem Buchstaben.
+  Map<String, int> countByName(Deck deck) {
+    final out = <String, int>{};
+    for (final r in _db.db.select(
+      'SELECT name, SUM(quantity) AS n FROM deck_entries WHERE deck_id = ? GROUP BY name',
+      [deck.id],
+    )) {
+      final key = nameKey(deck.game, r['name'] as String);
+      out[key] = (out[key] ?? 0) + (r['n'] as int);
+    }
+    return out;
+  }
 
   /// Wie viele Karten im Deck stehen: mit [side] nur im Side Deck oder
   /// Sideboard, sonst im Rest (Hauptdeck, bei Yu-Gi-Oh Main und Extra Deck).
@@ -1083,7 +1168,10 @@ class TradeStore extends ChangeNotifier {
 
   static double value(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.quantity);
   /// Was die fehlenden Karten kosten, die gekauft werden sollen (Proxys nicht).
-  static double missingCost(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.toBuy);
+  /// [count] sagt je Zeile, wie viele davon noch zu kaufen sind; ohne Angabe
+  /// alle ([DeckLine.toBuy]).
+  static double missingCost(Iterable<DeckLine> lines, {int Function(DeckLine line)? count}) =>
+      lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * (count?.call(l) ?? l.toBuy));
 
   /// Was die Proxys gekostet hätten.
   static double proxySaving(Iterable<DeckLine> lines) => lines.fold(0, (s, l) => s + (l.unitPrice ?? 0) * l.proxies);
@@ -1133,6 +1221,11 @@ class TradeStore extends ChangeNotifier {
   /// eindeutig, welches oder wie viele, kommt die Auswahl zurück
   /// ([ProxyChange.ask]); [markProxies] übernimmt sie, [setProxy] mit false
   /// bricht ab.
+  ///
+  /// Vormerkungen zum Verkauf bleiben dabei stehen: Wer sich vertippt und
+  /// gleich wieder ausschaltet, behält sie mit Preis, Käufer und Notiz. Was
+  /// danach kein echtes Exemplar mehr hat, nimmt [trimPlannedOf] heraus,
+  /// wenn das Blatt der Zeile schließt oder das Deck verlassen wird.
   ProxyChange proxyOn(Deck deck, DeckLine line) {
     setProxy(line, true);
     if (line.missing > 0) return const ProxyChange();
@@ -1159,7 +1252,8 @@ class TradeStore extends ChangeNotifier {
   /// Der Ordner der Bibliothek, in dem ein Eintrag liegt.
   String? libraryFolderName(SessionEntry entry) => _library.folderName(entry);
 
-  /// Kennzeichnet die gewählten Exemplare der Bibliothek als Proxys.
+  /// Kennzeichnet die gewählten Exemplare der Bibliothek als Proxys. Wie in
+  /// [proxyOn] bleiben Vormerkungen zum Verkauf dabei stehen.
   int markProxies(Iterable<(SessionEntry, int)> copies) {
     var n = 0;
     for (final (e, count) in [...copies]) {
@@ -1228,10 +1322,16 @@ class TradeStore extends ChangeNotifier {
       lines.fold(0, (s, l) => l.zone == zone ? s + l.quantity : s);
 
   /// Fehlende Karten als Text, in Blöcken zu höchstens 150 Zeilen: So viele
-  /// Einträge nimmt eine Wantslist bei Cardmarket.
-  static List<String> missingBlocks(Iterable<DeckLine> lines, {int size = 150, bool withSet = false}) {
+  /// Einträge nimmt eine Wantslist bei Cardmarket. [count] wie bei
+  /// [missingCost].
+  static List<String> missingBlocks(
+    Iterable<DeckLine> lines, {
+    int size = 150,
+    bool withSet = false,
+    int Function(DeckLine line)? count,
+  }) {
     // Proxys gehören nicht auf die Wants.
-    final rows = _textRows(lines, (l) => l.toBuy, withSet);
+    final rows = _textRows(lines, count ?? (l) => l.toBuy, withSet);
     return [
       for (var i = 0; i < rows.length; i += size)
         rows.sublist(i, i + size > rows.length ? rows.length : i + size).join('\n'),
@@ -1523,11 +1623,20 @@ class TradeStore extends ChangeNotifier {
   /// Zeilen. Stehen zwei Versionen einer Karte im Deck, bekäme sonst die
   /// erste Zeile gutgeschrieben, was für die zweite vorgemerkt wurde, und
   /// die zweite böte das Vormerken noch einmal an.
-  Map<int, int> incomingFor(Deck deck, List<DeckLine> lines) {
-    if (lines.every((l) => l.toBuy == 0)) return const {};
+  ///
+  /// Mit [orderedOnly] zählt nur, was bestellt oder unterwegs ist: Das kommt
+  /// und gehört nicht noch einmal auf die Wants. Vorgemerktes bleibt dort,
+  /// denn über die Wants wird es erst gekauft.
+  ///
+  /// Mit [proxies] bekommen danach auch die Zeilen, deren Fehlendes als
+  /// Proxy gespielt wird, was übrig bleibt. Das gilt nur der Anzeige: Deck
+  /// und Handel sagen dasselbe, zu kaufen gibt es an solchen Zeilen nichts.
+  Map<int, int> incomingFor(Deck deck, List<DeckLine> lines, {bool orderedOnly = false, bool proxies = false}) {
+    if (lines.every((l) => (proxies ? l.missing : l.toBuy) == 0)) return const {};
     final open = <(CardCandidate, int)>[];
+    final status = orderedOnly ? "status IN ('bestellt', 'unterwegs')" : "status != 'angekommen'";
     for (final r in _db.db.select(
-      "SELECT card_json, quantity FROM sales WHERE kind = 'einkauf' AND status != 'angekommen' ORDER BY id",
+      "SELECT card_json, quantity FROM sales WHERE kind = 'einkauf' AND $status ORDER BY id",
     )) {
       try {
         final card = CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>);
@@ -1538,10 +1647,10 @@ class TradeStore extends ChangeNotifier {
     }
     if (open.isEmpty) return const {};
     final out = <int, int>{};
-    void hand(bool Function(DeckLine line, CardCandidate bought) fits) {
+    void hand(int Function(DeckLine line) wanted, bool Function(DeckLine line, CardCandidate bought) fits) {
       for (final l in lines) {
         for (var i = 0; i < open.length; i++) {
-          final need = l.toBuy - (out[l.id] ?? 0);
+          final need = wanted(l) - (out[l.id] ?? 0);
           if (need <= 0) break;
           final (card, n) = open[i];
           if (n <= 0 || !fits(l, card)) continue;
@@ -1552,8 +1661,15 @@ class TradeStore extends ChangeNotifier {
       }
     }
 
-    hand((l, c) => l.card != null && hasCardVersion(c) && ScanSession.sameCard(c, l.card!));
-    hand((l, c) => nameKey(deck.game, c.name) == nameKey(deck.game, l.name));
+    bool exact(DeckLine l, CardCandidate c) => l.card != null && hasCardVersion(c) && ScanSession.sameCard(c, l.card!);
+    bool named(DeckLine l, CardCandidate c) => nameKey(deck.game, c.name) == nameKey(deck.game, l.name);
+    hand((l) => l.toBuy, exact);
+    hand((l) => l.toBuy, named);
+    // Erst danach die Proxys: Den Zeilen, die kaufen, bleibt ihr Anteil.
+    if (proxies) {
+      hand((l) => l.proxies, exact);
+      hand((l) => l.proxies, named);
+    }
     return out;
   }
 

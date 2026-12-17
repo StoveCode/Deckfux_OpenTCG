@@ -45,16 +45,23 @@ class FoilTag extends StatelessWidget {
 /// Fläche mit Rand in der Akzentfarbe: zeigt, dass etwas sicher erkannt und
 /// übernommen ist.
 class AccentBox extends StatelessWidget {
-  const AccentBox({super.key, required this.child});
+  const AccentBox({super.key, required this.child, this.color});
 
   final Widget child;
+
+  /// Farbe des Rands statt der Akzentfarbe: Bernstein für „offen, bitte
+  /// prüfen“.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     return Material(
       color: s.surfaceContainerHigh,
-      shape: RoundedRectangleBorder(borderRadius: Corner.smallAll, side: BorderSide(color: s.primary, width: 1.5)),
+      shape: RoundedRectangleBorder(
+        borderRadius: Corner.smallAll,
+        side: BorderSide(color: color ?? s.primary, width: 1.5),
+      ),
       clipBehavior: Clip.antiAlias,
       child: child,
     );

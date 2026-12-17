@@ -88,6 +88,19 @@ class _AlertSheetState extends State<_AlertSheet> {
   static String _startText(PriceAlert? a) => a == null || a.reached ? '' : formatNumber(a.target);
 
   @override
+  void initState() {
+    super.initState();
+    // Wer den erreichten Alarm hier sieht, etwa aus dem Kartenblatt, hat ihn
+    // gesehen wie auf der Seite „Preisalarme“: Der Punkt an Handel und
+    // Glocke geht. Erst nach dem Bild, die Zähler bauen sich dabei neu.
+    final alerts = widget.alerts;
+    final shown = _existing;
+    if (shown != null && shown.reached && !shown.seen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => alerts.markSeen(only: shown));
+    }
+  }
+
+  @override
   void dispose() {
     _target.dispose();
     super.dispose();
@@ -215,30 +228,30 @@ class _AlertSheetState extends State<_AlertSheet> {
                   ? tr('Alarm neu stellen', 'Set alert again')
                   : tr('Alarm ändern', 'Update alert')),
         ),
+        // Wie in den übrigen Blättern: Befehle als grüne Zeilen, Löschen als
+        // rote Zeile am Ende, nicht als Knopf gleich unter dem Hauptknopf.
         if (existing != null) ...[
-          const SizedBox(height: Space.xs),
-          TextButton(
-            key: const ValueKey('alarm-loeschen'), // l10n-ok
-            style: TextButton.styleFrom(foregroundColor: s.error),
-            onPressed: () {
-              widget.alerts.remove(existing);
-              Navigator.pop(context, false);
-            },
-            child: Text(tr('Alarm löschen', 'Delete alert')),
-          ),
-        ],
-        if (existing != null && widget.cardmarket != null) ...[
-          const SizedBox(height: Space.s),
+          const SizedBox(height: Space.xl),
           Group(
             children: [
-              GroupRow(
-                title: tr('Auf Cardmarket ansehen', 'View on Cardmarket'),
-                action: true,
-                onTap: () => showOnCardmarket(
-                  context,
-                  widget.cardmarket!,
-                  CardmarketUrls.product(_card.game, _card.cardmarketId!),
+              if (widget.cardmarket != null)
+                GroupRow(
+                  title: tr('Auf Cardmarket ansehen', 'View on Cardmarket'),
+                  action: true,
+                  onTap: () => showOnCardmarket(
+                    context,
+                    widget.cardmarket!,
+                    CardmarketUrls.product(_card.game, _card.cardmarketId!),
+                  ),
                 ),
+              GroupRow(
+                key: const ValueKey('alarm-loeschen'), // l10n-ok
+                title: tr('Alarm löschen', 'Delete alert'),
+                destructive: true,
+                onTap: () {
+                  widget.alerts.remove(existing);
+                  Navigator.pop(context, false);
+                },
               ),
             ],
           ),

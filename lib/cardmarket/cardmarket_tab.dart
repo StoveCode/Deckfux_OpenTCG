@@ -107,6 +107,10 @@ class _CardmarketTabState extends State<CardmarketTab> {
   Game _game = activeGames.first;
   bool _loadedOnce = false;
 
+  /// Der eingebettete Browser hat eine Seite, zu der es zurückgeht. Auf der
+  /// ersten Seite tat der Pfeil oben sonst nichts, sah aber bereit aus.
+  bool _canBack = false;
+
   /// Seite, die nach ERR_CACHE_MISS frisch geholt wurde (gegen Schleifen).
   Uri? _refetched;
 
@@ -131,6 +135,9 @@ class _CardmarketTabState extends State<CardmarketTab> {
             setState(() {
               _progress = 100;
               _current = Uri.tryParse(url) ?? _current;
+            });
+            _web.canGoBack().then((v) {
+              if (mounted && v != _canBack) setState(() => _canBack = v);
             });
             _noteProduct(_current);
           },
@@ -245,9 +252,7 @@ class _CardmarketTabState extends State<CardmarketTab> {
           IconButton(
             tooltip: tr('Zurück', 'Back'),
             icon: const Icon(Icons.arrow_back),
-            onPressed: () async {
-              if (await _web.canGoBack()) await _web.goBack();
-            },
+            onPressed: _canBack ? () => _web.goBack() : null,
           ),
           IconButton(
             tooltip: tr('Neu laden', 'Reload'),
@@ -323,7 +328,14 @@ class _CardmarketTabState extends State<CardmarketTab> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(tr('Die Seite ließ sich nicht laden: $_error', 'Could not load the page: $_error'), textAlign: TextAlign.center),
+              // Ohne den Code des Browsers (etwa „net::ERR_INTERNET_DISCONNECTED“,
+              // der niemandem etwas sagt) und mit derselben Frage wie jede
+              // andere gescheiterte Verbindung der App.
+              Text(
+                tr('Cardmarket ließ sich nicht laden. Besteht eine Internetverbindung?',
+                    'Cardmarket could not be loaded. Are you connected to the internet?'),
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 16),
               FilledButton(onPressed: () => _load(_current), child: Text(tr('Noch einmal versuchen', 'Try again'))),
               const SizedBox(height: 8),

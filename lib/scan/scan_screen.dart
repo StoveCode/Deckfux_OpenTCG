@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../cardmarket/cardmarket_tab.dart';
 import '../core/app_settings.dart';
@@ -65,6 +67,7 @@ class ScanScreen extends StatefulWidget {
     required this.ocr,
     required this.onShowList,
     this.onShowDeck,
+    this.onShowFolder,
     this.onOpenSettings,
     this.onOpenCardData,
     this.settings,
@@ -94,6 +97,10 @@ class ScanScreen extends StatefulWidget {
   /// Öffnet das Deck mit dieser Nummer: Dorthin führt die Fußzeile, solange
   /// in ein Deck gescannt wird.
   final ValueChanged<int>? onShowDeck;
+
+  /// Zeigt in der Bibliothek den Ordner mit dieser Nummer: Dorthin führt die
+  /// Fußzeile, solange in einen Ordner gescannt wird.
+  final ValueChanged<int>? onShowFolder;
   final VoidCallback? onOpenSettings;
 
   /// Öffnet in den Einstellungen gleich die Kartendaten: Dorthin führt
@@ -433,6 +440,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Bibliothek kam: der Ordner oder das Deck.
   String? _flashNote;
 
+  /// Die Rückmeldung gilt einer Karte, die „Keine Rückfragen“ ohne sichere
+  /// Version übernommen hat: Sie steht in Bernstein statt in Grün.
+  bool _flashGuess = false;
+
   /// Die eben übernommene Karte, solange ihre Rückmeldung im Bild steht.
   SessionEntry? _flash;
   int _flashCount = 0;
@@ -469,7 +480,25 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void _onTrade() {
     if (!mounted) return;
     setState(() {
-      _syncTarget();
+      // Nur ein gelöschtes Deck zählt, nicht eines, dessen Spiel gerade
+      // abgewählt ist: Das Ziel kommt mit dem Spiel zurück. Ein solches Deck
+      // kennt [ScanTarget.deckOf] nicht, und solange abgewählte Spiele
+      // ausgeblendet sind (Vorgabe), auch [TradeStore.deckById] nicht. Das
+      // Fehlen zählt darum nur, wenn das Spiel des Decks zu sehen ist; dieses
+      // Spiel hält [_picked], solange das Deck den Umschalter gestellt hat.
+      final picked = _picked;
+      if (_pickedByDeck &&
+          _target.deckId != null &&
+          (picked == null || gameShown(picked)) &&
+          widget.trade?.deckById(_target.deckId!) == null) {
+        // Das Deck, in das gescannt wurde, ist gelöscht: Es gilt die
+        // Bibliothek, und der Umschalter, den das Deck gestellt hatte, steht
+        // wieder auf Auto. Sonst läse der Scan weiter nur das Spiel des Decks.
+        widget.lookup.db.setMeta(ScanTarget.metaKey, null);
+        _applyTarget(const ScanTarget.library());
+      } else {
+        _syncTarget();
+      }
       _deckLine = null;
     });
   }
@@ -566,7 +595,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (_saver != _saverActive && (_camera != null || _resting)) {
       await _stop();
       if (mounted && widget.active) await _start();
-      return;
+      return _settleCamera();
     }
     final want = widget.settings?.scanHighRes;
     if (want == null || want == _wantHighRes || _camera == null) return;
@@ -576,6 +605,20 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (want) _highResSuspended = false;
     await _stop();
     if (mounted && widget.active) await _start();
+    return _settleCamera();
+  }
+
+  /// Das Feld über dem Bild bleibt während des Neustarts offen: „Akku
+  /// sparen“ oder 4K lassen sich darin gleich wieder umlegen. Der Start hat
+  /// den Schalter dann schon gelesen, und das zweite Tippen bewirkte nichts,
+  /// weil die Kamera noch nicht lief: Läuft sie jetzt gegen den Schalter,
+  /// startet sie noch einmal. Nur mit laufender Kamera: Ohne sie liest der
+  /// nächste Start den Schalter ohnehin neu, und ein Start, der nichts tut
+  /// (die Kamera gehört gerade „Mehrere Karten“), liefe sonst ohne Ende im
+  /// Kreis.
+  Future<void> _settleCamera() async {
+    if (!mounted || _camera == null) return;
+    if (_saver != _saverActive || (widget.settings?.scanHighRes ?? false) != _wantHighRes) return _onSettings();
   }
 
   @override
@@ -786,6 +829,18 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       } catch (_) {
         minExposure = maxExposure = 0;
       }
+      // War das Licht an, bleibt es an: nach der Ruhe von „Akku sparen“, nach
+      // dem Umschalten von 4K und nach „Mehrere Karten“ startet die Kamera
+      // neu, und das Licht ginge sonst jedes Mal aus.
+      var lit = false;
+      if (_torch) {
+        try {
+          await controller.setFlashMode(FlashMode.torch);
+          lit = true;
+        } catch (_) {
+          // Gerät ohne Licht.
+        }
+      }
       if (!mounted || !widget.active) {
         await controller.dispose();
         return;
@@ -804,7 +859,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (saver) _restTimer = Timer.periodic(ScanPace.restCheck, (_) => _checkRest());
       setState(() {
         _camera = controller;
-        _torch = false;
+        _torch = lit;
         _zoom = zoom;
         _maxZoom = maxZoom;
         _highResActive = high;
@@ -1685,13 +1740,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     HapticFeedback.mediumImpact();
     _flashTimer?.cancel();
     final where = _intoDeck(entry, deck) ?? _folderNote(entry);
-    final note = guess ? [tr('Nicht sicher, bitte prüfen', 'Not certain, please check'), ?where].join(' · ') : where;
+    final note = guess ? [tr('Nicht sicher, bitte prüfen', 'Not sure, please check'), ?where].join(' · ') : where;
     setState(() {
       _lastAdded = entry;
       _seen = null;
       _flashSeen = null;
       _flash = entry;
       _flashNote = note;
+      _flashGuess = guess;
       _flashCount++;
     });
     _flashTimer = Timer(const Duration(milliseconds: 2600), () {
@@ -1725,7 +1781,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _flash = null;
       _seen = seen;
       _flashSeen = card;
-      _flashNote = guess ? '${tr('Nicht sicher, bitte prüfen', 'Not certain, please check')} · $where' : where;
+      _flashNote = guess ? '${tr('Nicht sicher, bitte prüfen', 'Not sure, please check')} · $where' : where;
+      _flashGuess = guess;
       _flashCount++;
     });
     _flashTimer = Timer(const Duration(milliseconds: 2600), () {
@@ -1768,9 +1825,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             candidates: seen.alternatives,
             summary: tr('Welche Version ist es?', 'Which version is it?'),
           ),
-          readout: seen.card.displayName,
           initialIndex: seen.alternatives.indexWhere((c) => ScanSession.sameCard(c, seen.card)),
-          confirmLabel: seen.deck == null ? tr('Zeigen', 'Show') : null,
+          // Die Karte ist schon gescannt: Das Blatt ändert nur ihre Version.
+          confirmLabel: seen.deck == null ? tr('Zeigen', 'Show') : tr('Übernehmen', 'Apply'),
+          cancelLabel: tr('Abbrechen', 'Cancel'),
           onOpenCardmarket: null,
           onManualSearch: null,
         ),
@@ -1838,13 +1896,29 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           : tr('Nur in der Bibliothek: anderes Spiel als das Deck', 'Library only: different game than the deck');
     }
     widget.trade!.scanCommit(add, entry);
+    // Wie viele dieser Karte das Deck jetzt hat: Bei Yu-Gi-Oh steht eine
+    // Karte oft dreimal auf der Liste, „jetzt da“ hieße sonst „komplett“,
+    // obwohl noch zwei fehlen. Gezählt wird über alle Versionen und
+    // Bereiche, wie die Seite des Decks fehlende Karten zählt.
+    final game = add.deck.game;
+    final key = TradeStore.nameKey(game, entry.card.name);
+    final same = [
+      for (final l in widget.trade!.lines(add.deck))
+        if (TradeStore.nameKey(game, l.name) == key) l,
+    ];
+    final listed = same.fold<int>(0, (s, l) => s + l.quantity);
+    final owned = same.fold<int>(0, (s, l) => s + l.quantity - l.missing);
     // Das Deck ist nicht gewachsen: Die Karte stand schon auf der Liste und
     // fehlte. Die Rückmeldung sagt das, statt „hinzugefügt“.
     if (!add.grew.last) {
-      return tr('Fehlte in ${add.deck.name} · jetzt da', 'Was missing in ${add.deck.name} · now owned');
+      return owned < listed
+          ? tr('Fehlte in ${add.deck.name} · jetzt $owned von $listed da',
+              'Was missing in ${add.deck.name} · now $owned of $listed owned')
+          : tr('Fehlte in ${add.deck.name} · jetzt da', 'Was missing in ${add.deck.name} · now owned');
     }
     return tr('Hinzugefügt in ${add.deck.name}', 'Added to ${add.deck.name}') +
-        (add.zone == DeckZone.side ? ' · ${DeckZone.side.label(add.deck.game)}' : '');
+        (add.zone == DeckZone.side ? ' · ${DeckZone.side.label(add.deck.game)}' : '') +
+        (listed > 1 ? tr(' · jetzt $listed×', ' · now $listed×') : '');
   }
 
   String? _folderNote(SessionEntry entry) {
@@ -1863,6 +1937,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         current: _goal,
         only: _only,
         onOnly: (v) => setScanOnly(widget.lookup.db, widget.settings, v),
+        game: _forced,
       );
       if (!mounted) return;
       // Der Schalter „Nur scannen“ gilt auch, wenn kein Ziel gewählt wurde.
@@ -1904,7 +1979,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     _otherAsked = false;
   }
 
-  Future<void> _present(ScanResult result, String readout, {bool ask = false, int? preselect}) async {
+  /// [searched]: der Text einer Suche von Hand. Das Blatt nennt ihn statt
+  /// des Gelesenen, und „Von Hand“ darin öffnet die Suche wieder mit ihm.
+  Future<void> _present(ScanResult result, String readout, {bool ask = false, int? preselect, String? searched}) async {
     final session = widget.session;
     final preselected = preselect == null || preselect >= result.candidates.length ? null : result.candidates[preselect];
     final (ordered, likely) = germanFirst(result, LocalNames(widget.lookup.db));
@@ -1916,6 +1993,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (!ask && _auto && _noAsk && result.confidence != Confidence.sicher && result.candidates.isNotEmpty) {
       final known = session.remembered(result.candidates);
       final guess = known ?? result.candidates[preselect ?? 0];
+      // Eben mit dem Foto übernommen und noch unter der Kamera: Ohne
+      // Rückfrage käme die Karte sonst ein zweites Mal dazu. Wie bei einer
+      // sicher erkannten Karte zählt nur der Druck, der übernommen würde:
+      // Unter den Vorschlägen stehen alle Drucke der Karte, und ein weiteres
+      // Exemplar in einem anderen Druck fehlte sonst in der Bibliothek.
+      if (DateTime.now().isBefore(_photoUntil) && _photoCards.any((c) => ScanSession.sameCard(c, guess))) {
+        return _showPhotoNote();
+      }
       if (_only) return _scanned(guess, result.candidates, guess: true);
       final deck = widget.trade?.scanBegin(_goal, guess);
       // Nicht als Wahl gemerkt: Der Eintrag bleibt „Version prüfen“.
@@ -1936,12 +2021,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (!ask && _auto && result.confidence == Confidence.sicher && result.best != null) {
       if (DateTime.now().isBefore(_photoUntil) && _photoCards.any((c) => ScanSession.sameCard(c, result.best!))) {
         // Eben mit dem Foto übernommen und noch unter der Kamera.
-        _photoNoteTimer?.cancel();
-        setState(() => _photoNote = tr('Schon mit dem Foto übernommen', 'Already added with the photo'));
-        _photoNoteTimer = Timer(const Duration(milliseconds: 2600), () {
-          if (mounted) setState(() => _photoNote = null);
-        });
-        return;
+        return _showPhotoNote();
       }
       if (_only) return _scanned(result.best!, result.candidates);
       // Sicher erkannt: Die Karte wird ohne Rückfrage übernommen. Gab es
@@ -1970,6 +2050,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       builder: (context) => ResultSheet(
         result: result,
         readout: readout,
+        // Von Hand gesucht: Gelesen wurde nichts, also gibt es auch nichts
+        // zu verwerfen.
+        readoutLabel: searched == null ? null : tr('Gesucht', 'Searched for'),
+        cancelLabel: searched == null ? null : tr('Abbrechen', 'Cancel'),
         initialIndex: initial,
         likely: likely,
         confirmLabel: _lookOnly ? tr('Zeigen', 'Show') : null,
@@ -1994,13 +2078,22 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       final placed = result.candidates.length > 1 ? session.chooseVersion(entry, picked) : entry;
       _confirmAdded(await _withDetails(placed, picked), deck);
     } else if (manual) {
-      await _manualSearch(initial: result.game);
+      await _manualSearch(initial: result.game, text: searched);
     } else {
       // Verworfen: Dieselbe Karte darf gleich noch einmal gelesen werden,
       // ohne dass sie erst aus dem Rahmen muss (Stove am 09.12.2026: „wird
       // ggf garnich gescannt“).
       _suppressed = null;
     }
+  }
+
+  /// Kurz unter dem Rahmen: Die Karte liegt schon, mit dem Foto übernommen.
+  void _showPhotoNote() {
+    _photoNoteTimer?.cancel();
+    setState(() => _photoNote = tr('Schon mit dem Foto übernommen', 'Already added with the photo'));
+    _photoNoteTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) setState(() => _photoNote = null);
+    });
   }
 
   /// Die Fragen nach dem Scan: bei Yu-Gi-Oh die Seltenheit, bei Magic Foil.
@@ -2016,7 +2109,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final foil = await pickFoil(
       _dark,
       card: entry.card,
-      footer: onlyGame == Game.magic
+      // Mit „Nur scannen“ steht der Schalter nicht oben im Scan.
+      footer: onlyGame == Game.magic && !_only
           ? tr('Abschalten oben im Scan: „Foil abfragen“.', 'Turn off at the top of the scan: “Ask for foil”.')
           : tr('Abschalten unter Einstellungen, Scan, „Foil abfragen“.', 'Turn off under Settings, Scan, “Ask for foil”.'),
     );
@@ -2037,7 +2131,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       card: card,
       texts: CardTexts(widget.lookup.db, widget.lookup.api),
       noneLabel: tr('Überspringen', 'Skip'),
-      footer: onlyGame == Game.yugioh
+      footer: onlyGame == Game.yugioh && !_only
           ? tr('Abschalten oben im Scan: „Seltenheit abfragen“.', 'Turn off at the top of the scan: “Ask for rarity”.')
           : tr('Abschalten unter Einstellungen, Scan, „Seltenheit abfragen“.',
               'Turn off under Settings, Scan, “Ask for rarity”.'),
@@ -2046,16 +2140,35 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     return widget.session.splitRarity(entry, picked);
   }
 
-  Future<void> _manualSearch({Game? initial}) async {
+  /// [text]: steht schon im Suchfeld, etwa der Text der Suche davor.
+  Future<void> _manualSearch({Game? initial, String? text}) async {
     _pauseDepth++;
     try {
     final game0 = initial ?? _forced ?? _snapshot?.game ?? activeGames.first;
+    // „besitzt n“ an den Treffern zählt wie die Suche im Deck alle Exemplare
+    // des Namens. Einmal je Spiel gezählt: Die Liste baut sich bei jeder
+    // Eingabe neu, die Bibliothek ändert sich derweil nicht.
+    final counted = <Game, Map<String, int>>{};
+    int owned(Game game, String name) {
+      final counts = counted.putIfAbsent(game, () {
+        final byName = <String, int>{};
+        for (final e in widget.session.entries) {
+          if (e.card.game != game) continue;
+          final key = TradeStore.nameKey(game, e.card.name);
+          byName[key] = (byName[key] ?? 0) + e.quantity;
+        }
+        return byName;
+      });
+      return counts[TradeStore.nameKey(game, name)] ?? 0;
+    }
+
     final picked = await Navigator.of(context).push<(Game, String)>(
       MaterialPageRoute(
         builder: (_) => ManualSearchScreen(
           search: CardSearch(widget.lookup.db, widget.lookup),
           game: game0,
-          initial: _snapshot?.bestName ?? '',
+          initial: text ?? _snapshot?.bestName ?? '',
+          owned: owned,
         ),
       ),
     );
@@ -2078,8 +2191,31 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       }
       if (!mounted) return;
       setState(() => _status = null);
+      // Der Name kommt vom Nutzer, gelesen wurde nichts: Offen ist nur der
+      // Druck. Das Blatt fragt darum wie bei „Version wählen“, statt wie ein
+      // unsicherer Scan „Nicht sicher, bitte prüfen“ zu sagen. Aber nur, wenn
+      // der Name genau so bei einer der Karten steht (wie beim Import einer
+      // Textliste, [pickForTextImport]): Fand die Suche ihn nur ähnlich, kann
+      // es eine Schwesterkarte sein, und dieser Hinweis bleibt stehen.
+      final q = query.trim();
+      final wanted = normName(q);
+      final exact = result.candidates
+          .any((c) => [c.name, c.germanName, c.printedName].any((n) => n != null && normName(n) == wanted));
+      if (result.candidates.isNotEmpty && exact) {
+        final n = result.candidates.length;
+        result = ScanResult(
+          game: result.game,
+          confidence: Confidence.auswahl,
+          candidates: result.candidates,
+          summary: n == 1
+              ? tr('Die Karte hat nur diesen einen Druck.', 'The card has only this one print.')
+              : tr('$n Versionen gefunden. Welche ist es?', '$n versions found. Which one is it?'),
+          steps: result.steps,
+          requests: result.requests,
+        );
+      }
       // Eine Suche von Hand übernimmt nie ohne Rückfrage.
-      await _present(result, tr('Suche nach „${query.trim()}“', 'Search for “${query.trim()}”'), ask: true);
+      await _present(result, tr('„$q“', '“$q”'), ask: true, searched: q);
     }
     } finally {
       _aggregator.reset();
@@ -2586,7 +2722,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             icon: Badge(
               isLabelVisible: _auto && _noAsk,
               smallSize: 8,
-              backgroundColor: Colors.amber,
+              // Bernstein des Themas: „offen, bitte prüfen“ wie bei „Version prüfen“.
+              backgroundColor: theme.colorScheme.tertiary,
               child: Icon(Icons.done_all, color: _auto ? theme.colorScheme.primary : Colors.white54),
             ),
             style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
@@ -2616,11 +2753,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ),
             ],
           ),
+          // Ohne laufende Kamera (Ruhe, Neustart) ist das Licht aus, auch wenn
+          // es danach wieder angeht: Das Zeichen zeigt, was gerade ist.
           IconButton(
             tooltip: tr('Licht', 'Flashlight'),
             visualDensity: VisualDensity.compact,
-            color: _torch ? theme.colorScheme.primary : Colors.white,
-            icon: Icon(_torch ? Icons.flashlight_on : Icons.flashlight_off_outlined),
+            color: _torch && _camera != null ? theme.colorScheme.primary : Colors.white,
+            icon: Icon(_torch && _camera != null ? Icons.flashlight_on : Icons.flashlight_off_outlined),
             onPressed: _camera == null ? null : _toggleTorch,
           ),
           IconButton(
@@ -2652,6 +2791,52 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       fit: StackFit.expand,
       children: [
         _cameraView(),
+        // Das Feld für Zoom, Schärfe und Kamera liegt über dem Bild, nicht in
+        // ihm: „Akku sparen“ und 4K starten die Kamera neu, und das Feld mit
+        // dem eben getippten Schalter verschwände sonst so lange.
+        if (_panel && _cameraError == null && !_resting)
+          Positioned(
+            left: 8,
+            right: 8,
+            bottom: 8,
+            // Oben bleibt die Zeile mit Anzeige und Zahnrad frei.
+            top: 52,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Flexible(
+                  child: CameraPanel(
+                    zoom: _zoom,
+                    maxZoom: _maxZoom < 1.4 ? 1 : _manualMax,
+                    autoZoom: _autoZoom,
+                    onAutoZoom: _setAutoZoom,
+                    onZoom: _zoomTo,
+                    onZoomEnd: (_) => _saveZoom(),
+                    autoFocus: _autoFocus,
+                    onAutoFocus: _setAutoFocus,
+                    lens: _lens,
+                    onLens: _lensOk ? _setLens : null,
+                    onLensEnd: _lensOk ? _saveLens : null,
+                    exposure: _exposure,
+                    minExposure: _minExposure,
+                    maxExposure: _maxExposure,
+                    onExposure: _setExposureManual,
+                    autoExposure: _autoExposure,
+                    onAutoExposure: _setAutoExposure,
+                    tuning: _tuning,
+                    onTuning: _setTuning,
+                    highRes: widget.settings?.scanHighRes,
+                    // Mit „Akku sparen“ steht 4K nicht zur Wahl.
+                    onHighRes: widget.settings == null || _saver ? null : (v) => widget.settings!.scanHighRes = v,
+                    saver: widget.settings?.scanSaver,
+                    onSaver: widget.settings == null ? null : (v) => widget.settings!.scanSaver = v,
+                    onClose: () => setState(() => _panel = false),
+                  ),
+                ),
+              ],
+            ),
+          ),
         // Die Rückmeldung steht auch ohne Kamerabild da: Die Suche von Hand
         // übernimmt ebenfalls Karten.
         Positioned(
@@ -2664,7 +2849,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 180),
               child: _flashSeen != null
-                  ? AddedBanner.card(key: ValueKey(_flashCount), card: _flashSeen!, where: _flashNote)
+                  ? AddedBanner.card(key: ValueKey(_flashCount), card: _flashSeen!, where: _flashNote, unsure: _flashGuess)
                   : _flash == null
                       ? const SizedBox.shrink()
                       : AddedBanner(
@@ -2674,6 +2859,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                           // Die Stückzahl gilt der Bibliothek: Neben einem
                           // Deck läse sie sich wie die des Decks.
                           showCount: _deckAdd == null,
+                          unsure: _flashGuess,
                         ),
             ),
           ),
@@ -2768,6 +2954,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       );
     }
     if (_cameraError != null) {
+      // iPhone ohne Erlaubnis für die Kamera: Ein neuer Versuch scheitert, bis
+      // sie in den Einstellungen erteilt ist. Der Knopf führt darum dorthin.
+      final denied = defaultTargetPlatform == TargetPlatform.iOS && _cameraError!.contains('AccessDenied');
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -2776,7 +2965,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             children: [
               Text(cameraMessage(_cameraError!, manualSearch: true), style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
               const SizedBox(height: 16),
-              FilledButton(onPressed: _start, child: Text(tr('Noch einmal versuchen', 'Try again'))),
+              denied
+                  ? FilledButton(
+                      // Geht es nicht auf, bleibt der Hinweis stehen.
+                      onPressed: () => launchUrl(Uri.parse('app-settings:')).catchError((Object _) => false),
+                      child: Text(tr('Einstellungen öffnen', 'Open Settings')),
+                    )
+                  : FilledButton(onPressed: _start, child: Text(tr('Noch einmal versuchen', 'Try again'))),
             ],
           ),
         ),
@@ -2823,7 +3018,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 if (_pinchBase != null) _saveZoom();
                 _pinchBase = null;
               },
-              child: CustomPaint(painter: _FramePainter(frame, _snapshot?.game != null, _flash != null || _flashSeen != null)),
+              child: CustomPaint(
+                painter: _FramePainter(frame, _snapshot?.game != null, _flash != null || _flashSeen != null,
+                    guess: _flashGuess),
+              ),
             ),
             if (_focusMark != null)
               FocusMarker(key: ValueKey('fokus$_focusMarkCount'), at: _focusMark!, bounds: view),
@@ -2842,7 +3040,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                         duration: const Duration(milliseconds: 500),
                         builder: (context, alpha, _) => DecoratedBox(
                           decoration: BoxDecoration(
-                            color: const Color(0xFF6FE3C1).withValues(alpha: alpha * 0.6),
+                            // Wie die Rückmeldung darunter: Bernstein, wenn
+                            // die Version nur geraten ist.
+                            color: (_flashGuess ? unsureFrameColor : const Color(0xFF6FE3C1))
+                                .withValues(alpha: alpha * 0.6),
                             borderRadius: BorderRadius.circular(frame.width * 0.045),
                           ),
                         ),
@@ -2865,43 +3066,6 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            if (_panel)
-              Positioned(
-                left: 8,
-                right: 8,
-                bottom: 8,
-                child: ConstrainedBox(
-                  // Oben bleibt die Zeile mit Anzeige und Zahnrad frei.
-                  constraints: BoxConstraints(maxHeight: view.height - 60),
-                  child: CameraPanel(
-                  zoom: _zoom,
-                  maxZoom: _maxZoom < 1.4 ? 1 : _manualMax,
-                  autoZoom: _autoZoom,
-                  onAutoZoom: _setAutoZoom,
-                  onZoom: _zoomTo,
-                  onZoomEnd: (_) => _saveZoom(),
-                  autoFocus: _autoFocus,
-                  onAutoFocus: _setAutoFocus,
-                  lens: _lens,
-                  onLens: _lensOk ? _setLens : null,
-                  onLensEnd: _lensOk ? _saveLens : null,
-                  exposure: _exposure,
-                  minExposure: _minExposure,
-                  maxExposure: _maxExposure,
-                  onExposure: _setExposureManual,
-                  autoExposure: _autoExposure,
-                  onAutoExposure: _setAutoExposure,
-                  tuning: _tuning,
-                  onTuning: _setTuning,
-                  highRes: widget.settings?.scanHighRes,
-                  // Mit „Akku sparen“ steht 4K nicht zur Wahl.
-                  onHighRes: widget.settings == null || _saver ? null : (v) => widget.settings!.scanHighRes = v,
-                  saver: widget.settings?.scanSaver,
-                  onSaver: widget.settings == null ? null : (v) => widget.settings!.scanSaver = v,
-                  onClose: () => setState(() => _panel = false),
-                ),
-                ),
-              ),
             if (_status != null) const Center(child: CircularProgressIndicator()),
           ],
         );
@@ -2911,8 +3075,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Hinweis unter dem Rahmen: wie die Karte zu halten ist und was gelesen wurde.
   String _aimHint() {
+    // Unten steht ein Plus für die Karte: In der Bibliothek liegt sie noch,
+    // oder „Nur scannen“ hat sie ins Deck gelegt.
+    final plus = widget.session.entries.contains(_lastAdded) || _liveSeen?.deck != null;
     // „Nur scannen“ ohne Deck: Die Karte ist nur gezeigt, nicht übernommen.
-    if (_sameAsLast && _seen != null && _seen!.deck == null) {
+    // Ebenso, wenn die eben übernommene Karte unten wieder entfernt wurde:
+    // Dann gibt es kein Plus, auf das der Hinweis zeigen könnte.
+    if (_sameAsLast && !plus) {
       return tr('Diese Karte ist schon gelesen. Für die nächste: Karte kurz aus dem Rahmen nehmen.',
           'This card has already been read. For the next one: take the card out of the frame for a moment.');
     }
@@ -2997,10 +3166,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           ].join(' · ');
         }
         // Sonst kommt jede Karte dazu: wohin und wie viele dort schon stehen.
+        // Der Bereich steht immer dabei: Die Zahl gilt nur ihm, nicht mehr
+        // dem ganzen Deck wie eben noch „69 von 70 da“.
         final p = widget.trade!.scanProgress(deck, side: goal.side);
         return [
           deck.name,
-          if (goal.side) DeckZone.side.label(deck.game),
+          ZoneSwitch.zoneName(deck.game, side: goal.side),
           p.listed == 0 ? tr('noch leer', 'still empty') : cardsCount(p.listed),
           if (_only) tr('ohne Bibliothek', 'without library'),
         ].join(' · ');
@@ -3153,11 +3324,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall,
                         ),
+                        // Wie die Zeile der Bibliothek: gewählte Seltenheit und
+                        // Foil stehen dabei, der Preis ist der des Exemplars.
                         Text(
                           [
                             if (last.card.setCode != null) last.card.setCode!,
                             if (last.card.shownVariant != null) last.card.shownVariant!,
-                            formatEuro(last.card.price?.value),
+                            if (last.rarity != null) last.rarity!,
+                            if (last.isFoil) 'Foil',
+                            formatEuro(last.unitValue),
                           ].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -3174,7 +3349,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       onPressed: () async {
                         _pauseDepth++;
                         try {
-                          final now = await chooseVersion(_dark, session, last, cardmarket: widget.cardmarket);
+                          final now = await chooseVersion(
+                            _dark,
+                            session,
+                            last,
+                            cardmarket: widget.cardmarket,
+                            readout: last.shown.displayName,
+                          );
                           if (now == null || !mounted) return;
                           // Die Zeile im Deck wechselt die Version mit.
                           final add = _inDeck;
@@ -3194,9 +3375,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 ],
               ),
             InkWell(
-              // Die Zeile führt dorthin, wo die Karten liegen.
-              onTap: switch ((_goal.deckOf(widget.trade), widget.onShowDeck)) {
-                (final deck?, final show?) => () => show(deck.id),
+              // Die Zeile führt dorthin, wo die Karten liegen: ins Deck, in den
+              // Ordner, sonst in die Bibliothek. In den Ordner nur, wenn die
+              // Zeile ihn nennt: Mit „Nur scannen“ kommt nichts hinein, und
+              // das Öffnen des Ordners setzte Suche und Filter der Bibliothek
+              // zurück.
+              onTap: switch ((_goal.deckOf(widget.trade), widget.onShowDeck, _goal.folderId, widget.onShowFolder)) {
+                (final deck?, final show?, _, _) => () => show(deck.id),
+                (_, _, final folder?, final show?) when !_only => () => show(folder),
                 _ => widget.onShowList,
               },
               child: Padding(
@@ -3224,31 +3410,47 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 }
 
-String _countLine(int n, String total) => tr('$n ${n == 1 ? 'Karte' : 'Karten'} · Summe $total',
-    '$n ${n == 1 ? 'card' : 'cards'} · Total $total');
+// Ohne eigenes Wort für den Wert: Bibliothek und Ordner nennen ihn ebenso
+// nur als Betrag hinter der Zahl der Karten.
+String _countLine(int n, String total) =>
+    tr('$n ${n == 1 ? 'Karte' : 'Karten'} · $total', '$n ${n == 1 ? 'card' : 'cards'} · $total');
 
 String _openLine(int n) =>
     tr(' · $n ${n == 1 ? 'Version' : 'Versionen'} ungeprüft', ' · $n ${n == 1 ? 'version' : 'versions'} unchecked');
 
 /// Rückmeldung nach dem Übernehmen: Bild, Name, Version und Preis der Karte.
 class AddedBanner extends StatelessWidget {
-  AddedBanner({super.key, required SessionEntry entry, this.where, bool showCount = true})
+  AddedBanner({super.key, required SessionEntry entry, this.where, bool showCount = true, this.unsure = false})
       : card = entry.shown,
         value = entry.unitValue,
         quantity = showCount ? entry.quantity : 1,
+        rarity = entry.rarity,
+        foil = entry.isFoil,
         added = true;
 
   /// Für eine Karte, die mit „Nur scannen“ gelesen wurde und nicht in der
   /// Bibliothek liegt: [where] sagt, was mit ihr geschah.
-  AddedBanner.card({super.key, required this.card, required this.where})
+  AddedBanner.card({super.key, required this.card, required this.where, this.unsure = false})
       : value = card.price?.value,
         quantity = 1,
+        rarity = null,
+        foil = false,
         added = false;
 
   final CardCandidate card;
 
-  /// Wert eines Exemplars.
+  /// Wert eines Exemplars, bei Foil der Foil-Preis.
   final double? value;
+
+  /// Gewählte Seltenheit (Yu-Gi-Oh) und Foil des Exemplars, wie in der Zeile
+  /// der Bibliothek.
+  final String? rarity;
+  final bool foil;
+
+  /// Mit „Keine Rückfragen“ übernommen, ohne dass die Version feststand:
+  /// Rand, erste Zeile und Zeichen in Bernstein wie „Version prüfen“ unten,
+  /// nicht im Grün einer sicher erkannten Karte.
+  final bool unsure;
 
   /// „jetzt 3×“ dahinter, wenn von der Karte schon mehr da sind.
   final int quantity;
@@ -3273,10 +3475,15 @@ class AddedBanner extends StatelessWidget {
       else if (card.setName.isNotEmpty)
         card.setName,
       if (card.shownVariant != null) card.shownVariant!,
+      ?rarity,
+      if (foil) 'Foil',
       formatEuro(value),
     ].join(' · ');
-    // Der grüne Rand sagt: sicher erkannt und übernommen.
+    // Der grüne Rand sagt: sicher erkannt und übernommen. Bernstein: übernommen,
+    // aber die Version ist offen.
+    final accent = unsure ? theme.colorScheme.tertiary : theme.colorScheme.primary;
     return AccentBox(
+      color: accent,
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Row(
@@ -3288,14 +3495,16 @@ class AddedBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // Zwei Zeilen: Deck, Bereich und „Nicht sicher“ passen
+                  // sonst nicht neben das Bild.
                   Text(
                     [
                       where ?? tr('Hinzugefügt', 'Added'),
                       if (quantity > 1) tr('jetzt $quantity×', 'now $quantity×'),
                     ].join(' · '),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: paper.copyWith(fontSize: 12, color: theme.colorScheme.primary, fontWeight: FontWeight.w700),
+                    style: paper.copyWith(fontSize: 12, color: accent, fontWeight: FontWeight.w700),
                   ),
                   Text(
                     card.displayName,
@@ -3310,7 +3519,15 @@ class AddedBanner extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Icon(added ? Icons.check_circle : scanOnlyIcon, color: theme.colorScheme.primary, size: 32),
+            Icon(
+              unsure
+                  ? Icons.help_outline
+                  : added
+                      ? Icons.check_circle
+                      : scanOnlyIcon,
+              color: accent,
+              size: 32,
+            ),
           ],
         ),
       ),
@@ -3319,13 +3536,17 @@ class AddedBanner extends StatelessWidget {
 }
 
 class _FramePainter extends CustomPainter {
-  _FramePainter(this.frame, this.detected, this.added);
+  _FramePainter(this.frame, this.detected, this.added, {this.guess = false});
 
   final Rect frame;
   final bool detected;
 
   /// Eben wurde eine Karte übernommen.
   final bool added;
+
+  /// Die übernommene Karte kam mit „Keine Rückfragen“, ihre Version ist nur
+  /// geraten.
+  final bool guess;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -3339,10 +3560,12 @@ class _FramePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
     if (added) {
-      // Übernommen: der ganze Rahmen in Grün.
+      // Übernommen: der ganze Rahmen in Grün. Ist die Version nur geraten,
+      // in Bernstein wie die Rückmeldung, die darunter erscheint: Sonst sähe
+      // eine geratene Karte aus wie eine sicher erkannte.
       line
         ..strokeWidth = 5
-        ..color = const Color(0xFF6FE3C1);
+        ..color = guess ? unsureFrameColor : const Color(0xFF6FE3C1);
       canvas.drawRRect(card, line);
       return;
     }
@@ -3379,5 +3602,5 @@ class _FramePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FramePainter old) =>
-      old.frame != frame || old.detected != detected || old.added != added;
+      old.frame != frame || old.detected != detected || old.added != added || old.guess != guess;
 }

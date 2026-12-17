@@ -56,6 +56,15 @@ class DeckFormat {
   /// Traditional: Verbotene Karten zählen als limitiert (eine erlaubt).
   final bool limitedBecomesOne;
 
+  /// Was ein Format überhaupt bewirkt. Steht gleich beim Anlegen eines
+  /// Decks und bei der Wahl im Deck, mit denselben Worten. Beim Anlegen
+  /// steht es unter „Ohne Format“: Ohne „Mit Format“ läse es sich, als
+  /// prüfte die App auch ein Deck ohne Format.
+  static String get checks => tr(
+        'Mit Format prüft die App Größe, Anzahl je Karte und, wo bekannt, erlaubte Karten. Sie warnt nur.',
+        'With a format, the app checks deck size, copies per card and, where known, allowed cards. It only warns.',
+      );
+
   /// Kurze Erklärung in der Auswahl, in der Sprache der Oberfläche.
   String? get note => switch (key) {
         'standard' => tr('60 Karten, je höchstens 4, nur die aktuellen Sets', '60 cards, up to 4 of each, current sets only'),

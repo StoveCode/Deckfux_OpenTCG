@@ -81,17 +81,22 @@ class QuantityStepper extends StatelessWidget {
 /// Lässt den Nutzer die Version eines Eintrags wechseln.
 /// Lässt die Version eines Eintrags wählen. Gibt den Eintrag zurück, in dem
 /// die Karte danach liegt (bei gleicher Version in einem anderen Eintrag ist
-/// das jener), oder null, wenn nichts gewählt wurde.
+/// das jener), oder null, wenn nichts gewählt wurde. [readout] nennt nur der
+/// Scan: was er gelesen hat. In der Bibliothek wurde nichts gelesen.
 Future<SessionEntry?> chooseVersion(
   BuildContext context,
   ScanSession session,
   SessionEntry entry, {
   CardmarketNavigator? cardmarket,
   void Function(Uri url)? openMarket,
+  String? readout,
 }) async {
   // Wer über der Startseite liegt (Deck), öffnet Cardmarket auf seinem Weg.
   final open = openMarket ?? cardmarket?.open;
   final alternatives = entry.alternatives;
+  // Die Version, die der Eintrag hat, ist vorgewählt: So sieht man, was die
+  // App genommen hat, und „Version prüfen“ ist mit einem Tippen bestätigt.
+  final at = alternatives.indexWhere((c) => ScanSession.sameCard(c, entry.card));
   final picked = await showModalBottomSheet<CardCandidate>(
     context: context,
     useSafeArea: true,
@@ -103,12 +108,24 @@ Future<SessionEntry?> chooseVersion(
         game: entry.card.game,
         confidence: Confidence.auswahl,
         candidates: alternatives,
-        summary: tr(
-          'Welche Version ist es? Die Wahl gilt künftig für diesen Druck.',
-          'Which version is it? Your choice applies to this print from now on.',
-        ),
+        // Bei Yu-Gi-Oh heißt die Zeile im Kartenblatt „Druck“: Das Blatt
+        // fragt mit demselben Wort.
+        summary: entry.card.game == Game.yugioh
+            ? tr(
+                'Welcher Druck ist es? Die Wahl gilt künftig für diese Karte.',
+                'Which print is it? Your choice applies to this card from now on.',
+              )
+            : tr(
+                'Welche Version ist es? Die Wahl gilt künftig für diesen Druck.',
+                'Which version is it? Your choice applies to this print from now on.',
+              ),
       ),
-      readout: entry.shown.displayName,
+      readout: readout,
+      initialIndex: at >= 0 ? at : null,
+      // Das Exemplar liegt schon in der Bibliothek: Der Knopf ändert es, und
+      // wer abbricht, verwirft nichts.
+      confirmLabel: tr('Übernehmen', 'Apply'),
+      cancelLabel: tr('Abbrechen', 'Cancel'),
       // Der Pfeil öffnet die Version auf Cardmarket; dabei merkt sich die App
       // die Seltenheit, die Cardmarket zeigt.
       onOpenCardmarket: open == null
@@ -168,7 +185,13 @@ class LibraryScreen extends StatefulWidget {
     this.alerts,
     this.alertDevice,
     this.shared,
+    this.open,
   });
+
+  /// Ein Ordner (seine Nummer), den die Bibliothek zeigen soll: Die Fußzeile
+  /// des Scans führt in den Ordner, in den gescannt wird. Die Seite zeigt
+  /// ihn und setzt den Wert zurück.
+  final ValueNotifier<int?>? open;
 
   /// Die Preisalarme. Mit ihnen hat jede Karte die Zeile „Preisalarm“.
   final PriceAlerts? alerts;
@@ -398,14 +421,19 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
   }
 
   /// Blatt mit den Angaben, die für alle gewählten Karten gelten sollen.
-  Future<void> _editSelection() => showSelectionSheet(
-        context,
-        library: _lib,
-        selected: _selected,
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-      );
+  Future<void> _editSelection() async {
+    await showSelectionSheet(
+      context,
+      library: _lib,
+      selected: _selected,
+      onChanged: () {
+        if (mounted) setState(() {});
+      },
+    );
+    // Ein Proxy ist für den Verkauf gesperrt: Vormerkungen, denen danach
+    // das echte Exemplar fehlt, gehen mit.
+    widget.trade.trimPlannedOf(_selected.toList());
+  }
 
   /// Merkt alle gewählten Karten zum Verkauf vor, soweit sie es nicht schon
   /// sind. Proxys sind für den Verkauf gesperrt.
@@ -469,10 +497,31 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
   void initState() {
     super.initState();
     _lib.addListener(_ensureProps);
+    widget.open?.addListener(_openAsked);
+    // Der Wunsch kann schon dastehen, wenn der Reiter zum ersten Mal entsteht.
+    if (widget.open?.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openAsked());
+  }
+
+  /// Zeigt genau den Ordner, den die Fußzeile des Scans nennt. Suche, Spiel
+  /// und das Filterblatt fallen weg: Sie versteckten sonst einen Teil seiner
+  /// Karten, und die Zahl der Fußzeile stimmte nicht mit der Liste.
+  void _openAsked() {
+    final id = widget.open?.value;
+    if (id == null || !mounted) return;
+    widget.open!.value = null;
+    if (_lib.folder(id) == null) return;
+    _search.clear();
+    setState(() {
+      _game = null;
+      _query = '';
+    });
+    _filter.folder = id;
+    _filter.clearSheet();
   }
 
   @override
   void dispose() {
+    widget.open?.removeListener(_openAsked);
     _lib.removeListener(_ensureProps);
     _filter.dispose();
     _search.dispose();
@@ -497,7 +546,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
 
   /// Ordner wählen, dessen Karten die Bibliothek zeigt.
   Future<void> _chooseFolder() async {
-    final pick = await pickFolder(context, library: _lib, filter: true, current: _filter.folder);
+    final pick = await pickFolder(context, library: _lib, filter: true, current: _filter.folder, game: _game);
     if (pick == null) return;
     _filter.folder = pick.folder;
     _filter.changed();
@@ -637,9 +686,17 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
         if ((_game == null || e.card.game == _game) &&
             (!_filter.any || _filter.matches(e, colorsOf: _colorsOf, factsOf: _factsOf)) &&
             (_query.isEmpty ||
-                // Deutsch oder englisch, Umlaute und Großschreibung egal.
-                [e.card.name, e.card.printedName, e.card.germanName]
-                    .any((n) => n != null && normName(n).contains(_query))))
+                // Deutsch oder englisch, Umlaute und Großschreibung egal. Dazu
+                // der Druckcode (LOB-DE001) oder das Set-Kürzel (ZEN), nach
+                // denen ein Binder sortiert ist; Set-Namen nicht, sonst fände
+                // „Dragon“ ganze Sets. Bei Magic mit der Nummer, wie die Zeile
+                // sie zeigt („ZEN 123“).
+                [
+                  e.card.name,
+                  e.card.printedName,
+                  e.card.germanName,
+                  [e.card.setCode, e.card.collectorNumber].whereType<String>().join(' '),
+                ].any((n) => n != null && normName(n).contains(_query))))
           e,
     ];
     // Die Bibliothek selbst führt die neuesten Einträge zuerst.
@@ -793,7 +850,10 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                   decoration: InputDecoration(
                     // Das Beispiel passt zum gewählten Spiel.
                     hintText: game == Game.yugioh
-                        ? tr('Eine Karte pro Zeile, zum Beispiel\n3 Dark Magician', 'One card per line, for example\n3 Dark Magician')
+                        ? tr(
+                            'Eine Karte pro Zeile, zum Beispiel\n3 Ash Blossom & Joyous Spring',
+                            'One card per line, for example\n3 Ash Blossom & Joyous Spring',
+                          )
                         : tr(
                             'Eine Karte pro Zeile, zum Beispiel\n2 Wall of Omens\n1 Plains (ZEN)',
                             'One card per line, for example\n2 Wall of Omens\n1 Plains (ZEN)',
@@ -915,21 +975,43 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
   }
 
   Future<void> _clear() async {
+    // Vorher festgehalten: Wie beim Entfernen einzelner Karten gehen die
+    // Vormerkungen im Handel mit, und die Rückfrage sagt es.
+    final before = _lib.entries.toList();
+    final planned = widget.trade.plannedBeyond(before);
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(tr('Bibliothek leeren?', 'Clear library?')),
-        content: Text(tr(
-          'Alle ${_lib.count} Karten werden gelöscht. Das lässt sich nur mit einer Sicherung rückgängig machen.',
-          '${_lib.count == 1 ? 'The only card' : 'All ${_lib.count} cards'} will be deleted. Only a backup can undo this.',
-        )),
+        content: Text([
+          tr(
+            '${_lib.count == 1 ? 'Die eine Karte wird' : 'Alle ${_lib.count} Karten werden'} gelöscht. '
+                'Das lässt sich nur mit einer Sicherung rückgängig machen.',
+            '${_lib.count == 1 ? 'The only card' : 'All ${_lib.count} cards'} will be deleted. Only a backup can undo this.',
+          ),
+          // Eine Vormerkung mit denselben Worten wie beim Entfernen einer
+          // einzelnen Karte ([confirmRemoval]).
+          if (planned == 1)
+            tr(
+              'Die Vormerkung im Handel geht mit.',
+              _lib.count == 1 ? 'The planned sale in Trade goes with it.' : 'The planned sale in Trade goes with them.',
+            )
+          else if (planned > 1)
+            tr('Die Vormerkungen im Handel gehen mit.', 'The planned sales in Trade go with them.'),
+        ].join(' ')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Leeren', 'Clear'))),
+          FilledButton(
+            style: destructiveButton(context),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('Leeren', 'Clear')),
+          ),
         ],
       ),
     );
-    if (ok == true) _lib.clear();
+    if (ok != true) return;
+    _lib.clear();
+    widget.trade.trimPlannedOf(before);
   }
 
   /// Fasst Einträge derselben Karte zusammen: Dieselbe Karte in mehreren
@@ -1000,12 +1082,21 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
         // Proxys zählen weder zum Wert noch zum Bezahlten.
         final paid = counted.fold<double>(0, (s, e) => s + (e.proxy ? 0 : (e.buyPrice ?? 0) * e.quantity));
         final proxies = counted.fold<int>(0, (s, e) => s + (e.proxy ? e.quantity : 0));
+        // Wie viele Karten der Wert nicht kennt: So viel fehlt ihm. Ein Proxy
+        // zählt nichts, ihm fehlt kein Preis.
+        final noPrice = counted.where((e) => e.worth == null).fold<int>(0, (n, e) => n + e.quantity);
         // Die Seite „Wert“ gilt der Sammlung (oder einem Spiel), nicht einer
         // Auswahl nach Suche, Ordner oder Filterblatt.
         final opensValue =
             widget.history != null && _query.isEmpty && !_filter.any && _lib.entries.isNotEmpty && !_selecting;
         // Allein ein getippter Name grenzt ein: kein Spiel, Ordner oder Filter.
         final searchOnly = _query.isNotEmpty && _game == null && !_filter.any;
+        // Ein gewählter Ordner, in dem noch keine Karte liegt (gerade
+        // angelegt): Das sagt die Seite, statt von einem Filter zu sprechen.
+        final emptyFolder = switch (_filter.folder) {
+          final id? when id != LibraryFilter.noFolder && !_lib.entries.any((e) => e.folderId == id) => _lib.folder(id)?.name,
+          _ => null,
+        };
         return PopScope(
           // Zurück beendet zuerst die Auswahl.
           canPop: !_selecting,
@@ -1061,7 +1152,6 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                   'export' => _export(),
                   'folder' => _moveShown(),
                   'shared' => _openShared(),
-                  'reload' => _lib.reload(),
                   _ => _clear(),
                 },
                 itemBuilder: (context) => [
@@ -1076,10 +1166,12 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                   menuEntry('export', Icons.file_upload_outlined, tr('Exportieren', 'Export')),
                   menuEntry('folder', Icons.drive_file_move_outlined, tr('In Ordner legen', 'Move to folder')),
                   const PopupMenuDivider(),
+                  // Kein „Preise neu einlesen“: Neue Preise, auch die aus den
+                  // Einstellungen, rechnet die Bibliothek von selbst ein.
                   menuEntry('shared', Icons.people_outline, tr('Geteilte Sammlungen', 'Shared collections')),
-                  menuEntry('reload', Icons.refresh, tr('Preise neu einlesen', 'Reload prices')),
                   const PopupMenuDivider(),
-                  menuEntry('clear', Icons.delete_outline, tr('Bibliothek leeren', 'Clear library'), destructive: true),
+                  menuEntry('clear', Icons.delete_outline, tr('Bibliothek leeren', 'Clear library'),
+                      destructive: true, enabled: _lib.entries.isNotEmpty),
                 ],
               ),
             ],
@@ -1160,8 +1252,8 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                           ),
                         if (paid > 0)
                           Text(tr('bezahlt ${formatEuro(paid)}', 'paid ${formatEuro(paid)}'), style: theme.textTheme.bodySmall),
-                        if (counted.any((e) => e.worth == null))
-                          Text(tr('teils ohne Preis', 'some without price'), style: theme.textTheme.bodySmall),
+                        if (noPrice > 0)
+                          Text(tr('$noPrice ohne Preis', '$noPrice without a price'), style: theme.textTheme.bodySmall),
                         const SizedBox(height: 6),
                       ],
                     ),
@@ -1334,13 +1426,24 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                                     'Nichts in der Bibliothek passt zu „${_search.text.trim()}“.',
                                     'Nothing in the library matches “${_search.text.trim()}”.',
                                   )
-                                : tr('Kein Eintrag passt zum Filter.', 'No entry matches the filter.'),
+                                : emptyFolder != null
+                                    ? tr('In „$emptyFolder“ liegt noch keine Karte.', 'There are no cards in “$emptyFolder” yet.')
+                                    : tr('Kein Eintrag passt zum Filter.', 'No entry matches the filter.'),
                         action: !_anyFilter
                             ? null
                             : searchOnly
                                 ? tr('Eingabe löschen', 'Clear input')
-                                : tr('Filter zurücksetzen', 'Reset filters'),
-                        onAction: _resetFilters,
+                                : emptyFolder != null
+                                    ? tr('Alle Karten zeigen', 'Show all cards')
+                                    : tr('Filter zurücksetzen', 'Reset filters'),
+                        // Beim leeren Ordner nur zurück zu allen Karten, wie
+                        // „Alle Karten“ im Blatt der Ordner: Spiel und Suche bleiben.
+                        onAction: emptyFolder == null
+                            ? _resetFilters
+                            : () {
+                                _filter.folder = null;
+                                _filter.changed();
+                              },
                       )
                     : album
                         ? _Album(
@@ -1630,12 +1733,18 @@ class _GroupTile extends StatelessWidget {
     final qty = entries.fold<int>(0, (s, e) => s + e.quantity);
     final proxies = entries.fold<int>(0, (s, e) => s + (e.proxy ? e.quantity : 0));
     final ygo = first.game == Game.yugioh;
-    final labels = [
+    // Gleiche Drucke nur einmal nennen.
+    final labels = {
       for (final e in entries)
         ygo
             ? (e.shown.setCode ?? e.shown.setName)
             : [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' '),
-    ];
+    };
+    // Exemplare desselben Drucks in anderem Ordner, Zustand oder als Proxy
+    // sind keine eigene Version. Liegen mehrere Seltenheiten eines Drucks
+    // darin, heißen sie Versionen, sonst bei Yu-Gi-Oh Drucke.
+    final n = LibraryCardSheet.versionCount(entries);
+    final prints = ygo && labels.length == n;
     final picked = (selected ?? 0) > 0;
     final shape = RoundedRectangleBorder(
       borderRadius: Corner.smallAll,
@@ -1662,14 +1771,16 @@ class _GroupTile extends StatelessWidget {
                     Text(first.displayName, style: theme.textTheme.titleSmall),
                     if (first.otherName != null) Text(first.otherName!, style: theme.textTheme.bodySmall),
                     Text(
-                      // Gleiche Drucke nur einmal nennen; liegen mehrere Versionen
-                      // eines Drucks (Seltenheiten) darin, heißen sie Versionen.
-                      tr(
-                        '${entries.length} ${ygo && labels.toSet().length == entries.length ? 'Drucke' : 'Versionen'}: '
-                            '${labels.toSet().join(', ')}',
-                        '${entries.length} ${ygo && labels.toSet().length == entries.length ? 'prints' : 'versions'}: '
-                            '${labels.toSet().join(', ')}',
-                      ),
+                      [
+                        if (n > 1)
+                          tr('$n ${prints ? 'Drucke' : 'Versionen'}: ${labels.join(', ')}',
+                              '$n ${prints ? 'prints' : 'versions'}: ${labels.join(', ')}')
+                        else
+                          labels.join(', '),
+                        // Wie in der Zeile einer einzelnen Karte: Hier ist noch
+                        // eine Version zu prüfen, nicht erst im Blatt.
+                        if (entries.any((e) => e.versionOpen)) tr('Version ungeprüft', 'Version unverified'),
+                      ].join(' · '),
                       style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
                     ),
                     const SizedBox(height: Space.xs),

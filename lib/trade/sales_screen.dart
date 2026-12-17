@@ -269,6 +269,10 @@ class _SalesScreenState extends State<SalesScreen> {
           '$rows ${rows == 1 ? 'Zeile' : 'Zeilen'} kopiert. Auf Cardmarket unter Wants einfügen.',
           '${rows == 1 ? '1 line' : '$rows lines'} copied. Paste them into Wants on Cardmarket.',
         )),
+        // Wie nach dem Verkaufsvorschlag: geht auch mit Knopf von selbst;
+        // „Wants öffnen“ steht ohnehin unten in der Leiste.
+        persist: false,
+        duration: const Duration(seconds: 6),
         action: SnackBarAction(
           label: tr('Wants öffnen', 'Open Wants'),
           onPressed: () => showOnCardmarket(context, widget.cardmarket, CardmarketUrls.wants(game)),
@@ -301,10 +305,12 @@ class _SalesScreenState extends State<SalesScreen> {
             // der Hauptpreis, er steht auch im Feld darunter.
             CandidateTile(card: _shown(s), subtitle: s.copyText, foil: s.copy?['foil'] == true),
             // Handel und Bibliothek greifen ineinander: Das Blatt sagt, was
-            // dieser Eintrag dort bewegt hat.
+            // dieser Eintrag dort bewegt hat. Beide Zeilen stehen in der
+            // Textspalte der Karte (8 Rand + 56 Bild + 12 Abstand), wie
+            // „Im Deck“ im Kartenblatt der Bibliothek, nicht unter dem Bild.
             if (_movedNote(s) case final note?)
               Padding(
-                padding: const EdgeInsets.only(top: Space.s, left: Space.xs),
+                padding: const EdgeInsets.only(top: Space.s, left: 76),
                 child: Text(note, style: Theme.of(context).textTheme.bodySmall),
               ),
             // Wo die Karte gespielt wird, steht auch hier, wie im Kartenblatt
@@ -313,7 +319,7 @@ class _SalesScreenState extends State<SalesScreen> {
             if (!s.isPurchase)
               if (widget.store.inDecksLine(s.card.game, s.card.name) case final decks?)
                 Padding(
-                  padding: const EdgeInsets.only(top: Space.s, left: Space.xs),
+                  padding: const EdgeInsets.only(top: Space.s, left: 76),
                   child: Text(
                     decks,
                     key: const ValueKey('verkauf-in-decks'), // l10n-ok
@@ -424,10 +430,20 @@ class _SalesScreenState extends State<SalesScreen> {
   /// die man noch vormerken möchte.
   final TextEditingController _query = TextEditingController();
 
-  /// Mehrfachauswahl: lange drücken beginnt sie, Tippen nimmt dazu oder weg.
+  /// Mehrfachauswahl: „Auswählen“ im Menü oder langes Drücken beginnt sie,
+  /// wie in der Bibliothek; Tippen nimmt dazu oder weg.
   final Set<int> _selected = {};
 
-  bool get _selecting => _selected.isNotEmpty;
+  /// Die Auswahl kam aus dem Menü: Sie bleibt, auch solange nichts gewählt
+  /// ist. Nach langem Drücken endet sie mit dem letzten abgewählten Eintrag.
+  bool _selectMode = false;
+
+  bool get _selecting => _selectMode || _selected.isNotEmpty;
+
+  void _endSelection() => setState(() {
+        _selectMode = false;
+        _selected.clear();
+      });
 
   @override
   void dispose() {
@@ -475,7 +491,7 @@ class _SalesScreenState extends State<SalesScreen> {
       returns ? back += n : out += n;
     }
     if (!mounted) return;
-    setState(_selected.clear);
+    _endSelection();
     _toast([
       tr(
         '${picked.length} ${picked.length == 1 ? 'Eintrag' : 'Einträge'}: ${saleStatusLabel(status)}.',
@@ -534,7 +550,11 @@ class _SalesScreenState extends State<SalesScreen> {
                 'They are removed from the list. The library stays as it is.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Löschen', 'Delete'))),
+          FilledButton(
+            style: destructiveButton(context),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('Löschen', 'Delete')),
+          ),
         ],
       ),
     );
@@ -542,7 +562,7 @@ class _SalesScreenState extends State<SalesScreen> {
     for (final s in picked) {
       widget.store.deleteSale(s);
     }
-    if (mounted) setState(_selected.clear);
+    if (mounted) _endSelection();
   }
 
   Future<void> _copyList(List<Sale> list) async {
@@ -589,7 +609,7 @@ class _SalesScreenState extends State<SalesScreen> {
           // Zurück beendet zuerst die Auswahl.
           canPop: !_selecting,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _selecting) setState(_selected.clear);
+            if (!didPop && _selecting) _endSelection();
           },
           child: Scaffold(
             appBar: _selecting
@@ -597,9 +617,11 @@ class _SalesScreenState extends State<SalesScreen> {
                     leading: IconButton(
                       tooltip: tr('Auswahl beenden', 'End selection'),
                       icon: const Icon(Icons.close),
-                      onPressed: () => setState(_selected.clear),
+                      onPressed: _endSelection,
                     ),
-                    title: Text(tr('${picked.length} ausgewählt', '${picked.length} selected')),
+                    title: Text(picked.isEmpty
+                        ? tr('Einträge auswählen', 'Select entries')
+                        : tr('${picked.length} ausgewählt', '${picked.length} selected')),
                     actions: [
                       IconButton(
                         tooltip: tr('Alle auswählen', 'Select all'),
@@ -639,10 +661,17 @@ class _SalesScreenState extends State<SalesScreen> {
                           icon: const Icon(Icons.settings_outlined),
                           onPressed: widget.onOpenSettings,
                         ),
-                      // Wie in Bibliothek und Deck: Befehle im Menü, nicht als eigene Symbole.
+                      // Wie in Bibliothek und Deck: Befehle im Menü, nicht als
+                      // eigene Symbole; „Auswählen“ steht vorn wie in der
+                      // Bibliothek.
                       PopupMenuButton<String>(
-                        onSelected: (_) => _copyList(list),
+                        onSelected: (v) => switch (v) {
+                          'select' => setState(() => _selectMode = true),
+                          _ => _copyList(list),
+                        },
                         itemBuilder: (context) => [
+                          menuEntry('select', Icons.checklist, tr('Auswählen', 'Select'), enabled: list.isNotEmpty),
+                          const PopupMenuDivider(),
                           menuEntry('copy', Icons.content_copy_outlined, tr('Liste kopieren', 'Copy list'),
                               enabled: list.isNotEmpty),
                         ],
@@ -702,6 +731,7 @@ class _SalesScreenState extends State<SalesScreen> {
                     onSelectionChanged: (v) => setState(() {
                       _buying = v.first;
                       _filter = null;
+                      _selectMode = false;
                       _selected.clear();
                     }),
                   ),
@@ -822,16 +852,6 @@ class _SalesScreenState extends State<SalesScreen> {
                             onStatus: (v) => _setStatus(x, v),
                           ),
                         ),
-                      // Der Hinweis lohnt sich erst, wenn es mehreres zu wählen gibt.
-                      if (list.length > 1 && !_selecting)
-                        Padding(
-                          padding: const EdgeInsets.only(top: Space.xs),
-                          child: Text(
-                            tr('Lange drücken wählt mehrere Einträge aus.', 'Long press to select several entries.'),
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant),
-                          ),
-                        ),
                     ],
                   ),
                 ),
@@ -842,7 +862,9 @@ class _SalesScreenState extends State<SalesScreen> {
             // aus der Bibliothek zu verkaufen lohnt.
             bottomNavigationBar: _selecting
                 // Was mit der Auswahl geschieht, steht mit Namen dort, wo
-                // sonst der Knopf der Liste ist.
+                // sonst der Knopf der Liste ist. Aus dem Menü begonnen, ist
+                // anfangs nichts gewählt: Die Knöpfe warten dann wie in der
+                // Bibliothek.
                 ? Material(
                     color: s.surfaceContainer,
                     child: Padding(
@@ -854,7 +876,7 @@ class _SalesScreenState extends State<SalesScreen> {
                             child: FilledButton(
                               key: const ValueKey('auswahl-status'), // l10n-ok
                               style: _compact,
-                              onPressed: () => _pickStatus(picked),
+                              onPressed: picked.isEmpty ? null : () => _pickStatus(picked),
                               child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Status setzen', 'Set status'))),
                             ),
                           ),
@@ -864,7 +886,7 @@ class _SalesScreenState extends State<SalesScreen> {
                             child: OutlinedButton(
                               key: const ValueKey('auswahl-kopieren'), // l10n-ok
                               style: _compact,
-                              onPressed: () => _copyList(picked),
+                              onPressed: picked.isEmpty ? null : () => _copyList(picked),
                               child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Kopieren', 'Copy'))),
                             ),
                           ),
@@ -873,8 +895,10 @@ class _SalesScreenState extends State<SalesScreen> {
                             flex: 3,
                             child: OutlinedButton(
                               key: const ValueKey('auswahl-loeschen'), // l10n-ok
-                              style: _compact.copyWith(foregroundColor: WidgetStatePropertyAll(s.error)),
-                              onPressed: () => _deleteAll(picked),
+                              style: picked.isEmpty
+                                  ? _compact
+                                  : _compact.copyWith(foregroundColor: WidgetStatePropertyAll(s.error)),
+                              onPressed: picked.isEmpty ? null : () => _deleteAll(picked),
                               child: FittedBox(fit: BoxFit.scaleDown, child: Text(tr('Löschen', 'Delete'))),
                             ),
                           ),
@@ -973,14 +997,25 @@ class _TradeTile extends StatelessWidget {
     // ein deutsches Exemplar.
     final shown = card.named(card.language ?? (card.printedName != null ? 'DE' : 'EN'));
     // Mit Zustand und Sprache des Exemplars, das zum Verkauf steht: So
-    // stellt man es bei Cardmarket ein.
+    // stellt man es bei Cardmarket ein. Das Set-Kürzel genügt, wie im
+    // Verkaufsvorschlag; neben dem Set-Namen fiel der Rest aus der Zeile.
     final version = [
-      if (card.setName.isNotEmpty) card.setName else tr('beliebige Version', 'any version'),
-      ?card.setCode,
+      card.setCode ?? (card.setName.isNotEmpty ? card.setName : tr('beliebige Version', 'any version')),
       ?sale.copyText,
     ].join(' · ');
+    final amount = [
+      // Ohne Preis steht „kein Preis“ einmal, rechts. Ein „1 ×“ ohne Betrag
+      // sagt nichts; die Stückzahl steht erst ab zwei da.
+      if (sale.price != null)
+        '${sale.quantity} × ${formatEuro(sale.price)}'
+      else if (sale.quantity > 1)
+        tr('${sale.quantity} Stück', '${sale.quantity} copies'),
+      if (_trendBeside(sale) case final trend?) 'Trend ${formatEuro(trend)}',
+      ?sale.buyer,
+    ].join(' · ');
+    // Gewählt wie eine Zeile der Bibliothek: eine Farbe für „ausgewählt“.
     return Material(
-      color: selected ? s.secondaryContainer : Group.groupColor(context),
+      color: selected ? s.primaryContainer : Group.groupColor(context),
       shape: RoundedRectangleBorder(
         borderRadius: Corner.smallAll,
         side: selected ? BorderSide(color: s.primary, width: 1.5) : BorderSide.none,
@@ -1008,15 +1043,7 @@ class _TradeTile extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Tag(saleStatusLabel(sale.status), attention: attention),
-                        Text(
-                          [
-                            // Ohne Preis steht „kein Preis“ einmal, rechts.
-                            sale.price == null ? '${sale.quantity} ×' : '${sale.quantity} × ${formatEuro(sale.price)}',
-                            if (_trendBeside(sale) case final trend?) 'Trend ${formatEuro(trend)}',
-                            ?sale.buyer,
-                          ].join(' · '),
-                          style: theme.textTheme.bodySmall,
-                        ),
+                        if (amount.isNotEmpty) Text(amount, style: theme.textTheme.bodySmall),
                       ],
                     ),
                   ],
@@ -1026,7 +1053,13 @@ class _TradeTile extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(formatEuro(sale.price == null ? null : sale.sum), style: theme.textTheme.titleMedium),
+                  // „kein Preis“ ist ein Hinweis, kein Betrag: leise statt fett.
+                  Text(
+                    formatEuro(sale.price == null ? null : sale.sum),
+                    style: sale.price == null
+                        ? theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)
+                        : theme.textTheme.titleMedium,
+                  ),
                   if (selecting)
                     Padding(
                       padding: const EdgeInsets.all(8),

@@ -75,6 +75,7 @@ class GroupRow extends StatelessWidget {
     this.action = false,
     this.destructive = false,
     this.chevron,
+    this.enabled = true,
   });
 
   final String title;
@@ -96,12 +97,16 @@ class GroupRow extends StatelessWidget {
   /// Pfeil rechts. Ohne Angabe: bei antippbaren Zeilen, die kein Befehl sind.
   final bool? chevron;
 
+  /// Falsch sperrt die Zeile: Titel grau, auch wenn rechts etwas steht. Ein
+  /// gesperrter Schalter sah sonst bedienbar aus und tat beim Tippen nichts.
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final enabled = onTap != null || trailing != null || (!action && !destructive);
-    final titleColor = !enabled
+    final active = enabled && (onTap != null || trailing != null || (!action && !destructive));
+    final titleColor = !active
         ? s.onSurface.withValues(alpha: 0.38)
         : destructive
             ? s.error
@@ -110,7 +115,7 @@ class GroupRow extends StatelessWidget {
                 : s.onSurface;
     final showChevron = chevron ?? (onTap != null && !action && !destructive && trailing == null);
     return InkWell(
-      onTap: onTap,
+      onTap: enabled ? onTap : null,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
         child: Padding(
@@ -180,6 +185,7 @@ class GroupSwitch extends StatelessWidget {
         subtitle: subtitle,
         onTap: change == null ? null : () => change(!value),
         chevron: false,
+        enabled: change != null,
         trailing: Switch.adaptive(value: value, onChanged: onChanged),
       ),
     );
@@ -222,6 +228,7 @@ class GroupField extends StatefulWidget {
     this.suffix,
     this.prefix,
     this.subtitle,
+    this.subtitleColor,
     this.number = false,
     this.onChanged,
   });
@@ -234,6 +241,9 @@ class GroupField extends StatefulWidget {
   /// Steht vor der Eingabe, etwa „€“ bei englischen Beträgen.
   final String? prefix;
   final String? subtitle;
+
+  /// Wie bei [GroupRow], etwa Grün für Gewinn und Rot für Verlust.
+  final Color? subtitleColor;
   final bool number;
   final ValueChanged<String>? onChanged;
 
@@ -253,7 +263,7 @@ class _GroupFieldState extends State<GroupField> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final GroupField(:label, :controller, :hint, :suffix, :prefix, :subtitle, :number, :onChanged) = widget;
+    final GroupField(:label, :controller, :hint, :suffix, :prefix, :subtitle, :subtitleColor, :number, :onChanged) = widget;
     final field = TextField(
       cursorHeight: Caret.height(context),
       selectionHeightStyle: Caret.selection,
@@ -296,17 +306,19 @@ class _GroupFieldState extends State<GroupField> {
       child: GroupRow(
         title: label,
         subtitle: subtitle,
+        subtitleColor: subtitleColor,
         chevron: false,
         onTap: _focus.requestFocus,
         trailing: SizedBox(
           width: number ? 110 : 180,
           child: prefix == null
               ? field
-              // Das Zeichen davor steht direkt am Wert, nicht am linken Rand.
+              // Das Zeichen davor steht direkt am Wert, nicht am linken Rand,
+              // und ohne Lücke wie in den Beträgen darüber („€40.00“).
               : Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    Text('$prefix ', style: theme.textTheme.bodyLarge),
+                    Text(prefix, style: theme.textTheme.bodyLarge),
                     Flexible(child: IntrinsicWidth(child: field)),
                   ],
                 ),
@@ -483,7 +495,9 @@ PopupMenuItem<T> menuEntry<T>(T value, IconData icon, String label, {bool destru
       value: value,
       enabled: enabled,
       height: 48,
-      child: MenuEntry(icon: icon, label: label, destructive: destructive),
+      // Gesperrt ist auch ein Eintrag zum Löschen grau wie die übrigen: Rot
+      // sähe aus, als ließe er sich tippen.
+      child: MenuEntry(icon: icon, label: label, destructive: destructive && enabled),
     );
 
 class MenuEntry extends StatelessWidget {
@@ -505,6 +519,15 @@ class MenuEntry extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Aussehen des Knopfs, der in einer Rückfrage löscht oder entfernt: rot wie
+/// die Zeile oder der Menüeintrag, die die Rückfrage öffnen. Grün hieße
+/// „weiter“, und das gerade an dem Knopf, der sich nicht rückgängig machen
+/// lässt.
+ButtonStyle destructiveButton(BuildContext context) {
+  final s = Theme.of(context).colorScheme;
+  return FilledButton.styleFrom(backgroundColor: s.error, foregroundColor: s.onError);
 }
 
 /// Filter, der eine Liste zur Wahl öffnet, im Aussehen eines Chips: mit
@@ -580,12 +603,14 @@ class _ChipFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
+    // Gewählt in derselben Farbe wie die Chips daneben (chipTheme): Ein
+    // zweiter, grauerer Ton sah nach einem anderen Zustand aus.
     return Container(
       height: 32,
       padding: const EdgeInsets.only(left: 12, right: 6),
       decoration: BoxDecoration(
-        color: selected ? s.secondaryContainer : null,
-        border: Border.all(color: selected ? s.secondaryContainer : s.outlineVariant),
+        color: selected ? s.primaryContainer : null,
+        border: Border.all(color: selected ? s.primaryContainer : s.outlineVariant),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -597,7 +622,7 @@ class _ChipFace extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelLarge?.copyWith(color: selected ? s.onSecondaryContainer : s.onSurface),
+              style: theme.textTheme.labelLarge?.copyWith(color: selected ? s.onPrimaryContainer : s.onSurface),
             ),
           ),
           Icon(Icons.arrow_drop_down, size: 20, color: s.onSurfaceVariant),

@@ -378,6 +378,60 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Ordner: Ein leerer Ordner sagt es und führt zurück zu allen Karten, die Suche bleibt', (tester) async {
+    lib.add(card('Zebra', 1, 1.5));
+    lib.add(card('Adler', 2, 9));
+    lib.addFolder('Binder 2');
+    await open(tester);
+    await tester.enterText(find.byType(TextField).first, 'zeb');
+    await tester.pump();
+    await tapFolderChip(tester);
+    await tester.tap(find.text('Binder 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('In „Binder 2“ liegt noch keine Karte.'), findsOneWidget);
+    expect(find.text('Kein Eintrag passt zum Filter.'), findsNothing);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Alle Karten zeigen'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const ValueKey('ordner-chip')), matching: find.text('Ordner')), findsOneWidget);
+    expect(find.text('Zebra'), findsOneWidget);
+    expect(find.text('Adler'), findsNothing, reason: 'die Suche gilt weiter');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ordner: Mit gewähltem Spiel zählt das Blatt nur dessen Karten, wie die Liste danach', (tester) async {
+    activeGames = Game.values;
+    lib.add(card('Zebra', 1, 1.5), quantity: 2, folderId: lib.addFolder('Kiste')!.id);
+    ygo('Dark Magician', 5, 2);
+    await open(tester);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Magic'));
+    await tester.pumpAndSettle();
+    await tapFolderChip(tester);
+    expect(find.text('2 Karten · ${formatEuro(3)}'), findsNWidgets(2), reason: 'alle Karten und die Kiste');
+    expect(find.text('3 Karten · ${formatEuro(5)}'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ordner gewählt: Der Chip hat dieselbe Farbe wie das gewählte Spiel daneben', (tester) async {
+    activeGames = Game.values;
+    lib.add(card('Zebra', 1, 1.5), folderId: lib.addFolder('Kiste')!.id);
+    ygo('Dark Magician', 5, 2);
+    await open(tester);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Magic'));
+    await tester.pumpAndSettle();
+    await tapFolderChip(tester);
+    await tester.tap(find.text('Kiste'));
+    await tester.pumpAndSettle();
+    final chip = find.byKey(const ValueKey('ordner-chip'));
+    expect(find.descendant(of: chip, matching: find.text('Kiste')), findsOneWidget);
+    final face = tester.widget<Container>(find.descendant(
+      of: chip,
+      matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration),
+    ));
+    final theme = Theme.of(tester.element(chip));
+    expect((face.decoration as BoxDecoration).color, theme.chipTheme.selectedColor);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Menü „In Ordner legen“: „Rückgängig“ legt jede Karte zurück, wo sie vorher lag', (tester) async {
     lib.add(card('Zebra', 1, 1.5), quantity: 3);
     lib.add(card('Adler', 2, 9), quantity: 2, folderId: lib.addFolder('Mappe')!.id);
@@ -566,6 +620,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Aus dem Scan: Die Bibliothek zeigt genau den Ordner, in den gescannt wird', (tester) async {
+    lib.add(card('Zebra', 1, 1.5));
+    final box = lib.addFolder('Kiste 1')!;
+    lib.add(card('Adler', 2, 9), folderId: box.id);
+    final folder = ValueNotifier<int?>(null);
+    addTearDown(folder.dispose);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade, open: folder),
+    ));
+    await tester.pump();
+    // Eine Suche stand noch: Sie versteckte sonst Karten des Ordners.
+    await tester.enterText(find.byType(TextField).first, 'zeb');
+    await tester.pump();
+    folder.value = box.id;
+    await tester.pump();
+    expect(find.descendant(of: find.byKey(const ValueKey('ordner-chip')), matching: find.text('Kiste 1')),
+        findsOneWidget);
+    expect(find.text('Adler'), findsOneWidget);
+    expect(find.text('Zebra'), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, isEmpty);
+    expect(folder.value, isNull, reason: 'einmal gezeigt, nicht bei jedem Wechsel des Reiters');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Suche: Das Kreuz im Suchfeld leert die Eingabe', (tester) async {
     lib.add(card('Zebra', 1, 1.5));
     lib.add(card('Adler', 2, 9));
@@ -593,6 +675,30 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, 'Eingabe löschen'));
     await tester.pump();
     expect(find.text('Zebra'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Suche: Druckcode und Set-Kürzel finden die Karte, der Set-Name nicht', (tester) async {
+    activeGames = Game.values;
+    lib.add(card('Zebra', 1, 1.5));
+    ygo('Dark Magician', 5, 2);
+    await open(tester);
+    await tester.enterText(find.byType(TextField).first, 'lob-en005');
+    await tester.pump();
+    expect(find.text('Dark Magician'), findsOneWidget);
+    expect(find.text('Zebra'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'tst');
+    await tester.pump();
+    expect(find.text('Zebra'), findsOneWidget);
+    expect(find.text('Dark Magician'), findsNothing);
+    // Bei Magic auch mit der Nummer, so wie die Zeile es zeigt („TST 1“).
+    await tester.enterText(find.byType(TextField).first, 'TST 1');
+    await tester.pump();
+    expect(find.text('Zebra'), findsOneWidget);
+    expect(find.text('Dark Magician'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'Testset');
+    await tester.pump();
+    expect(find.text('Nichts in der Bibliothek passt zu „Testset“.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

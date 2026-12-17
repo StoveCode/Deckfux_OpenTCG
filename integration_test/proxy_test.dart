@@ -96,7 +96,7 @@ void main() {
     final rows = db.db.select('SELECT quantity, proxy FROM library WHERE card_json LIKE ? ORDER BY proxy', ['%Dark Magician%']);
     expect([for (final r in rows) (r['quantity'], r['proxy'])], [(1, 0), (2, 1)]);
 
-    Navigator.of(tester.element(find.text(tr('In der Bibliothek', 'In library')))).pop();
+    Navigator.of(tester.element(find.text(tr('In der Bibliothek', 'In the library')))).pop();
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }

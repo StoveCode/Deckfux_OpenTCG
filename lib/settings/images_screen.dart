@@ -27,10 +27,14 @@ String imagesSummary(CardImageDownload images) {
 /// Einstellungen → Kartenbilder: Bilder bei Bedarf (Vorgabe) oder vorab, alle
 /// eines Spiels oder einzelne Sets.
 class CardImagesScreen extends StatefulWidget {
-  const CardImagesScreen({super.key, required this.images, required this.cards});
+  const CardImagesScreen({super.key, required this.images, required this.cards, this.onOpenCardData});
 
   final CardImageDownload images;
   final CardData cards;
+
+  /// Öffnet die Kartendaten: Ohne sie lassen sich die Bilder eines Spiels
+  /// nicht vorab laden, und der Hinweis dazu führt gleich dorthin.
+  final VoidCallback? onOpenCardData;
 
   @override
   State<CardImagesScreen> createState() => _CardImagesScreenState();
@@ -139,7 +143,7 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            style: destructiveButton(context),
             onPressed: () => Navigator.pop(context, true),
             child: Text(files > 0
                 ? tr('${formatCount(files)} löschen', 'Delete ${formatCount(files)}')
@@ -278,15 +282,16 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
   Widget _game(Game g, ImageStock? stock) {
     final loaded = widget.cards.loaded(g);
     if (!loaded) {
-      // Welche Bilder es gibt, steht in den Kartendaten.
+      // Welche Bilder es gibt, steht in den Kartendaten. Statt eines
+      // gesperrten Schalters führt die Zeile zu ihnen; sind sie geladen,
+      // steht hier von selbst der Schalter (die Seite hört auf sie).
       return Group(
         title: g.label,
         children: [
-          GroupSwitch(
+          GroupRow(
             title: tr('Alle Bilder vorab laden', 'Download all images in advance'),
             subtitle: tr('Erst die Kartendaten laden', 'Download the card data first'),
-            value: false,
-            onChanged: null,
+            onTap: widget.onOpenCardData,
           ),
         ],
       );

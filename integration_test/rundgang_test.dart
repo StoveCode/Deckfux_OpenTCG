@@ -207,7 +207,12 @@ void main() {
     await station('suche-von-hand');
     await zurueck();
     await tester.pump(const Duration(milliseconds: 600));
+    // Vom Scan aus öffnet das Zahnrad gleich die Seite „Scan“; zurück geht es
+    // zur Übersicht.
     await tap(find.byTooltip(tr('Einstellungen', 'Settings')));
+    expect(find.byKey(const ValueKey('scan-akku-sparen')), findsOneWidget);
+    await zurueck();
+    await tester.pump(const Duration(milliseconds: 600));
     await station('einstellungen');
     await tap(find.text(tr('Sprache', 'Language')));
     await station('einstellungen-sprache');

@@ -351,7 +351,11 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
         )),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Entfernen', 'Remove'))),
+          FilledButton(
+            style: destructiveButton(context),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('Entfernen', 'Remove')),
+          ),
         ],
       ),
     );
@@ -549,7 +553,7 @@ class _SharedTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: Space.s, horizontal: Space.xs),
       child: Row(
         children: [
-          CardImage(url: card.imageUrl, width: 44),
+          CardImage(url: card.imageUrl, width: 40),
           const SizedBox(width: Space.m),
           Expanded(
             child: Column(

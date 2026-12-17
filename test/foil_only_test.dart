@@ -287,7 +287,7 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  testWidgets('Blatt der Karte: Preis statt „kein Preis“, Schalter Foil an und fest', (tester) async {
+  testWidgets('Blatt der Karte: Preis statt „kein Preis“, Schalter Foil an und fest, mit grauem Titel', (tester) async {
     phone(tester);
     stored(tithe, quantity: 3);
     await tester.pumpWidget(MaterialApp(
@@ -312,6 +312,18 @@ void main() {
         of: find.ancestor(of: find.text('Diese Version gibt es nur als Foil'), matching: find.byType(MergeSemantics)),
         matching: find.byType(Switch)));
     expect((toggle.value, toggle.onChanged), (true, null));
+    // Gesperrt sieht die Zeile auch so aus: Titel grau. „Proxy“ darunter lässt
+    // sich umlegen und bleibt in voller Farbe.
+    Color? title(String subtitle, String text) => tester
+        .widget<Text>(find.descendant(
+          of: find.ancestor(of: find.text(subtitle), matching: find.byType(MergeSemantics)),
+          matching: find.text(text),
+        ))
+        .style
+        ?.color;
+    final colors = Theme.of(tester.element(find.text('Diese Version gibt es nur als Foil'))).colorScheme;
+    expect(title('Diese Version gibt es nur als Foil', 'Foil'), colors.onSurface.withValues(alpha: 0.38));
+    expect(title('Nicht verkaufbar, zählt nicht zum Wert', 'Proxy'), colors.onSurface);
     await tester.tap(find.text('Diese Version gibt es nur als Foil'));
     await tester.pumpAndSettle();
     expect(lib.entries.single.foil, isFalse, reason: 'der feste Schalter ändert den Eintrag nicht');
@@ -495,6 +507,53 @@ void main() {
       await scanByHand(tester);
       expect(find.text('Normal oder Foil?'), findsNothing);
       expect(lib.entries.firstWhere((e) => e.card.name == 'Sol Ring').quantity, 2);
+      await tester.pump(const Duration(seconds: 4));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Fußzeile: Das Foil-Exemplar steht mit „Foil“ und seinem Preis da, wie in der Bibliothek',
+        (tester) async {
+      small(tester);
+      final settings = AppSettings(db)
+        ..games = [Game.magic]
+        ..mtgAskFoil = true;
+      lookup.candidates = [ring.copyWith(price: const PriceInfo(trend: 2.0, trendFoil: 5.0))];
+      await tester.pumpWidget(scan(settings));
+      await scanByHand(tester);
+      await tester.tap(find.byKey(const ValueKey('foil-wahl-foil')));
+      await tester.pumpAndSettle();
+      expect(find.text('CMM · Foil · 5,00 €'), findsOneWidget);
+      expect(find.text('CMM · 2,00 €'), findsNothing, reason: 'nicht der Preis der normalen Karte');
+      await tester.pump(const Duration(seconds: 4));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('„Nur scannen“: Die Frage verweist auf die Einstellungen, oben im Scan steht der Schalter nicht',
+        (tester) async {
+      small(tester);
+      final settings = AppSettings(db)
+        ..games = [Game.magic]
+        ..mtgAskFoil = true
+        ..scanOnly = true;
+      lookup.candidates = [ring.copyWith(price: const PriceInfo(trend: 2.0, trendFoil: 5.0))];
+      await tester.pumpWidget(scan(settings));
+      expect(find.byKey(const ValueKey('foil-abfragen')), findsNothing);
+      // Gezeigt, dann doch abgelegt: Erst jetzt kommt die Frage.
+      await tester.tap(find.byTooltip('Von Hand suchen'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Karte');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Nach „Karte“ suchen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Zeigen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nur-gescannt-plus')));
+      await tester.pumpAndSettle();
+      expect(find.text('Normal oder Foil?'), findsOneWidget);
+      expect(find.text('Abschalten unter Einstellungen, Scan, „Foil abfragen“.'), findsOneWidget);
+      expect(find.textContaining('oben im Scan'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('foil-wahl-normal')));
+      await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 4));
       expect(tester.takeException(), isNull);
     });

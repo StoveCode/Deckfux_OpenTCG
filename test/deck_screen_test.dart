@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
+import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/cached_image.dart';
+import 'package:tcg_collector/core/grouped.dart';
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
@@ -250,7 +252,7 @@ void main() {
     expect(find.text('13,14 €'), findsOneWidget);
     expect(find.text('6 Karten'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    expect(find.textContaining('4 von 6 in der Bibliothek · 2 fehlen'), findsOneWidget);
+    expect(find.textContaining('4 von 6 da · 2 fehlen'), findsOneWidget);
     expect(find.text('Kopieren'), findsOneWidget);
     expect(find.text('Wants öffnen'), findsOneWidget);
     expect(find.text('Karte suchen'), findsOneWidget);
@@ -340,6 +342,81 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Deckliste: Das Format steht nur zur Wahl, wo ein Spiel Decks in mehr als einem Format hat',
+      (tester) async {
+    store.createDeck(Game.magic, 'Atraxa', const [(1, 'Sol Ring')], format: 'commander');
+    store.createDeck(Game.yugioh, 'Orcust', const [(3, 'Bone Archfiend')], format: 'advanced');
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
+        size: const Size(390, 844));
+    // Je Spiel ein Format: Die Spielwahl trennt die Decks schon.
+    expect(find.byTooltip('Format'), findsNothing);
+    // Neben einem Deck ohne Format trennt auch das eine Format: „EDH“ zeigt
+    // nur das EDH-Deck, also steht der Chip da.
+    final loose = store.createDeck(Game.magic, 'Ohne Format', const [(1, 'Island')]);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Format'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Format'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'EDH'));
+    await tester.pumpAndSettle();
+    expect(find.text('Atraxa'), findsOneWidget);
+    expect(find.text('Ohne Format'), findsNothing);
+    await tester.tap(find.byTooltip('Format'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'Alle Formate'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ohne Format'), findsOneWidget);
+    store.deleteDeck(loose);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Format'), findsNothing);
+    store.createDeck(Game.magic, 'Burn', const [(4, 'Lightning Bolt')], format: 'modern');
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Format'), findsOneWidget);
+    // Unter Yu-Gi-Oh gibt es weiter nur eines.
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Format'), findsNothing);
+    // Unter Magic: Der Chip heißt „Format“, die Liste beginnt mit „Alle Formate“.
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Magic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Magic'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Format'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Format'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alle Formate'), findsOneWidget);
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'Modern'));
+    await tester.pumpAndSettle();
+    expect(find.text('Burn'), findsOneWidget);
+    expect(find.text('Atraxa'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deckliste: Ein leeres Deck ist „noch leer“ ohne Wert, ohne Preise steht „kein Preis“ statt 0,00 €',
+      (tester) async {
+    final empty = store.createDeck(Game.yugioh, 'Leer', const []);
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
+        size: const Size(390, 844));
+    // Ohne Karte fehlt kein Preis, und nichts ist „alles da“: Die Kachel
+    // sagt „noch leer“, der Kopf nennt den Wert 0.
+    expect(find.text('noch leer'), findsOneWidget);
+    expect(find.textContaining('0 Karten'), findsNothing);
+    expect(find.text('kein Preis'), findsNothing);
+    expect(find.text('alles da'), findsNothing);
+    expect(find.text('0,00 €'), findsOneWidget, reason: 'nur im Kopf');
+    // Eine Karte ohne Preis: Jetzt ist der Wert unbekannt, nicht 0,00 €.
+    store.deleteDeck(empty);
+    store.createDeck(Game.yugioh, 'Ohne Preis', const [(1, 'Unbekannte Karte')]);
+    await tester.pumpAndSettle();
+    expect(find.text('kein Preis'), findsNWidgets(2), reason: 'im Kopf und auf der Kachel');
+    expect(find.textContaining('0,00'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Deck: leeres Deck führt zur Suche', (tester) async {
     final deck = store.createDeck(Game.yugioh, 'Leer', const []);
     await open(tester, deckScreen(deck));
@@ -356,7 +433,9 @@ void main() {
 
     await tapLine(tester, _dingirsuName);
     await tester.pumpAndSettle();
-    expect(find.text('Version wählen'), findsOneWidget);
+    // Die Version steht schon fest: Sie wird geändert, wie überall sonst.
+    expect(find.text('Version ändern'), findsOneWidget);
+    expect(find.text('Version wählen'), findsNothing);
     expect(find.text('Name kopieren'), findsOneWidget);
     await tester.ensureVisible(find.text('Auf Cardmarket ansehen'));
     await tester.pumpAndSettle();
@@ -431,6 +510,138 @@ void main() {
     expect(library.entries.any((e) => e.proxy), isFalse);
     expect(line(_dingirsuName).asProxy, isFalse);
     expect(find.text('In der Bibliothek als Proxy geführt'), findsNothing);
+  });
+
+  testWidgets('Deck: Ändert sich die Bibliothek während der Frage nach den Proxys, gilt die Wahl trotzdem',
+      (tester) async {
+    library.add(_bone, quantity: 3);
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const [(2, 'Bone Archfiend')]);
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    await tester.tap(find.text('Bone Archfiend'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Als Proxy spielen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Als Proxy spielen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wie viele sind Proxys?'), findsOneWidget);
+    // Während die Frage offen ist, ändert sich die Bibliothek (in der App
+    // etwa durch Seltenheiten von Cardmarket). Die Zeile ist da noch ganz
+    // mit echten Karten gedeckt.
+    library.add(_dingirsu(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Übernehmen'));
+    await tester.pumpAndSettle();
+    final line = store.lines(deck).single;
+    expect(line.proxy, isTrue);
+    expect(deckOwnedText(line), 'alle 2 da · 2 Proxys');
+    expect(
+      [for (final e in library.entries) if (e.card.name == 'Bone Archfiend') (e.quantity, e.proxy)],
+      unorderedEquals([(1, false), (2, true)]),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: „Als Proxy spielen“ an und gleich wieder aus, der Verkauf bleibt mit Preis, Käufer und Notiz',
+      (tester) async {
+    store.offer(library.add(_bone));
+    store.updateSale(store.sales.single
+      ..price = 12
+      ..buyer = 'Anna'
+      ..note = 'Freitag beim Turnier');
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const [(1, 'Bone Archfiend')]);
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    await tester.tap(find.text('Bone Archfiend'));
+    await tester.pumpAndSettle();
+    Future<void> flip() async {
+      await tester.ensureVisible(find.text('Als Proxy spielen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Als Proxy spielen'));
+      await tester.pumpAndSettle();
+    }
+
+    await flip();
+    expect(library.entries.single.proxy, isTrue);
+    await flip();
+    expect(library.entries.single.proxy, isFalse);
+    // Weder das Schließen des Blatts noch das Verlassen des Decks nimmt den
+    // Verkauf mit: Das Exemplar ist wieder echt.
+    Navigator.pop(tester.element(find.text('Als Proxy spielen')));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckScreen), findsNothing);
+    final sale = store.sales.single;
+    expect(
+      (sale.quantity, sale.price, sale.buyer, sale.note, sale.status),
+      (1, 12.0, 'Anna', 'Freitag beim Turnier', 'vorgemerkt'),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Der Knopf „Proxy“ an der Zeile an und wieder aus, der Verkauf bleibt', (tester) async {
+    // Ein Exemplar ist da und vorgemerkt, das zweite fehlt: Der Knopf gilt
+    // dem Fehlenden und lässt die Bibliothek, wie sie ist.
+    store.offer(library.add(_bone));
+    store.updateSale(store.sales.single
+      ..price = 12
+      ..buyer = 'Anna'
+      ..note = 'Freitag beim Turnier');
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const [(2, 'Bone Archfiend')]);
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    final tile = find.ancestor(of: find.text('Bone Archfiend').first, matching: find.byType(InkWell)).first;
+    final proxy = find.descendant(of: tile, matching: find.text('Proxy'));
+    await tester.tap(proxy);
+    await tester.pumpAndSettle();
+    expect(store.lines(deck).single.proxy, isTrue);
+    await tester.tap(proxy);
+    await tester.pumpAndSettle();
+    expect(store.lines(deck).single.proxy, isFalse);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(library.entries.single.proxy, isFalse);
+    final sale = store.sales.single;
+    expect(
+      (sale.quantity, sale.price, sale.buyer, sale.note, sale.status),
+      (1, 12.0, 'Anna', 'Freitag beim Turnier', 'vorgemerkt'),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Als Proxy fällt die Vormerkung im Handel weg, wenn das Blatt schließt oder man das Deck verlässt',
+      (tester) async {
+    store.offer(library.add(_bone));
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const [(1, 'Bone Archfiend')]);
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    Future<void> flipOn() async {
+      await tester.tap(find.text('Bone Archfiend'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Als Proxy spielen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Als Proxy spielen'));
+      await tester.pumpAndSettle();
+      expect(library.entries.single.proxy, isTrue);
+      expect(store.sales, hasLength(1), reason: 'erst beim Schließen');
+    }
+
+    // Das Blatt schließt.
+    await flipOn();
+    Navigator.pop(tester.element(find.text('Als Proxy spielen')));
+    await tester.pumpAndSettle();
+    expect(store.sales, isEmpty);
+
+    // Das Deck geht über „Auf Cardmarket ansehen“ zu.
+    library.markProxy(library.entries.single, false);
+    store.setProxy(store.lines(deck).single, false);
+    store.offer(library.entries.single);
+    await tester.pumpAndSettle();
+    await flipOn();
+    await tester.ensureVisible(find.text('Auf Cardmarket ansehen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Auf Cardmarket ansehen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckScreen), findsNothing);
+    expect(store.sales, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Deck: Das Blatt zeigt die Exemplare aus der Bibliothek, Bearbeiten gilt in der Bibliothek',
@@ -532,7 +743,8 @@ void main() {
     await tester.tap(find.text('Orcust'));
     await tester.pumpAndSettle();
     expect(find.byType(DeckScreen), findsOneWidget);
-    expect(find.textContaining('2 von 3 in der Bibliothek · 1 fehlt'), findsOneWidget);
+    // Der Kopf sagt es mit denselben Worten wie die Zeile.
+    expect(find.text('2 von 3 da · 1 fehlt · zu kaufen für 0,09\u00A0€'), findsOneWidget);
     expect(find.text('2 von 3 da · 1 fehlt'), findsOneWidget);
     expect(find.textContaining('1 fehlen'), findsNothing);
     // Der Betrag bricht nicht vor dem Euro-Zeichen um.
@@ -676,6 +888,10 @@ void main() {
     await tester.tap(find.textContaining('Dingirsu').first);
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.byKey(const ValueKey('verkauf-in-decks'))).data, 'Im Deck: 2× Orcust');
+    // Die Zeile steht in der Textspalte der Karte, nicht unter ihrem Bild.
+    final picture = find.descendant(of: find.byType(SheetBody), matching: find.byType(CardImage));
+    expect(tester.getTopLeft(find.byKey(const ValueKey('verkauf-in-decks'))).dx,
+        tester.getTopRight(picture).dx + 12);
     await tester.tap(find.byTooltip('Schließen').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Einkauf'));
@@ -717,13 +933,128 @@ void main() {
     expect(find.textContaining('zum Kauf vormerken'), findsNothing);
     await tester.tap(find.byTooltip('Schließen').last);
     await tester.pumpAndSettle();
-    // Auch über das Menü des Decks kommt nichts doppelt dazu.
+    // Auch über das Menü des Decks kommt nichts doppelt dazu: Der Eintrag
+    // ist aus, solange es nichts vorzumerken gibt.
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Fehlende zum Kauf vormerken'));
+    final buy = find.widgetWithText(PopupMenuItem<String>, 'Fehlende zum Kauf vormerken');
+    expect(tester.widget<PopupMenuItem<String>>(buy).enabled, isFalse);
+    await tester.tap(buy, warnIfMissed: false);
     await tester.pumpAndSettle();
-    expect(find.text('Was fehlt, steht schon im Einkauf.'), findsOneWidget);
     expect([for (final p in store.purchases) p.quantity], [2]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck und Einkauf: Bestelltes fällt aus den Wants und aus „zu kaufen für“, Vorgemerktes nicht',
+      (tester) async {
+    final copied = clipboard(tester);
+    final deck = seededDeck(others: 0);
+    store.planPurchase(const CardCandidate(game: Game.yugioh, name: 'Bone Archfiend', setName: ''));
+    await open(tester, deckScreen(deck));
+    Future<void> wants(String count) async {
+      await tester.tap(find.byKey(const ValueKey('kopieren')));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byKey(const ValueKey('kopieren-wants')), matching: find.text(count)),
+          findsOneWidget);
+    }
+
+    // Nur vorgemerkt: Gekauft ist noch nichts, es gehört weiter in die Wants.
+    expect(find.textContaining('zu kaufen für 8,76\u00A0€'), findsOneWidget);
+    await wants('4 Karten');
+    await tester.tap(find.byKey(const ValueKey('kopieren')));
+    await tester.pumpAndSettle();
+
+    // Bestellt: Die Karte kommt, sie fällt aus Betrag und Wants.
+    store.setStatus(store.purchases.single, 'bestellt');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('zu kaufen für 8,67\u00A0€'), findsOneWidget);
+    await wants('3 Karten');
+    await tester.tap(find.byKey(const ValueKey('kopieren-wants')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nur Namen'));
+    await tester.pumpAndSettle();
+    expect(copied.last, '1 Bone Archfiend\n2 $_dingirsuName');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deckliste und Einkauf: Bestelltes zählt im Kopf nicht mehr zum Betrag, wie im Deck', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    store.addCard(deck, _dingirsuName, version: _dingirsu(1));
+    store.planPurchase(_dingirsu(1));
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
+        size: const Size(390, 844));
+    // Nur vorgemerkt: Gekauft ist noch nichts.
+    expect(find.textContaining('1 fehlt, ab 4,29'), findsOneWidget);
+    // Bestellt: Die Karte kommt. Sie fehlt noch, zu kaufen ist nichts mehr.
+    store.setStatus(store.purchases.single, 'bestellt');
+    await tester.pumpAndSettle();
+    expect(find.text('1 fehlt'), findsOneWidget);
+    expect(find.textContaining('ab 4,29'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Eine Proxy-Zeile nennt auch, was für sie im Einkauf steht', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const [(1, 'Bone Archfiend')]);
+    store.setProxy(store.lines(deck).single, true);
+    store.planPurchase(_bone);
+    await open(tester, deckScreen(deck));
+    expect(find.text('fehlt · im Einkauf · als Proxy'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Als Proxy gespielt steht rechts nur, was das spart', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const [(2, 'Bone Archfiend')]);
+    store.setProxy(store.lines(deck).single, true);
+    await open(tester, deckScreen(deck));
+    expect(find.text('spart 0,18 €'), findsOneWidget);
+    expect(find.text('ab 0,09 €'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Ist alles da, gibt es kein „Wants öffnen“', (tester) async {
+    library.add(_bone, quantity: 3);
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const [(3, 'Bone Archfiend')]);
+    await open(tester, deckScreen(deck));
+    expect(find.text('Alles da.'), findsOneWidget);
+    expect(find.text('Kopieren'), findsOneWidget);
+    expect(find.text('Wants öffnen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Die Version darf auch ohne Seltenheit umbrechen, der Druckcode bleibt sichtbar', (tester) async {
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck));
+    expect(tester.widget<Text>(find.text('Magnificent Maestros · MAMS-EN036')).maxLines, 2);
+  });
+
+  testWidgets('Deck: Ohne einen einzigen Preis steht „kein Preis“ statt 0,00 € und nichts „zu kaufen“', (tester) async {
+    // Magic ohne Kartendaten: Keine Zeile hat einen Preis.
+    final deck = store.createDeck(Game.magic, 'Burn', const [(4, 'Lightning Bolt')]);
+    await open(tester, deckScreen(deck));
+    expect(find.textContaining('0,00'), findsNothing);
+    expect(find.text('kein Preis'), findsNWidgets(2), reason: 'im Kopf und in der Zeile');
+    expect(find.textContaining('zu kaufen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Ohne Magic-Kartendaten führt der Hinweis zu den Preisen gleich zu den Kartendaten',
+      (tester) async {
+    final deck = store.createDeck(Game.magic, 'Burn', const [(4, 'Lightning Bolt')]);
+    var opened = 0;
+    await open(
+      tester,
+      DeckScreen(
+        store: store,
+        lookup: lookup,
+        session: library,
+        cardmarket: cardmarket,
+        deck: deck,
+        onOpenCardData: () => opened++,
+      ),
+    );
+    await tester.tap(find.text('Für Magic-Preise bitte in den Einstellungen die Magic-Kartendaten laden.'));
+    await tester.pump();
+    expect(opened, 1);
     expect(tester.takeException(), isNull);
   });
 
@@ -916,6 +1247,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('EDH: Den Schalter „Commander“ haben nur Karten, die Commander sein können', (tester) async {
+    for (final (name, type) in [
+      ('Krenko, Mob Boss', 'Legendary Creature — Goblin Warrior'),
+      ('Sol Ring', 'Artifact'),
+    ]) {
+      db.db.execute('INSERT INTO mtg_types (name_norm, type_line, lead) VALUES (?, ?, ?)',
+          [normName(name), type, type.startsWith('Legendary Creature') ? 1 : 0]);
+    }
+    final deck = store.createDeck(
+      Game.magic,
+      'Goblins',
+      const [(1, 'Sol Ring'), (1, 'Krenko, Mob Boss'), (1, 'Unbekannte Karte')],
+      format: 'commander',
+    );
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    Future<bool> canLead(String name) async {
+      await tapLine(tester, name);
+      final shown = find.widgetWithText(GroupSwitch, 'Commander').evaluate().isNotEmpty;
+      await tester.tap(find.byTooltip('Schließen').last);
+      await tester.pumpAndSettle();
+      return shown;
+    }
+
+    expect(await canLead('Sol Ring'), isFalse);
+    expect(await canLead('Krenko, Mob Boss'), isTrue);
+    // Ohne Daten zur Karte bleibt der Schalter.
+    expect(await canLead('Unbekannte Karte'), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Neues Deck: eigene Seite mit Format, Bracket und Liste; Commander aus der Liste erkannt', (tester) async {
     await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
         size: const Size(390, 844));
@@ -959,6 +1320,45 @@ void main() {
     // Abrufe bei Scryfall warten ihren Abstand ab; danach ist nichts mehr offen.
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('Neues Deck: Das Spiel, das die Decks gerade zeigen, ist vorgewählt', (tester) async {
+    store.createDeck(Game.yugioh, 'Orcust', const [(3, 'Bone Archfiend')]);
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
+        size: const Size(390, 844));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Neues Deck'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SegmentedButton<Game>>(find.byType(SegmentedButton<Game>)).selected, {Game.yugioh});
+    await tester.tap(find.text('Anlegen'));
+    await tester.pumpAndSettle();
+    expect(store.decks.firstWhere((d) => d.name == 'Deck 2').game, Game.yugioh);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Neues Deck: Beispiel und Quellen der Liste passen zum gewählten Spiel', (tester) async {
+    await open(tester, const NewDeckScreen(suggestedName: 'Deck 1'), size: const Size(390, 844));
+    String? hint() => tester.widget<TextField>(find.byKey(const ValueKey('deckliste'))).decoration!.hintText;
+    expect(find.textContaining('etwa „4 Llanowar Elves“'), findsOneWidget);
+    expect(hint(), '4 Llanowar Elves\n2 Wall of Omens\n…');
+    await tester.tap(find.text('Yu-Gi-Oh'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Eine Karte pro Zeile, etwa „3 Ash Blossom & Joyous Spring“. YDK-Listen und ydke-Links von '
+          'YGOPRODeck, EDOPro und DuelingBook gehen auch.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Arena'), findsNothing);
+    expect(hint(), '3 Ash Blossom & Joyous Spring\n2 Called by the Grave\n…');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Neues Deck: Angelegt wird oben, unten steht kein zweiter Knopf dafür', (tester) async {
+    await open(tester, const NewDeckScreen(suggestedName: 'Deck 1'), size: const Size(390, 844));
+    expect(find.text('Anlegen'), findsOneWidget);
+    expect(find.text('Deck anlegen'), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
   });
 
   testWidgets('EDH: Kachel zeigt das Bracket', (tester) async {
@@ -1113,11 +1513,11 @@ void main() {
     final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
     await open(tester, deckScreen(deck));
     await openPaste(tester);
-    expect(find.text('Eine Karte pro Zeile, zum Beispiel\n3 Dark Magician'), findsOneWidget);
+    expect(find.text('Eine Karte pro Zeile, zum Beispiel\n3 Ash Blossom & Joyous Spring'), findsOneWidget);
     expect(find.text('Eine Karte pro Zeile, zum Beispiel\n3 Plains'), findsNothing);
   });
 
-  testWidgets('Deck: umbenennen und nach Rückfrage löschen', (tester) async {
+  testWidgets('Deck: umbenennen und nach Rückfrage mit rotem „Löschen“ löschen', (tester) async {
     final deck = seededDeck();
     await open(tester, deckScreen(deck));
 
@@ -1136,6 +1536,10 @@ void main() {
     await tester.tap(find.text('Deck löschen'));
     await tester.pumpAndSettle();
     expect(find.text('Deck löschen?'), findsOneWidget);
+    final delete = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Löschen'));
+    final colors = Theme.of(tester.element(find.text('Löschen'))).colorScheme;
+    expect((delete.style?.backgroundColor?.resolve({}), delete.style?.foregroundColor?.resolve({})),
+        (colors.error, colors.onError));
     await tester.tap(find.text('Abbrechen'));
     await tester.pumpAndSettle();
     expect(store.decks.length, 1);
@@ -1242,6 +1646,8 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.focusNode!.hasFocus, isTrue);
     expect(field.controller!.selection, const TextSelection(baseOffset: 0, extentOffset: 4));
+    // Der Vorschlag sagt jetzt auch, wie oft die Karte schon im Deck steht.
+    expect(find.text('im Deck: 3 · besitzt 3'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1324,7 +1730,7 @@ void main() {
     lookup
       ..fail = false
       ..candidates = [wall];
-    await tester.tap(find.text('Erneut versuchen'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Noch einmal versuchen'));
     await tester.pumpAndSettle();
     expect(find.byType(DeckVersionPicker), findsOneWidget);
     expect(find.text('Wall of Omens'), findsWidgets);
@@ -1472,19 +1878,25 @@ void main() {
     await tester.tap(find.text('Version wählen'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Unter „Schock“ wurde die Karte „Shock“ gefunden.'), findsOneWidget);
+    // Die Zeile hat keine feste Version: „Beliebige Version“ ist gewählt, in
+    // derselben Farbe wie eine gewählte Version.
+    final any = find.text('Beliebige Version');
+    expect(tester.widget<Material>(find.ancestor(of: any, matching: find.byType(Material)).first).color,
+        Theme.of(tester.element(any)).colorScheme.primaryContainer);
     await tester.tap(find.text('Beliebige Version'));
     await tester.pumpAndSettle();
     expect(find.text('Shock'), findsOneWidget);
     line = store.lines(deck).firstWhere((l) => l.name == 'Shock');
     expect(line.isAnyVersion, isTrue);
 
-    // Heißt die Zeile schon wie die Karte, bleibt der Hinweis aus.
+    // Heißt die Zeile schon wie die Karte, bleibt der Hinweis aus. Die
+    // Version steht jetzt fest, das Blatt bietet an, sie zu ändern.
     await tester.tap(find.text('Lightning Bolt'));
     await tester.pumpAndSettle();
     lookup.byName['Lightning Bolt'] = [magic('Lightning Bolt', 'Blitzschlag', 146)];
-    await tester.ensureVisible(find.text('Version wählen'));
+    await tester.ensureVisible(find.text('Version ändern'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Version wählen'));
+    await tester.tap(find.text('Version ändern'));
     await tester.pumpAndSettle();
     expect(find.text('Magic 2010 · M10 146'), findsOneWidget);
     expect(find.textContaining('wurde die Karte'), findsNothing);
@@ -1499,7 +1911,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await open(tester, deckScreen(deck));
 
-    expect(find.textContaining('gewählte Versionen, sonst die günstigsten'), findsOneWidget);
+    expect(find.textContaining('zu kaufen für '), findsOneWidget);
     expect(find.textContaining('1 Karte ohne Preis'), findsOneWidget);
     // Die Fußleiste hat nur noch die Knöpfe; der Kopf scrollt mit der Liste.
     expect(tester.getSize(find.byType(ListView)).height, greaterThan(180));
@@ -1574,6 +1986,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Deck: Ein eingeschalteter Proxy-Knopf hat die Farbe gewählter Chips', (tester) async {
+    final deck = seededDeck(others: 0);
+    await open(tester, deckScreen(deck));
+    final tile = find.ancestor(of: find.text('Bone Archfiend').first, matching: find.byType(InkWell)).first;
+    final proxy = find.descendant(of: tile, matching: find.text('Proxy'));
+    await tester.ensureVisible(proxy);
+    await tester.tap(proxy);
+    await tester.pumpAndSettle();
+    expect(store.lines(deck).firstWhere((l) => l.name == 'Bone Archfiend').proxy, isTrue);
+    expect(tester.widget<Material>(find.ancestor(of: proxy, matching: find.byType(Material)).first).color,
+        Theme.of(tester.element(proxy)).colorScheme.primaryContainer);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Versionen: Fehlschlag beim Laden lässt sich wiederholen', (tester) async {
     final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
     lookup.fail = true;
@@ -1594,10 +2020,57 @@ void main() {
     lookup
       ..fail = false
       ..candidates = [_dingirsu(1)];
-    await tester.tap(find.text('Erneut versuchen'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Noch einmal versuchen'));
     await tester.pumpAndSettle();
     expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
     expect(find.textContaining('Ultra Rare'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Versionen: Ohne Exemplar in der Bibliothek steht bei „Beliebige Version“ kein „besitzt 0“',
+      (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    lookup.candidates = [_dingirsu(1), _dingirsu(2)];
+    await open(
+      tester,
+      DeckVersionPicker(
+        store: store,
+        search: CardSearch(db, lookup),
+        session: library,
+        cardmarket: cardmarket,
+        deck: deck,
+        name: _dingirsuName,
+      ),
+    );
+    expect(find.text('Beliebige Version'), findsOneWidget);
+    expect(find.textContaining('insgesamt'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Versionen: Minus bei einer Karte nimmt die Zeile aus dem Deck, mit „Rückgängig“', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    store.addCard(deck, _dingirsuName, version: _dingirsu(1));
+    lookup.candidates = [_dingirsu(1)];
+    await open(
+      tester,
+      DeckVersionPicker(
+        store: store,
+        search: CardSearch(db, lookup),
+        session: library,
+        cardmarket: cardmarket,
+        deck: deck,
+        name: _dingirsuName,
+      ),
+      size: const Size(390, 844),
+    );
+    expect(find.text('Im Deck: 1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Eine weniger'));
+    await tester.pumpAndSettle();
+    expect(store.lines(deck), isEmpty);
+    expect(find.text('$_dingirsuName aus dem Deck entfernt'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('deck-entfernen-zurueck')));
+    await tester.pumpAndSettle();
+    expect([for (final l in store.lines(deck)) (l.quantity, l.card?.cardmarketId)], [(1, 1)]);
     expect(tester.takeException(), isNull);
   });
 
@@ -1655,6 +2128,33 @@ void main() {
     expect(store.purchases, hasLength(2));
     expect(store.purchases.firstWhere((p) => p.card.cardmarketId == 2).quantity, 2);
     expect(store.sales, hasLength(1), reason: 'der Einkauf landet nicht im Verkauf');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Handel: Ohne Netz lädt „Noch einmal versuchen“ die Versionen, derselbe Knopf wie im Deck',
+      (tester) async {
+    lookup.fail = true;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
+    ));
+    await tester.enterText(find.byType(TextField), 'abendst');
+    await tester.pump();
+    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_dingirsuName));
+    await tester.pumpAndSettle();
+    expect(find.text('Die Versionen ließen sich nicht laden. Besteht eine Internetverbindung?'), findsOneWidget);
+    expect(find.text('Erneut versuchen'), findsNothing);
+    lookup
+      ..fail = false
+      ..candidates = [_dingirsu(1)];
+    await tester.tap(find.widgetWithText(FilledButton, 'Noch einmal versuchen'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Die Versionen ließen sich nicht laden.'), findsNothing);
+    expect(find.textContaining('Magnificent Maestros'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -1852,6 +2352,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Bereich: Steht die Karte dort schon, zeigt das Blatt danach die gemeinsame Zeile', (tester) async {
+      final deck = burn();
+      store.addCard(deck, 'Lightning Bolt', zone: DeckZone.side);
+      await open(tester, deckScreen(deck), size: const Size(400, 1200));
+      expect(find.text('Lightning Bolt'), findsNWidgets(2));
+      // Die Zeile im Sideboard steht unten.
+      await tester.tap(find.text('Lightning Bolt').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bereich')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<DeckZone>, 'Hauptdeck'));
+      await tester.pumpAndSettle();
+      // Beide Zeilen sind eine; das Blatt bleibt offen und zählt fünf.
+      expect([for (final l in store.lines(deck)) if (l.name == 'Lightning Bolt') l.quantity], [5]);
+      expect(find.text('Im Deck'), findsOneWidget);
+      expect(find.text('5'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Kopieren: Die ganze Liste nennt das Sideboard unter eigener Überschrift', (tester) async {
       final deck = burn();
       store.addCard(deck, 'Pyroblast', quantity: 3, zone: DeckZone.side);
@@ -1885,6 +2404,30 @@ void main() {
       expect(find.text('4'), findsNWidgets(3));
       expect(find.text('12'), findsOneWidget);
       expect(find.textContaining('ohne Daten'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Statistik: Im dunklen Aussehen bleibt der Balken für Schwarz sichtbar', (tester) async {
+      db.db.execute("INSERT INTO mtg_colors VALUES ('dark ritual', 'B')");
+      db.db.execute("INSERT INTO mtg_stats VALUES ('dark ritual', 1.0, '{B}')");
+      db.db.execute("INSERT INTO mtg_types (name_norm, type_line, lead) VALUES ('dark ritual', 'Instant', 0)");
+      final deck = store.createDeck(Game.magic, 'Ritual', const [(4, 'Dark Ritual')]);
+      tester.view.physicalSize = const Size(400, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const grey = Color(0xFF8E8782);
+      final black = ManaSymbol.fills['B']!;
+      List<Color?> bars() => [
+            for (final w in tester.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator))) w.color,
+          ];
+      for (final (theme, shown, notShown) in [(AppTheme.dark, grey, black), (AppTheme.light, black, grey)]) {
+        await tester.pumpWidget(
+            MaterialApp(theme: theme, home: DeckStatsScreen(store: store, lookup: lookup, deck: deck)));
+        await tester.pumpAndSettle();
+        expect(find.text('Schwarz'), findsOneWidget);
+        expect(bars(), contains(shown));
+        expect(bars(), isNot(contains(notShown)));
+      }
       expect(tester.takeException(), isNull);
     });
 

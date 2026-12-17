@@ -539,7 +539,9 @@ class _Notice extends StatelessWidget {
           Text(text, textAlign: TextAlign.center),
           if (onRetry != null) ...[
             const SizedBox(height: Space.m),
-            OutlinedButton(onPressed: onRetry, child: Text(tr('Erneut versuchen', 'Try again'))),
+            // Derselbe Knopf wie im Scan und im Cardmarket-Tab: Hier ist er
+            // die einzige Aktion.
+            FilledButton(onPressed: onRetry, child: Text(tr('Noch einmal versuchen', 'Try again'))),
           ],
         ],
       ),

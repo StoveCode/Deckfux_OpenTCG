@@ -226,11 +226,12 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
                             padding: const EdgeInsets.symmetric(horizontal: Space.l),
                             child: Text(
                               [
+                                // Wie man auswählt, zeigen die Kreise an den Zeilen
+                                // und der Knopf unten; hier steht nur, was
+                                // nirgends sonst steht.
                                 tr(
-                                  'Tippe Karten an, um sie auszuwählen, und merke sie unten vor. Der Preis ist der '
-                                      'Trend bei Cardmarket; eingestellt wird danach im Handel unter „Verkauf“.',
-                                  'Tap cards to select them, then plan them below. The price is the Cardmarket '
-                                      'trend; you list them afterwards from Trade under “Sales”.',
+                                  'Der Preis ist der Trend bei Cardmarket; eingestellt wird danach im Handel unter „Verkauf“.',
+                                  'The price is the Cardmarket trend; you list them afterwards from Trade under “Sales”.',
                                 ),
                                 if (all.planned > 0)
                                   tr(
@@ -333,7 +334,7 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
       hint: picked ? tr('Aus der Auswahl nehmen', 'Remove from selection') : tr('Auswählen', 'Select'),
       // Ausgewählt ist die Zeile getönt, wie ein gewählter Eintrag im Handel.
       child: Ink(
-        color: picked ? s.secondaryContainer : null,
+        color: picked ? s.primaryContainer : null,
         child: InkWell(
           key: ValueKey('vorschlag-${_rowKey(x)}'),
           onTap: () => _toggle(x),
@@ -347,7 +348,7 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(card.displayName, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge),
+                      Text(card.displayName, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
                       Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
                       if (x.decks.isNotEmpty)
                         Text(

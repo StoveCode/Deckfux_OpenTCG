@@ -184,7 +184,12 @@ void main() {
       expect(find.text('Leer'), findsOneWidget);
       await tester.tap(find.byKey(ValueKey('ordner-${ideen.id}')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('In diesem Ordner liegt noch kein Deck.'), findsOneWidget);
+      // Die Decks liegen unter „Alle Decks“; dort hin weist der Text.
+      expect(
+        find.text('In diesem Ordner liegt noch kein Deck. Lege mit Plus eins an, oder drücke unter „Alle Decks“ '
+            'lange auf ein Deck.'),
+        findsOneWidget,
+      );
       // Ein leerer Ordner verschwindet ohne Rückfrage, die Liste zeigt wieder alles.
       store.deleteDeckFolder(ideen);
       await tester.pumpAndSettle();
@@ -193,7 +198,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('im Deck: „In Ordner legen“ im Menü; Ordner mit Decks fragt vor dem Löschen', (tester) async {
+    testWidgets('im Deck: „In Ordner legen“ im Menü; Ordner mit Decks fragt vor dem Löschen, mit rotem „Löschen“',
+        (tester) async {
       final turnier = store.addDeckFolder('Turnier')!;
       store.createDeck(Game.magic, 'Burn', const [(4, 'Lightning Bolt')]);
       await open(tester);
@@ -218,6 +224,10 @@ void main() {
       await tester.tap(find.text('Löschen'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Das Deck darin bleibt erhalten'), findsOneWidget);
+      final delete = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Löschen'));
+      final colors = Theme.of(tester.element(find.widgetWithText(FilledButton, 'Löschen'))).colorScheme;
+      expect((delete.style?.backgroundColor?.resolve({}), delete.style?.foregroundColor?.resolve({})),
+          (colors.error, colors.onError));
       await tester.tap(find.widgetWithText(FilledButton, 'Löschen'));
       await tester.pumpAndSettle();
       expect(store.deckFolders, isEmpty);

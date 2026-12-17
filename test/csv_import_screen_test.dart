@@ -143,6 +143,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Exportieren: Die Beispiele zeigen eine Karte des Spiels, das exportiert wird', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var withMagic = false;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showExportSheet(context, count: 3, hasMagic: withMagic),
+          child: const Text('los'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('los'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 Ash Blossom & Joyous Spring'), findsOneWidget);
+    expect(find.text('3 Ash Blossom & Joyous Spring (MACR)'), findsOneWidget);
+    expect(find.text('3 Ash Blossom & Joyous Spring (Maximum Crisis), für die Wants'), findsOneWidget);
+    expect(find.textContaining('Wall of Omens'), findsNothing);
+    await tester.tap(find.byTooltip('Schließen'));
+    await tester.pumpAndSettle();
+    // Mit Magic-Karten bleibt es bei Magic.
+    withMagic = true;
+    await tester.tap(find.text('los'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 Wall of Omens (ROE)'), findsOneWidget);
+    expect(find.textContaining('Ash Blossom'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('CSV aus ManaBox: erst zeigen, was in der Datei steht, dann mit Ordner, Zustand, Foil und Preis übernehmen',
       (tester) async {
     CsvTransfer.pick = () async => manaBox;
@@ -389,7 +420,7 @@ void main() {
     expect(find.text('Eine Karte pro Zeile, zum Beispiel\n2 Wall of Omens\n1 Plains (ZEN)'), findsOneWidget);
     await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Yu-Gi-Oh')));
     await tester.pumpAndSettle();
-    expect(find.text('Eine Karte pro Zeile, zum Beispiel\n3 Dark Magician'), findsOneWidget);
+    expect(find.text('Eine Karte pro Zeile, zum Beispiel\n3 Ash Blossom & Joyous Spring'), findsOneWidget);
     await tester.tap(find.text('Aus der Zwischenablage einfügen'));
     await tester.pumpAndSettle();
     expect(find.text('In der Zwischenablage steht kein Text.'), findsOneWidget);
@@ -532,7 +563,7 @@ void main() {
     await tester.tap(find.text('CSV-Datei öffnen'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Das ist eine Deckfux-Sicherung. Sie wird in den Einstellungen über „Sicherung einlesen“ eingelesen.'),
+      find.text('Das ist eine Deckfux-Sicherung. Sie wird in den Einstellungen über „Sicherung importieren“ importiert.'),
       findsOneWidget,
     );
     await tester.pump(const Duration(seconds: 10));

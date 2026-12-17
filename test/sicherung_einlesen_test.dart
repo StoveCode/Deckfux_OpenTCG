@@ -1,5 +1,6 @@
-// „Sicherung einlesen“: Auf einem leeren Gerät (neues Handy) ohne Rückfrage,
-// sonst mit einer Frage, die sagt, was „Ersetzen“ löscht.
+// „Sicherung importieren“ (bis 1.29.5 „Sicherung einlesen“): Auf einem leeren
+// Gerät (neues Handy) ohne Rückfrage, sonst mit einer Frage, die sagt, was
+// „Ersetzen“ löscht.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -138,11 +139,11 @@ void main() {
     alerts.put(const CardCandidate(game: Game.magic, name: 'Sol Ring', setName: 'C21', cardmarketId: 9),
         target: 5, current: 3.2);
     await openBackup(tester);
-    await tester.tap(find.text('Sicherung einlesen'));
+    await tester.tap(find.text('Sicherung importieren'));
     await settle(tester, () => lib.everything.isNotEmpty, 'eingelesen');
     await tester.pump();
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.text('1 Eintrag der Bibliothek, 1 Deck eingelesen.'), findsOneWidget);
+    expect(find.text('1 Eintrag der Bibliothek, 1 Deck importiert.'), findsOneWidget);
     expect(lib.everything.single.quantity, 2);
     expect(trade.deckCount, 1);
     // „Dazu“ hätte den Verlauf der Sicherung liegen lassen.
@@ -159,7 +160,7 @@ void main() {
     AppSettings(db).games = [Game.magic];
     expect(lib.count, 0);
     await openBackup(tester);
-    await tester.tap(find.text('Sicherung einlesen'));
+    await tester.tap(find.text('Sicherung importieren'));
     await settle(tester, () => find.byType(AlertDialog).evaluate().isNotEmpty, 'Rückfrage');
     expect(
         find.text('„Ersetzen“ löscht, was jetzt in der App ist (3 Karten in der Bibliothek, 1 Deck, Handel und '
@@ -179,7 +180,7 @@ void main() {
       (tester) async {
     lib.addFolder('Binder Rot');
     await openBackup(tester);
-    await tester.tap(find.text('Sicherung einlesen'));
+    await tester.tap(find.text('Sicherung importieren'));
     await settle(tester, () => find.byType(AlertDialog).evaluate().isNotEmpty, 'Rückfrage');
     expect(
         find.text('„Ersetzen“ löscht, was jetzt in der App ist (1 Ordner, Handel und Preisalarme), und nimmt dafür '

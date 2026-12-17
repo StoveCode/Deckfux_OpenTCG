@@ -205,6 +205,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Scans führt in das Deck, in das gescannt wird.
   final ValueNotifier<int?> _deckToOpen = ValueNotifier<int?>(null);
 
+  /// Ebenso der Ordner, den die Bibliothek gleich zeigen soll.
+  final ValueNotifier<int?> _folderToOpen = ValueNotifier<int?>(null);
+
   /// Die Bildschirme der fünf Reiter vom letzten Aufbau, dazu je Reiter, wovon
   /// sein Bildschirm außer den festen Angaben abhängt (Scan und Cardmarket
   /// davon, ob sie vorn sind).
@@ -344,6 +347,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               'Price alert: ${first.card.displayName} is at ${formatEuro(first.reachedPrice)}.')
           : tr('${news.length} Preisalarme sind erreicht.', '${news.length} price alerts reached.')),
       duration: const Duration(seconds: 8),
+      // Mit Knopf bliebe die Meldung sonst stehen, bis man sie antippt, und
+      // deckte unten die Leiste ab. Die Alarme stehen weiter im Handel.
+      persist: false,
       action: SnackBarAction(label: tr('Ansehen', 'View'), onPressed: _openAlerts),
     ));
   }
@@ -415,6 +421,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(tr('$appName ${next.version} ist da.', '$appName ${next.version} is available.')),
       duration: const Duration(seconds: 8),
+      // Geht nach 8 s, auch mit Knopf; das Update steht dann oben in den
+      // Einstellungen.
+      persist: false,
       action: SnackBarAction(label: tr('Ansehen', 'View'), onPressed: _openSettings),
     ));
   }
@@ -455,14 +464,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _updates.dispose();
     _images.dispose();
     _deckToOpen.dispose();
+    _folderToOpen.dispose();
     super.dispose();
   }
 
   /// Die Kamera des Scans ruht, weil mit „Akku sparen“ lange keine Karte kam.
   bool _scanResting = false;
 
-  /// [cardData]: gleich die Kartendaten öffnen (Hinweis „Laden“ im Scan).
-  void _openSettings({bool cardData = false}) {
+  /// [page]: gleich diese Seite der Einstellungen öffnen (Zahnrad und
+  /// Hinweis „Laden“ im Scan).
+  void _openSettings({SettingsPage? page}) {
     _coverScan(1);
     Navigator.of(context)
         .push(
@@ -476,7 +487,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               alerts: _alerts,
               images: _images,
               onEraseAll: widget.onEraseAll,
-              openCardData: cardData,
+              page: page,
+              // Wie nach dem Laden im Hintergrund: Die Bibliothek rechnet mit
+              // den neuen Preisen, erreichte Alarme melden sich. Ein langer
+              // Lauf kann enden, nachdem „Alle Daten löschen“ die App neu
+              // begonnen hat; dann ist hier nichts mehr zu tun.
+              onDataChanged: () {
+                if (!mounted) return;
+                _session.reload();
+                _checkAlerts();
+              },
             ),
           ),
         )
@@ -551,9 +571,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   _deckToOpen.value = id;
                   setState(() => _tab = 2);
                 },
+                onShowFolder: (id) {
+                  _folderToOpen.value = id;
+                  setState(() => _tab = 1);
+                },
                 covered: _settingsOpen > 0,
-                onOpenSettings: _openSettings,
-                onOpenCardData: () => _openSettings(cardData: true),
+                // Vom Scan aus führt das Zahnrad gleich zu den Schaltern des
+                // Scans; zurück geht es zur Übersicht.
+                onOpenSettings: () => _openSettings(page: SettingsPage.scan),
+                onOpenCardData: () => _openSettings(page: SettingsPage.cardData),
                 settings: widget.settings,
                 trade: _trade,
                 onResting: (resting) {
@@ -575,6 +601,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               alerts: _alerts,
               alertDevice: _device,
               shared: _shared,
+              open: _folderToOpen,
             ),
           ),
           _screen(
@@ -585,6 +612,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               session: _session,
               cardmarket: _cardmarket,
               onOpenSettings: _openSettings,
+              onOpenCardData: () => _openSettings(page: SettingsPage.cardData),
               history: _history,
               alerts: _alerts,
               alertDevice: _device,

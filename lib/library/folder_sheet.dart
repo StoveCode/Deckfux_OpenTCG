@@ -4,6 +4,7 @@ import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../core/language.dart';
 import '../data/models.dart';
+import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 import 'library_filter.dart';
 import '../core/text_fields.dart';
@@ -54,9 +55,14 @@ abstract class FolderBook {
 
 /// Die Ordner der Bibliothek: Orte, an denen Karten liegen.
 class LibraryFolders implements FolderBook {
-  const LibraryFolders(this.library);
+  const LibraryFolders(this.library, {this.game});
 
   final ScanSession library;
+
+  /// Ist in der Bibliothek ein Spiel gewählt, zählen die Zeilen nur seine
+  /// Karten: So viele zeigt die Liste danach. Das Löschen gilt weiter dem
+  /// ganzen Ordner.
+  final Game? game;
 
   @override
   Listenable get changes => library;
@@ -65,11 +71,14 @@ class LibraryFolders implements FolderBook {
   List<(int, String)> get folders => [for (final f in library.folders) (f.id, f.name)];
 
   @override
-  String summary(int? folder) => cardsSummary(switch (folder) {
-        null => library.entries,
-        LibraryFilter.noFolder => library.entries.where((e) => e.folderId == null),
-        _ => library.entries.where((e) => e.folderId == folder),
-      });
+  String summary(int? folder) {
+    final shown = [for (final e in library.entries) if (game == null || e.card.game == game) e];
+    return cardsSummary(switch (folder) {
+      null => shown,
+      LibraryFilter.noFolder => shown.where((e) => e.folderId == null),
+      _ => shown.where((e) => e.folderId == folder),
+    });
+  }
 
   @override
   String get allLabel => tr('Alle Karten', 'All cards');
@@ -197,6 +206,7 @@ class FolderPick {
 /// angelegt. Ohne [filter] wählt man ein Ziel: Ein neuer Ordner ist es
 /// sofort. [current] ist angehakt. [copies] ist die Stückzahl des Eintrags,
 /// der verschoben wird; bei mehr als einem Exemplar wählt man, wie viele.
+/// [game]: siehe [LibraryFolders.game].
 Future<FolderPick?> pickFolder(
   BuildContext context, {
   required ScanSession library,
@@ -204,8 +214,10 @@ Future<FolderPick?> pickFolder(
   int? current,
   int? copies,
   String? hint,
+  Game? game,
 }) =>
-    pickFolderIn(context, book: LibraryFolders(library), filter: filter, current: current, copies: copies, hint: hint);
+    pickFolderIn(context,
+        book: LibraryFolders(library, game: game), filter: filter, current: current, copies: copies, hint: hint);
 
 /// Dasselbe Blatt für einen beliebigen Bereich mit Ordnern, siehe
 /// [pickFolder].
@@ -278,7 +290,11 @@ class _FolderSheetState extends State<_FolderSheet> {
           content: Text(question),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Löschen', 'Delete'))),
+            FilledButton(
+              style: destructiveButton(context),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('Löschen', 'Delete')),
+            ),
           ],
         ),
       );

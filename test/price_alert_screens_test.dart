@@ -13,6 +13,7 @@ import 'package:tcg_collector/alerts/alerts_screen.dart';
 import 'package:tcg_collector/alerts/price_alerts.dart';
 import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
 import 'package:tcg_collector/core/app_theme.dart';
+import 'package:tcg_collector/core/grouped.dart';
 import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
@@ -236,6 +237,22 @@ void main() {
     expect(alerts.forCard(ring)!.target, 8);
   });
 
+  testWidgets('Blatt: Ein erreichter Alarm gilt mit dem Öffnen seines Blatts als gesehen', (tester) async {
+    price(1, 3.2);
+    price(2, 3.2);
+    final ring = card('Sol Ring', 1);
+    alerts.put(ring, target: 5, current: 3.2);
+    alerts.put(card('Counterspell', 2), target: 1, current: 3.2);
+    price(1, 5.4);
+    price(2, 0.5);
+    alerts.check();
+    expect(alerts.unseen, 2);
+    await openSheet(tester, ring);
+    expect(alerts.forCard(ring)!.seen, isTrue);
+    expect(alerts.unseen, 1, reason: 'den anderen hat niemand gesehen');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Blatt: ohne Preis lässt sich kein Alarm stellen; Foil wählt den Foil-Preis', (tester) async {
     final bolt = card('Lightning Bolt', 9);
     await openSheet(tester, bolt);
@@ -269,6 +286,9 @@ void main() {
     expect(find.text('Price alert'), findsOneWidget);
     expect(find.text('Price today'), findsOneWidget);
     expect(find.text('€3.20'), findsOneWidget);
+    // Das „€“ vor dem Feld steht ohne Lücke am Betrag, wie „€3.20“ darüber.
+    expect(find.text('€'), findsOneWidget);
+    expect(find.text('€ '), findsNothing);
     await tester.enterText(field, '5');
     await tester.pump();
     expect(find.textContaining('rises to €5.00 or more'), findsOneWidget);
@@ -329,6 +349,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Counterspell'), findsNothing);
     expect(find.text('Wartet'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Blatt: „Alarm löschen“ ist die rote Zeile am Ende, unter „Auf Cardmarket ansehen“', (tester) async {
+    price(1, 3.2);
+    alerts.put(card('Sol Ring', 1), target: 5, current: 3.2);
+    await openPage(tester);
+    await tester.tap(find.text('Sol Ring'));
+    await tester.pumpAndSettle();
+    final delete = find.byKey(const ValueKey('alarm-loeschen'));
+    expect(tester.widget<GroupRow>(delete).destructive, isTrue);
+    expect(tester.getTopLeft(delete).dy, greaterThan(tester.getTopLeft(find.text('Auf Cardmarket ansehen')).dy));
+    expect(find.widgetWithText(TextButton, 'Alarm löschen'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

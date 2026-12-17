@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:tcg_collector/core/text_fields.dart';
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
@@ -165,6 +166,52 @@ void main() {
     await tester.tap(find.text('Bone Archfiend'));
     await tester.pumpAndSettle();
     expect(picked, (Game.magic, 'Bone Archfiend'));
+  });
+
+  testWidgets('Suche von Hand: Treffer, die man schon besitzt, sagen es still', (tester) async {
+    magicPrint('66000000-0000-0000-0000-000000000010', 'Archfiend of Despair');
+    magicPrint('88000000-0000-0000-0000-000000000012', 'Bone Archfiend');
+    db.setMeta('cards_magic_at', '2026-01-01T00:00:00');
+    final asked = <(Game, String)>[];
+    await tester.pumpWidget(MaterialApp(
+      home: ManualSearchScreen(
+        search: search,
+        game: Game.magic,
+        owned: (game, name) {
+          asked.add((game, name));
+          return name == 'Bone Archfiend' ? 2 : 0;
+        },
+      ),
+    ));
+    await tester.enterText(find.byType(TextField), 'archfiend');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('besitzt 2'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Bone Archfiend'), findsOneWidget);
+    expect(find.descendant(of: find.widgetWithText(ListTile, 'Bone Archfiend'), matching: find.text('besitzt 2')),
+        findsOneWidget);
+    expect(asked, contains((Game.magic, 'Archfiend of Despair')));
+    // Die Seite liest nach dem Aufgehen die Namen für Tippfehler.
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('Suche von Hand: Wer erst das Spiel wechselt, behält Feld und Tastatur', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      // Wie in der App: Ein Tippen neben das Feld schließt die Tastatur.
+      builder: (context, child) => CloseKeyboardOnTapOutside(child: child!),
+      home: ManualSearchScreen(search: search, game: Game.magic),
+    ));
+    await tester.pumpAndSettle();
+    bool focused() => tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus;
+    expect(focused(), isTrue);
+    await tester.tap(find.text('Yu-Gi-Oh'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SegmentedButton<Game>>(find.byType(SegmentedButton<Game>)).selected, {Game.yugioh});
+    expect(focused(), isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
+    // Daneben getippt: Die Tastatur geht zu wie überall in der App.
+    await tester.tapAt(const Offset(400, 500));
+    await tester.pumpAndSettle();
+    expect(focused(), isFalse);
   });
 
   test('Magic, deutsches Exemplar: Drucke, die es nur auf Deutsch gibt, kommen dazu', () async {

@@ -952,7 +952,9 @@ class ScanSession extends ChangeNotifier {
   }
 
   /// Speichert geänderte Angaben (Zustand, Sprache, Foil, Einkaufspreis).
-  void update(SessionEntry entry) {
+  /// Gibt den Eintrag zurück, in dem die Karte danach liegt: Gleicht er
+  /// danach einem anderen, ist es jener.
+  SessionEntry update(SessionEntry entry) {
     entry.card = _forRarity(entry.card, entry.rarity);
     final twin = _entries
         .where((e) => !identical(e, entry) && sameCard(e.card, entry.card) && _sameCopy(e, entry))
@@ -965,6 +967,7 @@ class ScanSession extends ChangeNotifier {
       _save(entry);
     }
     notifyListeners();
+    return twin ?? entry;
   }
 
   /// Wechselt die Version eines Eintrags und merkt sich die Wahl für den

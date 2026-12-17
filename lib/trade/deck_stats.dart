@@ -230,7 +230,12 @@ class _DeckStatsScreenState extends State<DeckStatsScreen> {
                   label: ManaSymbol.names[c]!,
                   value: s.pips[c]!,
                   of: mostPips,
-                  color: ManaSymbol.fills[c],
+                  // Im dunklen Aussehen verschwände der Balken für Schwarz fast
+                  // im Hintergrund; ein mittleres Grau bleibt sichtbar. Das
+                  // Symbol davor behält seine Farbe.
+                  color: c == 'B' && Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF8E8782)
+                      : ManaSymbol.fills[c],
                 ),
           ],
         ),

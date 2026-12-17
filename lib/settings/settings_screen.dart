@@ -46,12 +46,19 @@ class SettingsScreen extends StatefulWidget {
     this.alerts,
     this.images,
     this.onEraseAll,
-    this.openCardData = false,
+    this.onDataChanged,
+    this.page,
   });
 
-  /// Gleich die Seite „Kartendaten“ öffnen: für den Hinweis „Laden“ im Scan,
-  /// der verspricht, die Daten zu laden. Zurück führt zur Übersicht.
-  final bool openCardData;
+  /// Gleich diese Seite öffnen, als hätte man sie in der Übersicht
+  /// angetippt. Zurück führt zur Übersicht.
+  final SettingsPage? page;
+
+  /// Neue Kartendaten oder Preise sind da: Die Bibliothek rechnet mit ihnen
+  /// und die Preisalarme prüfen nach. Bis 1.29.5 zeigte die Bibliothek die
+  /// alten Preise, bis die App stündlich oder nach dem Hintergrund neu
+  /// einlas, während Handel und Decks schon die neuen lasen.
+  final VoidCallback? onDataChanged;
 
   /// Alle Daten löschen; danach beginnt die App wie beim ersten Start. Ohne
   /// Angabe fehlt die Zeile (Tests).
@@ -75,6 +82,12 @@ class SettingsScreen extends StatefulWidget {
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
+
+/// Seiten der Einstellungen, die sich von außen gleich öffnen lassen: die
+/// Kartendaten für den Hinweis „Laden“ (er verspricht, die Daten zu laden),
+/// die Seite „Scan“ für das Zahnrad im Scan (Stove, 17.12.2026: „warum
+/// nicht auch direkt in den scan settings“).
+enum SettingsPage { cardData, scan }
 
 class _SettingsScreenState extends State<SettingsScreen> {
   /// Jeder Fehler steht auf der Seite, auf der er entstand: Ein
@@ -142,13 +155,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (folders > 0) tr('$folders Ordner', '$folders ${folders == 1 ? 'folder' : 'folders'}'),
         tr('Handel und Preisalarme', 'trade and price alerts'),
       ].join(', ');
-      final s = Theme.of(context).colorScheme;
       final replace = empty
           ? true
           : await showDialog<bool>(
               context: context,
               builder: (context) => AlertDialog(
-                title: Text(tr('Sicherung einlesen', 'Import backup')),
+                title: Text(tr('Sicherung importieren', 'Import backup')),
                 content: Text(tr(
                   '„Ersetzen“ löscht, was jetzt in der App ist ($what), und nimmt dafür die Sicherung. '
                       '„Dazu“ behält alles und fügt die Sicherung hinzu.',
@@ -160,7 +172,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Dazu', 'Add'))),
                   // Rot wie „Löschen“ bei „Alle Daten löschen“: Diese Antwort nimmt etwas weg.
                   FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: s.error, foregroundColor: s.onError),
+                    style: destructiveButton(context),
                     onPressed: () => Navigator.pop(context, true),
                     child: Text(tr('Ersetzen', 'Replace')),
                   ),
@@ -181,10 +193,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           tr('$trades ${trades == 1 ? 'Eintrag' : 'Einträge'} im Handel',
               trades == 1 ? '1 trade entry' : '$trades trade entries'),
       ];
-      _toast(tr('${parts.join(', ')} eingelesen.', 'Imported ${parts.join(', ')}.'));
+      _toast(tr('${parts.join(', ')} importiert.', 'Imported ${parts.join(', ')}.'));
     } catch (e) {
-      _toast(tr('Die Datei ließ sich nicht einlesen: ${e is FormatException ? e.message : e}',
-          'The file could not be read: ${e is FormatException ? e.message : e}'));
+      _toast(tr('Die Datei ließ sich nicht importieren: ${e is FormatException ? e.message : e}',
+          'The file could not be imported: ${e is FormatException ? e.message : e}'));
     }
   }
 
@@ -195,6 +207,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       await KeepAwake.during(job);
       widget.lookup.clearCache();
+      widget.onDataChanged?.call();
     } catch (e) {
       if (mounted) setState(() => show(tr('$what fehlgeschlagen: ${_why(e)}', '$what failed: ${_why(e)}')));
     }
@@ -270,6 +283,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       {required String done, required String failed}) async {
     final problems = <String>[];
     final lookup = widget.lookup;
+    final changed = widget.onDataChanged;
     setState(() => _dataError = null);
     for (var i = 0; i < steps.length; i++) {
       final (label, job) = steps[i];
@@ -283,12 +297,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     }
     lookup.clearCache();
-    if (!mounted) return;
-    setState(() {
-      _allStep = null;
-      _dataError = problems.isEmpty ? null : '$failed: ${problems.join(', ')}';
-    });
-    if (problems.isEmpty) _toast(done);
+    if (mounted) {
+      setState(() {
+        _allStep = null;
+        _dataError = problems.isEmpty ? null : '$failed: ${problems.join(', ')}';
+      });
+      if (problems.isEmpty) _toast(done);
+    }
+    // Auch wenn die Einstellungen schon zu sind und nur ein Teil geladen
+    // hat: Was ankam, soll die Bibliothek gleich zeigen. Erst nach der
+    // Meldung „fertig“: Ein Preisalarm, den die neuen Preise auslösen, meldet
+    // sich mit einer Zeile unten und gilt damit als gemeldet. Käme „fertig“
+    // danach, verdrängte es diese Zeile sofort, und der Alarm bliebe
+    // ungesehen. So stellt er sich hinten an.
+    changed?.call();
   }
 
   Future<void> _loadPrices(Game game) async {
@@ -400,9 +422,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.openCardData) {
+    if (widget.page case final page?) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _open(() => tr('Kartendaten', 'Card data'), _data);
+        if (!mounted) return;
+        switch (page) {
+          case SettingsPage.cardData:
+            _open(() => tr('Kartendaten', 'Card data'), _data);
+          case SettingsPage.scan:
+            _open(() => 'Scan', _scan);
+        }
       });
     }
   }
@@ -420,7 +448,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final images = widget.images;
     if (images == null) return;
     Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => CardImagesScreen(images: images, cards: widget.lookup.cards),
+      builder: (_) => CardImagesScreen(
+        images: images,
+        cards: widget.lookup.cards,
+        onOpenCardData: () => _open(() => tr('Kartendaten', 'Card data'), _data),
+      ),
     ));
   }
 
@@ -461,8 +493,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final hidden = widget.settings.hidesOtherGames;
     return [
       Group(
-        footer: tr('Die App zeigt nur, was zu den gewählten Spielen gehört.',
-            'The app shows only what belongs to the chosen games.'),
+        // Bleibt das andere Spiel sichtbar, stimmt der Satz nicht; das sagt
+        // dann die Gruppe darunter.
+        footer: other != null && !hidden
+            ? null
+            : tr('Die App zeigt nur, was zu den gewählten Spielen gehört.',
+                'The app shows only what belongs to the chosen games.'),
         children: [
           for (final (label, games) in gameChoices)
             GroupCheck(
@@ -702,6 +738,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final games = _dataGames;
     return [
       Group(
+        // Was fehlt und wie groß es ist, sagen schon der Wert der Zeile, die
+        // Pakete darunter und die Rückfrage vor dem Laden.
         footer: _allStep != null
             ? '$_allStep${cards.status == null ? '' : '\n${cards.status}'}'
             : cards.status ??
@@ -711,18 +749,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             'Both games are loaded in English and German.')
                         : tr('${onlyGame!.label} ist in Englisch und Deutsch geladen.',
                             '${onlyGame!.label} is loaded in English and German.'))
-                    : tr(
-                        'Lädt alles, was noch fehlt: '
-                            '${[for (final p in missing) packageLabel(p)].join(', ')}. '
-                            'Zusammen rund $total MB.',
-                        'Downloads everything that is still missing: '
-                            '${[for (final p in missing) packageLabel(p)].join(', ')}. '
-                            'About $total MB in total.')),
+                    : null),
         children: [
           GroupRow(
             title: missing.isEmpty
                 ? tr('Alle Kartendaten aktualisieren', 'Update all card data')
                 : tr('Alle Kartendaten laden', 'Download all card data'),
+            // Das Aktualisieren holt auch die Preise neu ([_refreshAll]).
+            subtitle: missing.isEmpty ? tr('Karten, deutsche Namen und Preise', 'Cards, German names and prices') : null,
             action: true,
             value: missing.isEmpty ? null : '$total MB',
             onTap: running ? null : (missing.isEmpty ? _refreshAll : _loadAll),
@@ -800,7 +834,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Library, decks and trade in one file, for example for a new phone.'),
         children: [
           GroupRow(title: tr('Sicherung exportieren', 'Export backup'), action: true, onTap: _exportBackup),
-          GroupRow(title: tr('Sicherung einlesen', 'Import backup'), action: true, onTap: _importBackup),
+          // Ein Wort für eine Richtung, wie „Importieren“ in der Bibliothek.
+          GroupRow(title: tr('Sicherung importieren', 'Import backup'), action: true, onTap: _importBackup),
         ],
       ),
       if (widget.onEraseAll != null)
@@ -841,7 +876,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       tr('Handel, Preisalarme und Einstellungen', 'trade, price alerts and settings'),
       tr('Kartendaten, Bilder und die Anmeldung bei Cardmarket', 'card data, images and the Cardmarket login'),
     ];
-    final s = Theme.of(context).colorScheme;
     final choice = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -860,7 +894,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           FilledButton(
             key: const ValueKey('alles-loeschen-ja'), // l10n-ok
-            style: FilledButton.styleFrom(backgroundColor: s.error, foregroundColor: s.onError),
+            style: destructiveButton(context),
             onPressed: () => Navigator.pop(context, 'loeschen'), // l10n-ok
             child: Text(tr('Löschen', 'Erase')),
           ),
@@ -1028,11 +1062,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: tr('Quellen', 'Sources'),
           footer: tr('Ein privates Projekt, ohne Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
               'A private project, not affiliated with Cardmarket, Wizards of the Coast or Konami.'),
+          // Wie „Datenverkehr“: nur die Quellen der Spiele, die die App zeigt.
           children: [
             GroupRow(title: tr('Preise und Katalog', 'Prices and catalog'), value: 'Cardmarket'),
-            const GroupRow(title: 'Magic', value: 'Scryfall'),
-            const GroupRow(title: 'Yu-Gi-Oh', value: 'YGOPRODeck'),
-            GroupRow(title: tr('Yu-Gi-Oh auf Deutsch', 'Yu-Gi-Oh in German'), value: 'yaml-yugi'),
+            if (gameShown(Game.magic)) const GroupRow(title: 'Magic', value: 'Scryfall'),
+            if (gameShown(Game.magic))
+              GroupRow(title: tr('Bracket und Combos', 'Bracket and combos'), value: 'Commander Spellbook'),
+            if (gameShown(Game.yugioh)) const GroupRow(title: 'Yu-Gi-Oh', value: 'YGOPRODeck'),
+            if (gameShown(Game.yugioh))
+              GroupRow(title: tr('Yu-Gi-Oh auf Deutsch', 'Yu-Gi-Oh in German'), value: 'yaml-yugi'),
             GroupRow(title: tr('Schrift', 'Font'), value: 'Zilla Slab, SIL OFL'),
           ],
         ),
@@ -1091,9 +1129,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListenableBuilder(
         listenable: _changes,
         builder: (context, _) {
-          final loaded = [
-            for (final g in activeGames) ...[cards.loaded(g), cards.germanLoaded(g)],
-          ].where((x) => x).length;
+          // Wie die Seite „Kartendaten“: Was fehlt, zählt auch veraltete
+          // Magic-Daten mit. „4 von 4“ sagte nicht, was gezählt wird.
+          final missing = cards.missingPackages;
+          final missingMb = missing.fold<int>(0, (s, p) => s + p.megabytes);
           final mode = switch (widget.settings.themeMode) {
             ThemeMode.light => tr('Hell', 'Light'),
             ThemeMode.dark => tr('Dunkel', 'Dark'),
@@ -1143,7 +1182,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Icons.download_outlined,
                       const Color(0xFF2F6F73),
                       tr('Kartendaten', 'Card data'),
-                      cards.busy || _allStep != null ? tr('lädt …', 'loading …') : tr('$loaded von ${activeGames.length * 2}', '$loaded of ${activeGames.length * 2}'),
+                      cards.busy || _allStep != null
+                          ? tr('lädt …', 'loading …')
+                          : missing.isEmpty
+                              ? tr('geladen', 'downloaded')
+                              : tr('$missingMb MB fehlen', '$missingMb MB missing'),
                       () => _open(() => tr('Kartendaten', 'Card data'), _data)),
                   if (widget.images case final images?)
                     category(Icons.image_outlined, const Color(0xFF5B4A7A), tr('Kartenbilder', 'Card images'),
@@ -1158,12 +1201,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   category(
                       Icons.inventory_2_outlined,
                       const Color(0xFF4A5D7A),
-                      widget.onEraseAll == null ? tr('Sicherung', 'Backup') : tr('Sicherung und Löschen', 'Backup and reset'),
+                      widget.onEraseAll == null ? tr('Sicherung', 'Backup') : tr('Sicherung und Löschen', 'Backup and erase'),
                       null,
                       () => _open(
                           () => widget.onEraseAll == null
                               ? tr('Sicherung', 'Backup')
-                              : tr('Sicherung und Löschen', 'Backup and reset'),
+                              : tr('Sicherung und Löschen', 'Backup and erase'),
                           _backup)),
                 ],
               ),
@@ -1213,14 +1256,8 @@ class _KofiBubble extends StatelessWidget {
               ),
             ),
             const SizedBox(width: Space.s),
-            FilledButton.tonal(
-              onPressed: onTap,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 36),
-                padding: const EdgeInsets.symmetric(horizontal: Space.m),
-              ),
-              child: const Text('Ko-fi'),
-            ),
+            // Wie jeder Nebenknopf der App: umrandet und 44 hoch.
+            OutlinedButton(onPressed: onTap, child: const Text('Ko-fi')),
           ],
         ),
       ),

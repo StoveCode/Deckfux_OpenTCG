@@ -159,27 +159,37 @@ class ResultSheet extends StatefulWidget {
   const ResultSheet({
     super.key,
     required this.result,
-    required this.readout,
+    this.readout,
+    this.readoutLabel,
     required this.onOpenCardmarket,
     required this.onManualSearch,
     this.initialIndex,
     this.onScanCode,
     this.likely,
     this.confirmLabel,
+    this.cancelLabel,
   });
 
   final ScanResult result;
 
   /// Beschriftung des Knopfs statt „Übernehmen“, wo die Wahl nichts ablegt
-  /// („Nur scannen“ ohne Deck: „Zeigen“).
+  /// („Nur scannen“ ohne Deck: „Zeigen“) oder ein Exemplar ändert.
   final String? confirmLabel;
+
+  /// Beschriftung des Knopfs statt „Verwerfen“: Wo nichts gescannt wurde,
+  /// gibt es nichts zu verwerfen, dort heißt er „Abbrechen“.
+  final String? cancelLabel;
 
   /// So viele Vorschläge vorn sind wahrscheinlich, die übrigen stehen
   /// eingeklappt darunter (Magic: Drucke, die es auf Deutsch gibt).
   final int? likely;
 
-  /// Was die Kamera gelesen hat, zur Kontrolle.
-  final String readout;
+  /// Was die Kamera gelesen hat, zur Kontrolle. Ohne fehlt die Zeile: Bei
+  /// einer Karte der Bibliothek wurde nichts gelesen.
+  final String? readout;
+
+  /// Wort vor [readout] statt „Gelesen“, nach einer Suche von Hand „Gesucht“.
+  final String? readoutLabel;
   final void Function(CardCandidate card)? onOpenCardmarket;
   final VoidCallback? onManualSearch;
 
@@ -237,6 +247,10 @@ class _ResultSheetState extends State<ResultSheet> {
       Confidence.unsicher => (tr('Nicht sicher, bitte prüfen', 'Not sure, please check'), theme.colorScheme.tertiary),
       Confidence.nichtGefunden => (tr('Nicht erkannt', 'Not recognized'), theme.colorScheme.error),
     };
+    // Nichts zur Wahl: Der Weg weiter ist die Suche von Hand. Sie ist dann der
+    // Hauptknopf unten, statt eines grauen „Übernehmen“, das nie geht.
+    final manualMain = _cands.isEmpty && widget.onManualSearch != null;
+    final folded = _cands.length - _visible;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.m),
@@ -249,7 +263,7 @@ class _ResultSheetState extends State<ResultSheet> {
                 Icon(Icons.circle, size: 10, color: color),
                 const SizedBox(width: Space.s),
                 Expanded(child: Text(label, style: theme.textTheme.titleMedium)),
-                if (widget.onManualSearch != null)
+                if (widget.onManualSearch != null && !manualMain)
                   TextButton.icon(
                     onPressed: widget.onManualSearch,
                     icon: const Icon(Icons.search, size: 18),
@@ -264,8 +278,10 @@ class _ResultSheetState extends State<ResultSheet> {
             ),
             const SizedBox(height: Space.xs),
             Text(r.summary),
-            const SizedBox(height: Space.xs),
-            Text(tr('Gelesen: ${widget.readout}', 'Read: ${widget.readout}'), style: theme.textTheme.bodySmall),
+            if (widget.readout != null) ...[
+              const SizedBox(height: Space.xs),
+              Text('${widget.readoutLabel ?? tr('Gelesen', 'Read')}: ${widget.readout}', style: theme.textTheme.bodySmall),
+            ],
             const SizedBox(height: Space.s),
             // Trennlinie über der Liste: Scrollt sie, verschwinden die Treffer
             // sichtbar darunter, statt mitten in der Zeile abgeschnitten zu wirken.
@@ -285,15 +301,15 @@ class _ResultSheetState extends State<ResultSheet> {
                   ),
                 ),
               ),
-            if (!_expanded && _cands.length > _visible)
+            if (!_expanded && folded > 0)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   key: const ValueKey('weitere-drucke'), // l10n-ok
                   onPressed: () => setState(() => _expanded = true),
                   icon: const Icon(Icons.expand_more, size: 18),
-                  label: Text(tr('${_cands.length - _visible} weitere Drucke, auf Deutsch nicht bekannt',
-                      '${_cands.length - _visible} more prints, not known in German')),
+                  label: Text(tr('$folded ${folded == 1 ? 'weiterer Druck' : 'weitere Drucke'}, auf Deutsch nicht bekannt',
+                      '$folded more ${folded == 1 ? 'print' : 'prints'}, not known in German')),
                 ),
               ),
             // Nur ein Rückfall, wenn das Foto den Druckcode nicht hergab: unter
@@ -315,14 +331,23 @@ class _ResultSheetState extends State<ResultSheet> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Verwerfen', 'Discard'))),
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(widget.cancelLabel ?? tr('Verwerfen', 'Discard')),
+                  ),
                 ),
                 const SizedBox(width: Space.s),
                 Expanded(
-                  child: FilledButton(
-                    onPressed: _selected == null ? null : () => Navigator.of(context).pop(_cands[_selected!]),
-                    child: Text(widget.confirmLabel ?? tr('Übernehmen', 'Add')),
-                  ),
+                  child: manualMain
+                      ? FilledButton.icon(
+                          onPressed: widget.onManualSearch,
+                          icon: const Icon(Icons.search, size: 18),
+                          label: Text(tr('Von Hand suchen', 'Search manually')),
+                        )
+                      : FilledButton(
+                          onPressed: _selected == null ? null : () => Navigator.of(context).pop(_cands[_selected!]),
+                          child: Text(widget.confirmLabel ?? tr('Übernehmen', 'Add')),
+                        ),
                 ),
               ],
             ),

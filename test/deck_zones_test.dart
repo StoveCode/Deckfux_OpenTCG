@@ -109,6 +109,20 @@ INSERT INTO deck_entries (deck_id, name, quantity, version_key, card_json) VALUE
     expect(names(store.lines(deck), DeckZone.side), ['Mountain', 'Smash to Smithereens']);
   });
 
+  test('Verschieben sagt, in welcher Zeile die Karten danach stehen', () {
+    final deck = store.createDeck(Game.magic, 'Burn', const [(4, 'Lightning Bolt'), (20, 'Mountain')]);
+    store.addCard(deck, 'Lightning Bolt', zone: DeckZone.side);
+    final lines = store.lines(deck);
+    final bolt = lines.firstWhere((l) => l.zone == DeckZone.main && l.name == 'Lightning Bolt');
+    final mountain = lines.firstWhere((l) => l.name == 'Mountain');
+    // Zusammengeführt: in der Zeile, die dort schon stand. So zeigt ein
+    // offenes Blatt diese weiter.
+    expect(store.setLineZone(lines.firstWhere((l) => l.zone == DeckZone.side), DeckZone.main), bolt.id);
+    // Als Ganzes verschoben oder schon dort: in der eigenen.
+    expect(store.setLineZone(mountain, DeckZone.side), mountain.id);
+    expect(store.setLineZone(mountain, DeckZone.side), mountain.id);
+  });
+
   test('Bibliothek: Das Hauptdeck bekommt seine Exemplare vor dem Sideboard', () {
     library.add(const CardCandidate(game: Game.magic, name: 'Pyroblast', setName: 'Ice Age', collectorNumber: '213'),
         quantity: 3);

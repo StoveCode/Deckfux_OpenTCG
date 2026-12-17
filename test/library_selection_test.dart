@@ -322,6 +322,22 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Bearbeiten: Als Proxy fällt die Vormerkung im Handel weg', (tester) async {
+      trade.offer(lib.add(magic('Zebra', 2, 5), quantity: 2), quantity: 2);
+      await open(tester);
+      await tester.longPress(find.text('Zebra'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('auswahl-bearbeiten')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byKey(const ValueKey('auswahl-proxy')), matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Schließen').last);
+      await tester.pumpAndSettle();
+      expect(lib.entries.single.proxy, isTrue);
+      expect(trade.sales, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Ändern lässt Einträge ineinander aufgehen; die Auswahl zählt weiter dieselben Karten', (tester) async {
       lib.add(magic('Adler', 1, 2), quantity: 2);
       lib.add(magic('Adler', 1, 2), condition: 'EX');
@@ -559,6 +575,34 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Ins Deck legen: Ein neues Deck aus Yu-Gi-Oh-Karten ist ein Yu-Gi-Oh-Deck und hält die Karten',
+        (tester) async {
+      // Der Weg, auf dem einmal ein leeres Magic-Deck entstand: Die Seite
+      // „Neues Deck“ muss auf dem Spiel der Auswahl stehen.
+      activeGames = [Game.magic, Game.yugioh];
+      addTearDown(() => activeGames = [Game.magic, Game.yugioh]);
+      lib.add(magic('Zebra', 2, 5));
+      lib.add(ygo('Dark Magician', 5, 40), quantity: 2);
+      lib.add(ygo('Kuriboh', 6, 1));
+      await open(tester);
+      await tester.longPress(find.text('Dark Magician'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kuriboh'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 Karten ausgewählt'), findsOneWidget);
+      await more(tester, 'auswahl-deck');
+      await tester.tap(find.byKey(const ValueKey('auswahl-deck-neu')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<SegmentedButton<Game>>(find.byType(SegmentedButton<Game>)).selected, {Game.yugioh});
+      await tester.tap(find.text('Anlegen'));
+      await tester.pumpAndSettle();
+      final deck = trade.decks.single;
+      expect(deck.game, Game.yugioh);
+      expect({for (final l in trade.lines(deck)) l.name: l.quantity}, {'Dark Magician': 2, 'Kuriboh': 1});
+      expect(find.text('3 Karten liegen jetzt im Deck „Deck 1“.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Vormerken legt die gewählten Karten in den Handel und beendet die Auswahl', (tester) async {
       lib.add(magic('Zebra', 2, 5), quantity: 3);
       lib.add(magic('Adler', 1, 2), quantity: 2);
@@ -574,7 +618,24 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Entfernen fragt nach und löscht dann nur die gewählten', (tester) async {
+    testWidgets('Mehr: Die Befehle sind grüne Zeilen wie im Blatt einer Karte, Entfernen die rote', (tester) async {
+      lib.add(magic('Zebra', 2, 5));
+      await open(tester);
+      await tester.longPress(find.text('Zebra'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('auswahl-mehr')));
+      await tester.pumpAndSettle();
+      final primary = Theme.of(tester.element(find.byKey(const ValueKey('auswahl-deck')))).colorScheme.primary;
+      for (final key in ['auswahl-deck', 'auswahl-vormerken', 'auswahl-teilen', 'auswahl-exportieren']) {
+        final row = find.byKey(ValueKey(key));
+        expect(tester.widget<GroupRow>(row).action, isTrue, reason: key);
+        expect(tester.widget<Icon>(find.descendant(of: row, matching: find.byType(Icon)).first).color, primary, reason: key);
+      }
+      expect(tester.widget<GroupRow>(find.byKey(const ValueKey('auswahl-entfernen'))).destructive, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Entfernen fragt nach, mit rotem „Entfernen“, und löscht dann nur die gewählten', (tester) async {
       lib.add(magic('Zebra', 2, 5), quantity: 3);
       lib.add(magic('Adler', 1, 2), quantity: 2);
       await open(tester);
@@ -582,6 +643,11 @@ void main() {
       await tester.pumpAndSettle();
       await more(tester, 'auswahl-entfernen');
       expect(find.text('3 Karten entfernen?'), findsOneWidget);
+      // Rot wie die Zeile, die die Rückfrage öffnet, nicht grün wie „weiter“.
+      final remove = tester.widget<FilledButton>(find.byKey(const ValueKey('entfernen-bestaetigen')));
+      final colors = Theme.of(tester.element(find.byKey(const ValueKey('entfernen-bestaetigen')))).colorScheme;
+      expect((remove.style?.backgroundColor?.resolve({}), remove.style?.foregroundColor?.resolve({})),
+          (colors.error, colors.onError));
       await tester.tap(find.text('Abbrechen'));
       await tester.pumpAndSettle();
       expect(lib.count, 5, reason: 'Abbrechen ändert nichts');
@@ -649,7 +715,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('auswahl-bearbeiten')));
       await tester.pumpAndSettle();
       expect(find.text('Edit 1 card'), findsOneWidget);
-      expect(find.text('per card'), findsOneWidget);
+      expect(find.text('per copy'), findsOneWidget);
       await tester.tap(find.byTooltip('Close').last);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('auswahl-mehr')));

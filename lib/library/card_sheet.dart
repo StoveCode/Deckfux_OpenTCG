@@ -52,6 +52,7 @@ Future<bool> confirmRemoval(BuildContext context, int cards, {bool planned = fal
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Abbrechen', 'Cancel'))),
         FilledButton(
           key: const ValueKey('entfernen-bestaetigen'), // l10n-ok
+          style: destructiveButton(context),
           onPressed: () => Navigator.pop(context, true),
           child: Text(tr('Entfernen', 'Remove')),
         ),
@@ -106,6 +107,11 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
     ].where((x) => x.isNotEmpty).join(' · ');
   }
 
+  /// Wie viele Versionen der Karte [es] sind. Exemplare desselben Drucks in
+  /// anderem Ordner, Zustand oder als Proxy sind keine eigene Version, eine
+  /// andere Seltenheit desselben Drucks schon.
+  static int versionCount(List<SessionEntry> es) => {for (final e in es) '${versionLabel(e)}|${e.rarity ?? ''}'}.length;
+
   late final CardTexts cardTexts = CardTexts(cardLookup.db, cardLookup.api);
 
   Future<void> openLibraryCard(SessionEntry like, {SessionEntry? open}) async {
@@ -138,6 +144,10 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
             final first = entries.first.shown;
             final magic = first.game == Game.magic;
             final qty = entries.fold<int>(0, (n, e) => n + e.quantity);
+            // Wie in der Liste: Drucke heißen sie bei Yu-Gi-Oh, solange jede
+            // Version ihren eigenen Druckcode hat.
+            final versions = versionCount(entries);
+            final prints = !magic && {for (final e in entries) versionLabelOf(e.shown)}.length == versions;
             // Was davon im Handel zum Verkauf vorgemerkt ist. Hier gelesen
             // und nicht einmal vor dem Blatt: Wer Exemplare entfernt, nimmt
             // ihre Vormerkung mit, die Zeile folgt.
@@ -146,7 +156,14 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
 
             Widget editor(SessionEntry e) {
               void save() {
-                cardLibrary.update(e);
+                final target = cardLibrary.update(e);
+                // Ging der Eintrag in einem anderen auf (Zustand, Sprache oder
+                // Foil wie dort), bleibt jener offen, wie bei Ordner und Proxy.
+                if (!identical(target, e)) {
+                  expanded
+                    ..remove(e)
+                    ..add(target);
+                }
                 setLocal(() {});
               }
 
@@ -268,6 +285,8 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                   onChanged: (on) async {
                     final count = on && e.quantity > 1 ? await askProxyCount(context, e.quantity) : null;
                     if (on && e.quantity > 1 && count == null) return;
+                    // Die Vormerkung im Handel folgt erst, wenn das Blatt
+                    // schließt (siehe unten), nicht schon hier.
                     final target = cardLibrary.markProxy(e, on, count: count);
                     // Liegen die Exemplare danach in einem anderen Eintrag,
                     // ist jener offen.
@@ -290,7 +309,8 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                   // Was ein Exemplar seit dem Kauf gewonnen oder verloren hat.
                   // Bei mehreren sagt die Zeile, dass sie für eines gilt:
                   // Die Seite „Wert“ nennt zum selben Eintrag den Gewinn
-                  // aller Exemplare.
+                  // aller Exemplare. Ohne Preis sagt sie es vorab, sonst
+                  // stünde der Preis aller Exemplare für jedes da.
                   subtitle: switch ((e.buyPrice, e.proxy ? null : e.unitValue)) {
                     (final paid?, final now?) => [
                         if (e.quantity > 1)
@@ -300,6 +320,11 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                         formatEuro((now - paid).abs()),
                         if (paid > 0) '(${formatPercent((now - paid) / paid)})',
                       ].join(' '),
+                    _ => e.quantity > 1 ? tr('pro Stück', 'per copy') : null,
+                  },
+                  // Grün und Rot wie im Preisverlauf darunter und auf der Seite „Wert“.
+                  subtitleColor: switch ((e.buyPrice, e.proxy ? null : e.unitValue)) {
+                    (final paid?, final now?) => gainColor(context, now - paid),
                     _ => null,
                   },
                   onChanged: (v) {
@@ -345,8 +370,10 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                       setLocal(() {});
                     },
                   ),
-                // Ein Proxy ist für den Verkauf gesperrt.
-                if (!e.proxy)
+                // Ein Proxy ist für den Verkauf gesperrt. Sind alle Exemplare
+                // schon vorgemerkt, gibt es nichts mehr vorzumerken: Das sagt
+                // oben „Zum Verkauf vorgemerkt“.
+                if (!e.proxy && cardTrade.unplannedOf(e) > 0)
                   GroupRow(
                     title: tr('Zum Verkauf vormerken', 'Plan to sell'),
                     action: true,
@@ -421,7 +448,7 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
             }
 
             return SheetBody(
-              title: tr('In der Bibliothek', 'In library'),
+              title: tr('In der Bibliothek', 'In the library'),
               children: [
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -440,9 +467,9 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                           Text(
                             tr(
                               '$qty ${qty == 1 ? 'Karte' : 'Karten'}'
-                                  '${entries.length > 1 ? ' in ${entries.length} ${magic ? 'Versionen' : 'Drucken'}' : ''}',
+                                  '${versions > 1 ? ' in $versions ${prints ? 'Drucken' : 'Versionen'}' : ''}',
                               '${qty == 1 ? '1 card' : '$qty cards'}'
-                                  '${entries.length > 1 ? ' in ${entries.length} ${magic ? 'versions' : 'prints'}' : ''}',
+                                  '${versions > 1 ? ' in $versions ${prints ? 'prints' : 'versions'}' : ''}',
                             ),
                             style: theme.textTheme.bodySmall,
                           ),
@@ -495,6 +522,12 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
         ),
       ),
     );
+    // Ein Proxy ist für den Verkauf gesperrt: Vormerkungen, denen danach das
+    // echte Exemplar fehlt, gehen mit. Erst wenn das Blatt schließt, wie in
+    // der Mehrfachauswahl, nicht schon beim Umschalten: Wer sich vertippt und
+    // den Proxy gleich wieder ausschaltet, behält den Verkauf mit Preis,
+    // Käufer und Notiz.
+    cardTrade.trimPlannedOf([for (final x in cardLibrary.entries) if (cardKey(x) == key) x]);
     if (picked == null || !mounted) return;
     final (what, e) = picked;
     switch (what) {
@@ -666,9 +699,9 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
           summary: ygo
               ? tr(
                   'Welcher Druck kommt dazu? ${r.candidates.length == 1 ? 'Ein Druck' : '${r.candidates.length} Drucke'}, '
-                      'deutsche und englische. Die Seltenheit wählst du danach in der Bibliothek.',
+                      'deutsche und englische. Die Seltenheit wählst du danach.',
                   'Which print do you want to add? ${r.candidates.length == 1 ? 'One print' : '${r.candidates.length} prints'}, '
-                      'German and English. You choose the rarity afterwards in the library.',
+                      'German and English. You choose the rarity next.',
                 )
               : tr(
                   'Welche Version kommt dazu? ${r.candidates.length == 1 ? 'Eine Version' : '${r.candidates.length} Versionen'}, '
@@ -677,7 +710,9 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                       'newest first.',
                 ),
         ),
-        readout: like.shown.displayName,
+        // Nichts gescannt: kein „Gelesen“, nichts zu verwerfen.
+        confirmLabel: tr('Hinzufügen', 'Add'),
+        cancelLabel: tr('Abbrechen', 'Cancel'),
         onOpenCardmarket: (card) {
           Navigator.of(context).pop();
           cardOpenMarket(CardmarketUrls.product(card.game, card.cardmarketId!));
@@ -688,8 +723,11 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
     if (picked == null || !mounted) return;
     // Ein deutscher Yu-Gi-Oh-Druck wird ein deutsches Exemplar, ein englischer ein englisches.
     final language = picked.game == Game.yugioh ? (picked.language ?? like.language) : like.language;
-    cardLibrary.add(picked, alternatives: [for (final c in r.candidates) if (c.language == picked.language) c], language: language);
-    cardToast(tr('Hinzugefügt: ${versionLabelOf(picked)}', 'Added: ${versionLabelOf(picked)}'));
+    final added =
+        cardLibrary.add(picked, alternatives: [for (final c in r.candidates) if (c.language == picked.language) c], language: language);
+    // Zurück ins Blatt, das neue Exemplar offen: Seltenheit und Ordner
+    // stellt man gleich dort ein, wie nach „Druck“ oder „Version“.
+    await openLibraryCard(added, open: added);
   }
 
   static String versionLabelOf(CardCandidate c) => c.game == Game.yugioh

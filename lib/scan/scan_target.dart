@@ -437,7 +437,8 @@ class ZoneSwitch extends StatelessWidget {
 
 /// Lässt wählen, wohin der Scan die Karten legt: in die Bibliothek, dort in
 /// einen Ordner, oder zusätzlich in ein Deck. Ordner und Decks lassen sich
-/// hier auch gleich anlegen.
+/// hier auch gleich anlegen; ein neues Deck bekommt [game], das Spiel, auf
+/// dem der Scan steht (ohne: Auto).
 Future<ScanTarget?> pickScanTarget(
   BuildContext context, {
   required ScanSession library,
@@ -445,6 +446,7 @@ Future<ScanTarget?> pickScanTarget(
   required ScanTarget current,
   bool only = false,
   ValueChanged<bool>? onOnly,
+  Game? game,
 }) =>
     showModalBottomSheet<ScanTarget>(
       context: context,
@@ -452,7 +454,8 @@ Future<ScanTarget?> pickScanTarget(
       isScrollControlled: true,
       showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
-      builder: (context) => _TargetSheet(library: library, trade: trade, current: current, only: only, onOnly: onOnly),
+      builder: (context) =>
+          _TargetSheet(library: library, trade: trade, current: current, only: only, onOnly: onOnly, game: game),
     );
 
 class _TargetSheet extends StatefulWidget {
@@ -462,11 +465,13 @@ class _TargetSheet extends StatefulWidget {
     required this.current,
     required this.only,
     required this.onOnly,
+    required this.game,
   });
 
   final ScanSession library;
   final TradeStore? trade;
   final ScanTarget current;
+  final Game? game;
 
   /// „Nur scannen“ beim Öffnen und der Weg, es umzustellen. Ohne [onOnly]
   /// steht der Schalter nicht da.
@@ -500,6 +505,12 @@ class _TargetSheetState extends State<_TargetSheet> {
   /// Gibt der Zeile des gewählten Ziels den Schlüssel zum Herholen.
   Widget _mark(bool chosen, Widget row) => chosen ? KeyedSubtree(key: _chosen, child: row) : row;
 
+  /// Wie viele Karten der Liste des Decks nicht in der Bibliothek liegen.
+  static int _missing(TradeStore trade, Deck deck) {
+    final p = trade.scanProgress(deck);
+    return p.listed - p.owned;
+  }
+
   void _pick(ScanTarget target) => Navigator.pop(context, target);
 
   Future<void> _newFolder() async {
@@ -510,7 +521,7 @@ class _TargetSheetState extends State<_TargetSheet> {
   }
 
   Future<void> _newDeck() async {
-    final made = await createDeckFromPage(context, widget.trade!);
+    final made = await createDeckFromPage(context, widget.trade!, game: widget.game);
     if (made == null || !mounted) return;
     _pick(ScanTarget.deck(made.$1.id));
   }
@@ -610,6 +621,11 @@ class _TargetSheetState extends State<_TargetSheet> {
                         // Das Spiel steht nur dabei, wenn es etwas unterscheidet.
                         if (games.length > 1) d.game.label,
                         cardsCount(trade.cardCount(d) + trade.cardCount(d, side: true)),
+                        // Was fehlt, zählt wie auf der Seite „Decks“: Das füllt
+                        // der Scan zuerst. „Nur scannen“ schreibt nur die
+                        // Liste, da zählt es nicht.
+                        if ((_only ? 0 : _missing(trade, d)) case final n when n > 0)
+                          tr('$n ${n == 1 ? 'fehlt' : 'fehlen'}', '$n missing'),
                       ].join(' · '),
                       trailing: Icon(_open == d.id ? Icons.expand_less : Icons.expand_more,
                           size: 20, color: s.onSurfaceVariant),

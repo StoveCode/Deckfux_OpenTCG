@@ -36,6 +36,17 @@ CardCandidate card(String name, int id, double trend) => CardCandidate(
       price: PriceInfo(trend: trend),
     );
 
+/// Liefert feste Versionen statt im Netz zu suchen.
+class _FakeLookup extends CardLookup {
+  _FakeLookup(super.db, this.candidates);
+
+  final List<CardCandidate> candidates;
+
+  @override
+  Future<ScanResult> searchByName(Game game, String name, {int? maxVersions, String? language}) async =>
+      ScanResult(game: game, confidence: Confidence.auswahl, candidates: candidates, summary: '');
+}
+
 void main() {
   late AppDb db;
   late CardLookup lookup;
@@ -90,9 +101,11 @@ void main() {
     }
     // Das Protokoll gehört zum Scan und steht seit 1.14.0 dort.
     expect(find.text('Scan-Protokoll'), findsNothing);
-    // Ganz unten die leise Bitte um einen Kaffee.
+    // Ganz unten die leise Bitte um einen Kaffee, mit einem Nebenknopf wie
+    // überall in der App.
     await tester.scrollUntilVisible(find.text('Ko-fi'), 100);
     expect(find.textContaining('ohne Werbung und ohne Abo'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Ko-fi'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Darstellung'), -100);
     Future<void> open(String title) async {
       await tester.tap(find.text(title));
@@ -181,7 +194,9 @@ void main() {
     await back();
     await back();
     await open('Sicherung');
+    // Ein Wort je Richtung: exportieren und importieren.
     expect(find.text('Sicherung exportieren'), findsOneWidget);
+    expect(find.text('Sicherung importieren'), findsOneWidget);
     await back();
     await open('Über $appName');
     expect(find.text(appName), findsOneWidget);
@@ -194,6 +209,8 @@ void main() {
     await show(find.text('Deckfux unterstützen'), 200);
     expect(find.text('ko-fi.com/stovecode'), findsOneWidget);
     await show(find.text('Scryfall'), 200);
+    // Wie unter „Datenverkehr“: auch die Quelle für Bracket und Combos.
+    expect(find.text('Commander Spellbook'), findsOneWidget);
     await back();
     expect(tester.takeException(), isNull);
   });
@@ -309,9 +326,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Kartendaten'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Zusammen rund 518 MB.'), findsOneWidget);
     expect(find.text('Alle Kartendaten laden'), findsOneWidget);
-    expect(find.textContaining('Zusammen rund 518 MB.'), findsOneWidget);
+    expect(find.text('518 MB'), findsOneWidget);
+    // Die Größe steht an der Zeile, die Pakete darunter: Kein Fußtext
+    // wiederholt sie.
+    expect(find.textContaining('Zusammen rund'), findsNothing);
     // Ein Rat, keine Regel: Geladen wird auch über Mobilfunk.
     expect(find.text('Nicht geladen · rund 408 MB, am besten im WLAN'), findsOneWidget);
     await tester.tap(find.text('Alle Kartendaten laden'));
@@ -343,8 +362,89 @@ void main() {
     await tester.tap(find.text('Kartendaten'));
     await tester.pumpAndSettle();
     expect(find.text('Alle Kartendaten aktualisieren'), findsOneWidget);
+    // Das Aktualisieren holt auch die Preise; die Zeile sagt es.
+    expect(find.text('Karten, deutsche Namen und Preise'), findsOneWidget);
     expect(find.text('Beide Spiele sind in Englisch und Deutsch geladen.'), findsOneWidget);
     expect(find.text('Alle Kartendaten laden'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: Die Übersicht nennt bei den Kartendaten, wie viel fehlt, oder „geladen“', (tester) async {
+    await phone(tester);
+    // Jedes Mal eine neue App: Sonst bliebe die Seite von eben offen.
+    Widget overview() => MaterialApp(
+          key: UniqueKey(),
+          theme: AppTheme.light,
+          home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: AppSettings(db), updates: UpdateCheck(db)),
+        );
+    await tester.pumpWidget(overview());
+    await tester.pump();
+    // „0 von 4“ sagte nicht, was gezählt wird; die Seite nennt dieselbe Zahl.
+    expect(find.text('518 MB fehlen'), findsOneWidget);
+
+    final now = DateTime(2026, 12, 1).toIso8601String();
+    for (final key in ['cards_magic_at', 'names_de_magic_at', 'cards_yugioh_at', 'names_de_yugioh_at']) {
+      db.setMeta(key, now);
+    }
+    // Veraltete Magic-Daten fehlen wie auf der Seite noch.
+    await tester.pumpWidget(overview());
+    await tester.pump();
+    expect(find.textContaining('MB fehlen'), findsOneWidget);
+    db
+      ..setMeta('cards_magic_rarity', '1')
+      ..setMeta('cards_magic_finishes', '1')
+      ..setMeta('names_de_magic_images', '1');
+    await tester.pumpWidget(overview());
+    await tester.pump();
+    expect(find.text('geladen'), findsOneWidget);
+    expect(find.textContaining('MB fehlen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: Nach geladenen Daten erfährt die App davon, nach einem Fehler nicht', (tester) async {
+    await phone(tester);
+    const device = MethodChannel('tcg_collector/wach');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, (call) async => null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, null));
+    final offline = CardLookup(db,
+        api: ApiClient(
+          client: MockClient((_) async => throw const SocketException('Failed host lookup: api.scryfall.com')),
+          pause: HostPause(),
+        ));
+    db.setMeta('cards_yugioh_at', '2026-12-01T10:00:00');
+    var changed = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(
+        lookup: offline,
+        session: lib,
+        trade: trade,
+        settings: AppSettings(db),
+        updates: UpdateCheck(db),
+        onDataChanged: () => changed++,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kartendaten'));
+    await tester.pumpAndSettle();
+    Future<void> run(Finder row, String action) async {
+      await tester.scrollUntilVisible(row, 150, scrollable: find.byType(Scrollable).last);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    // Ohne Netz scheitert Magic: Es gibt nichts Neues einzurechnen.
+    await run(find.text('Englisch').first, 'Englisch laden');
+    expect(find.text('Download fehlgeschlagen: keine Verbindung'), findsOneWidget);
+    expect(changed, 0);
+    // Gelingt es, rechnen Bibliothek und Preisalarme gleich mit dem neuen Stand.
+    await run(find.text('Englisch').at(1), 'Löschen');
+    expect(offline.cards.loaded(Game.yugioh), isFalse);
+    expect(changed, 1);
     expect(tester.takeException(), isNull);
   });
 
@@ -374,9 +474,16 @@ void main() {
       theme: AppTheme.light,
       home: const Scaffold(body: Text('Scan')),
     ));
+    var changed = 0;
     nav.currentState!.push(MaterialPageRoute<void>(
-      builder: (_) =>
-          SettingsScreen(lookup: offline, session: lib, trade: trade, settings: AppSettings(db), updates: UpdateCheck(db)),
+      builder: (_) => SettingsScreen(
+        lookup: offline,
+        session: lib,
+        trade: trade,
+        settings: AppSettings(db),
+        updates: UpdateCheck(db),
+        onDataChanged: () => changed++,
+      ),
     ));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kartendaten'));
@@ -394,6 +501,7 @@ void main() {
     expect(asked, ['/bulk-data', '/bulk-data', '/api/v7/checkDBVer.php', '/api/v7/checkDBVer.php'],
         reason: 'alle vier Pakete, nicht nur das, das beim Verlassen lief');
     expect(offline.cards.busy, isFalse);
+    expect(changed, 1, reason: 'auch nach dem Verlassen erfährt die App, dass der Lauf zu Ende ist');
     expect(tester.takeException(), isNull);
   });
 
@@ -526,7 +634,7 @@ void main() {
         trade: trade,
         settings: AppSettings(db),
         updates: UpdateCheck(db),
-        openCardData: true,
+        page: SettingsPage.cardData,
       ),
     ));
     await tester.pumpAndSettle();
@@ -538,7 +646,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Scan: „Laden“ im Hinweis führt zu den Kartendaten, das Zahnrad zur Übersicht', (tester) async {
+  testWidgets('Einstellungen: vom Zahnrad im Scan aus öffnen sie gleich die Seite „Scan“, zurück geht es zur Übersicht',
+      (tester) async {
+    await phone(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(
+        lookup: lookup,
+        session: lib,
+        trade: trade,
+        settings: AppSettings(db),
+        updates: UpdateCheck(db),
+        page: SettingsPage.scan,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    // Ganz oben der Schalter, den man vom Scan aus sucht.
+    expect(find.byKey(const ValueKey('scan-akku-sparen')).hitTestable(), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Einstellungen'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-akku-sparen')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Scan: „Laden“ im Hinweis führt zu den Kartendaten, das Zahnrad zu den Einstellungen', (tester) async {
     await phone(tester);
     final opened = <String>[];
     await tester.pumpWidget(MaterialApp(
@@ -551,7 +683,7 @@ void main() {
         cardmarket: CardmarketNavigator(),
         ocr: TextRecognitionService(),
         onShowList: () {},
-        onOpenSettings: () => opened.add('Übersicht'),
+        onOpenSettings: () => opened.add('Einstellungen'),
         onOpenCardData: () => opened.add('Kartendaten'),
         settings: AppSettings(db),
         trade: trade,
@@ -564,7 +696,7 @@ void main() {
     expect(opened, ['Kartendaten']);
     await tester.tap(find.byTooltip('Einstellungen'));
     await tester.pump();
-    expect(opened, ['Kartendaten', 'Übersicht']);
+    expect(opened, ['Kartendaten', 'Einstellungen']);
     expect(tester.takeException(), isNull);
   });
 
@@ -636,6 +768,66 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  const zen = CardCandidate(
+    game: Game.magic,
+    name: 'Adler',
+    setName: 'Zendikar',
+    setCode: 'ZEN',
+    collectorNumber: '123',
+    cardmarketId: 2,
+    price: PriceInfo(trend: 9),
+  );
+
+  Future<void> openLibrary(WidgetTester tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+  }
+
+  testWidgets('Bibliothek: Derselbe Druck in zwei Ordnern ist eine Version, in der Liste wie im Blatt', (tester) async {
+    await phone(tester);
+    lib.add(zen, folderId: lib.addFolder('Binder 1')!.id);
+    lib.add(zen, folderId: lib.addFolder('Kiste')!.id);
+    await openLibrary(tester);
+    expect(find.text('ZEN 123'), findsOneWidget);
+    expect(find.textContaining('Versionen'), findsNothing);
+    await tester.tap(find.text('Adler').first);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(BottomSheet), matching: find.text('2 Karten')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: Zwei Seltenheiten eines Yu-Gi-Oh-Drucks heißen in Liste und Blatt Versionen', (tester) async {
+    await phone(tester);
+    const lob = CardCandidate(
+      game: Game.yugioh,
+      name: 'Dark Magician',
+      setName: 'Legend of Blue Eyes White Dragon',
+      setCode: 'LOB-DE001',
+      cardmarketId: 41,
+      price: PriceInfo(trend: 2),
+    );
+    lib.add(lob, rarity: 'Ultra Rare');
+    lib.add(lob, rarity: 'Secret Rare');
+    await openLibrary(tester);
+    expect(find.text('2 Versionen: LOB-DE001'), findsOneWidget);
+    await tester.tap(find.text('Dark Magician').first);
+    await tester.pumpAndSettle();
+    expect(find.text('2 Karten in 2 Versionen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: Eine ungeprüfte Version steht auch in der Zeile einer Karte mit mehreren Einträgen', (tester) async {
+    await phone(tester);
+    lib.add(zen, folderId: lib.addFolder('Binder 1')!.id);
+    lib.add(zen, unverified: true);
+    await openLibrary(tester);
+    expect(find.text('ZEN 123 · Version ungeprüft'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Bibliothek: Kartenliste einfügen liest die Zwischenablage erst auf Knopfdruck, passt mit Tastatur', (tester) async {
     await phone(tester);
     // Tastatur offen: unten fehlen 336 Punkte.
@@ -671,6 +863,81 @@ void main() {
     await tester.pumpAndSettle();
     expect(reads, 1);
     expect(find.text('2 Wall of Omens\n1 Plains'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: Ohne Karten ist „Bibliothek leeren“ gesperrt', (tester) async {
+    await phone(tester);
+    await openLibrary(tester);
+    await tester.tap(find.byIcon(Icons.adaptive.more).first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<PopupMenuItem<String>>(find.widgetWithText(PopupMenuItem<String>, 'Bibliothek leeren')).enabled,
+        isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: Kein „Preise neu einlesen“ im Menü', (tester) async {
+    await phone(tester);
+    await openLibrary(tester);
+    await tester.tap(find.byIcon(Icons.adaptive.more).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Geteilte Sammlungen'), findsOneWidget);
+    expect(find.text('Preise neu einlesen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek leeren: Die Vormerkung im Handel geht mit, die Rückfrage sagt es', (tester) async {
+    await phone(tester);
+    trade.offer(lib.add(card('Adler', 2, 9)));
+    await openLibrary(tester);
+    await tester.tap(find.byIcon(Icons.adaptive.more).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bibliothek leeren'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Die eine Karte wird gelöscht. Das lässt sich nur mit einer Sicherung rückgängig machen. '
+          'Die Vormerkung im Handel geht mit.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Leeren'));
+    await tester.pumpAndSettle();
+    expect(lib.entries, isEmpty);
+    expect(trade.sales, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek leeren: Mehrere Vormerkungen nennt die Rückfrage in der Mehrzahl', (tester) async {
+    await phone(tester);
+    trade.offer(lib.add(card('Adler', 2, 9)));
+    trade.offer(lib.add(card('Zebra', 1, 1.5)));
+    await openLibrary(tester);
+    await tester.tap(find.byIcon(Icons.adaptive.more).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bibliothek leeren'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Alle 2 Karten werden gelöscht. Das lässt sich nur mit einer Sicherung rückgängig machen. '
+          'Die Vormerkungen im Handel gehen mit.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek leeren: „Leeren“ in der Rückfrage ist rot wie der Eintrag im Menü', (tester) async {
+    await phone(tester);
+    lib.add(card('Adler', 2, 9));
+    await openLibrary(tester);
+    await tester.tap(find.byIcon(Icons.adaptive.more).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bibliothek leeren'));
+    await tester.pumpAndSettle();
+    final clear = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Leeren'));
+    final colors = Theme.of(tester.element(find.text('Leeren'))).colorScheme;
+    expect((clear.style?.backgroundColor?.resolve({}), clear.style?.foregroundColor?.resolve({})),
+        (colors.error, colors.onError));
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(lib.count, 1, reason: 'Abbrechen lässt die Karte liegen');
     expect(tester.takeException(), isNull);
   });
 
@@ -748,6 +1015,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Kartenblatt: Sind alle Exemplare vorgemerkt, fehlt „Zum Verkauf vormerken“', (tester) async {
+    await phone(tester);
+    trade.offer(lib.add(card('Adler', 2, 9), quantity: 2), quantity: 2);
+    await openLibrary(tester);
+    await tester.tap(find.text('Adler').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Zum Verkauf vorgemerkt: 2'), findsOneWidget);
+    expect(find.text('Zum Verkauf vormerken'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Kartenblatt: Sinkt die Stückzahl unter das Vorgemerkte, schrumpft die Vormerkung mit', (tester) async {
     await phone(tester);
     trade.offer(lib.add(card('Adler', 2, 9), quantity: 3), quantity: 3);
@@ -797,6 +1075,117 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Kartenblatt: Geht ein Exemplar über den Zustand in einem anderen auf, bleibt jenes offen', (tester) async {
+    await phone(tester);
+    final nm = lib.add(card('Adler', 2, 9), quantity: 2);
+    final ex = lib.add(card('Adler', 2, 9), condition: 'EX');
+    await openLibrary(tester);
+    await tester.tap(find.text('Adler').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('eintrag-${ex.id}')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Zustand'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Zustand'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('NM').last, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(lib.entries.single, same(nm));
+    expect(nm.quantity, 3);
+    expect(find.text('Stückzahl'), findsOneWidget, reason: 'der Eintrag mit allen dreien ist offen');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Kartenblatt: Als Proxy fällt die Vormerkung im Handel weg, wenn das Blatt schließt', (tester) async {
+    await phone(tester);
+    trade.offer(lib.add(card('Adler', 2, 9)));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('Adler').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Zum Verkauf vorgemerkt: 1'), findsOneWidget);
+    final proxy = find.descendant(of: find.byKey(ValueKey('proxy-${lib.entries.single.id}')), matching: find.byType(Switch));
+    await tester.ensureVisible(proxy);
+    await tester.pumpAndSettle();
+    await tester.tap(proxy);
+    await tester.pumpAndSettle();
+    expect(lib.entries.single.proxy, isTrue);
+    // Erst beim Schließen, nicht schon beim Umschalten: Wer sich vertippt,
+    // schaltet zurück und behält den Verkauf (nächster Test).
+    expect(trade.sales, hasLength(1));
+    Navigator.pop(tester.element(proxy));
+    await tester.pumpAndSettle();
+    expect(trade.sales, isEmpty);
+    // Wieder geöffnet, steht die Vormerkung nicht mehr im Blatt.
+    await tester.tap(find.text('Adler').first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Zum Verkauf vorgemerkt'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Kartenblatt: Proxy an und gleich wieder aus, der Verkauf bleibt mit Preis, Käufer und Notiz',
+      (tester) async {
+    await phone(tester);
+    trade.offer(lib.add(card('Adler', 2, 9)));
+    trade.updateSale(trade.sales.single
+      ..price = 12
+      ..buyer = 'Anna'
+      ..note = 'Freitag beim Turnier');
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('Adler').first);
+    await tester.pumpAndSettle();
+    final proxy = find.descendant(of: find.byKey(ValueKey('proxy-${lib.entries.single.id}')), matching: find.byType(Switch));
+    await tester.ensureVisible(proxy);
+    await tester.pumpAndSettle();
+    await tester.tap(proxy);
+    await tester.pumpAndSettle();
+    expect(lib.entries.single.proxy, isTrue);
+    await tester.tap(proxy);
+    await tester.pumpAndSettle();
+    expect(lib.entries.single.proxy, isFalse);
+    Navigator.pop(tester.element(proxy));
+    await tester.pumpAndSettle();
+    final sale = trade.sales.single;
+    expect(
+      (sale.quantity, sale.price, sale.buyer, sale.note, sale.status),
+      (1, 12.0, 'Anna', 'Freitag beim Turnier', 'vorgemerkt'),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Kartenblatt: Ein weiterer Druck öffnet das Blatt wieder, der neue Druck ist offen', (tester) async {
+    await phone(tester);
+    lib.add(
+      const CardCandidate(game: Game.yugioh, name: 'Dark Magician', setName: 'Legend of Blue Eyes White Dragon', setCode: 'LOB-005'),
+      folderId: lib.addFolder('Binder 1')!.id,
+    );
+    const sdy = CardCandidate(game: Game.yugioh, name: 'Dark Magician', setName: 'Starter Deck: Yugi', setCode: 'SDY-006');
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: _FakeLookup(db, [sdy]), trade: trade),
+    ));
+    await tester.pump();
+    await tapInSheet(tester, 'Dark Magician', 'Weiteren Druck hinzufügen');
+    expect(find.textContaining('Die Seltenheit wählst du danach.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(lib.entries, hasLength(2));
+    expect(find.text('2 Karten in 2 Drucken'), findsOneWidget);
+    // Offen ist der neue Druck, ohne Ordner: Seltenheit und Ordner stellt
+    // man gleich hier ein.
+    expect(find.text('SDY-006'), findsOneWidget);
+    expect(find.text('Ohne Ordner'), findsOneWidget);
+    expect(find.textContaining('Hinzugefügt'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Bibliothek: Wert oben, Sortierung und Album', (tester) async {
     await phone(tester);
     final settings = AppSettings(db);
@@ -842,6 +1231,20 @@ void main() {
     expect(find.byType(CardImage), findsNWidgets(3));
     expect(find.text('2×'), findsOneWidget);
     expect(find.byTooltip('Als Liste zeigen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: Oben steht, wie viele Karten noch ohne Preis sind', (tester) async {
+    await phone(tester);
+    lib.add(card('Adler', 2, 9));
+    lib.add(const CardCandidate(game: Game.magic, name: 'Zebra', setName: 'Testset', cardmarketId: 7), quantity: 2);
+    // Ein Proxy zählt nichts: Ihm fehlt kein Preis.
+    lib.changeAll(
+      [lib.add(const CardCandidate(game: Game.magic, name: 'Mücke', setName: 'Testset', cardmarketId: 8))],
+      (e) => e.proxy = true,
+    );
+    await openLibrary(tester);
+    expect(find.text('2 ohne Preis'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

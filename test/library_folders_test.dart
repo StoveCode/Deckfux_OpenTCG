@@ -7,6 +7,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/library/folder_sheet.dart';
 import 'package:tcg_collector/library/library_filter.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
@@ -116,6 +117,20 @@ CREATE TABLE library (
     expect(lib.entries.length, 1);
     expect((lib.entries.single.quantity, lib.entries.single.folderId), (2, null));
     expect(ScanSession(open()).entries.single.quantity, 2);
+  });
+
+  test('Ordnerblatt mit gewähltem Spiel: Die Zeilen zählen nur dessen Karten, Löschen den ganzen Ordner', () {
+    final lib = ScanSession(open());
+    final box = lib.addFolder('Kiste')!;
+    lib.add(magic('Adler', 1, trend: 2), quantity: 2, folderId: box.id);
+    lib.add(ygo('Kuriboh', 2, trend: 1), folderId: box.id);
+    lib.add(ygo('Dunkler Magier', 3, trend: 5));
+    expect(LibraryFolders(lib).summary(box.id), '3 Karten · ${formatEuro(5)}');
+    final magicOnly = LibraryFolders(lib, game: Game.magic);
+    expect(magicOnly.summary(box.id), '2 Karten · ${formatEuro(4)}');
+    expect(magicOnly.summary(null), '2 Karten · ${formatEuro(4)}');
+    expect(LibraryFolders(lib, game: Game.yugioh).summary(LibraryFilter.noFolder), '1 Karte · ${formatEuro(5)}');
+    expect(magicOnly.deleteQuestion(box.id), contains('Die 3 Karten darin bleiben'));
   });
 
   test('Verschieben: mehrere auf einmal, gleiche Exemplare am Ziel gehen zusammen', () {

@@ -229,6 +229,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Von diesem Gerät entfernen: Die Rückfrage bestätigt mit einem roten „Entfernen“', (tester) async {
+    final store = SharedStore(db);
+    await openShared(tester, store, const [SharedEntry(card: _bolt, quantity: 4)]);
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Von diesem Gerät entfernen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Von diesem Gerät entfernen?'), findsOneWidget);
+    final remove = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Entfernen'));
+    final colors = Theme.of(tester.element(find.text('Entfernen'))).colorScheme;
+    expect((remove.style?.backgroundColor?.resolve({}), remove.style?.foregroundColor?.resolve({})),
+        (colors.error, colors.onError));
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(store.all, hasLength(1), reason: 'Abbrechen lässt die Sammlung auf dem Gerät');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Auswahl ohne Preis: Die Fußzeile nennt nur die Zahl', (tester) async {
     await openShared(tester, SharedStore(db), const [
       SharedEntry(card: CardCandidate(game: Game.magic, name: 'Counterspell', setName: 'Tempest'), quantity: 1),

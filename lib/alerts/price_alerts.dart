@@ -265,9 +265,14 @@ class PriceAlerts extends ChangeNotifier {
   }
 
   /// Die Seite „Preisalarme“ war offen: Der Punkt an der Glocke verschwindet.
-  void markSeen() {
-    if (!_all.any((a) => a.reached && !a.seen)) return;
-    _db.db.execute('UPDATE price_alerts SET seen = 1, told = MAX(told, 2) WHERE reached_at IS NOT NULL');
+  /// Mit [only] war nur dieser erreichte Alarm offen, in seinem Blatt: Auch
+  /// dann ist er gesehen, der Punkt zählt ihn nicht mehr.
+  void markSeen({PriceAlert? only}) {
+    if (!_all.any((a) => a.reached && !a.seen && (only == null || a.id == only.id))) return;
+    _db.db.execute(
+      'UPDATE price_alerts SET seen = 1, told = MAX(told, 2) WHERE reached_at IS NOT NULL${only == null ? '' : ' AND id = ?'}',
+      [?only?.id],
+    );
     _changed();
   }
 

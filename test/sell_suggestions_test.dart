@@ -227,6 +227,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.sales, isEmpty);
       expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      // Getönt in der Farbe jeder Auswahl der App, wie im Handel und in der Bibliothek.
+      final row = tester.widget<Ink>(
+          find.ancestor(of: find.byKey(ValueKey('vorschlag-${ragavan.id}')), matching: find.byType(Ink)).first);
+      expect((row.decoration as BoxDecoration?)?.color, AppTheme.light.colorScheme.primaryContainer);
       expect(find.text('Wert der Auswahl'), findsOneWidget);
       expect(find.text('90,00 €'), findsNWidgets(2), reason: 'oben und an der Zeile');
       expect(find.text('2 Karten vormerken'), findsOneWidget);
@@ -254,6 +258,19 @@ void main() {
       // Vormerken nicht zurück („Alle 1“ und „Vorgemerkt 1“ sagten dasselbe).
       expect(find.text('Alle 1'), findsNothing);
       expect(find.text('Vorgemerkt 1'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('unter der Liste steht nur, was nirgends sonst steht: woher der Preis kommt und wie es weitergeht',
+        (tester) async {
+      lib.add(card('Ragavan', 3, 45));
+      await openPage(tester);
+      expect(
+        find.text('Der Preis ist der Trend bei Cardmarket; eingestellt wird danach im Handel unter „Verkauf“.'),
+        findsOneWidget,
+      );
+      // Wie man auswählt, zeigen die Kreise an den Zeilen und der Knopf unten.
+      expect(find.textContaining('Tippe Karten an'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

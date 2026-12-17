@@ -194,6 +194,49 @@ void main() {
       expect(library.entries.single.proxy, isFalse);
     });
 
+    test('Im Deck zum Proxy gemacht: Die Vormerkung des Exemplars fällt weg, wenn das Blatt schließt', () {
+      final e = library.add(bone());
+      store.offer(e);
+      final deck = store.createDeck(Game.yugioh, 'Fest', const []);
+      store.addCard(deck, 'Bone Archfiend', version: bone());
+      expect(store.proxyOn(deck, only(deck)).marked, 1);
+      // Nicht schon beim Umschalten: Das Deck kürzt, wenn das Blatt der Zeile
+      // schließt oder man das Deck verlässt.
+      expect(store.sales, hasLength(1));
+      store.trimPlannedOf(library.entries);
+      expect(store.sales, isEmpty);
+    });
+
+    test('Im Deck zum Proxy gemacht und gleich wieder echt: Die Vormerkung bleibt mit Preis, Käufer und Notiz', () {
+      final e = library.add(bone());
+      final id = store.offer(e);
+      store.updateSale(store.sales.single
+        ..price = 12
+        ..buyer = 'Anna'
+        ..note = 'Freitag beim Turnier');
+      final deck = store.createDeck(Game.yugioh, 'Fest', const []);
+      store.addCard(deck, 'Bone Archfiend', version: bone());
+      expect(store.proxyOn(deck, only(deck)).marked, 1);
+      expect(store.proxyOff(deck, only(deck)), 1);
+      store.trimPlannedOf(library.entries);
+      final sale = store.sales.single;
+      expect(
+        (sale.id, sale.quantity, sale.price, sale.buyer, sale.note, sale.status),
+        (id, 1, 12.0, 'Anna', 'Freitag beim Turnier', 'vorgemerkt'),
+      );
+    });
+
+    test('Mehrere Exemplare zu Proxys gemacht: Die Vormerkung behält nur die echten', () {
+      final e = library.add(bone(), quantity: 3);
+      store.offer(e, quantity: 3);
+      final deck = store.createDeck(Game.yugioh, 'Test', [(2, 'Bone Archfiend')]);
+      expect(store.markProxies(store.proxyOn(deck, only(deck)).ask), 2);
+      // Gekürzt wird erst beim Schließen des Blatts.
+      expect(store.sales.single.quantity, 3);
+      store.trimPlannedOf(library.entries);
+      expect(store.sales.single.quantity, 1);
+    });
+
     test('Mehrere Exemplare: Die App fragt, statt zu raten', () {
       final e = library.add(bone(), quantity: 3);
       final deck = store.createDeck(Game.yugioh, 'Test', [(2, 'Bone Archfiend')]);
@@ -229,6 +272,48 @@ void main() {
       expect((only(deck).asProxy, only(deck).proxies, only(deck).toBuy), (true, 2, 0));
       expect(store.proxyOff(deck, only(deck)), 0);
       expect((only(deck).asProxy, only(deck).toBuy, e.proxy), (false, 2, false));
+    });
+
+    test('Füllen echte Karten die Zeile, gilt „Als Proxy spielen“ nicht mehr', () {
+      final deck = store.createDeck(Game.yugioh, 'Test', [(2, 'Bone Archfiend')]);
+      store.proxyOn(deck, only(deck));
+      expect((only(deck).proxy, only(deck).proxies, only(deck).toBuy), (true, 2, 0));
+      // Zwei echte kommen dazu, etwa aus dem Scan: Die Markierung fällt weg,
+      // die Stückzahl bleibt.
+      final e = library.add(bone(), quantity: 2);
+      expect((only(deck).proxy, only(deck).missing, only(deck).quantity), (false, 0, 2));
+      // Fehlt später wieder eine, steht sie zum Kauf da statt still als Proxy.
+      library.setQuantity(e, 1);
+      expect((only(deck).proxy, only(deck).toBuy), (false, 1));
+    });
+
+    test('Füllen erst mehrere Einträge zusammen die Zeile, fällt die Markierung erst dann', () {
+      // Die Zeile in anderer Schreibweise: Gezählt wird je Kartenname wie
+      // im Abgleich mit der Bibliothek, über alle Einträge der Karte.
+      final deck = store.createDeck(Game.yugioh, 'Test', [(2, 'bone archfiend')]);
+      store.proxyOn(deck, only(deck));
+      library.add(bone());
+      expect(only(deck).proxy, isTrue, reason: 'eine fehlt noch');
+      library.add(bone(), condition: 'EX');
+      expect((only(deck).proxy, only(deck).missing), (false, 0));
+    });
+
+    test('Weniger im Deck: Fehlt nichts mehr, gilt auch der Proxy nicht mehr', () {
+      library.add(bone());
+      final deck = store.createDeck(Game.yugioh, 'Test', [(3, 'Bone Archfiend')]);
+      store.proxyOn(deck, only(deck));
+      store.setLineQuantity(only(deck), 2);
+      expect(only(deck).proxy, isTrue, reason: 'eine fehlt noch');
+      store.setLineQuantity(only(deck), 1);
+      expect((only(deck).proxy, only(deck).quantity), (false, 1));
+    });
+
+    test('Proxys aus der Bibliothek halten die Markierung, auch wenn sich die Bibliothek ändert', () {
+      final e = library.add(bone());
+      final deck = store.createDeck(Game.yugioh, 'Test', [(1, 'Bone Archfiend')]);
+      expect(store.proxyOn(deck, only(deck)).marked, 1);
+      library.add(ash());
+      expect((only(deck).proxy, only(deck).ownedProxy, e.proxy), (true, 1, true));
     });
 
     test('Markierte Zeile mit festgelegter Version nimmt auch den Proxy in anderer Version', () {

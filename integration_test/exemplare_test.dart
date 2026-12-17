@@ -161,7 +161,7 @@ void main() {
             (r['quantity'], r['rarity']),
         ];
     expect(reihen(), [(1, 'Secret Rare'), (2, null)]);
-    Navigator.of(tester.element(find.text(tr('In der Bibliothek', 'In library')))).pop();
+    Navigator.of(tester.element(find.text(tr('In der Bibliothek', 'In the library')))).pop();
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
@@ -178,16 +178,17 @@ void main() {
     await station('zeile');
     // Antippen öffnet das Blatt der Bibliothek, dort wird das zweite gesetzt.
     await tap(find.descendant(of: gruppe, matching: find.text('2×')));
-    expect(find.text(tr('In der Bibliothek', 'In library')), findsOneWidget);
+    expect(find.text(tr('In der Bibliothek', 'In the library')), findsOneWidget);
     await station('zeile-exemplar');
-    Navigator.of(tester.element(find.text(tr('In der Bibliothek', 'In library')))).pop();
+    Navigator.of(tester.element(find.text(tr('In der Bibliothek', 'In the library')))).pop();
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
 
-    // Die Versionswahl nennt zuerst, was in der Bibliothek liegt.
+    // Die Versionswahl nennt zuerst, was in der Bibliothek liegt. Die Version
+    // steht fest, darum heißt die Zeile „Version ändern“.
     await tap(find.text(ash.name));
-    final version = find.text(tr('Version wählen', 'Choose version'));
+    final version = find.text(tr('Version ändern', 'Change version'));
     await zeige(version);
     await tap(version);
     await warteAuf(find.text(tr('Aus deiner Bibliothek', 'From your library')), seconds: 30);

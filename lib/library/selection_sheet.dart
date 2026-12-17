@@ -22,6 +22,8 @@ Future<String?> showSelectionMore(BuildContext context, {required int cards}) =>
       showDragHandle: true,
       builder: (context) {
         final theme = Theme.of(context);
+        // Befehle als grüne Zeilen wie im Blatt einer Karte, Entfernen rot.
+        final command = theme.colorScheme.primary;
         return SheetBody(
           title: selectionCards(cards),
           children: [
@@ -29,21 +31,21 @@ Future<String?> showSelectionMore(BuildContext context, {required int cards}) =>
               children: [
                 GroupRow(
                   key: const ValueKey('auswahl-deck'), // l10n-ok
-                  leading: const Icon(Icons.layers_outlined, size: 22),
+                  leading: Icon(Icons.layers_outlined, size: 22, color: command),
                   title: tr('Ins Deck legen', 'Add to deck'),
                   subtitle: tr(
                     'Was dort schon steht, kommt nicht doppelt hinein',
                     'What is already listed there is not added twice',
                   ),
-                  chevron: false,
+                  action: true,
                   onTap: () => Navigator.pop(context, 'deck'),
                 ),
                 GroupRow(
                   key: const ValueKey('auswahl-vormerken'), // l10n-ok
-                  leading: const Icon(Icons.sell_outlined, size: 22),
+                  leading: Icon(Icons.sell_outlined, size: 22, color: command),
                   title: tr('Zum Verkauf vormerken', 'Plan to sell'),
                   subtitle: tr('Stehen danach im Handel unter Verkauf', 'They then appear in Trade under Sales'),
-                  chevron: false,
+                  action: true,
                   onTap: () => Navigator.pop(context, 'sell'),
                 ),
                 GroupRow(
@@ -51,18 +53,19 @@ Future<String?> showSelectionMore(BuildContext context, {required int cards}) =>
                   leading: Icon(
                     theme.platform == TargetPlatform.iOS ? Icons.ios_share : Icons.share_outlined,
                     size: 22,
+                    color: command,
                   ),
                   title: tr('Teilen', 'Share'),
                   subtitle: tr('Als Datei für Browser und Deckfux', 'As a file for browsers and Deckfux'),
-                  chevron: false,
+                  action: true,
                   onTap: () => Navigator.pop(context, 'share'),
                 ),
                 GroupRow(
                   key: const ValueKey('auswahl-exportieren'), // l10n-ok
-                  leading: const Icon(Icons.file_upload_outlined, size: 22),
+                  leading: Icon(Icons.file_upload_outlined, size: 22, color: command),
                   title: tr('Exportieren', 'Export'),
                   subtitle: tr('Als Text kopieren oder als CSV-Datei', 'Copy as text or as a CSV file'),
-                  chevron: false,
+                  action: true,
                   onTap: () => Navigator.pop(context, 'export'),
                 ),
               ],
@@ -132,7 +135,11 @@ Future<Deck?> showSelectionDecks(
                   title: tr('Neues Deck', 'New deck'),
                   action: true,
                   onTap: () async {
-                    final made = await createDeckFromPage(context, trade);
+                    final made = await createDeckFromPage(
+                      context,
+                      trade,
+                      game: picked.length == 1 ? picked.single : null,
+                    );
                     if (made != null && context.mounted) Navigator.pop(context, made.$1);
                   },
                 ),
@@ -338,7 +345,8 @@ class _SelectionSheetState extends State<_SelectionSheet> {
               prefix: appLanguage == AppLanguage.en ? '€' : null,
               suffix: appLanguage == AppLanguage.en ? null : '€',
               hint: samePrice ? formatNumber(0) : mixed,
-              subtitle: tr('je Karte', 'per card'),
+              // Dasselbe Wort wie im Blatt einer Karte und im Handel.
+              subtitle: tr('pro Stück', 'per copy'),
               onChanged: (v) {
                 final p = parseNumber(v);
                 // Ein geleertes Feld unter „Verschieden“ heißt: wie vorher.

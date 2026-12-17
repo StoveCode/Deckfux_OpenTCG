@@ -174,6 +174,9 @@ Future<SharedImportResult?> showSharedImport(
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
       duration: const Duration(seconds: 8),
+      // Mit „Rückgängig“ bliebe die Meldung sonst stehen, bis man sie
+      // antippt, und deckte unten die Leiste ab.
+      persist: false,
       content: Text(folder == null
           ? tr(
               '${_cards(n)} ${n == 1 ? 'liegt' : 'liegen'} jetzt in deiner Bibliothek.',

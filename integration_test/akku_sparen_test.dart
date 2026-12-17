@@ -67,9 +67,9 @@ void main() {
     expect(wach(), isTrue);
     await station('scan-normal');
 
-    // 2. Der Schalter in den Einstellungen, ganz oben und zu Beginn aus.
+    // 2. Der Schalter in den Einstellungen, ganz oben und zu Beginn aus. Das
+    // Zahnrad im Scan öffnet gleich die Seite „Scan“.
     await tap(find.byTooltip(tr('Einstellungen', 'Settings')));
-    await tap(find.text('Scan'));
     final schalter = find.byKey(const ValueKey('scan-akku-sparen'));
     expect(schalter.hitTestable(), findsOneWidget);
     expect(tester.widget<Switch>(find.descendant(of: schalter, matching: find.byType(Switch))).value, isFalse);

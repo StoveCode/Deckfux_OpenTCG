@@ -17,6 +17,7 @@ import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/scan/camera_controls.dart';
+import 'package:tcg_collector/scan/scan_pace.dart';
 import 'package:tcg_collector/scan/scan_prefs.dart';
 import 'package:tcg_collector/scan/scan_screen.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
@@ -24,6 +25,22 @@ import 'package:tcg_collector/scan/text_recognition_service.dart';
 import 'package:tcg_collector/trade/trade_store.dart';
 
 import '../integration_test/support/quiet_camera.dart';
+
+/// Braucht zum Starten eine Weile und merkt sich die Auflösung: So lässt
+/// sich ein Schalter mitten im Neustart der Kamera wieder umlegen.
+class _SlowCamera extends QuietCamera {
+  final List<ResolutionPreset?> presets = [];
+
+  @override
+  Future<int> createCameraWithSettings(CameraDescription d, MediaSettings s) {
+    presets.add(s.resolutionPreset);
+    return super.createCameraWithSettings(d, s);
+  }
+
+  @override
+  Future<void> initializeCamera(int cameraId, {ImageFormatGroup imageFormatGroup = ImageFormatGroup.unknown}) =>
+      Future<void>.delayed(const Duration(milliseconds: 200));
+}
 
 void main() {
   late AppDb db;
@@ -101,5 +118,78 @@ void main() {
     // Wie beim Schalter im Feld: Der Zoom bleibt stehen und gilt als der von Hand.
     expect(db.meta('scan_zoom'), isNotNull);
     expect(tester.takeException(), isNull);
+  });
+
+  // Das Feld im Scan bleibt offen, während die Kamera neu startet: Ein
+  // zweites Tippen kann kommen, nachdem der Start den Schalter gelesen hat.
+  group('Schalter mitten im Neustart wieder umgelegt', () {
+    late _SlowCamera slow;
+
+    setUp(() {
+      slow = _SlowCamera();
+      camera = slow;
+      CameraPlatform.instance = slow;
+    });
+
+    Future<void> steps(WidgetTester tester) async {
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    Future<void> open(WidgetTester tester, AppSettings settings) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: ScanScreen(
+          active: true,
+          lookup: lookup,
+          session: lib,
+          cardmarket: CardmarketNavigator(),
+          ocr: TextRecognitionService(),
+          onShowList: () {},
+          settings: settings,
+          trade: trade,
+        ),
+      ));
+      await steps(tester);
+    }
+
+    testWidgets('„Akku sparen“ gleich wieder aus: Die Kamera läuft am Ende ohne Sparen und ruht nicht', (tester) async {
+      final settings = AppSettings(db);
+      await open(tester, settings);
+      expect(slow.fps, [null]);
+      settings.scanSaver = true;
+      await tester.pump(const Duration(milliseconds: 100));
+      // Der Neustart hat den Schalter gelesen und wartet auf die Kamera.
+      expect(slow.fps, [null, ScanPace.saverFps]);
+      settings.scanSaver = false;
+      await steps(tester);
+      expect(slow.fps, [null, ScanPace.saverFps, null]);
+      // Ohne „Akku sparen“ ruht die Kamera auch nach einer Minute nicht.
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.byKey(const ValueKey('scan-ruht')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('4K gleich wieder aus: Die Kamera läuft am Ende in der normalen Auflösung', (tester) async {
+      final settings = AppSettings(db);
+      await open(tester, settings);
+      expect(slow.presets, [ResolutionPreset.veryHigh]);
+      settings.scanHighRes = true;
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(slow.presets, [ResolutionPreset.veryHigh, ResolutionPreset.ultraHigh]);
+      settings.scanHighRes = false;
+      await steps(tester);
+      expect(slow.presets, [ResolutionPreset.veryHigh, ResolutionPreset.ultraHigh, ResolutionPreset.veryHigh]);
+      // Danach startet nichts mehr neu.
+      await steps(tester);
+      expect(slow.presets.length, 3);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

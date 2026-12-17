@@ -380,7 +380,8 @@ void main() {
       db.setMeta(ScanTarget.metaKey, ScanTarget.deck(deck.id).stored);
       lookup.candidates = [card(Game.yugioh, 'Ash Blossom', 5)];
       await tester.pumpWidget(scan(settings));
-      expect(find.text('Drachen · noch leer'), findsOneWidget);
+      // Der Bereich steht immer dabei, auch beim Hauptdeck.
+      expect(find.text('Drachen · Main und Extra Deck · noch leer'), findsOneWidget);
       await scanByHand(tester, 'Übernehmen');
       expect([for (final e in lib.entries) (e.card.name, e.quantity)], [('Ash Blossom', 1)]);
       expect([for (final l in trade.lines(deck)) (l.name, l.quantity)], [('Ash Blossom', 1)]);

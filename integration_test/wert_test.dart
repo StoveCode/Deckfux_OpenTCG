@@ -190,7 +190,7 @@ void main() {
     await tester.ensureVisible(find.text('Blue-Eyes White Dragon').first);
     await tester.pump(const Duration(milliseconds: 300));
     await tap(find.text('Blue-Eyes White Dragon'));
-    expect(find.text(tr('In der Bibliothek', 'In library')), findsOneWidget);
+    expect(find.text(tr('In der Bibliothek', 'In the library')), findsOneWidget);
     await station('wert-karte', seconds: 5);
   });
 }

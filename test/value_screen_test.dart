@@ -91,6 +91,14 @@ void main() {
     expect(history.series(Game.values).single.value, 5);
   });
 
+  testWidgets('erste Woche: keine Wahl des Zeitraums, jeder zeigte dasselbe', (tester) async {
+    lib.add(card('Adler', 1, 2.5), quantity: 2);
+    total(7, 4, 2);
+    await openValue(tester);
+    expect(find.byType(SegmentedButton<ValueRange>), findsNothing);
+    expect(find.text('7 Tage'), findsNothing);
+  });
+
   testWidgets('leere Bibliothek: nur ein Hinweis', (tester) async {
     await openValue(tester);
     expect(find.textContaining('Noch keine Karte in der Bibliothek'), findsOneWidget);
@@ -283,6 +291,36 @@ void main() {
       expect(find.text('In der Bibliothek'), findsOneWidget);
       expect(find.text('Gewinn pro Stück 2,00 € (200\u00A0%)'), findsOneWidget);
       expect(ValueHistory.holdings(lib.entries).single.gain, 6, reason: 'die Seite „Wert“ rechnet mit allen drei');
+    });
+
+    testWidgets('mehrere Exemplare ohne Einkaufspreis: Das Feld sagt vorab „pro Stück“', (tester) async {
+      lib.add(card('Adler', 1, 3), quantity: 3);
+      lib.add(card('Bär', 2, 7));
+      await openLibrary(tester);
+      await tester.tap(find.text('Adler'));
+      await tester.pumpAndSettle();
+      expect(find.text('pro Stück'), findsOneWidget);
+      await tester.tap(find.byTooltip('Schließen').last);
+      await tester.pumpAndSettle();
+      // Bei einem Exemplar gibt es nichts zu unterscheiden.
+      await tester.tap(find.text('Bär'));
+      await tester.pumpAndSettle();
+      expect(find.text('pro Stück'), findsNothing);
+    });
+
+    testWidgets('Einkaufspreis: Gewinn steht grün darunter, Verlust rot, wie im Preisverlauf', (tester) async {
+      lib.add(card('Adler', 1, 3), buyPrice: 1);
+      lib.add(card('Bär', 2, 1), buyPrice: 4);
+      await openLibrary(tester);
+      final colors = Theme.of(tester.element(find.byType(LibraryScreen))).colorScheme;
+      await tester.tap(find.text('Adler'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.text('Gewinn 2,00 € (200\u00A0%)')).style?.color, colors.primary);
+      await tester.tap(find.byTooltip('Schließen').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bär'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.text('Verlust 3,00 € (75\u00A0%)')).style?.color, colors.error);
     });
 
     testWidgets('mit Suche oder leerer Bibliothek führt der Wert nirgends hin', (tester) async {

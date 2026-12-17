@@ -16,13 +16,18 @@ import '../core/text_fields.dart';
 /// (etwa ohne Kartendaten) gibt die Suchtaste den getippten Text zurück, und
 /// die App sucht im Netz.
 class ManualSearchScreen extends StatefulWidget {
-  const ManualSearchScreen({super.key, required this.search, required this.game, this.initial = ''});
+  const ManualSearchScreen({super.key, required this.search, required this.game, this.initial = '', this.owned});
 
   final CardSearch search;
   final Game game;
 
-  /// Was der Scan zuletzt als Namen gelesen hat.
+  /// Was der Scan zuletzt als Namen gelesen hat, nach einer Suche von Hand
+  /// deren Text.
   final String initial;
+
+  /// Wie viele Exemplare dieses Namens in der Bibliothek liegen, für
+  /// „besitzt n“ an den Treffern wie in der Suche im Deck.
+  final int Function(Game game, String name)? owned;
 
   @override
   State<ManualSearchScreen> createState() => _ManualSearchScreenState();
@@ -97,14 +102,18 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
           if (onlyGame == null)
             Padding(
               padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.s),
-              child: SegmentedButton<Game>(
-                showSelectedIcon: false,
-                segments: [for (final g in activeGames) ButtonSegment(value: g, label: SegmentLabel(g.label))],
-                selected: {_game},
-                onSelectionChanged: (s) => setState(() {
-                  _game = s.first;
-                  _update();
-                }),
+              // Zählt zum Feld: Wer erst das Spiel wählt und dann tippt, behält
+              // die Tastatur (siehe CloseKeyboardOnTapOutside).
+              child: TextFieldTapRegion(
+                child: SegmentedButton<Game>(
+                  showSelectedIcon: false,
+                  segments: [for (final g in activeGames) ButtonSegment(value: g, label: SegmentLabel(g.label))],
+                  selected: {_game},
+                  onSelectionChanged: (s) => setState(() {
+                    _game = s.first;
+                    _update();
+                  }),
+                ),
               ),
             ),
           Padding(
@@ -166,6 +175,10 @@ class _ManualSearchScreenState extends State<ManualSearchScreen> {
                     leading: CardImage(url: h.imageUrl, width: 40),
                     title: Text(h.name),
                     subtitle: h.german == null || h.german == h.name ? null : Text(h.german!),
+                    trailing: switch (widget.owned?.call(_game, h.name) ?? 0) {
+                      0 => null,
+                      final n => Text(tr('besitzt $n', '$n owned'), style: theme.textTheme.bodySmall),
+                    },
                     onTap: () => _pick(h.name),
                   ),
                 if (query.length >= 2)

@@ -109,7 +109,10 @@ die Karte im Extra Deck und der Umschalter steht auf „Side“, füllt der Scan
 Extra Deck, statt die Karte ein zweites Mal ins Side Deck zu legen, und die
 Rückmeldung sagt „Fehlte in … · jetzt da“. Seit 1.29.3 zählt die Zeile unten
 im Scan dann das ganze Deck („Red Rockket · 69 von 70 da“), und ein Tippen
-darauf öffnet genau dieses Deck. Ist ein Deck das Ziel, steht seit 1.27.0 der
+darauf öffnet genau dieses Deck. Seit 1.29.6 sagt die Rückmeldung bei einer Karte,
+die mehrfach auf der Liste steht, wie viele davon jetzt da sind („Fehlte in Red
+Rockket · jetzt 2 von 3 da“), und die Zeile unten nennt immer den Bereich des
+Decks. Ist ein Deck das Ziel, steht seit 1.27.0 der
 Umschalter „Main | Side“ daneben: Ein Tippen, und die nächsten Karten gehen ins
 Side Deck (bei Magic ins Sideboard) statt ins Main Deck. Wer nur Yu-Gi-Oh nutzt, findet den Schalter
 „Seltenheit abfragen“ direkt oben im Scan, wer nur Magic nutzt, dort „Foil
@@ -417,7 +420,7 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   das Kartenblatt die Decks, in denen die Karte steht, seit 1.29.2 mit der Stückzahl dort („Im Deck: 1× …“);
   „Aus der Bibliothek entfernen“ fragt seitdem nach, wie die Mehrfachauswahl. Seit 1.29.3 steht dort auch,
   wie viele Exemplare im Handel zum Verkauf vorgemerkt sind, und das Album zeigt unter jeder Karte den Wert
-  eines Exemplars, bei mehreren Versionen die Spanne („13,22–39,83 €“); die Liste nennt sie dort vor der Summe. Suche auf Deutsch und Englisch, beide Namen an
+  eines Exemplars, bei mehreren Versionen die Spanne („13,22–39,83 €“); die Liste nennt sie dort vor der Summe. Seit 1.29.6 findet die Suche eine Karte auch über den Druckcode (Yu-Gi-Oh) oder Set-Kürzel und Nummer (Magic), und oben steht, wie viele Karten noch ohne Preis sind. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Importieren: Kartenliste als Text einfügen, eine CSV-Datei aus
   ManaBox, Dragon Shield oder Delver Lens öffnen oder eine aus Deckfux

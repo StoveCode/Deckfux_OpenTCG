@@ -324,6 +324,23 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Die Meldung mit „Rückgängig“ geht nach 8 Sekunden von selbst', (tester) async {
+      final c = store.add(alex(DateTime(2026, 12, 10), const [SharedEntry(card: _bolt, quantity: 3)]));
+      await openCollection(tester, c);
+      await tester.tap(find.byKey(const ValueKey('uebernehmen')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3 Karten übernehmen'));
+      await tester.pumpAndSettle();
+      const done = '3 Karten liegen jetzt in deiner Bibliothek.';
+      expect(find.text(done), findsOneWidget);
+      // Mit Knopf bliebe sie sonst stehen, bis man sie antippt.
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpAndSettle();
+      expect(find.text(done), findsNothing);
+      expect(lib.count, 3, reason: 'die Karten bleiben');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Zweites Mal: Hinweis, was schon übernommen ist, und nur das Neue ist vorgewählt', (tester) async {
       final first = store.add(alex(DateTime(2026, 12, 10), const [SharedEntry(card: _bolt, quantity: 3)]));
       importShared(lib, first.entries);

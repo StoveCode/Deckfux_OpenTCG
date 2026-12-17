@@ -199,6 +199,15 @@ void main() {
     expect(store.inDecksLine(Game.yugioh, 'Fehlt'), isNull);
   });
 
+  test('Steht die Karte in mehreren Decks, heißt die Zeile „In Decks“', () {
+    store.createDeck(Game.yugioh, 'Orcust', const [(2, 'Bone Archfiend')]);
+    store.createDeck(Game.yugioh, 'Zombies', const [(1, 'Bone Archfiend')]);
+    // Die Decks in der Folge der Deckliste, das neueste zuerst.
+    expect(store.inDecksLine(Game.yugioh, 'Bone Archfiend'), 'In Decks: 1× Zombies, 2× Orcust');
+    appLanguage = AppLanguage.en;
+    expect(store.inDecksLine(Game.yugioh, 'Bone Archfiend'), 'In decks: 1× Zombies, 2× Orcust');
+  });
+
   test('Bibliothek zeigt, wie viele Exemplare einer Karte zum Verkauf vorgemerkt sind', () {
     final entry = library.add(bone, quantity: 3);
     expect(store.plannedForSale(Game.yugioh, 'Bone Archfiend'), 0);

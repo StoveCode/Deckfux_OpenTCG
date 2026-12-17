@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
 import 'package:tcg_collector/core/app_settings.dart';
 import 'package:tcg_collector/core/app_theme.dart';
+import 'package:tcg_collector/core/grouped.dart';
 import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
@@ -29,15 +30,31 @@ CardCandidate card(Game game, String name, int id, {double trend = 1}) => CardCa
       price: PriceInfo(trend: trend),
     );
 
+/// Liefert feste Versionen statt im Netz zu suchen (Suche von Hand).
+class _FakeLookup extends CardLookup {
+  _FakeLookup(super.db, {super.api});
+
+  List<CardCandidate> candidates = const [];
+
+  /// Wie die echte Suche einen nur ähnlich gefundenen Titel meldet:
+  /// „unsicher“ mit Hinweis.
+  Confidence confidence = Confidence.auswahl;
+  String summary = '';
+
+  @override
+  Future<ScanResult> searchByName(Game game, String name, {int? maxVersions, String? language}) async =>
+      ScanResult(game: game, confidence: confidence, candidates: candidates, summary: summary);
+}
+
 void main() {
   late AppDb db;
-  late CardLookup lookup;
+  late _FakeLookup lookup;
   late ScanSession lib;
   late TradeStore trade;
 
   setUp(() {
     db = AppDb.at('${Directory.systemTemp.createTempSync('scanziel').path}/t.sqlite');
-    lookup = CardLookup(db, api: ApiClient());
+    lookup = _FakeLookup(db, api: ApiClient());
     lib = ScanSession(db, lookup.cardmarket);
     trade = TradeStore(db, lookup.cardmarket, lib);
   });
@@ -329,6 +346,18 @@ void main() {
           ),
         );
 
+    /// Sucht im Scan von Hand nach „Karte“ und übernimmt den einen Treffer.
+    Future<void> scanByHand(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Von Hand suchen'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Karte');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Nach „Karte“ suchen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Übernehmen'));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('Nur Yu-Gi-Oh: „Seltenheit abfragen“ steht oben im Scan und ist derselbe Schalter', (tester) async {
       await phone(tester);
       final settings = AppSettings(db)..games = [Game.yugioh];
@@ -410,10 +439,32 @@ void main() {
       // In ein Magic-Deck scannt man Magic: Der Umschalter steht darauf.
       expect(tester.widget<SegmentedButton<Game?>>(find.byType(SegmentedButton<Game?>)).selected, {Game.magic});
 
-      // Das Deck wird gelöscht: Es gilt wieder die Bibliothek.
+      // Das Deck wird gelöscht: Es gilt wieder die Bibliothek, und der
+      // Umschalter, den das Deck gestellt hatte, steht wieder auf Auto.
       trade.deleteDeck(deck);
       await tester.pump();
       expect(find.descendant(of: pill, matching: find.text('Bibliothek')), findsOneWidget);
+      expect(tester.widget<SegmentedButton<Game?>>(find.byType(SegmentedButton<Game?>)).selected, {null});
+      expect(db.meta(ScanTarget.metaKey), isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Neues Deck aus „Scannen in“: Das Spiel, auf dem der Scan steht, ist vorgewählt', (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = Game.values;
+      await tester.pumpWidget(scan(settings));
+      await tester.tap(find.text('Yu-Gi-Oh'));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('scan-ziel')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('ziel-deck-neu')));
+      await tester.tap(find.byKey(const ValueKey('ziel-deck-neu')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<SegmentedButton<Game>>(find.byType(SegmentedButton<Game>)).selected, {Game.yugioh});
+      await tester.tap(find.text('Anlegen'));
+      await tester.pumpAndSettle();
+      expect(trade.decks.single.game, Game.yugioh);
+      expect(db.meta(ScanTarget.metaKey), 'deck:${trade.decks.single.id}');
       expect(tester.takeException(), isNull);
     });
 
@@ -519,8 +570,9 @@ void main() {
       final a = card(Game.yugioh, 'Ash Blossom', 5), b = card(Game.yugioh, 'Ash Blossom', 6);
       lib.add(a, alternatives: [a, b], versionOpen: true);
       await tester.pumpWidget(scan(settings));
-      final line = find.textContaining(' · Summe ');
-      expect(tester.widget<Text>(line).data, endsWith(' · 1 Version ungeprüft'));
+      final line = find.byKey(const ValueKey('scan-ziel-stand'));
+      // Der Wert steht als Betrag hinter der Zahl, wie in der Bibliothek.
+      expect(tester.widget<Text>(line).data, '1 Karte · 1,00 € · 1 Version ungeprüft');
 
       final c = card(Game.yugioh, 'Effect Veiler', 7), d = card(Game.yugioh, 'Effect Veiler', 8);
       lib.add(c, alternatives: [c, d], versionOpen: true);
@@ -620,8 +672,224 @@ void main() {
       await tester.pumpWidget(scan(settings));
       final pill = find.byKey(const ValueKey('scan-ziel'));
       expect(find.descendant(of: pill, matching: find.text(box.name)), findsOneWidget);
-      expect(find.text('${box.name} · 3 cards · Total €7.50'), findsOneWidget);
+      expect(find.text('${box.name} · 3 cards · €7.50'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'kein Überlauf bei langem Namen');
+    });
+
+    testWidgets('Rückmeldung: Steht die Karte mehrfach auf der Liste, sagt sie, wie viele davon jetzt da sind',
+        (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      final deck = trade.createDeck(Game.yugioh, 'Drachen', const [(2, 'Ash Blossom')]);
+      db.setMeta(ScanTarget.metaKey, ScanTarget.deck(deck.id).stored);
+      lookup.candidates = [card(Game.yugioh, 'Ash Blossom', 5)];
+      await tester.pumpWidget(scan(settings));
+      await scanByHand(tester);
+      expect(find.text('Fehlte in Drachen · jetzt 1 von 2 da'), findsOneWidget);
+      await scanByHand(tester);
+      expect(find.text('Fehlte in Drachen · jetzt da'), findsOneWidget);
+      // Alles da: Das Deck wächst, die Rückmeldung nennt die neue Zahl.
+      await scanByHand(tester);
+      expect(find.text('Hinzugefügt in Drachen · jetzt 3×'), findsOneWidget);
+      expect(trade.lines(deck).fold<int>(0, (n, l) => n + l.quantity), 3);
+      await tester.pump(const Duration(seconds: 4));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Fußzeile: Mit einem Ordner als Ziel öffnet ein Tippen diesen Ordner, nicht die ganze Bibliothek',
+        (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      final box = lib.addFolder('Kiste 1')!;
+      db.setMeta(ScanTarget.metaKey, ScanTarget.folder(box.id).stored);
+      final folders = <int>[];
+      var list = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: ScanScreen(
+          active: false,
+          lookup: lookup,
+          session: lib,
+          cardmarket: CardmarketNavigator(),
+          ocr: TextRecognitionService(),
+          onShowList: () => list++,
+          onShowFolder: folders.add,
+          settings: settings,
+          trade: trade,
+        ),
+      ));
+      await tester.tap(find.byKey(const ValueKey('scan-ziel-stand')));
+      expect(folders, [box.id]);
+      expect(list, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Blatt „Scannen in“: Am Deck steht, wie viele Karten ihm fehlen', (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      final deck = trade.createDeck(Game.yugioh, 'Drachen', const [(3, 'Ash Blossom')]);
+      lib.add(card(Game.yugioh, 'Ash Blossom', 5));
+      await tester.pumpWidget(scan(settings));
+      await tester.tap(find.byKey(const ValueKey('scan-ziel')));
+      await tester.pumpAndSettle();
+      final row = find.byKey(ValueKey('ziel-deck-${deck.id}'));
+      String? line() => tester.widget<GroupRow>(row).subtitle;
+      expect(line(), '3 Karten · 2 fehlen');
+      // Die Bibliothek ändert sich: Das Blatt zählt mit.
+      lib.add(card(Game.yugioh, 'Ash Blossom', 5));
+      await tester.pump();
+      expect(line(), '3 Karten · 1 fehlt');
+      // „Nur scannen“ schreibt nur die Liste: Was fehlt, zählt dann nicht.
+      await tester.tap(find.text('Nur scannen'));
+      await tester.pumpAndSettle();
+      expect(line(), '3 Karten');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Suche von Hand: Das Blatt nennt das Gesuchte und fragt nur nach der Version', (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      lookup.candidates = [card(Game.yugioh, 'Ash Blossom', 5), card(Game.yugioh, 'Ash Blossom', 6)];
+      await tester.pumpWidget(scan(settings));
+      await tester.tap(find.byTooltip('Von Hand suchen'));
+      await tester.pumpAndSettle();
+      // Genau der Name der Karte: Gelesen wurde nichts, unsicher ist nichts.
+      await tester.enterText(find.byType(TextField), 'Ash Blossom');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Nach „Ash Blossom“ suchen'));
+      await tester.pumpAndSettle();
+      // Offen ist nur der Druck.
+      expect(find.text('Version wählen'), findsOneWidget);
+      expect(find.text('2 Versionen gefunden. Welche ist es?'), findsOneWidget);
+      expect(find.text('Gesucht: „Ash Blossom“'), findsOneWidget);
+      expect(find.textContaining('Nicht sicher'), findsNothing);
+      expect(find.textContaining('Gelesen'), findsNothing);
+      expect(find.text('Abbrechen'), findsOneWidget);
+      expect(find.text('Verwerfen'), findsNothing);
+      // „Von Hand“ öffnet die Suche wieder, mit dem Gesuchten im Feld.
+      await tester.tap(find.text('Von Hand'));
+      await tester.pumpAndSettle();
+      expect(find.text('Karte suchen'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Ash Blossom');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(lib.entries, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Suche von Hand: Ein nur ähnlich gefundener Name bleibt „Nicht sicher“, der genaue fragt nach der Version',
+        (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      // So meldet die Suche einen Titel, der nur ähnlich passt: Es kann eine
+      // Schwesterkarte sein.
+      lookup
+        ..candidates = [card(Game.yugioh, 'Ash Blossom', 5)]
+        ..confidence = Confidence.unsicher
+        ..summary = 'Der Titel wurde nur ähnlich gefunden. Ist das die Karte?';
+      await tester.pumpWidget(scan(settings));
+      Future<void> search(String text) async {
+        await tester.tap(find.byTooltip('Von Hand suchen'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), text);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Nach „$text“ suchen'));
+        await tester.pumpAndSettle();
+      }
+
+      await search('Ash Blosom');
+      expect(find.text('Nicht sicher, bitte prüfen'), findsOneWidget);
+      expect(find.text('Der Titel wurde nur ähnlich gefunden. Ist das die Karte?'), findsOneWidget);
+      expect(find.text('Version wählen'), findsNothing);
+      expect(find.text('Die Karte hat nur diesen einen Druck.'), findsNothing);
+      expect(find.text('Gesucht: „Ash Blosom“'), findsOneWidget);
+      await tester.tap(find.text('Abbrechen'));
+      await tester.pumpAndSettle();
+      expect(lib.entries, isEmpty);
+
+      // Steht der Name genau so bei der Karte, ist nur noch der Druck offen,
+      // auch wenn die Suche selbst „unsicher“ meldet.
+      await search('Ash Blossom');
+      expect(find.text('Version wählen'), findsOneWidget);
+      expect(find.text('Die Karte hat nur diesen einen Druck.'), findsOneWidget);
+      expect(find.textContaining('Nicht sicher'), findsNothing);
+      await tester.tap(find.text('Abbrechen'));
+      await tester.pumpAndSettle();
+      expect(lib.entries, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Fußzeile: Mit „Nur scannen“ nennt sie keinen Ordner und führt in die Bibliothek, nicht in den Ordner',
+        (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      final box = lib.addFolder('Kiste 1')!;
+      db.setMeta(ScanTarget.metaKey, ScanTarget.folder(box.id).stored);
+      setScanOnly(db, settings, true);
+      final folders = <int>[];
+      var list = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: ScanScreen(
+          active: false,
+          lookup: lookup,
+          session: lib,
+          cardmarket: CardmarketNavigator(),
+          ocr: TextRecognitionService(),
+          onShowList: () => list++,
+          onShowFolder: folders.add,
+          settings: settings,
+          trade: trade,
+        ),
+      ));
+      final line = find.byKey(const ValueKey('scan-ziel-stand'));
+      expect(tester.widget<Text>(line).data, 'Nur scannen · nichts wird hinzugefügt');
+      // In den Ordner kommt nichts, und ihn zu öffnen setzte Suche und Filter
+      // der Bibliothek zurück.
+      await tester.tap(line);
+      expect(folders, isEmpty);
+      expect(list, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Ein Deck als Ziel bleibt, solange sein Spiel abgewählt ist, und gilt wieder, wenn es zurückkommt',
+        (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = Game.values;
+      final deck = trade.createDeck(Game.yugioh, 'Red Rockket', const []);
+      final elves = trade.createDeck(Game.magic, 'Elfen', const []);
+      await tester.pumpWidget(scan(settings));
+      final pill = find.byKey(const ValueKey('scan-ziel'));
+      Set<Game?> switched() => tester.widget<SegmentedButton<Game?>>(find.byType(SegmentedButton<Game?>)).selected;
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(ValueKey('ziel-deck-${deck.id}')));
+      await tester.tap(find.byKey(ValueKey('ziel-deck-${deck.id}')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(ValueKey('ziel-deck-${deck.id}-main')));
+      await tester.tap(find.byKey(ValueKey('ziel-deck-${deck.id}-main')));
+      await tester.pumpAndSettle();
+      expect(switched(), {Game.yugioh});
+
+      // Abgewählte Spiele ausgeblendet (Vorgabe) und sichtbar: Beides darf
+      // das Ziel nicht löschen.
+      for (final hide in [true, false]) {
+        settings.hidesOtherGames = hide;
+        settings.games = [Game.magic];
+        await tester.pump();
+        // Solange Yu-Gi-Oh abgewählt ist, legt der Scan in die Bibliothek.
+        expect(find.descendant(of: pill, matching: find.text('Bibliothek')), findsOneWidget);
+        // Irgendeine Änderung an den Decks, etwa ein neuer Name.
+        trade.renameDeck(elves, 'Elfen $hide');
+        await tester.pump();
+        expect(db.meta(ScanTarget.metaKey), 'deck:${deck.id}', reason: 'ausgeblendet: $hide');
+
+        settings.games = Game.values;
+        await tester.pump();
+        expect(find.descendant(of: pill, matching: find.text('Red Rockket')), findsOneWidget);
+        expect(switched(), {Game.yugioh}, reason: 'der Scan liest wieder nur das Spiel des Decks');
+      }
+      expect(tester.takeException(), isNull);
     });
   });
 }

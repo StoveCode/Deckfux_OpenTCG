@@ -27,6 +27,29 @@ import 'package:tcg_collector/trade/trade_store.dart';
 
 import '../integration_test/support/quiet_camera.dart';
 
+/// Merkt sich, wie das Licht gestellt wurde.
+class _TorchCamera extends QuietCamera {
+  final List<FlashMode> flash = [];
+
+  @override
+  Future<void> setFlashMode(int cameraId, FlashMode mode) async => flash.add(mode);
+}
+
+/// Braucht zum Starten eine Weile: So sieht man, was während eines
+/// Neustarts der Kamera auf dem Schirm steht.
+class _SlowCamera extends QuietCamera {
+  @override
+  Future<void> initializeCamera(int cameraId, {ImageFormatGroup imageFormatGroup = ImageFormatGroup.unknown}) =>
+      Future<void>.delayed(const Duration(milliseconds: 200));
+}
+
+/// Ohne Erlaubnis, wie auf dem iPhone nach einem Nein: iOS fragt nie wieder.
+class _DeniedCamera extends QuietCamera {
+  @override
+  Future<int> createCameraWithSettings(CameraDescription d, MediaSettings s) async =>
+      throw PlatformException(code: 'CameraAccessDeniedWithoutPrompt');
+}
+
 void main() {
   late AppDb db;
   late CardLookup lookup;
@@ -320,6 +343,80 @@ void main() {
       expect(settings.scanSaver, isFalse);
       expect(camera.fps, [null, ScanPace.saverFps, null]);
       expect(find.textContaining('Kamera in 4K'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Kamera-Feld: Während die Kamera neu startet, bleibt das Feld mit dem eben getippten Schalter stehen',
+        (tester) async {
+      camera = _SlowCamera();
+      CameraPlatform.instance = camera;
+      final settings = AppSettings(db);
+      await open(tester, settings);
+      await tester.tap(find.byKey(const ValueKey('kamera')));
+      await tester.pump(const Duration(milliseconds: 300));
+      final row = find.byKey(const ValueKey('feld-akku-sparen'));
+      await tester.ensureVisible(row);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(row);
+      await tester.pump(const Duration(milliseconds: 100));
+      // Mitten im Neustart: noch keine Kamera, das Feld steht trotzdem.
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(row, findsOneWidget);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(camera.fps, [null, ScanPace.saverFps]);
+      expect(tester.widget<Switch>(find.descendant(of: row, matching: find.byType(Switch))).value, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Licht: Es bleibt an, wenn die Kamera neu startet; ruht sie, zeigt der Knopf es aus', (tester) async {
+      final torch = _TorchCamera();
+      camera = torch;
+      CameraPlatform.instance = torch;
+      final settings = AppSettings(db);
+      await open(tester, settings);
+      final light = find.byTooltip('Licht');
+      await tester.tap(light);
+      await tester.pump();
+      expect(torch.flash.last, FlashMode.torch);
+      expect(find.descendant(of: light, matching: find.byIcon(Icons.flashlight_on)), findsOneWidget);
+      // „Akku sparen“ startet die Kamera neu: Das Licht geht wieder an.
+      settings.scanSaver = true;
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(camera.fps, [null, ScanPace.saverFps]);
+      expect(torch.flash.where((m) => m == FlashMode.torch), hasLength(2));
+      expect(find.descendant(of: light, matching: find.byIcon(Icons.flashlight_on)), findsOneWidget);
+      // Die Kamera ruht: Das Licht ist aus, und der Knopf sagt es.
+      await wait(tester, 51);
+      expect(rest, findsOneWidget);
+      expect(find.descendant(of: light, matching: find.byIcon(Icons.flashlight_off_outlined)), findsOneWidget);
+      // Weiterscannen: Das Licht geht mit der Kamera wieder an.
+      await tester.tap(find.text('Weiterscannen'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(torch.flash.where((m) => m == FlashMode.torch), hasLength(3));
+      expect(find.descendant(of: light, matching: find.byIcon(Icons.flashlight_on)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('iPhone ohne Erlaubnis für die Kamera: Der Knopf führt in die Einstellungen statt zu einem neuen Versuch',
+        (tester) async {
+      CameraPlatform.instance = _DeniedCamera();
+      await open(tester, AppSettings(db));
+      expect(find.text('Einstellungen öffnen'), findsOneWidget);
+      expect(find.text('Noch einmal versuchen'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('Android ohne Erlaubnis: Dort fragt ein neuer Versuch wieder, der Knopf bleibt', (tester) async {
+      CameraPlatform.instance = _DeniedCamera();
+      await open(tester, AppSettings(db));
+      expect(find.text('Noch einmal versuchen'), findsOneWidget);
+      expect(find.text('Einstellungen öffnen'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

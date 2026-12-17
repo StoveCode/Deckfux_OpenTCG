@@ -59,8 +59,12 @@ void main() {
     await tester.tap(tabs.at(0));
     await expectAwake(true, 'zurück im Scan');
 
+    // Das Zahnrad im Scan öffnet gleich die Seite „Scan“ der Einstellungen:
+    // zurück geht es erst zur Übersicht, dann zum Scan.
     await tester.tap(find.descendant(of: scan, matching: find.byTooltip('Einstellungen')));
     await expectAwake(false, 'Einstellungen über dem Scan');
+    await back();
+    await expectAwake(false, 'Übersicht der Einstellungen');
     await back();
     await expectAwake(true, 'Scan nach den Einstellungen');
 

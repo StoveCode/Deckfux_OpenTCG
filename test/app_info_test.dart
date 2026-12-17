@@ -25,6 +25,24 @@ void main() {
       expect(contrast(s.onPrimaryContainer, s.primaryContainer), greaterThan(4.5));
       expect(contrast(s.tertiary, s.surface), greaterThan(4.5));
       expect(contrast(s.onTertiaryContainer, s.tertiaryContainer), greaterThan(4.5));
+      // Der rote Knopf in Rückfragen zum Löschen.
+      expect(contrast(s.onError, s.error), greaterThan(4.5));
+    }
+  });
+
+  testWidgets('Dialoge tragen die Überschrift der Blätter, nicht die Serifenschrift der Seitentitel', (tester) async {
+    for (final theme in [AppTheme.light, AppTheme.dark]) {
+      await tester.pumpWidget(MaterialApp(
+        theme: theme,
+        home: const Scaffold(body: AlertDialog(title: Text('Deck löschen?'))),
+      ));
+      // Der Wechsel von hell zu dunkel geht über eine kurze Überblendung.
+      await tester.pumpAndSettle();
+      final style = DefaultTextStyle.of(tester.element(find.text('Deck löschen?'))).style;
+      final sheet = theme.textTheme.titleLarge!;
+      expect(style.fontFamily, isNot(slabFont));
+      expect((style.fontFamily, style.fontSize, style.fontWeight), (sheet.fontFamily, sheet.fontSize, sheet.fontWeight));
+      expect(style.color, theme.colorScheme.onSurface);
     }
   });
 }

@@ -163,6 +163,20 @@ void main() {
     expect(alerts.untold, isEmpty, reason: 'gesehen heißt auch gemeldet');
   });
 
+  test('Ein einzelner Alarm gesehen: Die übrigen zählen weiter', () {
+    final alerts = PriceAlerts(db);
+    price(1, 3.2);
+    price(2, 3.2);
+    alerts.put(magic('Sol Ring', 1), target: 5, current: 3.2);
+    alerts.put(magic('Counterspell', 2), target: 1, current: 3.2);
+    price(1, 6);
+    price(2, 0.5);
+    alerts.check();
+    alerts.markSeen(only: alerts.forCard(magic('Sol Ring', 1)));
+    expect(alerts.unseen, 1);
+    expect([for (final a in alerts.untold) a.card.name], ['Counterspell']);
+  });
+
   test('Alarme eines ausgeblendeten Spiels ruhen', () {
     final alerts = PriceAlerts(db);
     price(1, 3.2);

@@ -67,6 +67,26 @@ class DeckStepper extends StatelessWidget {
   }
 }
 
+/// Nimmt eine Zeile aus dem Deck. Ein Tippen genügt, dafür lässt es sich
+/// zurücknehmen: Die Zeile kommt mit Stückzahl, Version, Bereich, Proxy und
+/// Commander wieder. So im Blatt der Zeile wie in der Versionswahl.
+void removeDeckLine(BuildContext context, TradeStore store, DeckLine line) {
+  final row = store.takeLine(line);
+  if (row == null || !context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(tr('${line.name} aus dem Deck entfernt', 'Removed ${line.name} from the deck')),
+      persist: false,
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(
+        key: const ValueKey('deck-entfernen-zurueck'), // l10n-ok
+        label: tr('Rückgängig', 'Undo'),
+        onPressed: () => store.restoreLine(row),
+      ),
+    ));
+}
+
 /// Kartensuche für ein Deck: Vorschläge beim Tippen, dann die Wahl der
 /// Version. Die Seite bleibt nach dem Hinzufügen offen, damit mehrere Karten
 /// nacheinander ins Deck kommen.
@@ -244,7 +264,11 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
         ),
         actions: [IconButton(tooltip: tr('Eingabe löschen', 'Clear input'), icon: const Icon(Icons.close), onPressed: _clear)],
       ),
-      body: ListenableBuilder(listenable: widget.session, builder: (context, _) => _body(context)),
+      // Das Deck zählt mit: Aus der Versionswahl zurück, steht die neue Zahl da.
+      body: ListenableBuilder(
+        listenable: Listenable.merge([widget.session, widget.store]),
+        builder: (context, _) => _body(context),
+      ),
     );
   }
 
@@ -274,6 +298,9 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
       );
     }
     final owned = _ownedByName();
+    // Was schon im Deck steht: Wer viele Karten nacheinander hinzufügt,
+    // sieht es, ohne jede zu öffnen.
+    final inDeck = widget.store.countByName(widget.deck);
     return ListView.separated(
       // Jede neue Eingabe bekommt eine frische Liste, die oben bei den besten
       // Treffern beginnt.
@@ -283,7 +310,9 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, i) {
         final s = _suggestions[i];
-        final have = owned[TradeStore.nameKey(_game, s.name)] ?? 0;
+        final key = TradeStore.nameKey(_game, s.name);
+        final have = owned[key] ?? 0;
+        final listed = inDeck[key] ?? 0;
         return InkWell(
           onTap: () => _open(s.name, imageUrl: s.imageUrl),
           child: Padding(
@@ -302,10 +331,27 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
                     ],
                   ),
                 ),
-                if (have > 0)
+                if (listed > 0 || have > 0)
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
-                    child: Text(tr('besitzt $have', '$have owned'), style: theme.textTheme.bodySmall),
+                    // Wie der Wert einer Gruppenzeile: Lang bricht er um, statt
+                    // über den Rand zu laufen; dem Namen bleibt Platz.
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
+                      child: Text(
+                        [
+                          // Mit Doppelpunkt wie oben auf der Seite der Versionen
+                          // („Im Deck: 3“): „im Deck 3“ läse sich wie ein Deck
+                          // namens „Deck 3“.
+                          if (listed > 0) tr('im Deck: $listed', '$listed in deck'),
+                          if (have > 0) tr('besitzt $have', '$have owned'),
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
                   ),
                 const Icon(Icons.chevron_right),
               ],
@@ -317,7 +363,7 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
   }
 }
 
-/// Hinweis, auf Wunsch mit Ladezeichen oder mit "Erneut versuchen". Mit
+/// Hinweis, auf Wunsch mit Ladezeichen oder mit „Noch einmal versuchen“. Mit
 /// [fill] steht er in der Mitte der Seite, sonst ist er ein Eintrag einer
 /// Liste.
 class _Notice extends StatelessWidget {
@@ -339,7 +385,9 @@ class _Notice extends StatelessWidget {
           Text(text, textAlign: TextAlign.center),
           if (onRetry != null) ...[
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: onRetry, child: Text(tr('Erneut versuchen', 'Try again'))),
+            // Derselbe Knopf wie im Scan und im Cardmarket-Tab: Hier ist er
+            // die einzige Aktion.
+            FilledButton(onPressed: onRetry, child: Text(tr('Noch einmal versuchen', 'Try again'))),
           ],
         ],
       ),
@@ -517,7 +565,10 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                   icon: const Icon(Icons.add),
                   onPressed: () => _add(version),
                 )
-              : DeckStepper(quantity: line.quantity, onChanged: (n) => widget.store.setLineQuantity(line, n)),
+              : DeckStepper(
+                  quantity: line.quantity,
+                  onChanged: (n) => n < 1 ? removeDeckLine(context, widget.store, line) : widget.store.setLineQuantity(line, n),
+                ),
         IconButton(
           tooltip: tr('Auf Cardmarket ansehen', 'View on Cardmarket'),
           visualDensity: VisualDensity.compact,
@@ -710,8 +761,9 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
     required int owned,
     required double? cheapest,
   }) {
+    // Gewählt in derselben Farbe wie die Versionen darunter (CandidateTile).
     return Material(
-      color: selected ? theme.colorScheme.secondaryContainer : Colors.transparent,
+      color: selected ? theme.colorScheme.primaryContainer : Colors.transparent,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -730,7 +782,7 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
                     Text(tr('Beliebige Version', 'Any version'), style: theme.textTheme.titleSmall),
                     Text(tr('Jede Version der Karte ist recht.', 'Any version of the card will do.'),
                         style: theme.textTheme.bodySmall),
-                    Text(tr('besitzt $owned insgesamt', '$owned owned in total'), style: theme.textTheme.bodySmall),
+                    if (owned > 0) Text(tr('besitzt $owned insgesamt', '$owned owned in total'), style: theme.textTheme.bodySmall),
                     const SizedBox(height: 4),
                     Text(
                       cheapest == null ? tr('kein Preis', 'no price') : tr('ab ${formatEuro(cheapest)}', 'from ${formatEuro(cheapest)}'),

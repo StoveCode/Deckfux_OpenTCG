@@ -12,7 +12,7 @@ String get appTagline => tr('Scanner und Sammlung für MTG & YGO', 'Scanner and 
 
 /// Version, wie sie in den Einstellungen steht. Ein Test hält sie mit der
 /// pubspec.yaml gleich.
-const appVersion = '1.29.5';
+const appVersion = '1.29.6';
 
 /// Schrift für Überschriften, Kartennamen und Beträge: eine Serifenbetonte,
 /// wie auf Karteikarten. Fließtext bleibt in der Schrift des Systems.
@@ -255,9 +255,12 @@ class AppTheme {
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Corner.large))),
         showDragHandle: true,
       ),
-      // Heller als die Eingabefelder, damit die sich im Dialog abheben.
+      // Heller als die Eingabefelder, damit die sich im Dialog abheben. Die
+      // Überschrift wie die der Blätter: Ohne Angabe nahm Flutter
+      // headlineSmall, die Serifenschrift der Seitentitel.
       dialogTheme: DialogThemeData(
         backgroundColor: s.surfaceContainerLow,
+        titleTextStyle: text.titleLarge?.copyWith(color: s.onSurface),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Corner.large),
           side: BorderSide(color: s.outlineVariant),

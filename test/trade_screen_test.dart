@@ -176,6 +176,9 @@ void main() {
     await tester.tap(find.text('Sheoldred'));
     await tester.pumpAndSettle();
     expect(find.text('2 ausgewählt'), findsOneWidget);
+    // Gewählt in derselben Farbe wie eine gewählte Karte der Bibliothek.
+    final tile = tester.widget<Material>(find.ancestor(of: find.text('Ragavan'), matching: find.byType(Material)).first);
+    expect(tile.color, Theme.of(tester.element(find.text('Ragavan'))).colorScheme.primaryContainer);
     // Unten steht mit Namen, was mit der Auswahl geschieht; der Knopf der
     // Liste macht dafür Platz.
     expect(find.text('Verkaufsvorschlag'), findsNothing);
@@ -328,7 +331,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Blatt: Löschen fragt nach wie die Mehrfachauswahl, in der Einzahl', (tester) async {
+  testWidgets('Blatt: Löschen fragt nach wie die Mehrfachauswahl, in der Einzahl, mit rotem „Löschen“', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -352,6 +355,10 @@ void main() {
     expect(find.text('Verkauf'), findsOneWidget, reason: 'das Blatt ist zu, es bleibt der Umschalter');
     expect(find.text('1 Eintrag löschen?'), findsOneWidget);
     expect(find.text('Er verschwindet aus der Liste. Die Bibliothek bleibt, wie sie ist.'), findsOneWidget);
+    final confirm = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Löschen'));
+    final colors = Theme.of(tester.element(find.widgetWithText(FilledButton, 'Löschen'))).colorScheme;
+    expect((confirm.style?.backgroundColor?.resolve({}), confirm.style?.foregroundColor?.resolve({})),
+        (colors.error, colors.onError));
     await tester.tap(find.text('Abbrechen'));
     await tester.pumpAndSettle();
     expect(store.sales, hasLength(1), reason: 'Abbrechen ändert nichts');
@@ -398,7 +405,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Ohne Preis steht „kein Preis“ einmal an der Zeile', (tester) async {
+  testWidgets('Ohne Preis steht „kein Preis“ einmal und leise an der Zeile, die Stückzahl erst ab zwei', (tester) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -409,9 +416,118 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: SalesScreen(store: store, cardmarket: CardmarketNavigator())));
     await tester.tap(find.text('Einkauf'));
     await tester.pumpAndSettle();
-    expect(find.text('1 ×'), findsOneWidget);
+    expect(find.text('1 ×'), findsNothing, reason: 'ohne Betrag sagt „1 ×“ nichts');
     expect(find.text('kein Preis'), findsOneWidget, reason: 'rechts, wo sonst die Summe steht');
     expect(find.text('0,00 €'), findsOneWidget, reason: 'nur die Summe im Kopf');
+    // Ein Hinweis, kein Betrag: klein und grau statt in der Schrift der Summe.
+    final theme = Theme.of(tester.element(find.text('kein Preis')));
+    final style = tester.widget<Text>(find.text('kein Preis')).style;
+    expect(style?.fontSize, theme.textTheme.bodySmall?.fontSize);
+    expect(style?.color, theme.colorScheme.onSurfaceVariant);
+
+    store.updateSale(store.purchases.single..quantity = 2);
+    await tester.pump();
+    expect(find.text('2 Stück'), findsOneWidget);
+    expect(find.text('kein Preis'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Zeile: Set-Kürzel statt Set-Name, so passen Zustand und Sprache in die Zeile', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = priced();
+    final cm = CardmarketData(db, ApiClient());
+    final library = ScanSession(db, cm);
+    final store = TradeStore(db, cm, library);
+    store.offer(library.add(const CardCandidate(
+      game: Game.magic,
+      name: 'Bolt',
+      setName: 'Rise of the Eldrazi',
+      setCode: 'ROE',
+      collectorNumber: '53',
+      cardmarketId: 2,
+    )));
+    store.planPurchase(const CardCandidate(game: Game.magic, name: 'Counterspell', setName: 'Tempest', cardmarketId: 3));
+    await tester.pumpWidget(MaterialApp(home: SalesScreen(store: store, cardmarket: CardmarketNavigator())));
+    await tester.pump();
+    expect(find.text('ROE · NM · EN'), findsOneWidget);
+    expect(find.textContaining('Rise of the Eldrazi'), findsNothing);
+    // Ohne Kürzel steht der Name des Sets da, wie im Verkaufsvorschlag.
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tempest'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Auswahl: „Auswählen“ im Menü beginnt sie wie in der Bibliothek, die Knöpfe warten auf einen Eintrag',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
+    final cm = CardmarketData(db, ApiClient());
+    final library = ScanSession(db, cm);
+    final store = TradeStore(db, cm, library);
+    for (final (name, id) in [('Ragavan', 1), ('Sheoldred', 2)]) {
+      store.offer(library.add(CardCandidate(
+        game: Game.magic,
+        name: name,
+        setName: 'Testset',
+        cardmarketId: id,
+        price: const PriceInfo(trend: 10),
+      )));
+    }
+    await tester.pumpWidget(MaterialApp(home: SalesScreen(store: store, cardmarket: CardmarketNavigator())));
+    await tester.pump();
+    // Kein Hinweis unter der Liste: Der Weg steht im Menü.
+    expect(find.text('Lange drücken wählt mehrere Einträge aus.'), findsNothing);
+    await tester.tap(find.descendant(of: find.byType(AppBar), matching: find.byType(PopupMenuButton<String>)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Auswählen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Einträge auswählen'), findsOneWidget);
+    for (final key in ['auswahl-status', 'auswahl-kopieren', 'auswahl-loeschen']) {
+      expect(tester.widget<ButtonStyleButton>(find.byKey(ValueKey(key))).onPressed, isNull, reason: key);
+    }
+    // Ein Tipp wählt aus, statt das Blatt zu öffnen.
+    await tester.tap(find.text('Ragavan'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 ausgewählt'), findsOneWidget);
+    expect(find.text('Preis pro Stück'), findsNothing);
+    expect(tester.widget<ButtonStyleButton>(find.byKey(const ValueKey('auswahl-loeschen'))).onPressed, isNotNull);
+    // Abgewählt bleibt die Auswahl offen, bis man sie beendet.
+    await tester.tap(find.text('Ragavan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Einträge auswählen'), findsOneWidget);
+    await tester.tap(find.byTooltip('Auswahl beenden'));
+    await tester.pumpAndSettle();
+    expect(find.text('Einträge auswählen'), findsNothing);
+    expect(find.text('Verkaufsvorschlag'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einkauf: Die Meldung nach „Für Wants kopieren“ geht nach 6 Sekunden, auch mit Knopf', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
+    final cm = CardmarketData(db, ApiClient());
+    final store = TradeStore(db, cm, ScanSession(db, cm));
+    store.planPurchase(const CardCandidate(game: Game.magic, name: 'Lightning Bolt', setName: ''), quantity: 3);
+    await tester.pumpWidget(MaterialApp(home: SalesScreen(store: store, cardmarket: CardmarketNavigator())));
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Für Wants kopieren'));
+    await tester.pumpAndSettle();
+    const copied = '1 Zeile kopiert. Auf Cardmarket unter Wants einfügen.';
+    expect(find.text(copied), findsOneWidget);
+    expect(find.widgetWithText(SnackBarAction, 'Wants öffnen'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text(copied), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

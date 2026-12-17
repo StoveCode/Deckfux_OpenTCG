@@ -215,7 +215,7 @@ void main() {
     // Die Übersicht nennt die Wahl.
     expect(find.text('Spiele'), findsOneWidget);
     expect(find.text('Beide'), findsOneWidget);
-    expect(find.text('0 von 4'), findsOneWidget);
+    expect(find.text('518 MB fehlen'), findsOneWidget);
 
     await open('Spiele');
     await tester.tap(find.byKey(const ValueKey('spiele-yugioh')));
@@ -223,13 +223,13 @@ void main() {
     expect(settings.games, [Game.yugioh]);
     await back();
     expect(find.text('Yu-Gi-Oh'), findsOneWidget, reason: 'die Übersicht nennt die Wahl');
-    expect(find.text('0 von 2'), findsOneWidget);
+    expect(find.text('29 MB fehlen'), findsOneWidget, reason: 'nur, was Yu-Gi-Oh fehlt');
 
     // Kartendaten: nur Yu-Gi-Oh, 4 + 25 MB.
     await open('Kartendaten');
     expect(find.text('Magic'), findsNothing);
     expect(find.text('Yu-Gi-Oh'), findsOneWidget);
-    expect(find.textContaining('Zusammen rund 29 MB.'), findsOneWidget);
+    expect(find.text('29 MB'), findsOneWidget);
     await back();
 
     // Preise: nur Yu-Gi-Oh.
@@ -262,6 +262,8 @@ void main() {
     await tester.tap(find.text('Spiele'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('spiele-ausblenden')), findsNothing);
+    const onlyChosen = 'Die App zeigt nur, was zu den gewählten Spielen gehört.';
+    expect(find.text(onlyChosen), findsOneWidget);
 
     // Eine Magic-Karte in der Bibliothek: Der Schalter steht da und ist an.
     lib.add(card(Game.magic, 'Wall of Omens', 2));
@@ -271,10 +273,13 @@ void main() {
     expect(find.text('Magic ausblenden'), findsOneWidget);
     expect(find.textContaining('sind ausgeblendet und zählen nirgends mit'), findsOneWidget);
     expect(find.textContaining('Kartendaten bleiben auf dem Gerät'), findsNothing);
+    expect(find.text(onlyChosen), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('spiele-ausblenden')));
     await tester.pumpAndSettle();
     expect(settings.hidesOtherGames, isFalse);
     expect(find.text('Karten, Decks und Handel von Magic bleiben sichtbar.'), findsOneWidget);
+    // Der Satz darüber stimmt dann nicht mehr und fehlt.
+    expect(find.text(onlyChosen), findsNothing);
 
     // Mit beiden Spielen gibt es nichts auszublenden.
     await tester.tap(find.byKey(const ValueKey('spiele-beide')));
@@ -308,7 +313,23 @@ void main() {
     expect(find.text('Englisch'), findsNWidgets(2));
     expect(find.text('Deutsch'), findsOneWidget, reason: 'Magic Deutsch ist nicht geladen und steht nicht zur Wahl');
     // Zum Laden angeboten wird nur Yu-Gi-Oh.
-    expect(find.textContaining('Zusammen rund 29 MB.'), findsOneWidget);
+    expect(find.text('29 MB'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Über: Die Quellen nennen nur, was zu den gezeigten Spielen gehört', (tester) async {
+    await phone(tester);
+    final settings = AppSettings(db)..games = [Game.yugioh];
+    await tester.pumpWidget(settingsPage(settings));
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('Über $appName'), 200);
+    await tester.tap(find.text('Über $appName'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('YGOPRODeck'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('yaml-yugi'), findsOneWidget);
+    expect(find.text('Scryfall'), findsNothing);
+    expect(find.text('Commander Spellbook'), findsNothing);
+    expect(find.text('Cardmarket'), findsOneWidget, reason: 'Preise und Katalog für jedes Spiel');
     expect(tester.takeException(), isNull);
   });
 

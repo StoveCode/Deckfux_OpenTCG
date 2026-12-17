@@ -45,6 +45,12 @@ import 'steady_shot.dart';
 import 'sweep.dart';
 import 'text_recognition_service.dart';
 
+/// Bernstein für eine nicht sicher erkannte Karte im Kamerabild: die Rahmen
+/// auf dem Foto mit mehreren Karten, im Einzelscan Rahmen und Aufblitzen,
+/// wenn „Keine Rückfragen“ eine Karte ohne feste Version übernommen hat. Ein
+/// Ton für beide Seiten, damit „nicht sicher“ überall gleich aussieht.
+const Color unsureFrameColor = Color(0xFFFFC857);
+
 /// Der Knopf im Kamerabild des Scans, der das Foto mit mehreren Karten
 /// öffnet. Sieht aus wie die Anzeigen daneben.
 class MultiScanPill extends StatelessWidget {
@@ -1989,6 +1995,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         current: _goal,
         only: _only,
         onOnly: (v) => setScanOnly(widget.lookup.db, null, v),
+        game: _forced,
       );
     } finally {
       _choosing = false;
@@ -2648,7 +2655,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           ? Colors.white54
           : item.unknown
               ? theme.colorScheme.error
-              : const Color(0xFFFFC857);
+              : unsureFrameColor;
 
   Widget _row(ThemeData theme, _Item item, ui.Image? image) {
     final card = item.picked;
@@ -2713,7 +2720,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
               : n > 1
                   ? tr('Nicht sicher, $n Versionen: antippen und prüfen', 'Not sure, $n versions: tap to check')
                   : tr('Nicht sicher: antippen und bestätigen', 'Not sure: tap to confirm');
-      trailing = const Icon(Icons.chevron_right, color: Color(0xFFFFC857));
+      // Bernstein des Themas wie die übrigen „offen, bitte prüfen“; das
+      // helle Gelb gilt nur den Rahmen über dem Foto.
+      trailing = Icon(Icons.chevron_right, color: theme.colorScheme.tertiary);
     }
     return InkWell(
       onTap: item.pending

@@ -83,28 +83,34 @@ Future<String?> showExportSheet(
       builder: (context) => SheetBody(
         title: selection ? tr('Auswahl exportieren', 'Export selection') : tr('Exportieren', 'Export'),
         children: [
+          // Die Beispiele zeigen eine Karte des Spiels, das exportiert wird.
           Group(
             title: tr('Als Text kopieren', 'Copy as text'),
             children: [
               GroupRow(
                 leading: const Icon(Icons.content_copy_outlined, size: 22),
                 title: tr('Nur Namen', 'Names only'),
-                subtitle: '2 Wall of Omens',
+                subtitle: hasMagic ? '2 Wall of Omens' : '3 Ash Blossom & Joyous Spring',
                 onTap: () => Navigator.pop(context, 'name'),
               ),
               GroupRow(
                 leading: const Icon(Icons.copy_all_outlined, size: 22),
                 title: tr('Mit Set-Kürzel', 'With set code'),
-                subtitle: '2 Wall of Omens (ROE)',
+                subtitle: hasMagic ? '2 Wall of Omens (ROE)' : '3 Ash Blossom & Joyous Spring (MACR)',
                 onTap: () => Navigator.pop(context, 'code'),
               ),
               GroupRow(
                 leading: const Icon(Icons.storefront_outlined, size: 22),
                 title: tr('Cardmarket-Format', 'Cardmarket format'),
-                subtitle: tr(
-                  '2 Wall of Omens (Rise of the Eldrazi), für die Wants',
-                  '2 Wall of Omens (Rise of the Eldrazi), for wants lists',
-                ),
+                subtitle: hasMagic
+                    ? tr(
+                        '2 Wall of Omens (Rise of the Eldrazi), für die Wants',
+                        '2 Wall of Omens (Rise of the Eldrazi), for wants lists',
+                      )
+                    : tr(
+                        '3 Ash Blossom & Joyous Spring (Maximum Crisis), für die Wants',
+                        '3 Ash Blossom & Joyous Spring (Maximum Crisis), for wants lists',
+                      ),
                 onTap: () => Navigator.pop(context, 'cardmarket'),
               ),
             ],
@@ -220,7 +226,7 @@ class CsvTransfer {
       // hingehören, statt eine fehlende Spalte zu melden.
       if (text.contains('"tcg-collector-bibliothek"')) {
         return toast(tr(
-          'Das ist eine Deckfux-Sicherung. Sie wird in den Einstellungen über „Sicherung einlesen“ eingelesen.',
+          'Das ist eine Deckfux-Sicherung. Sie wird in den Einstellungen über „Sicherung importieren“ importiert.',
           'This is a Deckfux backup. Import it in Settings with “Import backup”.',
         ));
       }

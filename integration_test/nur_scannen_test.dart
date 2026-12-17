@@ -162,9 +162,9 @@ void main() {
     expect(bibliothek().count, 0);
     await station('deck-zwei', seconds: 3);
 
-    // 4. Die Einstellungen zeigen denselben Schalter.
+    // 4. Die Einstellungen zeigen denselben Schalter; das Zahnrad im Scan
+    // öffnet gleich ihre Seite „Scan“.
     await tap(find.byTooltip(tr('Einstellungen', 'Settings')));
-    await tap(find.text('Scan'));
     final einstellung = find.byKey(const ValueKey('scan-nur-scannen'));
     expect(einstellung, findsOneWidget);
     expect(tester.widget<Switch>(find.descendant(of: einstellung, matching: find.byType(Switch))).value, isTrue);

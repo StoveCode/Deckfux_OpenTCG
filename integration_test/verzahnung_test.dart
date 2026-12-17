@@ -131,7 +131,7 @@ void main() {
     await warteAuf(find.byType(DeckScreen));
 
     // 2. Deck: „1 fehlt“, und die fehlende Karte steht schon im Einkauf.
-    expect(find.textContaining(tr('4 von 5 in der Bibliothek · 1 fehlt', '4 of 5 in the library · 1 missing')), findsOneWidget);
+    expect(find.textContaining(tr('4 von 5 da · 1 fehlt', '4 of 5 owned · 1 missing')), findsOneWidget);
     await station('deck');
     await zeige(find.text('Effect Veiler'));
     expect(find.text(tr('fehlt · im Einkauf', 'missing · in purchases')), findsOneWidget);

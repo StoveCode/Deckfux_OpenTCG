@@ -194,6 +194,10 @@ class _ValueScreenState extends State<ValueScreen> {
     final bought = _holdings.fold<int>(0, (n, h) => n + h.quantity);
     final today = DateUtils.dateOnly(DateTime.now());
     final young = _firstDay == null || today.difference(_firstDay!).inDays < 7;
+    // Erst ein Verlauf, der über die kürzeste Wahl hinausreicht, braucht
+    // sie: Vorher zeigt jeder Zeitraum dasselbe, wie im Preisverlauf einer
+    // Karte.
+    final choose = _firstDay != null && today.difference(_firstDay!).inDays > ValueRange.week.days!;
     return Scaffold(
       appBar: AppBar(title: Text(tr('Wert', 'Value'))),
       body: widget.library.entries.isEmpty
@@ -243,19 +247,21 @@ class _ValueScreenState extends State<ValueScreen> {
                   height: _points.length < 2 ? 88 : 168,
                   onScrub: (p) => _scrub.value = p,
                 ),
-                const SizedBox(height: Space.m),
-                SegmentedButton<ValueRange>(
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final r in ValueRange.values)
-                      ButtonSegment(value: r, label: SegmentLabel(r.label)),
-                  ],
-                  selected: {_range},
-                  onSelectionChanged: (v) => setState(() {
-                    _range = v.first;
-                    _load();
-                  }),
-                ),
+                if (choose) ...[
+                  const SizedBox(height: Space.m),
+                  SegmentedButton<ValueRange>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final r in ValueRange.values)
+                        ButtonSegment(value: r, label: SegmentLabel(r.label)),
+                    ],
+                    selected: {_range},
+                    onSelectionChanged: (v) => setState(() {
+                      _range = v.first;
+                      _load();
+                    }),
+                  ),
+                ],
                 if (young)
                   Padding(
                     padding: const EdgeInsets.only(top: Space.s),
@@ -460,7 +466,7 @@ class ValueRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
           child: Row(
             children: [
-              CardImage(url: card.imageUrl, width: 34),
+              CardImage(url: card.imageUrl, width: 40),
               const SizedBox(width: Space.m),
               Expanded(
                 child: Column(

@@ -27,11 +27,14 @@ class NewDeck {
 /// Öffnet die Seite „Neues Deck“ und legt das Deck an. Gibt das Deck zurück
 /// und ob es noch nach seinem Commander fragen soll (EDH ohne Commander in
 /// der eingefügten Liste); null, wenn abgebrochen wurde.
-Future<(Deck, bool)?> createDeckFromPage(BuildContext context, TradeStore store) async {
+///
+/// [game]: das Spiel, auf dem die Stelle schon steht, von der aus das Deck
+/// entsteht (Filter der Decks, Auswahl, Scan). Die Seite wählt es vor.
+Future<(Deck, bool)?> createDeckFromPage(BuildContext context, TradeStore store, {Game? game}) async {
   final spec = await Navigator.of(context).push<NewDeck>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => NewDeckScreen(suggestedName: 'Deck ${store.deckCount + 1}'),
+      builder: (_) => NewDeckScreen(suggestedName: 'Deck ${store.deckCount + 1}', game: game),
     ),
   );
   if (spec == null) return null;
@@ -52,10 +55,13 @@ Future<(Deck, bool)?> createDeckFromPage(BuildContext context, TradeStore store)
 /// Neues Deck anlegen: Spiel, Name, Format (bei EDH das Bracket) und, wer
 /// schon eine hat, die Deckliste. Aufgebaut wie die Einstellungen.
 class NewDeckScreen extends StatefulWidget {
-  const NewDeckScreen({super.key, required this.suggestedName});
+  const NewDeckScreen({super.key, required this.suggestedName, this.game});
 
   /// Name, wenn keiner eingegeben wird, etwa „Deck 25“.
   final String suggestedName;
+
+  /// Das vorgewählte Spiel; ohne Angabe das erste der gewählten Spiele.
+  final Game? game;
 
   @override
   State<NewDeckScreen> createState() => _NewDeckScreenState();
@@ -64,7 +70,7 @@ class NewDeckScreen extends StatefulWidget {
 class _NewDeckScreenState extends State<NewDeckScreen> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _list = TextEditingController();
-  Game _game = activeGames.first;
+  late Game _game = activeGames.contains(widget.game) ? widget.game! : activeGames.first;
 
   /// Leer heißt ohne Format (ein Menü kann null nicht wählen).
   String _format = '';
@@ -135,10 +141,7 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
             const SizedBox(height: Space.l),
           ],
           Group(
-            footer: _format.isEmpty
-                ? tr('Mit Format prüft die App Größe, Anzahl je Karte und erlaubte Karten. Sie warnt nur.',
-                    'With a format, the app checks deck size, copies per card and allowed cards. It only warns.')
-                : DeckFormat.byKey(_format)?.note,
+            footer: _format.isEmpty ? DeckFormat.checks : DeckFormat.byKey(_format)?.note,
             children: [
               GroupField(label: 'Name', controller: _name, hint: widget.suggestedName), // l10n-ok
               GroupMenu<String>(
@@ -167,12 +170,21 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
           ),
           Group(
             title: tr('Deckliste, wenn du schon eine hast', 'Deck list, if you already have one'),
-            footer: tr(
-              'Eine Karte pro Zeile, etwa „4 Llanowar Elves“. Exporte von Arena, Moxfield, Archidekt und MTGO '
-                  'gehen auch${_edh ? ', der Commander wird darin erkannt. Sonst fragt das Deck danach' : ''}.',
-              'One card per line, such as “4 Llanowar Elves”. Exports from Arena, Moxfield, Archidekt and MTGO '
-                  'work too${_edh ? ', and the commander is detected in them. Otherwise the deck asks for it' : ''}.',
-            ),
+            // Beispiel und Quellen passen zum Spiel: Yu-Gi-Oh-Listen kommen
+            // als YDK-Datei oder ydke-Link.
+            footer: _game == Game.yugioh
+                ? tr(
+                    'Eine Karte pro Zeile, etwa „3 Ash Blossom & Joyous Spring“. YDK-Listen und ydke-Links von '
+                        'YGOPRODeck, EDOPro und DuelingBook gehen auch.',
+                    'One card per line, such as “3 Ash Blossom & Joyous Spring”. YDK lists and ydke links from '
+                        'YGOPRODeck, EDOPro and DuelingBook work too.',
+                  )
+                : tr(
+                    'Eine Karte pro Zeile, etwa „4 Llanowar Elves“. Exporte von Arena, Moxfield, Archidekt und MTGO '
+                        'gehen auch${_edh ? ', der Commander wird darin erkannt. Sonst fragt das Deck danach' : ''}.',
+                    'One card per line, such as “4 Llanowar Elves”. Exports from Arena, Moxfield, Archidekt and MTGO '
+                        'work too${_edh ? ', and the commander is detected in them. Otherwise the deck asks for it' : ''}.',
+                  ),
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.s),
@@ -185,7 +197,11 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
                   maxLines: 12,
                   onChanged: (_) => setState(() {}),
                   style: theme.textTheme.bodyMedium,
-                  decoration: const InputDecoration.collapsed(hintText: '4 Llanowar Elves\n2 Wall of Omens\n…'),
+                  decoration: InputDecoration.collapsed(
+                    hintText: _game == Game.yugioh
+                        ? '3 Ash Blossom & Joyous Spring\n2 Called by the Grave\n…'
+                        : '4 Llanowar Elves\n2 Wall of Omens\n…',
+                  ),
                 ),
               ),
               GroupRow(
@@ -197,7 +213,6 @@ class _NewDeckScreenState extends State<NewDeckScreen> {
               ),
             ],
           ),
-          FilledButton(onPressed: _done, child: Text(tr('Deck anlegen', 'Create deck'))),
         ],
       ),
     );

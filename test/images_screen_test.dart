@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/cached_image.dart';
+import 'package:tcg_collector/core/grouped.dart';
 import 'package:tcg_collector/core/host_pause.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
@@ -73,7 +74,7 @@ void main() {
     expect(images.wifiOnly, isTrue);
     expect(find.text('Vorab laden'), findsNothing, reason: 'ohne Wahl kein Fortschritt');
     expect(find.text('3 Bilder, rund 41 KB'), findsOneWidget, reason: 'was „Alle“ bei Magic kostet');
-    // Yu-Gi-Oh hat keine Kartendaten: Der Schalter ist gesperrt, der Hinweis sagt, warum.
+    // Yu-Gi-Oh hat keine Kartendaten: Die Zeile sagt, warum es nichts vorab gibt.
     expect(find.text('Erst die Kartendaten laden'), findsOneWidget);
     expect(asked, isEmpty);
 
@@ -119,12 +120,64 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('bilder-loeschen')));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Gespeicherte Bilder löschen?'), findsOneWidget);
+    // Rot und mit der Schriftfarbe für Rot: Ohne sie blieb die Schrift im
+    // Dunkeln dunkelgrün.
+    final delete = tester.widget<FilledButton>(find.widgetWithText(FilledButton, '2 löschen'));
+    final colors = Theme.of(tester.element(find.text('2 löschen'))).colorScheme;
+    expect((delete.style?.backgroundColor?.resolve({}), delete.style?.foregroundColor?.resolve({})),
+        (colors.error, colors.onError));
     await tester.tap(find.text('2 löschen'));
     await tester.pump(const Duration(milliseconds: 400));
     await settle(() => find.text('2 Bilder gelöscht.').evaluate().isNotEmpty, 'gelöscht');
     expect(images.active, isFalse);
     expect(imagesSummary(images), 'bei Bedarf');
     await settle(() => find.text('noch keine').evaluate().isNotEmpty, 'Bestand nach dem Löschen');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ohne Kartendaten führt „Alle Bilder vorab laden“ zu den Kartendaten statt gesperrt zu sein',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = CardImageStore.forTest(
+      Directory('${tmp.path}/kartenbilder'),
+      MockClient((req) async {
+        asked.add(req.url.toString());
+        return http.Response.bytes(List.filled(1000, 7), 200);
+      }),
+      pause: HostPause(),
+    );
+    final images = CardImageDownload(db, store: store, pause: HostPause(), onWifi: () async => true);
+    addTearDown(images.dispose);
+    final cards = CardData(db, ApiClient(client: MockClient((_) async => http.Response('', 500))));
+    var opened = 0;
+
+    /// Lässt Dateizugriffe und Rechnen nebenher zu Ende laufen.
+    Future<void> settle(bool Function() done, String what) async {
+      for (var i = 0; i < 200 && !done(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+      expect(done(), isTrue, reason: what);
+    }
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: CardImagesScreen(images: images, cards: cards, onOpenCardData: () => opened++),
+    ));
+    await settle(() => find.text('noch keine').evaluate().isNotEmpty, 'Bestand gezählt');
+    // Yu-Gi-Oh ist nicht geladen: kein gesperrter Schalter, sondern der Weg dorthin.
+    final row = find.widgetWithText(GroupRow, 'Erst die Kartendaten laden');
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.byType(Switch)), findsNothing);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pump();
+    expect(opened, 1);
+    expect(images.wantsAll(Game.yugioh), isFalse, reason: 'die Zeile lädt selbst nichts');
+    expect(asked, isEmpty);
     expect(tester.takeException(), isNull);
   });
 
