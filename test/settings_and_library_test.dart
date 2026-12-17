@@ -22,6 +22,7 @@ import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/library/library_screen.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
+import 'package:tcg_collector/scan/result_sheet.dart';
 import 'package:tcg_collector/scan/scan_prefs.dart';
 import 'package:tcg_collector/scan/scan_screen.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
@@ -775,7 +776,9 @@ void main() {
     expect(find.text('3×'), findsOneWidget);
     // Der Wert eines Exemplars zuerst, wie im Album: Danach ordnet
     // „Wertvollste zuerst“.
-    expect(find.text('2,00–30,00 € · zusammen ${formatEuro(2 * 2 + 30)}'), findsOneWidget);
+    // Spanne und Summe stehen rechts untereinander.
+    expect(find.text('2,00–30,00 €'), findsOneWidget);
+    expect(find.text('zusammen ${formatEuro(2 * 2 + 30)}'), findsOneWidget);
     await tester.tap(find.text('Dark Magician'));
     await tester.pumpAndSettle();
     expect(find.text('Drucke'), findsOneWidget);
@@ -877,7 +880,9 @@ void main() {
     await openLibrary(tester);
     expect(find.byType(FoilTag), findsOneWidget);
     expect(find.text('NM · EN'), findsOneWidget);
-    expect(find.text('Foil-Trend 15,00 €'), findsOneWidget);
+    // Rechts steht der Betrag allein; dass es der Foil-Preis ist, sagt das Schild.
+    expect(find.descendant(of: find.byType(CandidateTile), matching: find.text('15,00 €')), findsOneWidget);
+    expect(find.textContaining('Foil-Trend'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1306,7 +1311,8 @@ void main() {
       (e) => e.proxy = true,
     );
     await openLibrary(tester);
-    expect(find.text('2 ohne Preis'), findsOneWidget);
+    // Die Nebenzahlen stehen als eine Zeile unter dem Wert.
+    expect(find.text('1 Proxy · 2 ohne Preis'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1320,8 +1326,8 @@ void main() {
     ));
     await tester.pump();
     expect(find.text('Proxy'), findsOneWidget);
-    expect(find.text('Trend ${formatEuro(80)}'), findsNothing);
-    expect(find.text('Trend ${formatEuro(9)}'), findsOneWidget);
+    expect(find.text(formatEuro(80)), findsNothing);
+    expect(find.descendant(of: find.byType(CandidateTile), matching: find.text(formatEuro(9))), findsOneWidget);
     expect(find.text('NM · EN'), findsNWidgets(2), reason: '„Proxy“ steht nicht noch einmal in der Zeile darüber');
     expect(tester.takeException(), isNull);
   });

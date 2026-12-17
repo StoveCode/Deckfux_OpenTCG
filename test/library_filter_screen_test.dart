@@ -92,11 +92,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Holt ein Element einer Chip-Zeile waagerecht ins Bild. `ensureVisible`
+  /// schöbe auch den Kopf der Seite nach oben weg, seit er mit den Karten
+  /// scrollt; ein Finger täte das nicht.
+  Future<void> showInRow(WidgetTester tester, Finder finder) async {
+    final context = tester.element(finder);
+    await Scrollable.of(context, axis: Axis.horizontal).position.ensureVisible(context.findRenderObject()!);
+    await tester.pumpAndSettle();
+  }
+
   /// Tippt den Ordner-Chip. Mit der breiten Schrift der Tests liegt er
   /// rechts außerhalb des Bilds, darum erst ins Bild holen.
   Future<void> tapFolderChip(WidgetTester tester) async {
-    await tester.ensureVisible(find.byKey(const ValueKey('ordner-chip')));
-    await tester.pumpAndSettle();
+    await showInRow(tester, find.byKey(const ValueKey('ordner-chip')));
     await tester.tap(find.byKey(const ValueKey('ordner-chip')));
     await tester.pumpAndSettle();
   }
@@ -211,8 +219,7 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('aktiv-wert')), matching: find.text('1 € bis 2,50 €')), findsOneWidget);
     expect(find.byKey(const ValueKey('aktiv-seltenheit')), findsOneWidget);
     expect(find.byTooltip('Filter, 2 aktiv'), findsOneWidget);
-    await tester.ensureVisible(find.text('Zurücksetzen'));
-    await tester.pumpAndSettle();
+    await showInRow(tester, find.text('Zurücksetzen'));
     await tester.tap(find.text('Zurücksetzen'));
     await tester.pumpAndSettle();
     expect(find.text('Wert der Sammlung'), findsOneWidget);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'app_theme.dart';
 import 'language.dart';
@@ -400,7 +401,7 @@ class GroupStepper extends StatelessWidget {
         children: [
           IconButton(
             tooltip: tr('Eine weniger', 'One fewer'),
-            visualDensity: VisualDensity.compact,
+            visualDensity: snugButtons,
             icon: const Icon(Icons.remove_circle_outline),
             onPressed: value > min ? () => onChanged(value - 1) : null,
           ),
@@ -410,7 +411,7 @@ class GroupStepper extends StatelessWidget {
           ),
           IconButton(
             tooltip: tr('Eine mehr', 'One more'),
-            visualDensity: VisualDensity.compact,
+            visualDensity: snugButtons,
             icon: const Icon(Icons.add_circle_outline),
             onPressed: max != null && value >= max! ? null : () => onChanged(value + 1),
           ),
@@ -521,6 +522,78 @@ class MenuEntry extends StatelessWidget {
   }
 }
 
+/// Pfeil unten rechts, der eine lange Liste an ihren Anfang zurückführt
+/// (Stove am 18.12.2026). Er erscheint erst, wenn oben etwas weggescrollt
+/// ist, und ist leise gehalten: Grün bleibt dem vorbehalten, was die Seite
+/// tut. Gehört in `Scaffold.floatingActionButton`, dort rückt er über
+/// Fußleisten und Meldungen.
+class ToTopButton extends StatelessWidget {
+  const ToTopButton({super.key, required this.shown, required this.onPressed});
+
+  /// Ob oben etwas weggescrollt ist.
+  final bool shown;
+  final VoidCallback onPressed;
+
+  /// So viel Platz lässt eine Liste mit Pfeil an ihrem Ende, damit die
+  /// letzte Zeile nicht unter ihm liegen bleibt.
+  static const double clearance = 72;
+
+  /// Wo eine senkrechte Liste steht, aus dem, was sie beim Scrollen und bei
+  /// geänderter Länge meldet; Zeilen, die waagerecht scrollen, zählen nicht.
+  static ScrollMetrics? vertical(Notification notification) {
+    final metrics = switch (notification) {
+      ScrollNotification(:final metrics) => metrics,
+      ScrollMetricsNotification(:final metrics) => metrics,
+      _ => null,
+    };
+    return metrics?.axis == Axis.vertical ? metrics : null;
+  }
+
+  /// Zeigt oder verbirgt den Pfeil auf eine Meldung der Liste hin. Meldet
+  /// sie sich mitten im Aufbau eines Bilds, geschieht es gleich danach.
+  static void apply(VoidCallback change) {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => change());
+    } else {
+      change();
+    }
+  }
+
+  /// Wohin der Pfeil führt: an den Anfang, zügig auch bei tausend Karten.
+  static Future<void> scrollToStart(BuildContext context, ScrollController controller) async {
+    if (!controller.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) return controller.jumpTo(0);
+    await controller.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 150),
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(scale: Tween<double>(begin: 0.85, end: 1).animate(animation), child: child),
+      ),
+      child: !shown
+          ? const SizedBox.shrink()
+          : FloatingActionButton.small(
+              // Mehrere Seiten mit Pfeil liegen in einer Route nebeneinander.
+              heroTag: null,
+              tooltip: tr('Nach oben', 'Back to top'),
+              backgroundColor: s.surfaceContainerHighest,
+              foregroundColor: s.onSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: Corner.smallAll,
+                side: BorderSide(color: s.outlineVariant),
+              ),
+              onPressed: onPressed,
+              child: const Icon(Icons.arrow_upward),
+            ),
+    );
+  }
+}
+
 /// Aussehen des Knopfs, der in einer Rückfrage löscht oder entfernt: rot wie
 /// die Zeile oder der Menüeintrag, die die Rückfrage öffnen. Grün hieße
 /// „weiter“, und das gerade an dem Knopf, der sich nicht rückgängig machen
@@ -571,21 +644,46 @@ class MenuChip<T> extends StatelessWidget {
 /// Filter im selben Aussehen wie [MenuChip], der statt einer Liste ein Blatt
 /// öffnet, etwa die Ordner.
 class SheetChip extends StatelessWidget {
-  const SheetChip({super.key, required this.label, required this.selected, required this.onTap, this.tooltip});
+  const SheetChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.tooltip,
+    this.icon,
+    this.iconColor,
+    this.accent,
+  });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final String? tooltip;
 
+  /// Kleines Zeichen vor dem Text, etwa der Haken für „passt“.
+  final IconData? icon;
+  final Color? iconColor;
+
+  /// Farbe für Text, Zeichen und Rahmen, wo der Chip auf etwas Offenes
+  /// hinweist (Bernstein), statt nur eine Wahl zu zeigen.
+  final Color? accent;
+
   @override
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip ?? label,
+      // Die Tippfläche ist 44 Punkt hoch, das Gesicht bleibt so hoch wie die
+      // Chips daneben.
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
-        child: _ChipFace(label: label, selected: selected),
+        child: SizedBox(
+          height: 44,
+          child: Center(
+            widthFactor: 1,
+            child: _ChipFace(label: label, selected: selected, icon: icon, iconColor: iconColor, accent: accent),
+          ),
+        ),
       ),
     );
   }
@@ -594,10 +692,13 @@ class SheetChip extends StatelessWidget {
 /// Das Gesicht eines Filters mit Pfeil: Rahmen wie die übrigen Chips,
 /// hervorgehoben, sobald etwas gewählt ist.
 class _ChipFace extends StatelessWidget {
-  const _ChipFace({required this.label, required this.selected});
+  const _ChipFace({required this.label, required this.selected, this.icon, this.iconColor, this.accent});
 
   final String label;
   final bool selected;
+  final IconData? icon;
+  final Color? iconColor;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
@@ -610,22 +711,27 @@ class _ChipFace extends StatelessWidget {
       padding: const EdgeInsets.only(left: 12, right: 6),
       decoration: BoxDecoration(
         color: selected ? s.primaryContainer : null,
-        border: Border.all(color: selected ? s.primaryContainer : s.outlineVariant),
+        border: Border.all(color: selected ? s.primaryContainer : (accent ?? s.outlineVariant)),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (icon != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Icon(icon, size: 16, color: iconColor ?? accent ?? s.onSurfaceVariant),
+            ),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 180),
             child: Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelLarge?.copyWith(color: selected ? s.onPrimaryContainer : s.onSurface),
+              style: theme.textTheme.labelLarge?.copyWith(color: selected ? s.onPrimaryContainer : (accent ?? s.onSurface)),
             ),
           ),
-          Icon(Icons.arrow_drop_down, size: 20, color: s.onSurfaceVariant),
+          Icon(Icons.arrow_drop_down, size: 20, color: accent ?? s.onSurfaceVariant),
         ],
       ),
     );

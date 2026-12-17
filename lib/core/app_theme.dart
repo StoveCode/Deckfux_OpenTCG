@@ -12,7 +12,7 @@ String get appTagline => tr('Scanner und Sammlung für MTG & YGO', 'Scanner and 
 
 /// Version, wie sie in den Einstellungen steht. Ein Test hält sie mit der
 /// pubspec.yaml gleich.
-const appVersion = '1.29.8';
+const appVersion = '1.30.0';
 
 /// Schrift für Überschriften, Kartennamen und Beträge: eine Serifenbetonte,
 /// wie auf Karteikarten. Fließtext bleibt in der Schrift des Systems.
@@ -35,6 +35,11 @@ class Corner {
   static const double small = 12, large = 20;
   static final smallAll = BorderRadius.circular(small);
 }
+
+/// Dichte für Knöpfe, die enger stehen als üblich, etwa Minus und Plus um
+/// eine Stückzahl: gezeichnet 40 Punkt, zu tippen 44. `VisualDensity.compact`
+/// ließe nur 40 zum Tippen.
+const snugButtons = VisualDensity(horizontal: -1, vertical: -1);
 
 /// Beschriftung eines Segments, die nie umbricht. Wird es eng (schmales
 /// Handy, breitere Schrift des Systems), schrumpft sie, statt in zwei Zeilen

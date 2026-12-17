@@ -1365,6 +1365,22 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
     super.dispose();
   }
 
+  /// Ob der Pfeil „Nach oben“ zu sehen ist: sobald der Deckwert oben aus dem
+  /// Bild gescrollt ist, wie in der Bibliothek.
+  bool _toTop = false;
+
+  bool _trackScroll(Notification notification) {
+    final metrics = ToTopButton.vertical(notification);
+    if (metrics == null) return false;
+    final show = metrics.pixels > 120;
+    if (show != _toTop) {
+      ToTopButton.apply(() {
+        if (mounted && show != _toTop) setState(() => _toTop = show);
+      });
+    }
+    return false;
+  }
+
   /// Commander wählen: Vorschläge aus dem Deck, Suche über alle Karten.
   Future<void> _chooseCommander() async {
     final picked = await Navigator.of(context).push<CommanderChoice>(
@@ -2006,8 +2022,13 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                     'The deck is empty.\nSearch for cards above or paste a list from the menu.',
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.only(bottom: Space.l),
+              : NotificationListener<Notification>(
+                  onNotification: _trackScroll,
+                  child: ListView.separated(
+                  // Am Regler der Seite, damit der Pfeil und auf dem iPhone
+                  // der Tipp auf die Statusleiste dieselbe Liste bewegen.
+                  primary: true,
+                  padding: const EdgeInsets.only(bottom: ToTopButton.clearance),
                   itemCount: items.length + 1,
                   // Trennlinien nur zwischen zwei Karten, nicht an Überschriften.
                   separatorBuilder: (_, i) => i > 0 && items[i - 1] is DeckLine && i < items.length && items[i] is DeckLine
@@ -2060,7 +2081,12 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                       onProxy: (on) => _setProxy(l, on),
                     );
                   },
-                ),
+                )),
+          floatingActionButton: ToTopButton(
+            // Ein leeres Deck hat keine Liste, also auch nichts über ihr.
+            shown: _toTop && lines.isNotEmpty,
+            onPressed: () => ToTopButton.scrollToStart(context, PrimaryScrollController.of(context)),
+          ),
           bottomNavigationBar: _CopyBar(
             toBuy: toBuy,
             proxies: lines.fold<int>(0, (a, l) => a + l.proxies),
@@ -2074,10 +2100,6 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
       },
     );
   }
-}
-
-extension on String {
-  String ifEmpty(String other) => isEmpty ? other : this;
 }
 
 /// Format eines Decks für Kacheln, bei EDH mit Bracket: „EDH · Bracket 3“.
@@ -2325,76 +2347,60 @@ class _DeckHeader extends StatelessWidget {
   /// führt der Hinweis zu den fehlenden Preisen gleich dorthin.
   final VoidCallback? onOpenCardData;
 
-  /// Format, bei EDH Commander und Bracket, darunter ob alles passt: wie die
-  /// Gruppen in den Einstellungen, jede Zeile öffnet ihre Auswahl.
+  /// Format, bei EDH Bracket und Commander, als eine Zeile aus Chips wie in
+  /// der Bibliothek: Jeder öffnet seine Auswahl. Passt das Deck zum Format,
+  /// trägt das Format den Haken; sonst steht vorn, wie viele Hinweise es gibt.
+  /// Bis 1.29.8 war das ein Block aus vier Zeilen, und die Karten begannen
+  /// erst im unteren Drittel.
   Widget _rulesCard(BuildContext context) {
-    final theme = Theme.of(context);
-    final s = theme.colorScheme;
+    final s = Theme.of(context).colorScheme;
     final format = DeckFormat.byKey(deck.format);
     final edhDeck = format?.hasBrackets ?? false;
     final leaders = [for (final l in lines) if (l.commander) l.name];
     final bracket = CommanderBracket.of(deck.bracket);
-    Icon icon(IconData i, [Color? c]) => Icon(i, size: 22, color: c ?? s.onSurfaceVariant);
-    final rows = <Widget>[
-      GroupRow(
-        key: const ValueKey('format'),
-        leading: icon(Icons.rule),
-        title: 'Format',
-        value: format?.label ?? tr('Wählen', 'Choose'),
-        onTap: onFormat,
-      ),
-      if (edhDeck)
-        GroupRow(
-          key: const ValueKey('commander'),
-          leading: icon(Icons.workspace_premium_outlined),
-          title: 'Commander',
-          subtitle: leaders.isEmpty ? tr('Noch nicht gewählt', 'Not chosen yet') : leaders.join(' & '),
-          subtitleColor: leaders.isEmpty ? s.tertiary : null,
-          onTap: onCommander,
+    final fits = format != null && issues.isEmpty;
+    return Wrap(
+      spacing: Space.s,
+      children: [
+        if (format != null && issues.isNotEmpty)
+          SheetChip(
+            key: const ValueKey('hinweise'),
+            label: tr(
+              '${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
+              issues.length == 1 ? '1 issue' : '${issues.length} issues',
+            ),
+            icon: Icons.warning_amber_rounded,
+            accent: s.tertiary,
+            selected: false,
+            onTap: onIssues ?? () {},
+          ),
+        SheetChip(
+          key: const ValueKey('format'),
+          label: format?.label ?? tr('Format wählen', 'Choose format'),
+          tooltip: fits ? tr('${format.label}, passt zum Format', '${format.label}, fits the format') : 'Format',
+          icon: fits ? Icons.check_circle_outline : null,
+          iconColor: s.primary,
+          selected: false,
+          onTap: onFormat ?? () {},
         ),
-      if (edhDeck)
-        GroupRow(
-          key: const ValueKey('bracket'),
-          leading: icon(Icons.signal_cellular_alt),
-          title: 'Bracket',
-          value: bracket?.short ?? tr('Wählen', 'Choose'),
-          subtitle: edh == null ? null : edhSummary(edh!, edhLoading),
-          onTap: onBracket,
-        ),
-      if (format != null)
-        issues.isEmpty
-            ? GroupRow(
-                key: const ValueKey('hinweise'),
-                leading: icon(Icons.check_circle_outline, s.primary),
-                title: tr('Passt zum Format', 'Fits the format'),
-                chevron: false,
-              )
-            : GroupRow(
-                key: const ValueKey('hinweise'),
-                leading: icon(Icons.warning_amber_rounded, s.tertiary),
-                title: tr(
-                  '${issues.length} ${issues.length == 1 ? 'Hinweis' : 'Hinweise'}',
-                  issues.length == 1 ? '1 issue' : '${issues.length} issues',
-                ),
-                subtitle: [for (final x in issues.where((x) => x.card == null).take(2)) x.text].join('\n').ifEmpty(
-                  tr('An den Karten markiert', 'Marked on the cards'),
-                ),
-                onTap: onIssues,
-              ),
-    ];
-    return Material(
-      color: Group.groupColor(context),
-      shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, r) in rows.indexed) ...[
-            if (i > 0) Divider(height: 1, indent: Space.l + 22 + Space.m, color: s.outlineVariant),
-            r,
-          ],
-        ],
-      ),
+        if (edhDeck)
+          SheetChip(
+            key: const ValueKey('bracket'),
+            label: bracket?.short ?? tr('Bracket wählen', 'Choose bracket'),
+            tooltip: edh == null ? 'Bracket' : edhSummary(edh!, edhLoading),
+            selected: false,
+            onTap: onBracket ?? () {},
+          ),
+        if (edhDeck)
+          SheetChip(
+            key: const ValueKey('commander'),
+            label: leaders.isEmpty ? tr('Commander wählen', 'Choose commander') : 'Commander',
+            tooltip: leaders.isEmpty ? 'Commander' : 'Commander: ${leaders.join(' & ')}',
+            accent: leaders.isEmpty ? s.tertiary : null,
+            selected: false,
+            onTap: onCommander ?? () {},
+          ),
+      ],
     );
   }
 
@@ -2542,8 +2548,7 @@ class _DeckHeader extends StatelessWidget {
                     ?.copyWith(color: needsData && onOpenCardData != null ? theme.colorScheme.primary : null),
               ),
             ),
-          const SizedBox(height: Space.s),
-          const SizedBox(height: Space.s),
+          const SizedBox(height: Space.xs),
           _rulesCard(context),
         ],
       ),
@@ -2687,7 +2692,13 @@ class _LineTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: Space.s),
-            Column(
+            // Höchstens knapp die halbe Breite: Bei großer Schrift auf einem
+            // schmalen Handy bricht „fehlt für …“ um, statt über den Rand zu
+            // laufen. (Seit die Karten weiter oben beginnen, steht so eine
+            // Zeile schon im ersten Bild.)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.45),
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text('${line.quantity}×', style: theme.textTheme.titleMedium),
@@ -2699,13 +2710,22 @@ class _LineTile extends StatelessWidget {
                     style: small?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                   )
                 else ...[
-                  Text(deckPriceText(line), style: small?.copyWith(color: theme.colorScheme.onSurface)),
+                  // Der Betrag allein ist der Trend, wie in der Liste der
+                  // Bibliothek; „ab“ steht nur bei beliebiger Version.
+                  Text(
+                    line.unitPrice == null || line.isAnyVersion ? deckPriceText(line) : formatEuro(line.unitPrice),
+                    style: small?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                   if (line.unitPrice != null && !line.proxy && line.missing > 1)
                     Text(
                       tr(
                         'fehlt für ${formatEuro(line.unitPrice! * line.missing)}',
                         'missing: ${formatEuro(line.unitPrice! * line.missing)}',
-                      ),
+                      ).replaceAll(' €', '\u00A0€'),
+                      textAlign: TextAlign.end,
                       style: small?.copyWith(color: theme.colorScheme.tertiary),
                     ),
                 ],
@@ -2717,6 +2737,7 @@ class _LineTile extends StatelessWidget {
                     child: _ProxyButton(on: line.proxy, onChanged: onProxy!),
                   ),
               ],
+            ),
             ),
           ],
         ),

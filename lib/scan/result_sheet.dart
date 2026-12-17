@@ -20,7 +20,21 @@ class CandidateTile extends StatelessWidget {
     this.subtitle,
     this.foil = false,
     this.priceText,
+    this.priceAtEnd = false,
+    this.quantity,
+    this.endNote,
   });
+
+  /// Preis rechts in eigener Spalte wie in den Zeilen eines Decks, statt als
+  /// letzte Zeile unter dem Text: In der Liste der Bibliothek stehen die
+  /// Beträge so untereinander.
+  final bool priceAtEnd;
+
+  /// Mit [priceAtEnd]: die Stückzahl über dem Preis, etwa „3×“.
+  final String? quantity;
+
+  /// Mit [priceAtEnd]: kleine Zeile unter den Preisen, etwa der Einkaufspreis.
+  final String? endNote;
 
   final CardCandidate card;
   final bool selected;
@@ -100,8 +114,9 @@ class CandidateTile extends StatelessWidget {
                       Text(subtitle!, style: theme.textTheme.bodySmall),
                     if (card.note != null)
                       Text(card.note!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
-                    const SizedBox(height: Space.xs),
+                    if (!priceAtEnd) const SizedBox(height: Space.xs),
                     // Der Hauptpreis kräftig, die Nebenpreise klein daneben.
+                    if (!priceAtEnd)
                     Wrap(
                       spacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
@@ -137,7 +152,44 @@ class CandidateTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (trailing != null)
+              if (priceAtEnd)
+                Padding(
+                  padding: const EdgeInsets.only(left: Space.s),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 124),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (quantity != null) Text(quantity!, style: theme.textTheme.titleSmall),
+                        Text(
+                          priceText ??
+                              (card.cardmarketId == null
+                                  ? (card.setName.isEmpty
+                                      ? tr('beliebige Version', 'any version')
+                                      : tr('noch kein Cardmarket-Produkt', 'no Cardmarket product yet'))
+                                  : foilShown
+                                      ? formatEuro(price!.foilValue)
+                                      : price?.value == null
+                                          ? tr('kein Preis', 'no price')
+                                          : formatEuro(price!.value)),
+                          textAlign: TextAlign.end,
+                          style: (priceText != null || (card.cardmarketId != null && (foilShown || price?.value != null))
+                                  ? theme.textTheme.titleSmall
+                                  : theme.textTheme.bodySmall)
+                              ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                        ),
+                        if (priceText == null && card.cardmarketId != null && price?.low != null)
+                          Text(tr('ab ${formatEuro(price!.low)}', 'from ${formatEuro(price.low)}'),
+                              style: theme.textTheme.bodySmall),
+                        if (priceText == null && card.cardmarketId != null && foilBeside)
+                          Text('Foil ${formatEuro(price!.foilValue)}', style: theme.textTheme.bodySmall),
+                        if (endNote != null) Text(endNote!, textAlign: TextAlign.end, style: theme.textTheme.bodySmall),
+                        ?trailing,
+                      ],
+                    ),
+                  ),
+                )
+              else if (trailing != null)
                 trailing!
               else if (onOpenCardmarket != null && card.cardmarketId != null)
                 IconButton(

@@ -51,14 +51,14 @@ class DeckStepper extends StatelessWidget {
       children: [
         IconButton(
           tooltip: tr('Eine weniger', 'One fewer'),
-          visualDensity: VisualDensity.compact,
+          visualDensity: snugButtons,
           icon: Icon(quantity > 1 ? Icons.remove_circle_outline : Icons.delete_outline),
           onPressed: () => onChanged(quantity - 1),
         ),
         if (showCount) Text('$quantity', style: Theme.of(context).textTheme.titleMedium),
         IconButton(
           tooltip: tr('Eine mehr', 'One more'),
-          visualDensity: VisualDensity.compact,
+          visualDensity: snugButtons,
           icon: const Icon(Icons.add_circle_outline),
           onPressed: () => onChanged(quantity + 1),
         ),

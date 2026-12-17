@@ -246,7 +246,8 @@ void main() {
     expect(find.text('MAMS-EN036 · Magnificent Maestros'), findsOneWidget);
     // Die zwei anderen Versionen decken, was der festgelegten fehlt.
     expect(find.text('alle 3 da · 2 in anderer Version'), findsOneWidget);
-    expect(find.text('Trend 4,29 €'), findsOneWidget);
+    // Der Betrag allein ist der Trend, wie in der Liste der Bibliothek.
+    expect(find.text('4,29 €'), findsOneWidget);
 
     // Oben: Deckwert groß, Kartenzahl, Balken und was fehlt.
     expect(find.text('Deckwert'), findsOneWidget);
@@ -416,6 +417,38 @@ void main() {
     expect(find.text('kein Preis'), findsNWidgets(2), reason: 'im Kopf und auf der Kachel');
     expect(find.textContaining('0,00'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Ist der Deckwert weggescrollt, führt ein Pfeil zurück an den Anfang', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Lang', [for (var i = 10; i < 50; i++) (1, 'Testkarte $i')]);
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    final arrow = find.byTooltip('Nach oben');
+    final value = find.text('Deckwert').hitTestable();
+    expect(value, findsOneWidget);
+    expect(arrow, findsNothing);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(value, findsNothing);
+    expect(arrow, findsOneWidget);
+    // Über der Fußleiste mit „Kopieren“, mit ganzer Tippfläche.
+    expect(tester.getRect(arrow).bottom, lessThanOrEqualTo(tester.getRect(find.text('Kopieren')).top));
+    expect(tester.getSize(arrow).shortestSide, greaterThanOrEqualTo(44));
+
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(value, findsOneWidget);
+    expect(arrow, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Die letzte Zeile lässt sich über den Pfeil hinaus ins Bild ziehen', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Lang', [for (var i = 10; i < 50; i++) (1, 'Testkarte $i')]);
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    await tester.drag(find.byType(ListView), const Offset(0, -9000));
+    await tester.pumpAndSettle();
+    final last = tester.getRect(find.text('Testkarte 49'));
+    expect(last.bottom, lessThanOrEqualTo(tester.getRect(find.byTooltip('Nach oben')).top));
   });
 
   testWidgets('Deck: leeres Deck führt zur Suche', (tester) async {
@@ -1176,7 +1209,7 @@ void main() {
     expect(find.byType(DeckVersionPicker), findsNothing);
     expect(find.text('MAMS-EN077 · Magnificent Maestros'), findsOneWidget);
     expect(find.text('1 von 3 da · 2 fehlen'), findsOneWidget);
-    expect(find.text('Trend 0,09 €'), findsOneWidget);
+    expect(find.text('0,09 €'), findsOneWidget);
     final line = store.lines(deck).firstWhere((l) => l.name == 'Bone Archfiend');
     expect(line.card!.cardmarketId, 3);
     expect(line.quantity, 3);
@@ -1198,9 +1231,13 @@ void main() {
     await open(tester, deckScreen(deck), size: const Size(390, 844));
 
     expect(find.descendant(of: find.byKey(const ValueKey('format')), matching: find.text('EDH')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('bracket')), matching: find.text('Wählen')), findsOneWidget);
-    expect(find.text('Noch nicht gewählt'), findsOneWidget, reason: 'Commander fehlt noch');
-    expect(find.textContaining('Empfohlen: Bracket 3 · 1 Game Changer'), findsOneWidget);
+    // Format, Bracket und Commander stehen als Chips in einer Zeile; die
+    // Empfehlung fürs Bracket nennt der Chip beim langen Druck und das Blatt.
+    expect(find.descendant(of: find.byKey(const ValueKey('bracket')), matching: find.text('Bracket wählen')),
+        findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('commander')), matching: find.text('Commander wählen')),
+        findsOneWidget, reason: 'Commander fehlt noch');
+    expect(find.byTooltip(RegExp('Empfohlen: Bracket 3 · 1 Game Changer')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('bracket')));
     await tester.pumpAndSettle();
@@ -1265,8 +1302,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(store.lines(deck).first.commander, isTrue);
-    expect(find.descendant(of: find.byKey(const ValueKey('commander')), matching: find.text('Krenko, Mob Boss')),
+    // Der Chip heißt nur noch „Commander“; wer es ist, steht an der Karte
+    // darunter und im Hinweis des Chips.
+    expect(find.descendant(of: find.byKey(const ValueKey('commander')), matching: find.text('Commander')),
         findsOneWidget);
+    expect(find.byTooltip('Commander: Krenko, Mob Boss'), findsOneWidget);
     expect(find.text('COMMANDER'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

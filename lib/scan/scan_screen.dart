@@ -2675,6 +2675,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         onSelectionChanged: (s) => onChanged(s.isNotEmpty),
       );
 
+  /// Leiste oben im Scan: schmal wie bisher, aber 44 Punkt hoch, damit jede
+  /// Tippfläche die Mindesthöhe hat.
+  static const _toolbarDensity = VisualDensity(horizontal: -2, vertical: -1);
+
   Widget _toolbar(ThemeData theme) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2695,7 +2699,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 selectedBackgroundColor: theme.colorScheme.primaryContainer,
                 side: const BorderSide(color: Colors.white24),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                visualDensity: VisualDensity.compact,
+                visualDensity: _toolbarDensity,
               ),
               segments: const [
                 ButtonSegment(value: null, label: SegmentLabel('Auto')),
@@ -2726,7 +2730,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               backgroundColor: theme.colorScheme.tertiary,
               child: Icon(Icons.done_all, color: _auto ? theme.colorScheme.primary : Colors.white54),
             ),
-            style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+            style: IconButton.styleFrom(visualDensity: _toolbarDensity),
             initialValue: !_auto ? 0 : (_noAsk ? 2 : 1),
             onSelected: (v) {
               setState(() {
@@ -2757,14 +2761,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           // es danach wieder angeht: Das Zeichen zeigt, was gerade ist.
           IconButton(
             tooltip: tr('Licht', 'Flashlight'),
-            visualDensity: VisualDensity.compact,
+            visualDensity: _toolbarDensity,
             color: _torch && _camera != null ? theme.colorScheme.primary : Colors.white,
             icon: Icon(_torch && _camera != null ? Icons.flashlight_on : Icons.flashlight_off_outlined),
             onPressed: _camera == null ? null : _toggleTorch,
           ),
           IconButton(
             tooltip: tr('Von Hand suchen', 'Search manually'),
-            visualDensity: VisualDensity.compact,
+            visualDensity: _toolbarDensity,
             color: Colors.white,
             icon: const Icon(Icons.search),
             onPressed: _status != null ? null : () => _manualSearch(),
@@ -2772,7 +2776,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           if (widget.onOpenSettings != null)
             IconButton(
               tooltip: tr('Einstellungen', 'Settings'),
-              visualDensity: VisualDensity.compact,
+              visualDensity: _toolbarDensity,
               color: Colors.white,
               icon: const Icon(Icons.settings_outlined),
               onPressed: widget.onOpenSettings,
@@ -3269,14 +3273,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             ),
           IconButton(
             tooltip: tr('Eine weniger', 'One fewer'),
-            visualDensity: VisualDensity.compact,
+            visualDensity: snugButtons,
             icon: Icon(seen.count > 1 ? Icons.remove_circle_outline : Icons.delete_outline),
             onPressed: () => _stepSeen(seen, -1),
           ),
           Text('${seen.count}', style: theme.textTheme.titleMedium),
           IconButton(
             tooltip: tr('Eine mehr', 'One more'),
-            visualDensity: VisualDensity.compact,
+            visualDensity: snugButtons,
             icon: const Icon(Icons.add_circle_outline),
             onPressed: () => _stepSeen(seen, 1),
           ),

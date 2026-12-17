@@ -62,14 +62,14 @@ class QuantityStepper extends StatelessWidget {
       children: [
         IconButton(
           tooltip: tr('Eine weniger', 'One fewer'),
-          visualDensity: VisualDensity.compact,
+          visualDensity: snugButtons,
           icon: Icon(entry.quantity > 1 ? Icons.remove_circle_outline : Icons.delete_outline),
           onPressed: () => _step(-1),
         ),
         Text('${entry.quantity}', style: Theme.of(context).textTheme.titleMedium),
         IconButton(
           tooltip: tr('Eine mehr', 'One more'),
-          visualDensity: VisualDensity.compact,
+          visualDensity: snugButtons,
           icon: const Icon(Icons.add_circle_outline),
           onPressed: () => _step(1),
         ),
@@ -255,6 +255,52 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
   /// Zustand, Sprache und die Eigenschaften der Karten des Spiels). Die Seite
   /// zeichnet neu, wenn er sich ändert.
   final LibraryFilter _filter = LibraryFilter();
+
+  /// Die Seite samt mitscrollendem Kopf, um ihn nach einer Änderung am
+  /// Filter wieder ganz zu zeigen.
+  final _nested = GlobalKey<NestedScrollViewState>();
+
+  /// Nach einer Änderung am Filter zurück an den Anfang, mit ganzem Kopf:
+  /// Die Liste ist eine andere, und fiele die Zeile der aktiven Filter weg,
+  /// verschwände ein halb hereingezogener Kopf sonst mit ihr.
+  void _showHeader() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final outer = _nested.currentState?.outerController;
+      if (!mounted || outer == null || !outer.hasClients || outer.offset <= 0) return;
+      outer.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+    });
+  }
+
+  /// Ob der Pfeil „Nach oben“ zu sehen ist.
+  bool _toTop = false;
+
+  /// Der Pfeil erscheint, sobald der Kopf mit Wert und Suche weggescrollt
+  /// ist, und bleibt, solange die Liste nicht an ihrem Anfang steht: Auch
+  /// wer den Kopf mit einem kurzen Zug zurückholt, ist noch mitten in der
+  /// Sammlung.
+  bool _trackScroll(Notification notification) {
+    final nested = _nested.currentState;
+    if (ToTopButton.vertical(notification) == null || nested == null) return false;
+    final outer = nested.outerController;
+    final headerGone = outer.hasClients &&
+        outer.position.hasContentDimensions &&
+        outer.position.maxScrollExtent > 0 &&
+        outer.offset >= outer.position.maxScrollExtent - 1;
+    final deep = nested.innerController.positions.any((p) => p.hasPixels && p.pixels > 1);
+    final show = headerGone || deep;
+    if (show != _toTop) {
+      ToTopButton.apply(() {
+        if (mounted && show != _toTop) setState(() => _toTop = show);
+      });
+    }
+    return false;
+  }
+
+  void _scrollToTop() {
+    final outer = _nested.currentState?.outerController;
+    // Der äußere Regler führt Kopf und Liste gemeinsam an den Anfang.
+    if (outer != null) ToTopButton.scrollToStart(context, outer);
+  }
 
   late final MagicColors _colors = MagicColors(widget.lookup.db, widget.lookup.api);
 
@@ -496,6 +542,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
   @override
   void initState() {
     super.initState();
+    _filter.addListener(_showHeader);
     _lib.addListener(_ensureProps);
     widget.open?.addListener(_openAsked);
     // Der Wunsch kann schon dastehen, wenn der Reiter zum ersten Mal entsteht.
@@ -1177,12 +1224,26 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
               ),
             ],
           ),
-          body: Column(
-            children: [
+          // Wert, Suche und Chips scrollen mit den Karten aus dem Bild und
+          // kommen beim ersten Zug nach unten zurück: So gehört beim Blättern
+          // die ganze Höhe den Karten. Der Tipp auf die Statusleiste führt
+          // weiter nach ganz oben.
+          floatingActionButton: ToTopButton(shown: _toTop, onPressed: _scrollToTop),
+          body: NotificationListener<Notification>(
+            onNotification: _trackScroll,
+            child: NestedScrollView(
+            key: _nested,
+            controller: PrimaryScrollController.maybeOf(context),
+            floatHeaderSlivers: true,
+            headerSliverBuilder: (context, _) => [
+              SliverToBoxAdapter(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
               // Der Wert steht oben und groß: Er ist das, was man von seiner
               // Sammlung als Erstes wissen will.
               Padding(
-                padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.m),
+                padding: EdgeInsets.fromLTRB(Space.l, 0, Space.l, proxies > 0 || paid > 0 || noPrice > 0 ? 2 : Space.m),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -1247,21 +1308,32 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                         // Preis“: Hinter der Zahl schnitt „davon 33 Proxys“
                         // auf dem iPhone den Titel „Wert der gezeigten
                         // Karten“ ab.
-                        if (proxies > 0)
-                          Text(
-                              tr('davon $proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}',
-                                  proxies == 1 ? '1 of them a proxy' : '$proxies of them proxies'),
-                              style: theme.textTheme.bodySmall),
-                        if (paid > 0)
-                          Text(tr('bezahlt ${formatEuro(paid)}', 'paid ${formatEuro(paid)}'), style: theme.textTheme.bodySmall),
-                        if (noPrice > 0)
-                          Text(tr('$noPrice ohne Preis', '$noPrice without a price'), style: theme.textTheme.bodySmall),
                         const SizedBox(height: 6),
                       ],
                     ),
                   ],
                 ),
               ),
+              // Die Nebenzahlen als eine ruhige Zeile unter dem Wert statt als
+              // vierzeiliger Block rechts daneben.
+              if (proxies > 0 || paid > 0 || noPrice > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.m),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(
+                      [
+                        if (proxies > 0)
+                          tr('$proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}', proxies == 1 ? '1 proxy' : '$proxies proxies'),
+                        if (paid > 0) tr('bezahlt ${formatEuro(paid)}', 'paid ${formatEuro(paid)}'),
+                        if (noPrice > 0) tr('$noPrice ohne Preis', '$noPrice without a price'),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                 child: TextField(
@@ -1329,9 +1401,23 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                           for (final s in AppSettings.librarySorts.entries)
                             CheckedPopupMenuItem(value: s.key, checked: s.key == _sort, child: Text(s.value)),
                         ],
-                        child: const Padding(
-                          padding: EdgeInsets.fromLTRB(4, 8, 12, 8),
-                          child: Icon(Icons.sort, size: 22),
+                        // Im Rahmen der Chips daneben, damit die Zeile aus
+                        // einem Guss ist; die Tippfläche ist 44 Punkt hoch.
+                        child: SizedBox(
+                          height: 44,
+                          child: Center(
+                            widthFactor: 1,
+                            child: Container(
+                              height: 32,
+                              width: 40,
+                              margin: const EdgeInsets.only(left: 4, right: 8),
+                              decoration: BoxDecoration(
+                                border: Border.all(color: theme.colorScheme.outlineVariant),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(Icons.sort, size: 20),
+                            ),
+                          ),
                         ),
                       ),
                     // Bei nur einem Spiel gibt es nichts zu wählen.
@@ -1413,9 +1499,14 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                     ],
                   ),
                 ),
-              Expanded(
-                child: list.isEmpty
-                    ? EmptyState(
+                  ],
+                ),
+              ),
+            ],
+            // Auch die leere Seite lässt sich ziehen: Sonst bliebe ein
+            // weggescrollter Kopf weg, wenn die letzte Karte geht.
+            body: list.isEmpty
+                    ? CustomScrollView(slivers: [SliverFillRemaining(hasScrollBody: false, child: EmptyState(
                         _lib.entries.isEmpty
                             ? tr(
                                 'Noch keine Karte in der Bibliothek.\nScanne Karten oder importiere sie über das Menü.',
@@ -1446,7 +1537,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                                 _filter.folder = null;
                                 _filter.changed();
                               },
-                      )
+                      ))])
                     : album
                         ? _Album(
                             groups: groups,
@@ -1455,7 +1546,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                             onLongPress: _toggle,
                           )
                         : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(Space.s, Space.s, Space.s, Space.l),
+                        padding: const EdgeInsets.fromLTRB(Space.s, Space.s, Space.s, ToTopButton.clearance),
                         itemCount: groups.length,
                         separatorBuilder: (_, _) => const SizedBox(height: Space.xs),
                         itemBuilder: (context, i) {
@@ -1486,35 +1577,29 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                               e.condition,
                               e.language,
                               if (e.versionOpen) tr('Version ungeprüft', 'Version unverified'),
-                              if (e.buyPrice != null) tr('gekauft für ${formatEuro(e.buyPrice)}', 'bought for ${formatEuro(e.buyPrice)}'),
                               // Ist ein Ordner gewählt, steht er oben im Chip und
                               // nicht in jeder Zeile noch einmal.
                               if (_filter.folder == null) ?_lib.folderName(e),
                             ].join(' · '),
                             foil: e.isFoil,
-                            // Die Stückzahl ändert sich im Blatt beim Antippen;
-                            // die Zeile zeigt sie nur.
-                            trailing: _selecting || e.quantity > 1
+                            // Stückzahl und Preise stehen rechts untereinander,
+                            // wie in den Zeilen eines Decks. Die Stückzahl
+                            // ändert sich im Blatt beim Antippen.
+                            priceAtEnd: true,
+                            quantity: e.quantity > 1 ? '${e.quantity}×' : null,
+                            endNote: e.buyPrice == null
+                                ? null
+                                : tr('gekauft ${formatEuro(e.buyPrice)}', 'bought ${formatEuro(e.buyPrice)}'),
+                            trailing: _selecting
                                 ? Padding(
-                                    padding: const EdgeInsets.only(left: Space.s, top: 2),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.end,
-                                      children: [
-                                        if (e.quantity > 1) Text('${e.quantity}×', style: theme.textTheme.titleSmall),
-                                        if (_selecting) ...[
-                                          if (e.quantity > 1) const SizedBox(height: Space.s),
-                                          PickMark(isPicked ? 1 : 0, of: 1),
-                                        ],
-                                      ],
-                                    ),
+                                    padding: const EdgeInsets.only(top: Space.xs),
+                                    child: PickMark(isPicked ? 1 : 0, of: 1),
                                   )
-                                : const SizedBox.shrink(),
+                                : null,
                           );
                         },
                       ),
-              ),
-            ],
-          ),
+          )),
           // Was mit der Auswahl geschieht, steht mit Namen unten, wie im
           // Handel: der Ordner, die Angaben der Karten und der Rest.
           bottomNavigationBar: !_selecting
@@ -1631,7 +1716,7 @@ class _Album extends StatelessWidget {
         const gap = 10.0;
         final width = (constraints.maxWidth - 24 - gap * (columns - 1)) / columns;
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.l),
+          padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, ToTopButton.clearance),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: gap,
@@ -1789,37 +1874,44 @@ class _GroupTile extends StatelessWidget {
                       ].join(' · '),
                       style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
                     ),
-                    const SizedBox(height: Space.xs),
-                    Text(
-                      [
-                        // Der Wert eines Exemplars zuerst, wie im Album:
-                        // Danach ordnet „Wertvollste zuerst“. Sagt er
-                        // dasselbe wie die Summe, steht er nicht doppelt da.
-                        if (entries.any((e) => !e.proxy && e.unitValue != null) &&
-                            albumPriceText(entries) != formatEuro(ScanSession.valueOf(entries)))
-                          albumPriceText(entries),
-                        tr('zusammen ${formatEuro(ScanSession.valueOf(entries))}', 'total ${formatEuro(ScanSession.valueOf(entries))}'),
-                        // Proxys stehen dabei: Sie zählen nicht zum Wert.
-                        if (proxies > 0)
-                          tr('davon $proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}',
-                              proxies == 1 ? '1 of them a proxy' : '$proxies of them proxies'),
-                      ].join(' · '),
-                      style: theme.textTheme.titleSmall,
-                    ),
                   ],
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.only(left: Space.s, top: 2),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('$qty×', style: theme.textTheme.titleSmall),
-                    if (selected != null) ...[
-                      const SizedBox(height: Space.s),
-                      PickMark(selected!, of: entries.length),
+                padding: const EdgeInsets.only(left: Space.s),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 124),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('$qty×', style: theme.textTheme.titleSmall),
+                      // Der Wert eines Exemplars zuerst, wie im Album: Danach
+                      // ordnet „Wertvollste zuerst“. Sagt er dasselbe wie die
+                      // Summe, steht er nicht doppelt da.
+                      if (entries.any((e) => !e.proxy && e.unitValue != null) &&
+                          albumPriceText(entries) != formatEuro(ScanSession.valueOf(entries)))
+                        Text(albumPriceText(entries),
+                            textAlign: TextAlign.end,
+                            style: theme.textTheme.titleSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                      Text(
+                        tr('zusammen ${formatEuro(ScanSession.valueOf(entries))}',
+                            'total ${formatEuro(ScanSession.valueOf(entries))}'),
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      // Proxys stehen dabei: Sie zählen nicht zum Wert.
+                      if (proxies > 0)
+                        Text(
+                          tr('davon $proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}',
+                              proxies == 1 ? '1 of them a proxy' : '$proxies of them proxies'),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      if (selected != null) ...[
+                        const SizedBox(height: Space.xs),
+                        PickMark(selected!, of: entries.length),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ],

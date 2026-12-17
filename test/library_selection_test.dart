@@ -708,12 +708,12 @@ void main() {
       lib.add(magic('Zebra', 2, 5), folderId: box.id);
       lib.markProxy(lib.add(magic('Adler', 1, 2), quantity: 2, folderId: box.id), true);
       await open(tester);
-      // Breit genug für Titel und Zahl nebeneinander, solange „davon 2 Proxys“
-      // nicht hinter der Kartenzahl steht (die Schrift der Tests ist breit).
+      // Die Kartenzahl steht rechts neben dem Wert, die Proxys in der Zeile
+      // darunter (die Schrift der Tests ist breit).
       tester.view.physicalSize = const Size(640, 932);
       await tester.pumpAndSettle();
       expect(find.text('3 Karten'), findsOneWidget);
-      expect(find.text('davon 2 Proxys'), findsOneWidget);
+      expect(find.text('2 Proxys'), findsOneWidget);
       expect(find.textContaining('· Kiste'), findsNWidgets(2), reason: 'ohne Ordnerwahl nennt jede Zeile ihren Ordner');
 
       await tester.tap(find.byKey(const ValueKey('ordner-chip')));

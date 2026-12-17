@@ -602,7 +602,7 @@ class _SharedTile extends StatelessWidget {
           if (picked > 0) ...[
             IconButton(
               tooltip: tr('Eine weniger', 'One fewer'),
-              visualDensity: VisualDensity.compact,
+              visualDensity: snugButtons,
               icon: const Icon(Icons.remove_circle_outline),
               onPressed: () => onChanged(picked - 1),
             ),
@@ -610,7 +610,7 @@ class _SharedTile extends StatelessWidget {
           ],
           IconButton(
             tooltip: tr('Eine mehr', 'One more'),
-            visualDensity: VisualDensity.compact,
+            visualDensity: snugButtons,
             icon: Icon(picked > 0 ? Icons.add_circle_outline : Icons.add_circle, color: s.primary),
             onPressed: picked < entry.quantity ? () => onChanged(picked + 1) : null,
           ),
