@@ -107,7 +107,9 @@ Liste noch fehlt, sonst kommt sie dazu: So hakt man eine fertige Liste ab oder
 baut ein Deck aus dem Stapel. Seit 1.29.2 gilt das für das ganze Deck: Fehlt
 die Karte im Extra Deck und der Umschalter steht auf „Side“, füllt der Scan das
 Extra Deck, statt die Karte ein zweites Mal ins Side Deck zu legen, und die
-Rückmeldung sagt „Fehlte in … · jetzt da“. Ist ein Deck das Ziel, steht seit 1.27.0 der
+Rückmeldung sagt „Fehlte in … · jetzt da“. Seit 1.29.3 zählt die Zeile unten
+im Scan dann das ganze Deck („Red Rockket · 69 von 70 da“), und ein Tippen
+darauf öffnet genau dieses Deck. Ist ein Deck das Ziel, steht seit 1.27.0 der
 Umschalter „Main | Side“ daneben: Ein Tippen, und die nächsten Karten gehen ins
 Side Deck (bei Magic ins Sideboard) statt ins Main Deck. Wer nur Yu-Gi-Oh nutzt, findet den Schalter
 „Seltenheit abfragen“ direkt oben im Scan, wer nur Magic nutzt, dort „Foil
@@ -413,7 +415,9 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   decken im Deck die Karte als vorhanden („· 1 Proxy“); Teilen und
   CSV-Export lassen sie weg, die Sicherung behält sie. Seit 1.22.1 nennt
   das Kartenblatt die Decks, in denen die Karte steht, seit 1.29.2 mit der Stückzahl dort („Im Deck: 1× …“);
-  „Aus der Bibliothek entfernen“ fragt seitdem nach, wie die Mehrfachauswahl. Suche auf Deutsch und Englisch, beide Namen an
+  „Aus der Bibliothek entfernen“ fragt seitdem nach, wie die Mehrfachauswahl. Seit 1.29.3 steht dort auch,
+  wie viele Exemplare im Handel zum Verkauf vorgemerkt sind, und das Album zeigt unter jeder Karte den Wert
+  eines Exemplars, bei mehreren Versionen die Spanne („13,22–39,83 €“); die Liste nennt sie dort vor der Summe. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Importieren: Kartenliste als Text einfügen, eine CSV-Datei aus
   ManaBox, Dragon Shield oder Delver Lens öffnen oder eine aus Deckfux
@@ -506,7 +510,12 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Karte, gilt er nur im Deck; liegt sie in der Bibliothek, wird das Exemplar
   dort zum Proxy, bei mehreren fragt die App welches);
   „Kopieren“ klappt auf und kopiert die Wants, die Proxys oder die ganze
-  Liste, oder merkt Fehlendes zum Kauf vor.
+  Liste, oder merkt Fehlendes zum Kauf vor. Seit 1.29.3 sagt die Zeile, wenn
+  die fehlende Karte schon im Einkauf steht („fehlt · im Einkauf“), und
+  vorgemerkt wird nur, was dort noch nicht steht; „Aus dem Deck entfernen“
+  lässt sich mit „Rückgängig“ zurücknehmen; liegt die festgelegte Version in
+  einer anderen Sprache in der Bibliothek (MP24-EN025 statt MP24-DE025),
+  nennt die Zeile den Code dieses Exemplars.
 - **Formate:** Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper,
   EDH, Brawl, Limited) und Yu-Gi-Oh (Advanced, Traditional, Speed Duel, GOAT,
   Edison). Die App warnt bei Größe, Anzahl je Karte und nicht erlaubten
@@ -522,11 +531,14 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Mehrfachauswahl per langem Druck: Unten stehen „Status setzen“ (ein Blatt
   mit den Stationen), „Kopieren“ und „Löschen“ für alle gewählten Einträge.
   Die Einkaufsliste lässt sich für die Wants bei Cardmarket kopieren (je
-  Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen).
+  Spiel, auf Wunsch mit Set, in Blöcken zu 150 Zeilen). Die Zeile mit den
+  Stationen steht seit 1.29.3 erst da, wenn mehr als eine belegt ist, und
+  das Blatt eines Verkaufs nennt die Decks, in denen die Karte steht.
 - **Verkaufsvorschlag** (Knopf unten im Handel unter „Verkauf“): alle
   Exemplare der Bibliothek, die einzeln mindestens den gewählten Betrag wert
   sind (1, 5, 10, 20, 50 € oder ein eigener Betrag; Vorgabe 5 €),
-  wertvollste zuerst. Maßgeblich ist der Trendpreis von Cardmarket, bei Foil
+  die größte Summe zuerst (seit 1.29.3; vorher nach dem Wert eines
+  Exemplars, während die Zeile die Summe zeigt). Maßgeblich ist der Trendpreis von Cardmarket, bei Foil
   der Foil-Trend. Ein Tipp auf eine Karte wählt sie aus, ein zweiter nimmt
   sie wieder weg; der Knopf unten merkt die Auswahl mit dem Trend als Preis
   zum Verkauf vor („3 Karten vormerken“), ohne Auswahl alle freien Karten

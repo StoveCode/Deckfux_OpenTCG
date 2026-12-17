@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_settings.dart';
+import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../core/language.dart';
 import '../data/app_db.dart';
@@ -177,11 +178,11 @@ extension ScanIntoDeck on TradeStore {
   }
 
   /// Wie viele Karten im Bereich des Ziels stehen und wie viele davon in
-  /// der Bibliothek liegen.
-  ({int listed, int owned}) scanProgress(Deck deck, {required bool side}) {
+  /// der Bibliothek liegen. Ohne [side] zählt das ganze Deck.
+  ({int listed, int owned}) scanProgress(Deck deck, {bool? side}) {
     var listed = 0, owned = 0;
     for (final l in lines(deck)) {
-      if ((l.zone == DeckZone.side) != side) continue;
+      if (side != null && (l.zone == DeckZone.side) != side) continue;
       listed += l.quantity;
       owned += l.quantity - l.missing;
     }
@@ -479,6 +480,24 @@ class _TargetSheetState extends State<_TargetSheet> {
   late int? _open = widget.current.deckId;
   late bool _only = widget.only;
 
+  /// Die Zeile des gewählten Ziels. Beim Öffnen holt das Blatt sie ins
+  /// Bild: Mit vielen Ordnern stand das gewählte Deck sonst erst nach dem
+  /// Scrollen da.
+  final GlobalKey _chosen = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _chosen.currentContext;
+      if (row == null || !mounted) return;
+      Scrollable.ensureVisible(row, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    });
+  }
+
+  /// Gibt der Zeile des gewählten Ziels den Schlüssel zum Herholen.
+  Widget _mark(bool chosen, Widget row) => chosen ? KeyedSubtree(key: _chosen, child: row) : row;
+
   void _pick(ScanTarget target) => Navigator.pop(context, target);
 
   Future<void> _newFolder() async {
@@ -511,25 +530,28 @@ class _TargetSheetState extends State<_TargetSheet> {
         final games = {for (final d in decks) d.game};
         return SheetBody(
           title: tr('Scannen in', 'Scan to'),
+          // Oben, wo man das Ziel wählt (Stove, 17.12.2026): Der Schalter
+          // gilt für jedes Ziel und bleibt offen, bis man eines antippt
+          // oder das Blatt schließt. Er bleibt unter der Überschrift stehen,
+          // auch wenn das Blatt zum gewählten Ziel weiter unten springt.
+          pinned: widget.onOnly == null
+              ? null
+              : Group(
+                  children: [
+                    GroupSwitch(
+                      key: const ValueKey('nur-scannen'), // l10n-ok
+                      title: scanOnlyLabel,
+                      subtitle: scanOnlyHint,
+                      value: _only,
+                      onChanged: (v) {
+                        setState(() => _only = v);
+                        widget.onOnly!(v);
+                      },
+                    ),
+                  ],
+                ),
           children: [
-            // Oben, wo man das Ziel wählt (Stove, 17.12.2026): Der Schalter
-            // gilt für jedes Ziel und bleibt offen, bis man eines antippt
-            // oder das Blatt schließt.
-            if (widget.onOnly != null)
-              Group(
-                children: [
-                  GroupSwitch(
-                    key: const ValueKey('nur-scannen'), // l10n-ok
-                    title: scanOnlyLabel,
-                    subtitle: scanOnlyHint,
-                    value: _only,
-                    onChanged: (v) {
-                      setState(() => _only = v);
-                      widget.onOnly!(v);
-                    },
-                  ),
-                ],
-              ),
+            if (widget.onOnly != null) const SizedBox(height: Space.m),
             Group(
               children: [
                 GroupRow(
@@ -546,13 +568,16 @@ class _TargetSheetState extends State<_TargetSheet> {
               title: tr('Ordner', 'Folders'),
               children: [
                 for (final f in folders)
-                  GroupRow(
-                    key: ValueKey('ziel-ordner-${f.id}'), // l10n-ok
-                    leading: const Icon(_folderIcon, size: 22),
-                    title: f.name,
-                    subtitle: cardsSummary(entries.where((e) => e.folderId == f.id)),
-                    trailing: check(current.folderId == f.id),
-                    onTap: () => _pick(ScanTarget.folder(f.id)),
+                  _mark(
+                    current.folderId == f.id,
+                    GroupRow(
+                      key: ValueKey('ziel-ordner-${f.id}'), // l10n-ok
+                      leading: const Icon(_folderIcon, size: 22),
+                      title: f.name,
+                      subtitle: cardsSummary(entries.where((e) => e.folderId == f.id)),
+                      trailing: check(current.folderId == f.id),
+                      onTap: () => _pick(ScanTarget.folder(f.id)),
+                    ),
                   ),
                 GroupRow(
                   key: const ValueKey('ziel-ordner-neu'), // l10n-ok
@@ -592,13 +617,16 @@ class _TargetSheetState extends State<_TargetSheet> {
                     // entscheidet die Karte selbst zwischen Main und Extra Deck.
                     if (_open == d.id)
                       for (final side in const [false, true])
-                        GroupRow(
-                          key: ValueKey('ziel-deck-${d.id}-${side ? 'side' : 'main'}'), // l10n-ok
-                          leading: const SizedBox(width: 22),
-                          title: ZoneSwitch.zoneName(d.game, side: side),
-                          value: cardsCount(trade.cardCount(d, side: side)),
-                          trailing: check(current.deckId == d.id && current.side == side),
-                          onTap: () => _pick(ScanTarget.deck(d.id, side: side)),
+                        _mark(
+                          current.deckId == d.id && current.side == side,
+                          GroupRow(
+                            key: ValueKey('ziel-deck-${d.id}-${side ? 'side' : 'main'}'), // l10n-ok
+                            leading: const SizedBox(width: 22),
+                            title: ZoneSwitch.zoneName(d.game, side: side),
+                            value: cardsCount(trade.cardCount(d, side: side)),
+                            trailing: check(current.deckId == d.id && current.side == side),
+                            onTap: () => _pick(ScanTarget.deck(d.id, side: side)),
+                          ),
                         ),
                   ],
                   GroupRow(

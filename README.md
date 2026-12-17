@@ -106,7 +106,9 @@ otherwise it is added: tick off a finished list or build a deck from a pile.
 Since 1.29.2 this holds for the whole deck: if the card is missing in the Extra
 Deck while the switch is set to *Side*, the scan fills the Extra Deck instead of
 adding the card a second time to the Side Deck, and the feedback reads *Was
-missing in … · now owned*.
+missing in … · now owned*. Since 1.29.3 the line at the bottom of the scanner
+then counts the whole deck (*Red Rockket · 69 of 70 owned*), and a tap on it
+opens exactly that deck.
 With a deck as the target, the switch *Main | Side* sits next to it since
 1.27.0: one tap, and the next cards go into the Side Deck (the sideboard for
 Magic) instead of the Main Deck.
@@ -211,7 +213,7 @@ planned for sale, do not count towards the value and cover the card in a deck
 as owned ("· 1 proxy"); sharing and CSV export leave them out, the backup
 keeps them. Since 1.22.1 deck and library work as one: "Play as proxy" on a
 deck line marks the copy in the library (the app asks which one when there
-are several), and the card sheet lists the decks the card is in, since 1.29.2 with the number of copies there (*In deck: 1× …*); *Remove from library* now asks first, like the multi-selection. A Yu-Gi-Oh card that exists in only one rarity in its
+are several), and the card sheet lists the decks the card is in, since 1.29.2 with the number of copies there (*In deck: 1× …*); *Remove from library* now asks first, like the multi-selection. Since 1.29.3 the sheet also says how many copies are planned for sale, the album shows the value of one copy under each card (a range such as *€13.22–39.83* for several prints), a deck line says when a missing card is already among your purchases (*missing · in purchases*), *Remove from deck* can be undone, and the selling suggestions are ordered by the row total. A Yu-Gi-Oh card that exists in only one rarity in its
 set gets that rarity right away; otherwise you set it by hand or when
 scanning. With several copies of the same print, the *Rarity* row asks since
 1.27.0 how many of them the choice applies to; the others stay as they are,

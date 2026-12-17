@@ -364,7 +364,9 @@ void main() {
     expect(find.textContaining(RegExp(r'^2 Drucke: (LOB-005, SDY-006|SDY-006, LOB-005)$')), findsOneWidget);
     expect(find.textContaining('Ultra Rare'), findsNothing, reason: 'bei Yu-Gi-Oh zeigt die App keine Seltenheit');
     expect(find.text('3×'), findsOneWidget);
-    expect(find.text('zusammen ${formatEuro(2 * 2 + 30)}'), findsOneWidget);
+    // Der Wert eines Exemplars zuerst, wie im Album: Danach ordnet
+    // „Wertvollste zuerst“.
+    expect(find.text('2,00–30,00 € · zusammen ${formatEuro(2 * 2 + 30)}'), findsOneWidget);
     await tester.tap(find.text('Dark Magician'));
     await tester.pumpAndSettle();
     expect(find.text('Drucke'), findsOneWidget);

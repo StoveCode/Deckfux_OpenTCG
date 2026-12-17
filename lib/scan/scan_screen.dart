@@ -97,12 +97,19 @@ class ScanScreen extends StatefulWidget {
     required this.cardmarket,
     required this.ocr,
     required this.onShowList,
-    this.onShowDecks,
+    this.onShowDeck,
     this.onOpenSettings,
     this.settings,
     this.trade,
     this.onResting,
+    this.covered = false,
   });
+
+  /// Eine Seite liegt über dem Scan (die Einstellungen). So lange liest er
+  /// nicht, wie hinter einer Rückfrage: Eine Karte, die unter der Kamera
+  /// liegt, käme sonst ungesehen in die Bibliothek. Die Kamera bleibt an,
+  /// damit der Scan nach dem Zurück sofort weiterliest.
+  final bool covered;
 
   /// Meldet, wenn die Kamera mit „Akku sparen“ ruht und wenn sie wieder
   /// läuft: Solange sie ruht, muss die App den Bildschirm nicht wach halten.
@@ -116,9 +123,9 @@ class ScanScreen extends StatefulWidget {
   final TextRecognitionService ocr;
   final VoidCallback onShowList;
 
-  /// Öffnet die Decks: Dorthin führt die Fußzeile, solange in ein Deck
-  /// gescannt wird.
-  final VoidCallback? onShowDecks;
+  /// Öffnet das Deck mit dieser Nummer: Dorthin führt die Fußzeile, solange
+  /// in ein Deck gescannt wird.
+  final ValueChanged<int>? onShowDeck;
   final VoidCallback? onOpenSettings;
   final AppSettings? settings;
 
@@ -567,6 +574,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Wurde die Auflösung der Kamera umgestellt, startet die Kamera neu.
   Future<void> _onSettings() async {
+    // Die Zeile zum Ziel ist fertiger Text: Mit einer anderen Sprache muss
+    // sie neu entstehen.
+    _deckLine = null;
     // „Seltenheit abfragen“ steht auch oben im Scan.
     if (mounted && _shownAskRarity != _askRarity) setState(() => _shownAskRarity = _askRarity);
     if (mounted && _shownAskFoil != _askFoil) setState(() => _shownAskFoil = _askFoil);
@@ -601,6 +611,29 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     super.didUpdateWidget(old);
     if (widget.active != old.active) {
       widget.active ? _start() : _stop();
+    }
+    if (widget.covered != old.covered) {
+      if (widget.covered) {
+        _pauseDepth++;
+      } else {
+        // Was vor den Einstellungen gelesen wurde, gilt nicht mehr: Die
+        // Karte wird neu gelesen. Mit den alten Uhren schlüge schon das
+        // erste Bild nach, als läge sie seit Minuten im Rahmen. Eine schon
+        // übernommene Karte bleibt gemerkt und zählt nicht noch einmal.
+        _aggregator.reset();
+        _otherAgg.reset();
+        _probed = null;
+        _resetTiming();
+        _cardGone();
+        // Die Zeit unter den Einstellungen zählt nicht als leerer Rahmen:
+        // Sonst gäbe ein einziges leeres Bild nach der Rückkehr die eben
+        // übernommene Karte wieder frei, und sie zählte doppelt.
+        _emptySince = null;
+        _unpause();
+        // Ruht die Kamera inzwischen („Akku sparen“), weckt die Rückkehr
+        // sie: Wer zum Scan zurückkommt, will scannen.
+        if (_resting && widget.active) _start();
+      }
     }
   }
 
@@ -644,6 +677,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
     setState(() {
       _syncTarget();
+      // Die Fußzeile nennt, wie viel vom Deck in der Bibliothek liegt.
+      _deckLine = null;
       _lastAdded = live(_lastAdded);
       final flash = live(_flash);
       // Die eben übernommene Karte wurde wieder gelöscht: Die Meldung
@@ -865,7 +900,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// meldet es der App, damit sich das Handy wieder von selbst sperren darf.
   void _checkRest() {
     if (_camera == null || !mounted || !widget.active) return;
-    _quietChecks = ScanPace.quietChecks(_quietChecks, busy: _activity || _paused);
+    // Eine offene Rückfrage hält die Kamera wach. Liegen nur die
+    // Einstellungen über dem Scan, zählt die Zeit weiter wie ohne Karte.
+    final asking = _pauseDepth > (widget.covered ? 1 : 0);
+    _quietChecks = ScanPace.quietChecks(_quietChecks, busy: _activity || asking);
     _activity = false;
     if (!ScanPace.shouldRest(_quietChecks)) return;
     _restTimer?.cancel();
@@ -1331,6 +1369,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final retry = since != null && !giveUp && now.difference(_stuckAt ?? since) >= _gate.deadline;
     final ready = oldCard || _gate.ready(snapshot, withoutTitle: _suppressed == null);
     if (ready || giveUp || retry || await _probe(snapshot)) {
+      // Inzwischen liegen die Einstellungen über dem Scan: nichts
+      // nachschlagen, die Karte wird nach der Rückkehr neu gelesen.
+      if (!mounted || widget.covered) return;
       await _lookup(snapshot, frame, cardInImage, [...frame.lines, ...fineLines], quiet: !ready && !giveUp && retry);
     }
   }
@@ -1379,6 +1420,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       }
       final card = hit.best ?? (hit.candidates.isEmpty ? null : hit.candidates.first);
       if (!mounted || card == null || hit.confidence == Confidence.nichtGefunden) return false;
+      // Unter den Einstellungen fragt der Scan nicht: nach der Rückkehr neu.
+      if (widget.covered) {
+        _otherAsked = false;
+        return false;
+      }
       final go = await showModalBottomSheet<bool>(
         context: _dark,
         useSafeArea: true,
@@ -1506,6 +1552,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           if (mounted) setState(() => _status = status);
         },
       );
+      // Während der Suche sind die Einstellungen aufgegangen: Das Ergebnis
+      // verfällt, statt unter ihnen übernommen zu werden oder als Blatt
+      // über ihnen aufzugehen. Nach der Rückkehr liest der Scan die Karte
+      // neu.
+      if (mounted && widget.covered) {
+        setState(() => _status = null);
+        return;
+      }
       final hits = result.candidates.length;
       if (quiet && (hits == 0 || result.confidence == Confidence.nichtGefunden)) {
         stillLooking = true;
@@ -2923,17 +2977,23 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final deck = goal.deckOf(widget.trade);
     if (deck != null) {
       return _deckLine ??= () {
-        // Steht die Liste schon, zeigt die Zeile, wie weit man ist.
+        // Fehlt dem Deck etwas, zeigt die Zeile, wie weit man ist, und zwar
+        // im ganzen Deck: Der Scan füllt zuerst, was fehlt, gleich in
+        // welchem Bereich. „Nur scannen“ schreibt die Liste, da zählt nur,
+        // wie lang sie ist.
+        final whole = widget.trade!.scanProgress(deck);
+        if (!_only && whole.owned < whole.listed) {
+          return [
+            deck.name,
+            tr('${whole.owned} von ${whole.listed} da', '${whole.owned} of ${whole.listed} owned'),
+          ].join(' · ');
+        }
+        // Sonst kommt jede Karte dazu: wohin und wie viele dort schon stehen.
         final p = widget.trade!.scanProgress(deck, side: goal.side);
         return [
           deck.name,
           if (goal.side) DeckZone.side.label(deck.game),
-          p.listed == 0
-              ? tr('noch leer', 'still empty')
-              // „Nur scannen“ schreibt die Liste: Es zählt, wie lang sie ist.
-              : p.owned == p.listed || _only
-                  ? cardsCount(p.listed)
-                  : tr('${p.owned} von ${p.listed} da', '${p.owned} of ${p.listed} owned'),
+          p.listed == 0 ? tr('noch leer', 'still empty') : cardsCount(p.listed),
           if (_only) tr('ohne Bibliothek', 'without library'),
         ].join(' · ');
       }();
@@ -3127,7 +3187,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
               ),
             InkWell(
               // Die Zeile führt dorthin, wo die Karten liegen.
-              onTap: _goal.deckId != null ? (widget.onShowDecks ?? widget.onShowList) : widget.onShowList,
+              onTap: switch ((_goal.deckOf(widget.trade), widget.onShowDeck)) {
+                (final deck?, final show?) => () => show(deck.id),
+                _ => widget.onShowList,
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(

@@ -452,6 +452,96 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Fußzeile: Fehlt dem Deck etwas, zählt das ganze Deck; ein Tippen öffnet genau dieses Deck',
+        (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      final deck = trade.createDeck(Game.yugioh, 'Drachen', const [(2, 'Ash Blossom')]);
+      trade.addCard(deck, 'Effect Veiler', zone: DeckZone.side);
+      lib.add(card(Game.yugioh, 'Ash Blossom', 5));
+      // Das Ziel steht auf dem Side Deck (Stoves Fall vom 17.12.2026).
+      db.setMeta(ScanTarget.metaKey, ScanTarget.deck(deck.id, side: true).stored);
+      final opened = <int>[];
+      var list = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: ScanScreen(
+          active: false,
+          lookup: lookup,
+          session: lib,
+          cardmarket: CardmarketNavigator(),
+          ocr: TextRecognitionService(),
+          onShowList: () => list++,
+          onShowDeck: opened.add,
+          settings: settings,
+          trade: trade,
+        ),
+      ));
+      // Der Scan füllt zuerst, was dem Deck fehlt, gleich in welchem Bereich:
+      // Die Zeile zählt darum das ganze Deck, nicht nur das Side Deck.
+      expect(find.text('Drachen · 1 von 3 da'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('scan-ziel-stand')));
+      expect(opened, [deck.id], reason: 'das Deck selbst, nicht nur der Reiter');
+      expect(list, 0);
+
+      // Die Bibliothek ändert sich: Die Zeile zählt neu.
+      lib.add(card(Game.yugioh, 'Ash Blossom', 5));
+      await tester.pump();
+      expect(find.text('Drachen · 2 von 3 da'), findsOneWidget);
+      // Andere Sprache in den Einstellungen: Die Zeile entsteht neu, statt
+      // deutsch stehen zu bleiben.
+      addTearDown(() => appLanguage = AppLanguage.de);
+      settings.language = AppLanguage.en;
+      await tester.pump();
+      expect(find.text('Drachen · 2 of 3 owned'), findsOneWidget);
+      settings.language = AppLanguage.de;
+      await tester.pump();
+      expect(find.text('Drachen · 2 von 3 da'), findsOneWidget);
+      // Alles da: Jetzt kommt jede Karte dazu, die Zeile nennt den Bereich.
+      lib.add(card(Game.yugioh, 'Effect Veiler', 6));
+      await tester.pump();
+      expect(find.text('Drachen · Side Deck · 1 Karte'), findsOneWidget);
+
+      // Ohne Deck als Ziel führt die Zeile in die Bibliothek.
+      db.setMeta(ScanTarget.metaKey, const ScanTarget.library().stored);
+      trade.renameDeck(deck, 'Drachen 2');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('scan-ziel-stand')));
+      expect((opened.length, list), (1, 1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Blatt „Scannen in“: Das gewählte Ziel steht beim Öffnen im Bild, auch hinter vielen Ordnern',
+        (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      for (var i = 1; i <= 14; i++) {
+        lib.addFolder('Kiste $i');
+      }
+      final deck = trade.createDeck(Game.yugioh, 'Drachen', const []);
+      db.setMeta(ScanTarget.metaKey, ScanTarget.deck(deck.id, side: true).stored);
+      await tester.pumpWidget(scan(settings));
+      await tester.tap(find.byKey(const ValueKey('scan-ziel')));
+      await tester.pumpAndSettle();
+      // Die Decks stehen unter allen Ordnern: Ohne Herholen läge die Zeile
+      // unter dem Rand.
+      expect(find.byKey(ValueKey('ziel-deck-${deck.id}-side')).hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('ziel-bibliothek')).hitTestable(), findsNothing);
+      // „Nur scannen“ bleibt dabei unter der Überschrift stehen.
+      expect(find.byKey(const ValueKey('nur-scannen')).hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('Schließen'));
+      await tester.pumpAndSettle();
+
+      // Steht das Ziel oben, bleibt das Blatt, wo es ist.
+      db.setMeta(ScanTarget.metaKey, const ScanTarget.library().stored);
+      trade.renameDeck(deck, 'Drachen 2');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('scan-ziel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ziel-bibliothek')).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Deck als Ziel: Der Umschalter daneben wechselt mit einem Tippen ins Side Deck und zurück',
         (tester) async {
       await phone(tester);

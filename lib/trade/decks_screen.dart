@@ -44,17 +44,31 @@ import '../core/text_fields.dart';
 String deckVersionText(DeckLine line) {
   final c = line.card;
   if (c == null) return tr('Beliebige Version', 'Any version');
+  final code = _ownedCode(line) ?? c.setCode;
   final parts = [
     if (c.setName.isNotEmpty) c.setName,
-    if (c.setCode != null && c.collectorNumber != null)
-      '${c.setCode} ${c.collectorNumber}'
-    else if (c.setCode != null)
-      c.setCode!,
+    if (code != null && c.collectorNumber != null) '$code ${c.collectorNumber}' else ?code,
     if (c.shownVariant != null) c.shownVariant!,
     // Geschützte Leerzeichen: „1× Secret Rare“ bricht nicht mittendrin um.
     ?deckRarityText(line)?.split(', ').map((r) => r.replaceAll(' ', '\u00A0')).join(', '),
   ];
   return parts.isEmpty ? tr('Festgelegte Version', 'Specific version') : parts.join(' · ');
+}
+
+/// Yu-Gi-Oh: Derselbe Druck trägt je Sprache einen eigenen Code (MP24-DE025,
+/// MP24-EN025) und ist bei Cardmarket doch ein Produkt. Nimmt die Zeile sich
+/// diese Version in einer anderen Sprache aus der Bibliothek, gilt deren
+/// Code: Deck und Bibliothek nennen dieselbe Karte gleich. Null, wenn die
+/// Zeile nichts aus der Bibliothek nimmt oder die Exemplare verschiedene
+/// Codes tragen.
+String? _ownedCode(DeckLine line) {
+  final c = line.card;
+  if (c == null || c.game != Game.yugioh) return null;
+  final codes = {
+    for (final (e, _) in line.used)
+      if (ScanSession.sameCard(e.card, c)) ?e.card.setCode,
+  };
+  return codes.length == 1 ? codes.single : null;
 }
 
 /// Die Seltenheiten der Exemplare, die eine Yu-Gi-Oh-Zeile mit festgelegter
@@ -84,7 +98,11 @@ String? deckRarityText(DeckLine line) {
 /// Immer im Verhältnis zur Zahl im Deck: „4 von 6 da · 2 fehlen“. Nur
 /// „besitzt 4“ neben „fehlen 2“ las sich wie ein Widerspruch (Stove,
 /// 02.12.2026, bei 6 Inseln im Deck und 4 in der Bibliothek).
-String deckOwnedText(DeckLine line) {
+///
+/// [incoming]: wie viele der fehlenden Exemplare schon im Einkauf stehen
+/// (Handel), vorgemerkt, bestellt oder unterwegs. Die Zeile sagt es dazu,
+/// damit man dieselbe Karte nicht zweimal bestellt.
+String deckOwnedText(DeckLine line, {int incoming = 0}) {
   final have = line.quantity - line.missing;
   final other = line.ownedOtherUsed;
   final otherText = other == 0
@@ -103,8 +121,20 @@ String deckOwnedText(DeckLine line) {
     final all = line.quantity == 1 ? tr('da', 'owned') : tr('alle ${line.quantity} da', 'all ${line.quantity} owned');
     return [all, ?otherText, ?proxyText].join(' · ');
   }
+  // Eine einzelne Karte, die fehlt: „fehlt“, wie „da“ für eine, die da ist.
+  // („0 von 1 da · 1 fehlt“ sagt dasselbe dreimal.)
+  if (line.quantity == 1) {
+    return [tr('fehlt', 'missing'), if (incoming > 0) tr('im Einkauf', 'in purchases')].join(' · ');
+  }
   final gap = tr('${line.missing} ${line.missing == 1 ? 'fehlt' : 'fehlen'}', '${line.missing} missing');
-  return [tr('$have von ${line.quantity} da', '$have of ${line.quantity} owned'), ?otherText, ?proxyText, gap].join(' · ');
+  final coming = incoming <= 0 ? null : tr('$incoming im Einkauf', '$incoming in purchases');
+  return [
+    tr('$have von ${line.quantity} da', '$have of ${line.quantity} owned'),
+    ?otherText,
+    ?proxyText,
+    gap,
+    ?coming,
+  ].join(' · ');
 }
 
 /// Preis einer Deckzeile: der Trend der festgelegten Version, sonst der
@@ -127,10 +157,16 @@ class DecksScreen extends StatefulWidget {
     this.history,
     this.alerts,
     this.alertDevice,
+    this.open,
   });
 
   final TradeStore store;
   final CardLookup lookup;
+
+  /// Ein Deck (seine Nummer), das von außen geöffnet werden soll: Die
+  /// Fußzeile des Scans führt in das Deck, in das gescannt wird. Die Seite
+  /// öffnet es und setzt den Wert zurück.
+  final ValueNotifier<int?>? open;
 
   /// Die Bibliothek, für den Abgleich mit dem Besitz.
   final ScanSession session;
@@ -160,7 +196,24 @@ class _DecksScreenState extends State<DecksScreen> {
   final TextEditingController _search = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    widget.open?.addListener(_openAsked);
+    // Der Wunsch kann schon dastehen, wenn der Reiter zum ersten Mal entsteht.
+    if (widget.open?.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openAsked());
+  }
+
+  void _openAsked() {
+    final id = widget.open?.value;
+    if (id == null || !mounted) return;
+    widget.open!.value = null;
+    final deck = store.deckById(id);
+    if (deck != null) _open(context, deck);
+  }
+
+  @override
   void dispose() {
+    widget.open?.removeListener(_openAsked);
     _search.dispose();
     super.dispose();
   }
@@ -749,7 +802,7 @@ class _DecksHeader extends StatelessWidget {
               if (missing > 0)
                 Text(
                   tr(
-                    '$missing fehlen${cost > 0 ? ', ab ${formatEuro(cost)}' : ''}',
+                    '$missing ${missing == 1 ? 'fehlt' : 'fehlen'}${cost > 0 ? ', ab ${formatEuro(cost)}' : ''}',
                     '$missing missing${cost > 0 ? ', from ${formatEuro(cost)}' : ''}',
                   ),
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary),
@@ -1342,20 +1395,28 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
   /// Merkt die fehlenden Exemplare der Zeilen zum Kauf vor: mit der
   /// festgelegten Version, sonst nur mit dem Namen. Sie stehen danach unter
   /// Handel, Einkauf.
+  ///
+  /// Was schon im Einkauf steht (vorgemerkt, bestellt, unterwegs), kommt
+  /// nicht noch einmal dazu: nur der Rest.
   void _planPurchase(List<DeckLine> lines) {
+    final coming = _store.incomingFor(_deck, _store.lines(_deck));
     var cards = 0;
     for (final l in lines) {
-      if (l.toBuy <= 0) continue;
+      final open = l.toBuy - (coming[l.id] ?? 0);
+      if (open <= 0) continue;
       _store.planPurchase(
         l.card ?? CardCandidate(game: _deck.game, name: l.name, setName: '', imageUrl: _imageOf(l)),
-        quantity: l.toBuy,
+        quantity: open,
         price: l.unitPrice,
+        more: true,
       );
-      cards += l.toBuy;
+      cards += open;
     }
     _toast(
       cards == 0
-          ? tr('Es fehlt nichts.', 'Nothing is missing.')
+          ? lines.any((l) => l.toBuy > 0)
+                ? tr('Was fehlt, steht schon im Einkauf.', 'What is missing is already among your purchases.')
+                : tr('Es fehlt nichts.', 'Nothing is missing.')
           : tr(
               '$cards ${cards == 1 ? 'Karte' : 'Karten'} zum Kauf vorgemerkt. Du findest sie unter Handel, Einkauf.',
               cards == 1
@@ -1381,6 +1442,8 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
           final now = _store.lines(_deck).where((l) => l.id == line.id).firstOrNull;
           if (now == null) return const SizedBox.shrink();
           final zones = _store.zonesFor(_deck, now);
+          // Was von dieser Zeile schon im Einkauf steht (Handel).
+          final coming = _store.incomingFor(_deck, _store.lines(_deck))[now.id] ?? 0;
           return SheetBody(
             title: now.name,
             children: [
@@ -1398,7 +1461,11 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                       items: [for (final z in zones) (z, z.label(_deck.game))],
                       onChanged: (z) => _store.setLineZone(now, z),
                     ),
-                  GroupRow(title: tr('Besitz', 'Owned'), subtitle: deckOwnedText(now), chevron: false),
+                  GroupRow(
+                    title: tr('Besitz', 'Owned'),
+                    subtitle: deckOwnedText(now, incoming: coming),
+                    chevron: false,
+                  ),
                   GroupRow(title: tr('Preis', 'Price'), value: deckPriceText(now), chevron: false),
                   // Ein Schalter für Deck und Bibliothek: Fehlt die Karte,
                   // wird sie als Proxy gespielt statt gekauft; ist sie da,
@@ -1464,9 +1531,12 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                       id != null ? CardmarketUrls.product(_deck.game, id) : CardmarketUrls.search(_deck.game, now.name),
                     ),
                   ),
-                  if (now.missing > 0)
+                  // Nur, was zu kaufen ist und noch nicht im Einkauf steht:
+                  // Als Proxy gespielt oder schon vorgemerkt gibt es nichts
+                  // vorzumerken.
+                  if (now.toBuy > coming)
                     GroupRow(
-                      title: tr('${now.missing} zum Kauf vormerken', 'Plan ${now.missing} to buy'),
+                      title: tr('${now.toBuy - coming} zum Kauf vormerken', 'Plan ${now.toBuy - coming} to buy'),
                       action: true,
                       onTap: () {
                         Navigator.pop(sheet);
@@ -1489,9 +1559,25 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                   GroupRow(
                     title: tr('Aus dem Deck entfernen', 'Remove from deck'),
                     destructive: true,
+                    // Ein Tippen genügt, dafür lässt es sich zurücknehmen:
+                    // Die Zeile kommt mit Stückzahl, Version, Bereich, Proxy
+                    // und Commander wieder.
                     onTap: () {
                       Navigator.pop(sheet);
-                      _store.setLineQuantity(now, 0);
+                      final row = _store.takeLine(now);
+                      if (row == null || !mounted) return;
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(SnackBar(
+                          content: Text(tr('${now.name} aus dem Deck entfernt', 'Removed ${now.name} from the deck')),
+                          persist: false,
+                          duration: const Duration(seconds: 6),
+                          action: SnackBarAction(
+                            key: const ValueKey('deck-entfernen-zurueck'), // l10n-ok
+                            label: tr('Rückgängig', 'Undo'),
+                            onPressed: () => _store.restoreLine(row),
+                          ),
+                        ));
                     },
                   ),
                 ],
@@ -1692,6 +1778,8 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                 colors: _colors.of,
               );
         final missing = lines.fold<int>(0, (s, l) => s + l.toBuy);
+        // Was davon schon im Einkauf steht (Handel), je Zeile.
+        final coming = _store.incomingFor(_deck, lines);
         // Die Liste: je Bereich eine Überschrift, darunter seine Karten. Das
         // Sideboard (Side Deck) steht auch leer da, damit man es findet, nur
         // nicht bei Formaten ohne Sideboard wie EDH. Ein Deck, das nur aus
@@ -1823,6 +1911,7 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                     };
                     return _LineTile(
                       line: l,
+                      incoming: coming[l.id] ?? 0,
                       imageUrl: _imageOf(l),
                       german: german == l.name ? null : german,
                       warning: issues
@@ -2251,7 +2340,10 @@ class _DeckHeader extends StatelessWidget {
                       ),
                   }
                 : [
-                    tr('$have von $cards in der Bibliothek · $missing fehlen', '$have of $cards in the library · $missing missing'),
+                    tr(
+                      '$have von $cards in der Bibliothek · $missing ${missing == 1 ? 'fehlt' : 'fehlen'}',
+                      '$have of $cards in the library · $missing missing',
+                    ),
                     if (lines.any((l) => l.toBuy > 0))
                       tr('zu kaufen für ', 'to buy for ') +
                           formatEuro(TradeStore.missingCost(lines)) +
@@ -2265,7 +2357,9 @@ class _DeckHeader extends StatelessWidget {
                         '${lines.fold<int>(0, (a, l) => a + l.proxies)} as proxy, saves '
                             '${formatEuro(TradeStore.proxySaving(lines))}',
                       ),
-                  ].join(' · '),
+                    // Geschütztes Leerzeichen: Der Betrag bricht nicht vor
+                    // dem Euro-Zeichen um.
+                  ].join(' · ').replaceAll(' €', '\u00A0€'),
             style: theme.textTheme.bodySmall,
           ),
           if (unpriced > 0)
@@ -2343,9 +2437,13 @@ class _LineTile extends StatelessWidget {
     required this.onTap,
     this.warning,
     this.onProxy,
+    this.incoming = 0,
   });
 
   final DeckLine line;
+
+  /// Wie viele der fehlenden Exemplare schon im Einkauf stehen.
+  final int incoming;
   final String? imageUrl;
   final String? german;
   final VoidCallback onTap;
@@ -2392,7 +2490,9 @@ class _LineTile extends StatelessWidget {
                     style: small,
                   ),
                   Text(
-                    line.proxies > 0 ? '${deckOwnedText(line)} · ${tr('als Proxy', 'as proxy')}' : deckOwnedText(line),
+                    line.proxies > 0
+                        ? '${deckOwnedText(line)} · ${tr('als Proxy', 'as proxy')}'
+                        : deckOwnedText(line, incoming: incoming),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: line.toBuy > 0 ? small?.copyWith(color: theme.colorScheme.tertiary) : small,

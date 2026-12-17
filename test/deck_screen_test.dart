@@ -217,7 +217,7 @@ void main() {
     final lines = store.lines(deck);
     line = lines.firstWhere((l) => l.card!.cardmarketId == 1);
     expect((line.missing, line.ownedOtherUsed), (1, 0));
-    expect(deckOwnedText(line), '0 von 1 da · 1 fehlt');
+    expect(deckOwnedText(line), 'fehlt');
     expect(lines.firstWhere((l) => l.card!.cardmarketId == 2).missing, 0);
     // Eine Zeile in beliebiger Version bekommt nur, was übrig bleibt.
     library.add(_dingirsu(2));
@@ -476,6 +476,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('In der Bibliothek'), findsOneWidget);
     expect(find.text('Im Deck: 3× Orcust'), findsOneWidget);
+    expect(find.byKey(const ValueKey('zum-verkauf')), findsNothing, reason: 'nichts vorgemerkt');
 
     // Dort bekommt eines der drei Exemplare eine Seltenheit.
     final entry = library.entries.single;
@@ -519,6 +520,263 @@ void main() {
     // (in der Deckzeile und im offenen Blatt)
     expect(find.text('Magnificent Maestros · MAMS-EN036 · Ultra\u00A0Rare'), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Fehlt genau eine Karte, steht „1 fehlt“ in der Übersicht und im Deck', (tester) async {
+    library.add(_bone, quantity: 2);
+    store.createDeck(Game.yugioh, 'Orcust', [(3, 'bone archfiend')]);
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
+        size: const Size(390, 844));
+    expect(find.textContaining('1 fehlt, ab '), findsOneWidget);
+    expect(find.textContaining('1 fehlen'), findsNothing);
+    await tester.tap(find.text('Orcust'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckScreen), findsOneWidget);
+    expect(find.textContaining('2 von 3 in der Bibliothek · 1 fehlt'), findsOneWidget);
+    expect(find.text('2 von 3 da · 1 fehlt'), findsOneWidget);
+    expect(find.textContaining('1 fehlen'), findsNothing);
+    // Der Betrag bricht nicht vor dem Euro-Zeichen um.
+    expect(find.textContaining('zu kaufen für 0,09\u00A0€'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Deck: Die Zeile nennt den Druckcode des Exemplars aus der Bibliothek (andere Sprache, dasselbe Produkt)', () {
+    // Stoves Deck vom 17.12.2026: festgelegt MP24-DE025, in der Bibliothek
+    // liegt MP24-EN025. Für Cardmarket ist beides ein Produkt, die Karte
+    // zählt als genau diese Version, die Zeile nannte aber den deutschen Code.
+    CardCandidate print(String code) => CardCandidate(
+          game: Game.yugioh,
+          name: 'Bone Archfiend',
+          setName: 'Magnificent Maestros',
+          setCode: code,
+          cardmarketId: 3,
+          price: const PriceInfo(trend: 0.09),
+        );
+    final deck = store.createDeck(Game.yugioh, 'Rot', const []);
+    store.addCard(deck, 'Bone Archfiend', version: print('MAMS-DE077'), quantity: 2);
+    expect(deckVersionText(store.lines(deck).single), 'Magnificent Maestros · MAMS-DE077', reason: 'nichts in der Bibliothek');
+    library.add(print('MAMS-EN077'), language: 'en');
+    expect(deckVersionText(store.lines(deck).single), 'Magnificent Maestros · MAMS-EN077');
+    // Beide Sprachen im Deck: Es bleibt der festgelegte Code.
+    library.add(print('MAMS-DE077'), language: 'de');
+    final line = store.lines(deck).single;
+    expect(line.missing, 0);
+    expect({for (final (e, _) in line.used) e.card.setCode}, {'MAMS-EN077', 'MAMS-DE077'});
+    expect(deckVersionText(line), 'Magnificent Maestros · MAMS-DE077');
+  });
+
+  test('Deck: Eine entfernte Zeile kommt wieder, wie sie war; steht die Karte inzwischen wieder da, kommen die Exemplare dazu', () {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    store.addCard(deck, 'Bone Archfiend', version: _bone, quantity: 2, zone: DeckZone.side);
+    final row = store.takeLine(store.lines(deck).single)!;
+    expect(store.lines(deck), isEmpty);
+    store.restoreLine(row);
+    var back = store.lines(deck).single;
+    expect((back.quantity, back.zone, back.card?.cardmarketId), (2, DeckZone.side, 3));
+    // Mit der alten Nummer: Sie entscheidet bei zwei Versionen derselben
+    // Karte, welche Zeile zuerst ein Exemplar bekommt.
+    expect(back.id, row['id']);
+
+    final again = store.takeLine(back)!;
+    store.addCard(deck, 'Bone Archfiend', version: _bone, zone: DeckZone.side);
+    store.restoreLine(again);
+    back = store.lines(deck).single;
+    expect(back.quantity, 3);
+
+    // Das Deck gibt es nicht mehr: Es geschieht nichts.
+    final last = store.takeLine(back)!;
+    store.deleteDeck(deck);
+    store.restoreLine(last);
+    expect(store.decks, isEmpty);
+    expect(store.takeLine(back), isNull);
+  });
+
+  testWidgets('Deck: „Aus dem Deck entfernen“ lässt sich mit „Rückgängig“ zurücknehmen', (tester) async {
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    await tapLine(tester, 'Bone Archfiend');
+    await tester.ensureVisible(find.text('Aus dem Deck entfernen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aus dem Deck entfernen'));
+    await tester.pumpAndSettle();
+    expect([for (final l in store.lines(deck)) l.name], [_dingirsuName]);
+    expect(find.text('Bone Archfiend aus dem Deck entfernt'), findsOneWidget);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+    expect({for (final l in store.lines(deck)) (l.name, l.quantity)}, {(_dingirsuName, 3), ('Bone Archfiend', 3)});
+    expect(find.text('Bone Archfiend'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deckliste: Ein Deck lässt sich von außen öffnen, wie es die Fußzeile des Scans tut', (tester) async {
+    final deck = seededDeck();
+    final ask = ValueNotifier<int?>(null);
+    addTearDown(ask.dispose);
+    await open(
+      tester,
+      DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket, open: ask),
+      size: const Size(390, 844),
+    );
+    expect(find.byType(DeckScreen), findsNothing);
+    // Ein Deck, das es nicht gibt: Es geschieht nichts, der Wunsch ist erledigt.
+    ask.value = 999;
+    await tester.pumpAndSettle();
+    expect((find.byType(DeckScreen).evaluate().length, ask.value), (0, null));
+    ask.value = deck.id;
+    await tester.pumpAndSettle();
+    expect(find.byType(DeckScreen), findsOneWidget);
+    expect(ask.value, isNull);
+    expect(find.text('Deckwert'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deckliste: Steht der Wunsch schon da, wenn der Reiter entsteht, öffnet sich das Deck', (tester) async {
+    final deck = seededDeck();
+    final ask = ValueNotifier<int?>(deck.id);
+    addTearDown(ask.dispose);
+    await open(
+      tester,
+      DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket, open: ask),
+      size: const Size(390, 844),
+    );
+    expect(find.byType(DeckScreen), findsOneWidget);
+    expect(ask.value, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Handel und Bibliothek: Der Verkauf nennt die Decks der Karte, das Kartenblatt nennt den Verkauf',
+      (tester) async {
+    final entry = library.add(_dingirsu(1), quantity: 3);
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    store.addCard(deck, _dingirsuName, version: _dingirsu(1), quantity: 2);
+    store.offer(entry);
+    store.planPurchase(_bone);
+
+    // Im Deck öffnet das Exemplar aus der Bibliothek das Kartenblatt.
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    await tapLine(tester, _dingirsuName);
+    final copy = find.descendant(
+      of: find.byKey(const ValueKey('aus-bibliothek')),
+      matching: find.text('MAMS-EN036 · Magnificent Maestros'),
+    );
+    await tester.ensureVisible(copy);
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(find.text('Im Deck: 2× Orcust'), findsOneWidget);
+    expect(find.text('Zum Verkauf vorgemerkt: 1'), findsOneWidget);
+
+    // Im Handel steht am Verkauf dieselbe Zeile zum Deck, am Einkauf nicht.
+    // (Eigener Schlüssel: Sonst blieben die Seiten von eben darüber liegen.)
+    await tester.pumpWidget(MaterialApp(
+      key: UniqueKey(),
+      home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Dingirsu').first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('verkauf-in-decks'))).data, 'Im Deck: 2× Orcust');
+    await tester.tap(find.byTooltip('Schließen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bone Archfiend'));
+    await tester.pumpAndSettle();
+    expect(find.text('Preis pro Stück'), findsOneWidget);
+    expect(find.byKey(const ValueKey('verkauf-in-decks')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck und Einkauf: Die Zeile sagt, was schon im Einkauf steht; vorgemerkt wird nur der Rest',
+      (tester) async {
+    // Von Bone Archfiend stehen drei im Deck, eine liegt in der Bibliothek.
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    expect(find.text('1 von 3 da · 2 fehlen'), findsOneWidget);
+    // Eine ist im Handel schon zum Kauf vorgemerkt.
+    store.planPurchase(const CardCandidate(game: Game.yugioh, name: 'Bone Archfiend', setName: ''));
+    await tester.pumpAndSettle();
+    expect(find.text('1 von 3 da · 2 fehlen · 1 im Einkauf'), findsOneWidget);
+
+    // Das Blatt merkt nur noch die zweite vor.
+    await tapLine(tester, 'Bone Archfiend');
+    expect(find.text('1 von 3 da · 2 fehlen · 1 im Einkauf'), findsNWidgets(2), reason: 'Zeile und Blatt');
+    await tester.ensureVisible(find.text('1 zum Kauf vormerken'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1 zum Kauf vormerken'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 Karte zum Kauf vorgemerkt'), findsOneWidget);
+    expect(store.purchases.single.quantity, 2);
+    expect(find.text('1 von 3 da · 2 fehlen · 2 im Einkauf'), findsOneWidget);
+
+    // Bestellt oder unterwegs zählt weiter, und es gibt nichts mehr vorzumerken.
+    store.setStatus(store.purchases.single, 'unterwegs');
+    await tester.pumpAndSettle();
+    await tapLine(tester, 'Bone Archfiend');
+    expect(find.textContaining('zum Kauf vormerken'), findsNothing);
+    await tester.tap(find.byTooltip('Schließen').last);
+    await tester.pumpAndSettle();
+    // Auch über das Menü des Decks kommt nichts doppelt dazu.
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fehlende zum Kauf vormerken'));
+    await tester.pumpAndSettle();
+    expect(find.text('Was fehlt, steht schon im Einkauf.'), findsOneWidget);
+    expect([for (final p in store.purchases) p.quantity], [2]);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Deck und Einkauf: Angekommenes und das andere Spiel zählen nicht, je Zeile höchstens, was ihr fehlt', () {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const [(3, 'Bone Archfiend')]);
+    store.addCard(deck, 'Bone Archfiend', zone: DeckZone.side);
+    expect(store.incomingFor(deck, store.lines(deck)), isEmpty);
+    store.planPurchase(_bone, quantity: 5);
+    store.planPurchase(const CardCandidate(game: Game.magic, name: 'Bone Archfiend', setName: ''), quantity: 9);
+    final lines = store.lines(deck);
+    expect(store.incoming(Game.yugioh), {TradeStore.nameKey(Game.yugioh, 'Bone Archfiend'): 5});
+    expect([for (final l in lines) store.incomingFor(deck, lines)[l.id]], [3, 1]);
+    // Als Proxy gespielt gibt es nichts zu kaufen.
+    store.setProxy(lines.first, true);
+    final now = store.lines(deck);
+    expect([for (final l in now) store.incomingFor(deck, now)[l.id]], [null, 1]);
+    store.setStatus(store.purchases.firstWhere((p) => p.card.game == Game.yugioh), 'angekommen');
+    expect(store.incomingFor(deck, store.lines(deck)), isEmpty);
+  });
+
+  test('Deck und Einkauf: Ein Einkauf mit festgelegter Version zählt für die Zeile dieser Version', () {
+    const other = CardCandidate(
+      game: Game.yugioh,
+      name: 'Bone Archfiend',
+      setName: 'Battles of Legend',
+      setCode: 'BLXX-EN001',
+      cardmarketId: 99,
+    );
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    store.addCard(deck, 'Bone Archfiend', version: _bone);
+    store.addCard(deck, 'Bone Archfiend', version: other);
+    final lines = store.lines(deck);
+    expect(lines, hasLength(2));
+    final first = lines.firstWhere((l) => l.card?.cardmarketId == 3);
+    final second = lines.firstWhere((l) => l.card?.cardmarketId == 99);
+    // Für die zweite Version vorgemerkt: Ihre Zeile steht im Einkauf. Die
+    // erste bekäme es sonst gutgeschrieben, und die zweite böte das
+    // Vormerken noch einmal an.
+    store.planPurchase(other, more: true);
+    var coming = store.incomingFor(deck, store.lines(deck));
+    expect(coming[second.id], 1);
+    expect(coming[first.id], isNull);
+    // Was über die eigene Zeile hinausgeht, deckt die andere Zeile der Karte.
+    store.planPurchase(other, more: true);
+    coming = store.incomingFor(deck, store.lines(deck));
+    expect(coming[second.id], 1);
+    expect(coming[first.id], 1);
+    // Ein Einkauf ohne Version zählt nach dem Namen, die erste Zeile zuerst.
+    for (final p in store.purchases) {
+      store.setStatus(p, 'angekommen');
+    }
+    store.planPurchase(const CardCandidate(game: Game.yugioh, name: 'Bone Archfiend', setName: ''), more: true);
+    coming = store.incomingFor(deck, store.lines(deck));
+    expect(coming.values.toList(), [1]);
   });
 
   testWidgets('Deck: Name kopieren und Version wählen', (tester) async {

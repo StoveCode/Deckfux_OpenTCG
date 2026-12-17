@@ -49,7 +49,7 @@ class SellSuggestion {
 class SellSuggestions {
   const SellSuggestions({required this.free, required this.inDecks, this.planned = 0, this.unpriced = 0});
 
-  /// Wertvollste zuerst.
+  /// Die größte Summe zuerst.
   final List<SellSuggestion> free;
   final List<SellSuggestion> inDecks;
 
@@ -186,5 +186,17 @@ SellSuggestions suggestSales({
     if (spare > 0) free.add(SellSuggestion(e, spare, e.unitValue!));
     if (kept > 0) inDecks.add(SellSuggestion(e, kept, e.unitValue!, decks: decksOf[e] ?? const []));
   }
+  // Die Liste zeigt je Zeile die Summe groß: Nach ihr ist sie geordnet (drei
+  // Karten zu 11 € vor einer zu 16 €), bei gleicher Summe nach dem Wert des
+  // Exemplars, dann nach Name. Bis 1.29.2 zählte nur der Wert eines
+  // Exemplars, und „16,11 €“ stand hinter „5,50 €“.
+  int bySum(SellSuggestion a, SellSuggestion b) {
+    final sum = b.sum.compareTo(a.sum);
+    if (sum != 0) return sum;
+    return order(a.entry, b.entry);
+  }
+
+  free.sort(bySum);
+  inDecks.sort(bySum);
   return SellSuggestions(free: free, inDecks: inDecks, planned: plannedCount, unpriced: unpriced);
 }

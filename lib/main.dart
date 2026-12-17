@@ -201,6 +201,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Wie viele Einstellungs-Seiten gerade über den Reitern liegen.
   int _settingsOpen = 0;
 
+  /// Das Deck, das der Reiter Decks gleich öffnen soll: Die Fußzeile des
+  /// Scans führt in das Deck, in das gescannt wird.
+  final ValueNotifier<int?> _deckToOpen = ValueNotifier<int?>(null);
+
   /// Die Bildschirme der fünf Reiter vom letzten Aufbau, dazu je Reiter, wovon
   /// sein Bildschirm außer den festen Angaben abhängt (Scan und Cardmarket
   /// davon, ob sie vorn sind).
@@ -450,6 +454,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _ocr.dispose();
     _updates.dispose();
     _images.dispose();
+    _deckToOpen.dispose();
     super.dispose();
   }
 
@@ -540,7 +545,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 cardmarket: _cardmarket,
                 ocr: _ocr,
                 onShowList: () => setState(() => _tab = 1),
-                onShowDecks: () => setState(() => _tab = 2),
+                onShowDeck: (id) {
+                  _deckToOpen.value = id;
+                  setState(() => _tab = 2);
+                },
+                covered: _settingsOpen > 0,
                 onOpenSettings: _openSettings,
                 settings: widget.settings,
                 trade: _trade,
@@ -576,6 +585,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               history: _history,
               alerts: _alerts,
               alertDevice: _device,
+              open: _deckToOpen,
             ),
           ),
           _screen(

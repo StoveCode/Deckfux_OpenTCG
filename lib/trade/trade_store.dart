@@ -289,6 +289,14 @@ class TradeStore extends ChangeNotifier {
     ];
   }
 
+  /// [copiesInDecks] als Zeile: „Im Deck: 1× Red Rockket, 3× Jace“. Null,
+  /// wenn die Karte in keinem Deck steht. Dieselbe Zeile steht im Kartenblatt
+  /// der Bibliothek und am Verkauf im Handel.
+  String? inDecksLine(Game game, String name) {
+    final list = [for (final (deck, n) in copiesInDecks(game, name)) '$n× ${deck.name}'].join(', ');
+    return list.isEmpty ? null : tr('Im Deck: $list', 'In deck: $list');
+  }
+
   List<Deck> get _allDecks {
     final known = {for (final f in deckFolders) f.id};
     return [
@@ -618,6 +626,47 @@ class TradeStore extends ChangeNotifier {
       _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [line.id]);
     } else {
       _db.db.execute('UPDATE deck_entries SET quantity = ? WHERE id = ?', [quantity, line.id]);
+    }
+    notifyListeners();
+  }
+
+  /// Nimmt die Zeile ganz aus dem Deck und gibt zurück, was dort stand: Damit
+  /// legt [restoreLine] sie wieder hin („Rückgängig“). Null, wenn es die
+  /// Zeile nicht mehr gibt.
+  Map<String, Object?>? takeLine(DeckLine line) {
+    final rows = _db.db.select('SELECT * FROM deck_entries WHERE id = ?', [line.id]);
+    if (rows.isEmpty) return null;
+    final row = Map<String, Object?>.of(rows.first);
+    _db.db.execute('DELETE FROM deck_entries WHERE id = ?', [line.id]);
+    notifyListeners();
+    return row;
+  }
+
+  /// Legt eine mit [takeLine] entfernte Zeile wieder ins Deck. Steht die
+  /// Karte dort inzwischen wieder in derselben Version und im selben
+  /// Bereich, kommen die Exemplare dazu. Gibt es das Deck nicht mehr,
+  /// geschieht nichts.
+  void restoreLine(Map<String, Object?> row) {
+    if (_db.db.select('SELECT 1 FROM decks WHERE id = ?', [row['deck_id']]).isEmpty) return;
+    final same = _db.db.select(
+      'SELECT id FROM deck_entries WHERE deck_id = ? AND name = ? AND version_key = ? AND zone = ?',
+      [row['deck_id'], row['name'], row['version_key'], row['zone']],
+    );
+    if (same.isNotEmpty) {
+      _db.db.execute(
+        'UPDATE deck_entries SET quantity = quantity + ?, proxy = MAX(proxy, ?), commander = MAX(commander, ?) WHERE id = ?',
+        [row['quantity'], row['proxy'], row['commander'], same.first['id']],
+      );
+    } else {
+      // Mit der alten Nummer steht die Zeile wieder an ihrem Platz: Stehen
+      // zwei Versionen derselben Karte im Deck, entscheidet die Nummer,
+      // welche zuerst ein Exemplar aus der Bibliothek bekommt.
+      final idFree = _db.db.select('SELECT 1 FROM deck_entries WHERE id = ?', [row['id']]).isEmpty;
+      final columns = [for (final c in row.keys) if (c != 'id' || idFree) c];
+      _db.db.execute(
+        'INSERT INTO deck_entries (${columns.join(', ')}) VALUES (${columns.map((_) => '?').join(', ')})',
+        [for (final c in columns) row[c]],
+      );
     }
     notifyListeners();
   }
@@ -1421,13 +1470,18 @@ class TradeStore extends ChangeNotifier {
   /// gilt die größere Stückzahl: Wer im Deck zweimal tippt, bestellt nicht
   /// doppelt. [card] darf eine Karte ohne festgelegte Version sein (nur
   /// Spiel und Name).
-  void planPurchase(CardCandidate card, {int quantity = 1, double? price}) {
+  ///
+  /// [more]: Die Exemplare kommen zu einem schon vorgemerkten Einkauf
+  /// derselben Karte dazu. So merkt das Deck vor, was ihm über das hinaus
+  /// fehlt, was schon im Einkauf steht ([incomingFor]).
+  void planPurchase(CardCandidate card, {int quantity = 1, double? price, bool more = false}) {
     if (quantity <= 0) return;
     final now = DateTime.now().toIso8601String();
     for (final p in _trades('einkauf')) {
       if (p.status != 'vorgemerkt' || !_samePurchase(p.card, card)) continue;
-      if (quantity > p.quantity) {
-        _db.db.execute('UPDATE sales SET quantity = ?, updated_at = ? WHERE id = ?', [quantity, now, p.id]);
+      final total = more ? p.quantity + quantity : quantity;
+      if (total > p.quantity) {
+        _db.db.execute('UPDATE sales SET quantity = ?, updated_at = ? WHERE id = ?', [total, now, p.id]);
         notifyListeners();
       }
       return;
@@ -1438,6 +1492,73 @@ class TradeStore extends ChangeNotifier {
     );
     notifyListeners();
   }
+
+  /// Wie viele Exemplare je Karte im Einkauf stehen und noch nicht
+  /// angekommen sind (vorgemerkt, bestellt, unterwegs), nach der
+  /// Vergleichsform des Namens ([nameKey]). Damit sagt das Deck bei einer
+  /// fehlenden Karte, dass sie schon im Einkauf steht.
+  Map<String, int> incoming(Game game) {
+    final out = <String, int>{};
+    for (final r in _db.db.select(
+      "SELECT card_json, quantity FROM sales WHERE kind = 'einkauf' AND status != 'angekommen'",
+    )) {
+      try {
+        final card = jsonDecode(r['card_json'] as String) as Map<String, dynamic>;
+        if (card['game'] != game.name) continue;
+        final key = nameKey(game, card['name'] as String);
+        out[key] = (out[key] ?? 0) + (r['quantity'] as int);
+      } catch (_) {
+        // Eine unlesbare Zeile zählt nicht.
+      }
+    }
+    return out;
+  }
+
+  /// Verteilt, was im Einkauf steht ([incoming]), auf die Zeilen eines
+  /// Decks, denen etwas zu kaufen fehlt: je Zeile (ihre Nummer) die Zahl der
+  /// Exemplare, höchstens so viele, wie ihr fehlen.
+  ///
+  /// Ein Einkauf mit festgelegter Version zählt zuerst für die Zeile mit
+  /// genau dieser Version, der Rest nach dem Namen in der Reihenfolge der
+  /// Zeilen. Stehen zwei Versionen einer Karte im Deck, bekäme sonst die
+  /// erste Zeile gutgeschrieben, was für die zweite vorgemerkt wurde, und
+  /// die zweite böte das Vormerken noch einmal an.
+  Map<int, int> incomingFor(Deck deck, List<DeckLine> lines) {
+    if (lines.every((l) => l.toBuy == 0)) return const {};
+    final open = <(CardCandidate, int)>[];
+    for (final r in _db.db.select(
+      "SELECT card_json, quantity FROM sales WHERE kind = 'einkauf' AND status != 'angekommen' ORDER BY id",
+    )) {
+      try {
+        final card = CardCandidate.fromJson(jsonDecode(r['card_json'] as String) as Map<String, dynamic>);
+        if (card.game == deck.game) open.add((card, r['quantity'] as int));
+      } catch (_) {
+        // Eine unlesbare Zeile zählt nicht.
+      }
+    }
+    if (open.isEmpty) return const {};
+    final out = <int, int>{};
+    void hand(bool Function(DeckLine line, CardCandidate bought) fits) {
+      for (final l in lines) {
+        for (var i = 0; i < open.length; i++) {
+          final need = l.toBuy - (out[l.id] ?? 0);
+          if (need <= 0) break;
+          final (card, n) = open[i];
+          if (n <= 0 || !fits(l, card)) continue;
+          final take = n < need ? n : need;
+          out[l.id] = (out[l.id] ?? 0) + take;
+          open[i] = (card, n - take);
+        }
+      }
+    }
+
+    hand((l, c) => l.card != null && hasCardVersion(c) && ScanSession.sameCard(c, l.card!));
+    hand((l, c) => nameKey(deck.game, c.name) == nameKey(deck.game, l.name));
+    return out;
+  }
+
+  /// Hat die Karte eine festgelegte Version (Cardmarket-Produkt oder Set)?
+  static bool hasCardVersion(CardCandidate c) => c.cardmarketId != null || c.setName.isNotEmpty;
 
   static bool _samePurchase(CardCandidate a, CardCandidate b) {
     if (a.game != b.game) return false;
@@ -1512,6 +1633,18 @@ class TradeStore extends ChangeNotifier {
     final id = _offer(entry, quantity);
     notifyListeners();
     return id;
+  }
+
+  /// Wie viele Exemplare einer Karte dieses Namens, gleich in welcher
+  /// Version, zum Verkauf vorgemerkt sind. Das Kartenblatt der Bibliothek
+  /// nennt es, wie es die Decks nennt.
+  int plannedForSale(Game game, String name) {
+    final key = nameKey(game, name);
+    var n = 0;
+    for (final s in _trades('verkauf')) {
+      if (s.status == 'vorgemerkt' && s.card.game == game && nameKey(game, s.card.name) == key) n += s.quantity;
+    }
+    return n;
   }
 
   /// Wie viele echte Exemplare dieser Karte noch nicht zum Verkauf

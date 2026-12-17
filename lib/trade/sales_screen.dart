@@ -167,7 +167,18 @@ class _SalesScreenState extends State<SalesScreen> {
     // Zurück in der Liste: die Suche leeren, das Vorgemerkte zeigen.
     _query.clear();
     // Was eben vorgemerkt wurde, steht unter „Vorgemerkt“.
-    if (mounted && _buying == buying) setState(() => _filter = 'vorgemerkt');
+    // Mit nur einer belegten Station gibt es nichts einzugrenzen: Die Zeile
+    // der Chips bliebe sonst mit „Alle 12“ und „Vorgemerkt 12“ stehen. Dann
+    // zeigt die Liste alles, auch wenn vorher eine inzwischen leere Station
+    // gewählt war.
+    if (mounted && _buying == buying) setState(() => _filter = _severalStatuses ? 'vorgemerkt' : null);
+  }
+
+  /// Mehr als eine Station belegt: Erst dann gibt es bei den Chips etwas zu
+  /// wählen.
+  bool get _severalStatuses {
+    final all = _buying ? widget.store.purchases : widget.store.sales;
+    return _statuses.where((st) => all.any((x) => x.status == st.$1)).length > 1;
   }
 
   /// Der Verkaufsvorschlag: was aus der Bibliothek ab einem Betrag wert ist.
@@ -179,7 +190,7 @@ class _SalesScreenState extends State<SalesScreen> {
       builder: (_) => SellSuggestionsScreen(store: widget.store),
     ));
     if (!mounted) return;
-    if (!_buying && planned() > before) setState(() => _filter = 'vorgemerkt');
+    if (!_buying && planned() > before) setState(() => _filter = _severalStatuses ? 'vorgemerkt' : null);
     if (ids == null || ids.isEmpty) return;
     final n = widget.store.sales.where((x) => ids.contains(x.id)).fold<int>(0, (a, x) => a + x.quantity);
     ScaffoldMessenger.of(context)
@@ -267,6 +278,21 @@ class _SalesScreenState extends State<SalesScreen> {
                 padding: const EdgeInsets.only(top: Space.s, left: Space.xs),
                 child: Text(note, style: Theme.of(context).textTheme.bodySmall),
               ),
+            // Wo die Karte gespielt wird, steht auch hier, wie im Kartenblatt
+            // der Bibliothek: Man sieht, ob ein Deck sie braucht, bevor
+            // sie verkauft ist.
+            if (!s.isPurchase)
+              if (widget.store.inDecksLine(s.card.game, s.card.name) case final decks?)
+                Padding(
+                  padding: const EdgeInsets.only(top: Space.s, left: Space.xs),
+                  child: Text(
+                    decks,
+                    key: const ValueKey('verkauf-in-decks'), // l10n-ok
+                    style: Theme.of(context).textTheme.bodySmall,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
             const SizedBox(height: Space.m),
             Group(
               children: [
@@ -661,7 +687,10 @@ class _SalesScreenState extends State<SalesScreen> {
                 ),
                 // Status als Chips mit Zahlen, wie die Filter der Bibliothek.
                 // Leere Status bleiben weg, damit die Zeile ruhig bleibt; der
-                // gewählte steht immer da.
+                // gewählte steht immer da. Die ganze Zeile steht erst da,
+                // wenn es etwas zu wählen gibt: Mit nur einem Status sagten
+                // „Alle 11“ und „Vorgemerkt 11“ dasselbe.
+                if (_filter != null || _statuses.where((x) => n(x.$1) > 0).length > 1) ...[
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: Space.l),
@@ -681,6 +710,7 @@ class _SalesScreenState extends State<SalesScreen> {
                   ),
                 ),
                 const SizedBox(height: Space.s),
+                ],
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.l),

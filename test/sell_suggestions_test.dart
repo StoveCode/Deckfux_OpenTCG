@@ -48,19 +48,31 @@ void main() {
   List<String> rows(List<SellSuggestion> list) => [for (final x in list) '${x.quantity} ${x.entry.card.name} ${x.unit}'];
 
   group('Vorschlag', () {
-    test('nennt, was ein Exemplar ab dem Betrag wert ist, wertvollste zuerst', () {
+    test('geordnet nach der Summe der Zeile, die groß dasteht; bei gleicher Summe nach dem Wert des Exemplars', () {
+      // Stoves Liste vom 17.12.2026: „16,11 €“ stand hinter „5,50 €“, weil
+      // der Wert eines Exemplars zählte und die Zeile die Summe zeigt.
+      lib.add(card('Drei', 1, 11.04), quantity: 3);
+      lib.add(card('Eine', 2, 16.11));
+      lib.add(card('Zwei', 3, 8), quantity: 2);
+      lib.add(card('Sechzehn', 4, 16));
+      final s = store.sellSuggestions(min: 5);
+      expect([for (final x in s.free) '${x.entry.card.name} ${x.sum.toStringAsFixed(2)}'],
+          ['Drei 33.12', 'Eine 16.11', 'Sechzehn 16.00', 'Zwei 16.00']);
+    });
+
+    test('nennt, was ein Exemplar ab dem Betrag wert ist, die größte Summe zuerst', () {
       lib.add(card('Bolt', 1, 2.5), quantity: 4);
       lib.add(card('Sheoldred', 2, 60));
       lib.add(card('Ragavan', 3, 45), quantity: 2);
       lib.add(card('Unbekannt', 4, null), quantity: 3);
       final s = store.sellSuggestions(min: 5);
-      expect(rows(s.free), ['1 Sheoldred 60.0', '2 Ragavan 45.0']);
+      expect(rows(s.free), ['2 Ragavan 45.0', '1 Sheoldred 60.0']);
       expect(s.inDecks, isEmpty);
       expect(s.unpriced, 3, reason: 'ohne Preis lässt sich nichts sagen');
       // Der Betrag gilt je Exemplar, nicht für die Summe: 4 × 2,50 € zählen nicht.
       expect(rows(store.sellSuggestions(min: 2.5).free), contains('4 Bolt 2.5'));
-      expect(s.free.first.sum, 60);
-      expect(s.free.last.sum, 90);
+      expect(s.free.last.sum, 60);
+      expect(s.free.first.sum, 90);
     });
 
     test('Foil zählt mit dem Foil-Preis', () {
@@ -82,7 +94,7 @@ void main() {
       lib.add(card('Sheoldred', 2, 60));
       store.createDeck(Game.magic, 'Rot', [(1, 'Ragavan')]);
       final s = store.sellSuggestions(min: 5);
-      expect(rows(s.free), ['1 Sheoldred 60.0', '2 Ragavan 45.0']);
+      expect(rows(s.free), ['2 Ragavan 45.0', '1 Sheoldred 60.0']);
       expect(rows(s.inDecks), ['1 Ragavan 45.0']);
       expect(s.inDecks.single.decks, ['Rot']);
     });
@@ -121,12 +133,12 @@ void main() {
       lib.add(card('Sheoldred', 2, 60));
       store.offer(ragavan);
       var s = store.sellSuggestions(min: 5);
-      expect(rows(s.free), ['1 Sheoldred 60.0', '2 Ragavan 45.0']);
+      expect(rows(s.free), ['2 Ragavan 45.0', '1 Sheoldred 60.0']);
       expect(s.planned, 1);
       // Verkauft: Die Karte verlässt die Bibliothek, der Vorschlag rechnet neu.
       store.setStatus(store.sales.single, 'verkauft');
       s = store.sellSuggestions(min: 5);
-      expect(rows(s.free), ['1 Sheoldred 60.0', '2 Ragavan 45.0']);
+      expect(rows(s.free), ['2 Ragavan 45.0', '1 Sheoldred 60.0']);
       expect(s.planned, 0);
     });
 
@@ -238,6 +250,26 @@ void main() {
       expect(store.sales.single.quantity, 2);
       expect(store.sales.single.price, 45);
       expect(find.text('Sheoldred'), findsNothing);
+      // Nur eine Station belegt: Die Zeile der Chips kommt durch das
+      // Vormerken nicht zurück („Alle 1“ und „Vorgemerkt 1“ sagten dasselbe).
+      expect(find.text('Alle 1'), findsNothing);
+      expect(find.text('Vorgemerkt 1'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('sind mehrere Stationen belegt, zeigt die Liste danach das Vorgemerkte', (tester) async {
+      final ragavan = lib.add(card('Ragavan', 3, 45));
+      store.addFromSearch(card('Bolt', 1, 2.5), purchase: false);
+      store.setStatus(store.sales.single, 'verkauft');
+      await openPage(tester);
+      await tester.tap(find.byKey(ValueKey('vorschlag-${ragavan.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('vorschlag-vormerken')));
+      await tester.pumpAndSettle();
+      expect(find.text('Alle 2'), findsOneWidget);
+      expect(find.text('Vorgemerkt 1'), findsOneWidget);
+      expect(find.text('Ragavan'), findsOneWidget);
+      expect(find.text('Bolt'), findsNothing, reason: 'der Verkaufte steht unter seiner Station');
       expect(tester.takeException(), isNull);
     });
 
@@ -325,13 +357,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Nur Namen'));
       await tester.pumpAndSettle();
-      expect(copied, '1 Sheoldred\n2 Ragavan');
+      expect(copied, '2 Ragavan\n1 Sheoldred');
       expect(find.text('2 Zeilen kopiert.'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('vorschlag-kopieren')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mit Set'));
       await tester.pumpAndSettle();
-      expect(copied, '1 Sheoldred (Dominaria United)\n2 Ragavan (Testset)');
+      expect(copied, '2 Ragavan (Testset)\n1 Sheoldred (Dominaria United)');
     });
 
     testWidgets('leere Bibliothek und Englisch', (tester) async {

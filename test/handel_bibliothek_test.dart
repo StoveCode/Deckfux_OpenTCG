@@ -194,6 +194,21 @@ void main() {
     store.addCard(orcust, 'Bone Archfiend', zone: DeckZone.side);
     expect([for (final (d, n) in store.copiesInDecks(Game.yugioh, 'Bone Archfiend')) (d.name, n)], [('Orcust', 3)]);
     expect(store.copiesInDecks(Game.yugioh, 'Fehlt'), isEmpty);
+    // Dieselbe Zeile im Kartenblatt der Bibliothek und am Verkauf im Handel.
+    expect(store.inDecksLine(Game.yugioh, 'Bone Archfiend'), 'Im Deck: 3× Orcust');
+    expect(store.inDecksLine(Game.yugioh, 'Fehlt'), isNull);
+  });
+
+  test('Bibliothek zeigt, wie viele Exemplare einer Karte zum Verkauf vorgemerkt sind', () {
+    final entry = library.add(bone, quantity: 3);
+    expect(store.plannedForSale(Game.yugioh, 'Bone Archfiend'), 0);
+    store.offer(entry, quantity: 2);
+    expect(store.plannedForSale(Game.yugioh, 'bone archfiend'), 2);
+    expect(store.plannedForSale(Game.magic, 'Bone Archfiend'), 0);
+    expect(store.plannedForSale(Game.yugioh, 'Neue Karte'), 0);
+    // Verkauft ist nicht mehr vorgemerkt: Die Karte hat die Bibliothek verlassen.
+    store.setStatus(store.sales.single, 'verkauft');
+    expect(store.plannedForSale(Game.yugioh, 'Bone Archfiend'), 0);
   });
 
   test('Sicherung: Eine unlesbare Zeile im Handel verhindert sie nicht', () {

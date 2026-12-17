@@ -1,5 +1,6 @@
 
 
+import 'dart:math' as math;
 import '../core/app_theme.dart';
 import '../core/empty_state.dart';
 import '../core/text_norm.dart';
@@ -1008,15 +1009,19 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(
-                          [
-                            tr('$qty ${qty == 1 ? 'Karte' : 'Karten'}', qty == 1 ? '1 card' : '$qty cards'),
-                            if (proxies > 0)
-                              tr('davon $proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}',
-                                  proxies == 1 ? '1 of them a proxy' : '$proxies of them proxies'),
-                          ].join(' · '),
-                          style: theme.textTheme.bodyMedium,
-                        ),
+                        // Bei einer Auswahl steht die Zahl der Karten schon im
+                        // Titel der Seite.
+                        if (picked.isEmpty || proxies > 0)
+                          Text(
+                            [
+                              if (picked.isEmpty)
+                                tr('$qty ${qty == 1 ? 'Karte' : 'Karten'}', qty == 1 ? '1 card' : '$qty cards'),
+                              if (proxies > 0)
+                                tr('davon $proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}',
+                                    proxies == 1 ? '1 of them a proxy' : '$proxies of them proxies'),
+                            ].join(' · '),
+                            style: theme.textTheme.bodyMedium,
+                          ),
                         if (paid > 0)
                           Text(tr('bezahlt ${formatEuro(paid)}', 'paid ${formatEuro(paid)}'), style: theme.textTheme.bodySmall),
                         if (counted.any((e) => e.worth == null))
@@ -1304,6 +1309,26 @@ class PickMark extends StatelessWidget {
 
 /// Die Bibliothek als Album: Karten nebeneinander, wie in einer
 /// Sammelmappe. Stückzahl, Foil und offene Version stehen auf dem Bild.
+/// Was unter einer Kachel des Albums steht: der Wert eines Exemplars, wie
+/// in der Liste. Liegt die Karte in mehreren Versionen mit verschiedenen
+/// Preisen da, die Spanne („13,22–39,83 €“); Proxys zählen dabei nicht.
+///
+/// Bis 1.29.2 stand bei mehreren Versionen die Summe aller Exemplare, bei
+/// einer einzelnen der Preis eines Exemplars: Unter „Wertvollste zuerst“
+/// stand so „47,09 €“ vor „66,27 €“ (drei Karten zu 47,09 € vor dreien, deren
+/// teuerste 39,83 € kostet), und die Reihenfolge sah falsch aus.
+String albumPriceText(List<SessionEntry> group) {
+  if (group.every((e) => e.proxy)) return 'Proxy';
+  final values = [
+    for (final e in group)
+      if (!e.proxy) ?e.unitValue,
+  ];
+  if (values.isEmpty) return formatEuro(null);
+  final low = formatNumber(values.reduce(math.min)), high = formatNumber(values.reduce(math.max));
+  if (low == high) return formatEuro(values.first);
+  return appLanguage == AppLanguage.en ? '€$low–$high' : '$low–$high €';
+}
+
 class _Album extends StatelessWidget {
   const _Album({required this.groups, required this.onTap, required this.onLongPress, this.selected});
 
@@ -1337,16 +1362,15 @@ class _Album extends StatelessWidget {
             final group = groups[i];
             final e = group.first;
             final quantity = group.fold<int>(0, (s, x) => s + x.quantity);
-            final value = group.length == 1 ? e.worth : ScanSession.valueOf(group);
             // Ein einzelner Proxy zeigt „Proxy“ statt eines Werts.
-            final proxy = group.every((x) => x.proxy);
+            final price = albumPriceText(group);
             final picked = selected == null ? 0 : group.where(selected!.contains).length;
             return Semantics(
               button: true,
               selected: selected == null ? null : picked > 0,
               label: tr(
-                '$quantity mal ${e.shown.displayName}, ${proxy ? 'Proxy' : formatEuro(value)}',
-                '${quantity == 1 ? '1 copy' : '$quantity copies'} of ${e.shown.displayName}, ${proxy ? 'proxy' : formatEuro(value)}',
+                '$quantity mal ${e.shown.displayName}, $price',
+                '${quantity == 1 ? '1 copy' : '$quantity copies'} of ${e.shown.displayName}, $price',
               ),
               excludeSemantics: true,
               child: InkWell(
@@ -1398,7 +1422,11 @@ class _Album extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: Space.xs),
-                  Text(proxy ? 'Proxy' : formatEuro(value), maxLines: 1, style: theme.textTheme.labelLarge),
+                  // Eine Spanne über 1000 € ist breiter als die Kachel.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(price, maxLines: 1, style: theme.textTheme.labelLarge),
+                  ),
                 ],
               ),
               ),
@@ -1474,6 +1502,12 @@ class _GroupTile extends StatelessWidget {
                     const SizedBox(height: Space.xs),
                     Text(
                       [
+                        // Der Wert eines Exemplars zuerst, wie im Album:
+                        // Danach ordnet „Wertvollste zuerst“. Sagt er
+                        // dasselbe wie die Summe, steht er nicht doppelt da.
+                        if (entries.any((e) => !e.proxy && e.unitValue != null) &&
+                            albumPriceText(entries) != formatEuro(ScanSession.valueOf(entries)))
+                          albumPriceText(entries),
                         tr('zusammen ${formatEuro(ScanSession.valueOf(entries))}', 'total ${formatEuro(ScanSession.valueOf(entries))}'),
                         // Proxys stehen dabei: Sie zählen nicht zum Wert.
                         if (proxies > 0)

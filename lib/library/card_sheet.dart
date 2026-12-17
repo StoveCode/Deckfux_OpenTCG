@@ -109,9 +109,9 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
     final prices = <SessionEntry, TextEditingController>{};
     // Mit Stückzahl: „1× Red Rockket“ neben „2 Karten“ sagt, wie viele der
     // Exemplare das Deck braucht.
-    final inDecks = [
-      for (final (deck, n) in cardTrade.copiesInDecks(like.card.game, like.card.name)) '$n× ${deck.name}',
-    ];
+    final inDecks = cardTrade.inDecksLine(like.card.game, like.card.name);
+    // Ebenso, was davon im Handel zum Verkauf vorgemerkt ist.
+    final planned = cardTrade.plannedForSale(like.card.game, like.card.name);
     // Was das Blatt schließt und danach geschehen soll.
     final picked = await showModalBottomSheet<(String, SessionEntry)>(
       context: context,
@@ -424,13 +424,19 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                             style: theme.textTheme.bodySmall,
                           ),
                           // Wo die Karte gespielt wird, steht hier von selbst.
-                          if (inDecks.isNotEmpty)
+                          if (inDecks != null)
                             Text(
-                              tr('Im Deck: ${inDecks.join(', ')}', 'In deck: ${inDecks.join(', ')}'),
+                              inDecks,
                               key: const ValueKey('in-decks'),
                               style: theme.textTheme.bodySmall,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
+                            ),
+                          if (planned > 0)
+                            Text(
+                              tr('Zum Verkauf vorgemerkt: $planned', 'Planned for sale: $planned'),
+                              key: const ValueKey('zum-verkauf'), // l10n-ok
+                              style: theme.textTheme.bodySmall,
                             ),
                         ],
                       ),

@@ -43,12 +43,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sheoldred, the Apocalypse'), findsOneWidget);
     expect(find.textContaining('2 × 60,00 €'), findsOneWidget);
-    // Die Stationen des Einkaufs als Chips mit Zahlen.
-    expect(find.text('Vorgemerkt 1'), findsOneWidget);
-    expect(find.text('Bestellt 0'), findsNothing, reason: 'leere Stationen bleiben weg');
+    // Nur eine Station ist belegt: Es gibt nichts zu wählen, die Zeile der
+    // Chips fehlt. Die Station steht an der Zeile.
+    expect(find.text('Vorgemerkt 1'), findsNothing);
+    expect(find.text('Alle 1'), findsNothing);
+    expect(find.text('Vorgemerkt'), findsOneWidget);
     expect(find.textContaining('Zu verschicken'), findsNothing, reason: 'das sind Stationen des Verkaufs');
-    await tester.tap(find.text('Alle 1'));
-    await tester.pumpAndSettle();
 
     // Status über das Menü an der Zeile: angekommen fragt nach der Bibliothek.
     await tester.tap(find.byTooltip('Status ändern'));
@@ -61,6 +61,42 @@ void main() {
     expect(library.count, 2);
     expect(library.entries.single.buyPrice, 60);
     expect(store.purchases.single.status, 'angekommen');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Stationen als Chips mit Zahlen, sobald mehr als eine belegt ist', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
+    final cm = CardmarketData(db, ApiClient());
+    final store = TradeStore(db, cm, ScanSession(db, cm));
+    store.planPurchase(const CardCandidate(game: Game.magic, name: 'Lightning Bolt', setName: 'Magic 2010', cardmarketId: 11));
+    store.planPurchase(const CardCandidate(game: Game.magic, name: 'Counterspell', setName: 'Magic 2010', cardmarketId: 12));
+    await tester.pumpWidget(MaterialApp(home: SalesScreen(store: store, cardmarket: CardmarketNavigator())));
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alle 2'), findsNothing, reason: 'beide vorgemerkt: nichts zu wählen');
+    store.setStatus(store.purchases.firstWhere((s) => s.card.name == 'Counterspell'), 'bestellt');
+    await tester.pumpAndSettle();
+    expect(find.text('Alle 2'), findsOneWidget);
+    expect(find.text('Vorgemerkt 1'), findsOneWidget);
+    expect(find.text('Bestellt 1'), findsOneWidget);
+    expect(find.text('Angekommen 0'), findsNothing, reason: 'leere Stationen bleiben weg');
+    await tester.ensureVisible(find.text('Bestellt 1'));
+    await tester.tap(find.text('Bestellt 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lightning Bolt'), findsNothing);
+    expect(find.text('Counterspell'), findsOneWidget);
+    // Der gewählte Chip bleibt, auch wenn danach nur noch eine Station belegt
+    // ist: Sonst ließe sich die Wahl nicht mehr aufheben.
+    store.setStatus(store.purchases.firstWhere((s) => s.card.name == 'Lightning Bolt'), 'bestellt');
+    await tester.pumpAndSettle();
+    expect(find.text('Bestellt 2'), findsOneWidget);
+    await tester.ensureVisible(find.text('Alle 2'));
+    await tester.tap(find.text('Alle 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alle 2'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

@@ -203,6 +203,53 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('unter den Einstellungen zählt der Scan als still: Die Kamera ruht, die Rückkehr weckt sie',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // Wie in der App: Die Einstellungen liegen über dem Scan (covered).
+      final covered = ValueNotifier(false);
+      final settings = AppSettings(db)..scanSaver = true;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: ValueListenableBuilder<bool>(
+          valueListenable: covered,
+          builder: (context, under, _) => ScanScreen(
+            active: true,
+            covered: under,
+            lookup: lookup,
+            session: lib,
+            cardmarket: CardmarketNavigator(),
+            ocr: TextRecognitionService(),
+            onShowList: () {},
+            settings: settings,
+            trade: trade,
+            onResting: resting.add,
+          ),
+        ),
+      ));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      covered.value = true;
+      await tester.pump();
+      await wait(tester, 40);
+      expect(camera.closed, 0);
+      await wait(tester, 6);
+      expect(camera.closed, 1, reason: 'wie ohne Karte, nicht wie hinter einer Rückfrage');
+      expect(resting, [true]);
+      // Zurück im Scan: Die Kamera läuft wieder, ohne dass man tippen muss.
+      covered.value = false;
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(rest, findsNothing);
+      expect(camera.fps.length, 2);
+      expect(resting, [true, false]);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('eine offene Suche hält die Kamera wach', (tester) async {
       await open(tester, AppSettings(db)..scanSaver = true);
       await tester.tap(find.byTooltip('Von Hand suchen'));
