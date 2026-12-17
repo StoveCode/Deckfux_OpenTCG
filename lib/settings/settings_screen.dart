@@ -448,6 +448,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return [
         // Derselbe Schalter wie oben im Blatt „Scannen in“ (Stove,
         // 17.12.2026: „zusätzlich den Schalter auch in den Scan-Einstellungen“).
+        // Ganz oben, damit man ihn nicht suchen muss (Stove am 17.12.2026:
+        // „finde den Akku-Sparmodus nicht“; bis 1.29.0 stand er als letzter
+        // Schalter unter „Kamera“).
+        Group(
+          children: [
+            GroupSwitch(
+              key: const ValueKey('scan-akku-sparen'), // l10n-ok
+              title: tr('Akku sparen', 'Save battery'),
+              subtitle: tr('Liest seltener, ruht nach 45 s ohne Karte', 'Reads less often, rests after 45 s idle'),
+              value: widget.settings.scanSaver,
+              onChanged: (v) => setState(() => widget.settings.scanSaver = v),
+            ),
+          ],
+        ),
         Group(
           title: tr('Scannen in', 'Scan to'),
           children: [
@@ -577,13 +591,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: widget.settings.scanHighRes,
                 onChanged: (v) => widget.settings.scanHighRes = v,
               ),
-            GroupSwitch(
-              key: const ValueKey('scan-akku-sparen'), // l10n-ok
-              title: tr('Akku sparen', 'Save battery'),
-              subtitle: tr('Liest seltener, ruht nach 45 s ohne Karte', 'Reads less often, rests after 45 s idle'),
-              value: widget.settings.scanSaver,
-              onChanged: (v) => setState(() => widget.settings.scanSaver = v),
-            ),
           ],
         ),
         Group(

@@ -119,8 +119,9 @@ cards you do not own. Without a deck the scanner only shows the card, with
 image, print and prices; a tap shows all prices and the card text, the plus
 adds it after all. The same applies on the *Several cards per photo* page.
 
-Since 1.29.0 there is *Save battery* in the settings under *Scan*, off by
-default. With it the scanner reads the first frames of a card as quickly as
+Since 1.29.0 there is *Save battery*, off by default: the switch sits at the
+top of the settings under *Scan* and, since 1.29.1, right in the scanner in
+the camera field (icon at the top right of the camera image). With it the scanner reads the first frames of a card as quickly as
 usual and less often after that (five times a second; three times while the
 card just added is still lying there), the camera delivers 15 instead of 30
 frames a second, and after about 45 seconds without a card it rests: the phone

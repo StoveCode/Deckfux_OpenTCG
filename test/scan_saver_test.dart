@@ -245,6 +245,37 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Kamera-Feld im Scan: „Akku sparen“ steht dort, gilt sofort, 4K verschwindet', (tester) async {
+      final settings = AppSettings(db);
+      await open(tester, settings);
+      await tester.tap(find.byKey(const ValueKey('kamera')));
+      await tester.pump(const Duration(milliseconds: 300));
+      final row = find.byKey(const ValueKey('feld-akku-sparen'));
+      expect(row, findsOneWidget);
+      expect(find.textContaining('Kamera in 4K'), findsOneWidget);
+      await tester.ensureVisible(row);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(row);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(settings.scanSaver, isTrue);
+      expect(camera.fps, [null, ScanPace.saverFps]);
+      // Das Feld bleibt offen, der Schalter steht an, 4K steht nicht mehr zur Wahl.
+      expect(tester.widget<Switch>(find.descendant(of: row, matching: find.byType(Switch))).value, isTrue);
+      expect(find.textContaining('Kamera in 4K'), findsNothing);
+      await tester.ensureVisible(row);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(row);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(settings.scanSaver, isFalse);
+      expect(camera.fps, [null, ScanPace.saverFps, null]);
+      expect(find.textContaining('Kamera in 4K'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Englisch', (tester) async {
       appLanguage = AppLanguage.en;
       await open(tester, AppSettings(db)..scanSaver = true);
@@ -255,7 +286,7 @@ void main() {
     });
   });
 
-  testWidgets('Einstellungen: „Akku sparen“ unter Scan, Vorgabe aus; mit Sparen steht 4K nicht zur Wahl',
+  testWidgets('Einstellungen: „Akku sparen“ ganz oben unter Scan, Vorgabe aus; mit Sparen steht 4K nicht zur Wahl',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -268,21 +299,45 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Scan'));
     await tester.pumpAndSettle();
+    // Ohne zu scrollen im Bild (Stove am 17.12.2026: „finde den
+    // Akku-Sparmodus nicht“, er stand zuunterst), und über „Nur scannen“.
     final toggle = find.byKey(const ValueKey('scan-akku-sparen'));
-    // Erst bauen lassen (die Liste baut nur, was nah am Bild ist), dann ins Bild holen.
-    await tester.scrollUntilVisible(toggle, 200, scrollable: find.byType(Scrollable).last);
-    await tester.ensureVisible(toggle);
-    await tester.pumpAndSettle();
+    expect(toggle.hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(toggle).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('scan-nur-scannen'))).dy));
+    expect(tester.getBottomLeft(toggle).dy, lessThan(300));
     expect(tester.widget<Switch>(find.descendant(of: toggle, matching: find.byType(Switch))).value, isFalse);
-    expect(find.text('Kamera in 4K'), findsOneWidget);
+
+    final list = find.byType(Scrollable).last;
+    final fourK = find.text('Kamera in 4K');
+    // Die Gruppe „Kamera“ steht weiter unten.
+    Future<void> toCamera() async {
+      await tester.scrollUntilVisible(find.text('Lesbarkeit automatisch'), 200, scrollable: list);
+      await tester.ensureVisible(find.text('Lesbarkeit automatisch'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> toTop() async {
+      await tester.scrollUntilVisible(toggle, -200, scrollable: list);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+    }
+
+    await toCamera();
+    expect(fourK, findsOneWidget);
+    await toTop();
     await tester.tap(find.text('Akku sparen'));
     await tester.pumpAndSettle();
     expect(settings.scanSaver, isTrue);
-    expect(find.text('Kamera in 4K'), findsNothing);
+    await toCamera();
+    expect(fourK, findsNothing);
+    // Der Schalter steht nur einmal auf der Seite.
+    expect(find.text('Akku sparen'), findsNothing);
+    await toTop();
     await tester.tap(find.text('Akku sparen'));
     await tester.pumpAndSettle();
     expect(settings.scanSaver, isFalse);
-    expect(find.text('Kamera in 4K'), findsOneWidget);
+    await toCamera();
+    expect(fourK, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

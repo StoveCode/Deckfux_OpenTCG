@@ -2831,6 +2831,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   highRes: widget.settings?.scanHighRes,
                   // Mit „Akku sparen“ steht 4K nicht zur Wahl.
                   onHighRes: widget.settings == null || _saver ? null : (v) => widget.settings!.scanHighRes = v,
+                  saver: widget.settings?.scanSaver,
+                  onSaver: widget.settings == null ? null : (v) => widget.settings!.scanSaver = v,
                   onClose: () => setState(() => _panel = false),
                 ),
                 ),

@@ -60,6 +60,8 @@ class CameraPanel extends StatelessWidget {
     this.onTuning,
     this.highRes,
     this.onHighRes,
+    this.saver,
+    this.onSaver,
     this.focusSeries = false,
     this.onFocusSeries,
     this.autoShoot = false,
@@ -110,6 +112,12 @@ class CameraPanel extends StatelessWidget {
   final bool? highRes;
   final ValueChanged<bool>? onHighRes;
 
+  /// „Akku sparen“ (seit 1.29.1 auch hier, Stove am 17.12.2026: „warum nicht
+  /// auch direkt in den Scan-Settings wie alles auch?“). Ohne [onSaver] fehlt
+  /// der Schalter.
+  final bool? saver;
+  final ValueChanged<bool>? onSaver;
+
   /// „Mehrere Karten“: Fokusreihe, zwei Fotos mehr mit dem Fokus oben und
   /// unten. Ohne [onFocusSeries] fehlt der Schalter, ohne Autofokus auch.
   final bool focusSeries;
@@ -151,7 +159,9 @@ class CameraPanel extends StatelessWidget {
         null => tr('Nur der Streifen um Druckcode oder Nummer', 'Only the strip around set code or number'),
       };
 
-  static Widget _switchRow(String title, bool on, TextStyle? style, ValueChanged<bool> changed) => MergeSemantics(
+  static Widget _switchRow(String title, bool on, TextStyle? style, ValueChanged<bool> changed, {Key? key}) =>
+      MergeSemantics(
+        key: key,
         child: InkWell(
           onTap: () => changed(!on),
           child: SizedBox(
@@ -384,6 +394,14 @@ class CameraPanel extends StatelessWidget {
                   _switchRow(tr('Volle Auflösung, ${fullResLabel ?? ''}', 'Full resolution, ${fullResLabel ?? ''}'), fullRes,
                       small, onFullRes!),
               ],
+              if (onSaver != null)
+                _switchRow(
+                    tr('Akku sparen (liest seltener, ruht nach 45 s ohne Karte)',
+                        'Save battery (reads less often, rests after 45 s idle)'),
+                    saver ?? false,
+                    small,
+                    onSaver!,
+                    key: const ValueKey('feld-akku-sparen')), // l10n-ok
               if (onHighRes != null)
                 _switchRow(tr('Kamera in 4K (liest kleinere Schrift, wird wärmer)', 'Camera in 4K (reads smaller print, runs warmer)'),
                     highRes ?? false, small, onHighRes!),

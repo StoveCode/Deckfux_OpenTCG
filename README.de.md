@@ -120,8 +120,9 @@ auch mit Karten, die man nicht besitzt. Ohne Deck zeigt der Scan die Karte nur,
 mit Bild, Druck und Preisen; Antippen zeigt alle Preise und den Kartentext,
 das Plus legt sie doch ab. Dasselbe gilt auf der Seite „Mehrere Karten“.
 
-Seit 1.29.0 gibt es „Akku sparen“ in den Einstellungen unter „Scan“, zu Beginn
-aus. Damit liest der Scan die ersten Bilder einer Karte so zügig wie sonst und
+Seit 1.29.0 gibt es „Akku sparen“, zu Beginn aus: der Schalter steht in den
+Einstellungen ganz oben unter „Scan“ und seit 1.29.1 auch direkt im Scan im
+Kamera-Feld (Symbol rechts oben im Kamerabild). Damit liest der Scan die ersten Bilder einer Karte so zügig wie sonst und
 danach seltener (fünfmal je Sekunde; dreimal, solange die übernommene Karte
 noch daliegt), die Kamera liefert 15 statt 30 Bilder je Sekunde, und nach rund
 45 Sekunden ohne Karte ruht sie: Das Handy darf sich dann wieder von selbst
@@ -593,8 +594,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   „Automatik“ genannt), darunter seit 1.22.2 „Keine Rückfragen“ (auch
   unsichere Karten, die wahrscheinlichste), „Foil abfragen“ und „Seltenheit abfragen“; „Mehrere
   Karten“ mit dem Schalter dafür (seit 1.21.3 aus), Selbst auslösen, Fokusreihe und voller Auflösung; „Kamera“ mit
-  Auto-Zoom, Autofokus, automatischer Helligkeit, Lesbarkeit automatisch,
-  Kamera in 4K und seit 1.29.0 „Akku sparen“; dazu das Scan-Protokoll. Die Regler selbst stehen
+  Auto-Zoom, Autofokus, automatischer Helligkeit, Lesbarkeit automatisch und
+  Kamera in 4K; ganz oben seit 1.29.1 „Akku sparen“; dazu das Scan-Protokoll. Die Regler selbst stehen
   weiter im Scan unter dem Kamera-Symbol, die Kartenbilder in der Übersicht
   der Einstellungen.
 - **Einstellungen, Kartenbilder:** Vorgabe ist „bei Bedarf“: Ein Bild kommt

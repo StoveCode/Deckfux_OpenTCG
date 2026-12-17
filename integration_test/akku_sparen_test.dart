@@ -1,7 +1,8 @@
-// Sichttest für 1.29.0, „Akku sparen“: der Schalter in den Einstellungen
-// unter „Scan“ (4K steht damit nicht mehr zur Wahl), die Kamera startet mit
-// 15 Bildern je Sekunde neu, ruht nach rund 45 Sekunden ohne Karte, die App
-// hält den Bildschirm dann nicht mehr wach, und ein Tippen weckt sie.
+// Sichttest für „Akku sparen“ (1.29.0, Platz des Schalters seit 1.29.1): der
+// Schalter ganz oben in den Einstellungen unter „Scan“ und im Kamera-Feld
+// direkt im Scan, die Kamera startet mit 15 Bildern je Sekunde neu, ruht
+// nach rund 45 Sekunden ohne Karte, die App hält den Bildschirm dann nicht
+// mehr wach, und ein Tippen weckt sie.
 // Simulatoren haben keine Kamera: Eine nachgebaute liefert nie ein Bild. An
 // jeder Station wartet der Test, damit von außen ein Bildschirmfoto gemacht
 // werden kann (iOS-Simulator: `xcrun simctl io <gerät> screenshot`).
@@ -66,22 +67,15 @@ void main() {
     expect(wach(), isTrue);
     await station('scan-normal');
 
-    // 2. Der Schalter in den Einstellungen, zu Beginn aus.
+    // 2. Der Schalter in den Einstellungen, ganz oben und zu Beginn aus.
     await tap(find.byTooltip(tr('Einstellungen', 'Settings')));
     await tap(find.text('Scan'));
     final schalter = find.byKey(const ValueKey('scan-akku-sparen'));
-    // Erst bauen lassen (die Liste baut nur, was nah am Bild ist), dann ins Bild holen.
-    await tester.scrollUntilVisible(schalter, 200, scrollable: find.byType(Scrollable).last);
-    await tester.ensureVisible(schalter);
-    for (var i = 0; i < 4; i++) {
-      await tester.pump(const Duration(milliseconds: 200));
-    }
+    expect(schalter.hitTestable(), findsOneWidget);
     expect(tester.widget<Switch>(find.descendant(of: schalter, matching: find.byType(Switch))).value, isFalse);
-    expect(find.text(tr('Kamera in 4K', 'Camera in 4K')), findsOneWidget);
     await station('einstellungen-aus');
     await tap(find.text(tr('Akku sparen', 'Save battery')));
     expect(AppSettings(db).scanSaver, isTrue);
-    expect(find.text(tr('Kamera in 4K', 'Camera in 4K')), findsNothing);
     await station('einstellungen-an');
     Navigator.of(tester.element(schalter)).popUntil((r) => r.isFirst);
     for (var i = 0; i < 10; i++) {
@@ -114,5 +108,20 @@ void main() {
     expect(wach(), isTrue);
     expect((camera.fps.length, camera.fps.last), (opened + 1, ScanPace.saverFps));
     await station('scan-geweckt');
+
+    // 6. Derselbe Schalter im Kamera-Feld direkt im Scan.
+    await tap(find.byKey(const ValueKey('kamera')));
+    final imFeld = find.byKey(const ValueKey('feld-akku-sparen'));
+    expect(imFeld, findsOneWidget);
+    expect(tester.widget<Switch>(find.descendant(of: imFeld, matching: find.byType(Switch))).value, isTrue);
+    await tester.ensureVisible(imFeld);
+    await station('kamera-feld');
+    await tap(imFeld);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(AppSettings(db).scanSaver, isFalse);
+    expect(camera.fps.last, isNull);
+    await station('kamera-feld-aus');
   });
 }
