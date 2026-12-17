@@ -10,6 +10,12 @@
 //   flutter test integration_test/mehrfach_sicht_test.dart -d <gerät>
 //       --dart-define=DB_URL=<Adresse einer Datenbank mit Kartendaten>
 //       [--dart-define=FOTO=gemischt3x3] [--dart-define=SPRACHE=en]
+//       [--dart-define=NUR=deck|zeigen]
+//
+// NUR prüft „Nur scannen“ (seit 1.28.0): `deck` mit einem Magic-Deck als
+// Ziel (die Karten kommen nur ins Deck, Yu-Gi-Oh-Karten nirgends hin),
+// `zeigen` ohne Deck (nichts wird abgelegt; eine Karte wird im Blatt doch
+// für die Bibliothek vorgemerkt).
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -19,16 +25,19 @@ import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:tcg_collector/core/app_settings.dart';
 import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/multi_scan_screen.dart';
 import 'package:tcg_collector/scan/print_code_screen.dart';
 import 'package:tcg_collector/scan/result_sheet.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
 import 'package:tcg_collector/scan/scan_target.dart';
 import 'package:tcg_collector/scan/text_recognition_service.dart';
+import 'package:tcg_collector/trade/trade_store.dart';
 
 import 'support/collage.dart';
 import 'support/kamerabild.dart';
@@ -38,6 +47,7 @@ const dbUrl = String.fromEnvironment('DB_URL');
 const foto = String.fromEnvironment('FOTO', defaultValue: 'gemischt3x3');
 const sprache = String.fromEnvironment('SPRACHE', defaultValue: 'de');
 const bildUrl = String.fromEnvironment('BILD_URL');
+const nur = String.fromEnvironment('NUR');
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -52,6 +62,10 @@ void main() {
     appLanguage = AppLanguage.parse(sprache) ?? AppLanguage.de;
     final lookup = CardLookup(db);
     final session = ScanSession(db, lookup.cardmarket);
+    final trade = TradeStore(db, lookup.cardmarket, session);
+    db.setMeta(AppSettings.scanOnlyKey, nur.isEmpty ? null : '1');
+    final deck = nur == 'deck' ? trade.createDeck(Game.magic, 'Nur-scannen-Test', const []) : null;
+    final ziel = deck == null ? ScanTarget.parse(null) : ScanTarget.deck(deck.id);
 
     final file = File(p.join((await getTemporaryDirectory()).path, 'mehrfach.png'));
     if (bildUrl.isNotEmpty) {
@@ -110,7 +124,8 @@ void main() {
                     lookup: lookup,
                     session: session,
                     ocr: TextRecognitionService(),
-                    goal: ScanTarget.parse(null),
+                    goal: ziel,
+                    trade: trade,
                     photo: file.path,
                   ),
                 ));
@@ -166,10 +181,50 @@ void main() {
       }
       await station('auswahl');
       await tap(find.byType(CandidateTile));
-      await tap(find.text(tr('Übernehmen', 'Add')));
+      await tap(find.text(nur == 'zeigen' ? tr('Zeigen', 'Show') : tr('Übernehmen', 'Add')));
       picked++;
       expect(checks(), picked);
       expect(session.count, before);
+    }
+
+    if (nur == 'zeigen') {
+      // Nichts wird abgelegt: Die Zeilen tragen das Auge und den Preis,
+      // Antippen zeigt die Karte. Von dort wird eine doch vorgemerkt.
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      await tap(find.byIcon(scanOnlyIcon));
+      expect(find.text(tr('Gescannte Karte', 'Scanned card')), findsOneWidget);
+      await station('blatt', seconds: 8);
+      await tap(find.byKey(const ValueKey('gescannt-hinzufuegen')));
+      expect(find.textContaining(tr('· wird hinzugefügt', '· will be added')), findsOneWidget);
+      expect(find.textContaining(tr('1 Karte für', '1 card marked for')), findsOneWidget);
+      await station('vorgemerkt');
+      await tap(find.byKey(const ValueKey('fertig')));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.byType(MultiScanScreen), findsNothing);
+      expect(session.count - before, 1, reason: 'nur die vorgemerkte Karte kommt in die Bibliothek');
+      expect((popped as List?)?.length, 1);
+      await station('ende', seconds: 3);
+      return;
+    }
+    if (deck != null) {
+      // Die Magic-Karten kommen nur ins Deck, die Yu-Gi-Oh-Karten nirgends hin.
+      await station('deck-liste');
+      await tap(find.byKey(const ValueKey('fertig')));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.byType(MultiScanScreen), findsNothing);
+      expect(session.count, before, reason: 'mit „Nur scannen“ bleibt die Bibliothek, wie sie war');
+      final imDeck = trade.lines(deck).fold<int>(0, (n, l) => n + l.quantity);
+      // ignore: avoid_print
+      print('SICHT deck=$imDeck abgehakt=$picked');
+      expect(imDeck, greaterThan(0));
+      expect(imDeck, lessThanOrEqualTo(picked));
+      expect((popped as List?)?.length, imDeck);
+      await station('ende', seconds: 3);
+      return;
     }
 
     // Einen Haken wieder wegnehmen.

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_settings.dart';
 import '../core/grouped.dart';
 import '../core/language.dart';
+import '../data/app_db.dart';
 import '../data/models.dart';
 import '../library/folder_sheet.dart';
 import '../trade/new_deck_screen.dart';
@@ -12,6 +14,10 @@ import 'scan_session.dart';
 /// Wohin der Scan eine Karte legt. Jede gescannte Karte kommt in die
 /// Bibliothek: Man hält sie in der Hand, also besitzt man sie. Ein Ordner
 /// ist dort ihr Lagerort, in ein Deck wird sie zusätzlich eingetragen.
+///
+/// Mit „Nur scannen“ ([AppSettings.scanOnly], seit 1.28.0) kommt nichts in
+/// die Bibliothek: Ein Deck als Ziel bekommt die Karte trotzdem, sonst
+/// zeigt der Scan sie nur.
 @immutable
 class ScanTarget {
   const ScanTarget.library()
@@ -185,6 +191,94 @@ extension ScanIntoDeck on TradeStore {
 /// „12 Karten“.
 String cardsCount(int n) => tr('$n ${n == 1 ? 'Karte' : 'Karten'}', n == 1 ? '1 card' : '$n cards');
 
+/// Name und Symbol des Modus „Nur scannen“, überall dieselben.
+String get scanOnlyLabel => tr('Nur scannen', 'Scan only');
+String get scanOnlyHint => tr('Nichts kommt in die Bibliothek, ein Deck füllt sich trotzdem',
+    'Nothing goes into the library; a deck still fills up');
+const IconData scanOnlyIcon = Icons.visibility_outlined;
+
+/// Ob „Nur scannen“ gilt, wie gespeichert.
+bool scanOnlyOn(AppDb db) => db.meta(AppSettings.scanOnlyKey) == '1';
+
+/// Stellt „Nur scannen“ um: über die Einstellungen, wenn es sie hier gibt
+/// (sie melden es weiter), sonst direkt.
+void setScanOnly(AppDb db, AppSettings? settings, bool value) =>
+    settings != null ? settings.scanOnly = value : db.setMeta(AppSettings.scanOnlyKey, value ? '1' : null);
+
+/// Eine mit „Nur scannen“ gelesene Karte. Sie liegt nicht in der Bibliothek;
+/// ist ein Deck das Ziel, hat der Scan sie dort eingetragen.
+class ScannedCard {
+  ScannedCard(this.card, this.alternatives, {this.deck, this.zone = DeckZone.main, this.count = 0});
+
+  CardCandidate card;
+
+  /// Die anderen Versionen, die der Scan für möglich hielt, zum Wechseln.
+  final List<CardCandidate> alternatives;
+
+  /// Das Deck, in dem die Karte jetzt steht, mit Bereich, und wie viele
+  /// Exemplare der Scan dort eingetragen hat. Ohne Deck wurde sie nur gezeigt.
+  final Deck? deck;
+  final DeckZone zone;
+  int count;
+}
+
+/// Was mit einer Karte geschieht, die mit „Nur scannen“ gelesen wurde: In
+/// die Bibliothek kommt sie nicht. Ist ein Deck ihres Spiels das Ziel, kommt
+/// sie dort als weiteres Exemplar dazu, mit ihrer Version. Die Regel „erst
+/// füllen“ gilt hier nicht: Ohne Exemplar in der Bibliothek gibt es nichts
+/// abzuhaken, der Scan schreibt die Liste.
+extension ScanOnlyIntoDeck on TradeStore {
+  /// Trägt die gelesene Karte ein, wenn ein Deck ihres Spiels das Ziel ist.
+  /// [last] ist die Karte davor: Wird dieselbe noch einmal ins selbe Deck
+  /// gescannt, zählt sie dort weiter („2“ statt wieder „1“), und ein
+  /// Versionswechsel danach gilt beiden Exemplaren.
+  ScannedCard scanOnly(ScanTarget goal, CardCandidate card, List<CardCandidate> candidates, {ScannedCard? last}) {
+    final target = goal.deckOf(this);
+    final deck = target != null && target.game == card.game ? target : null;
+    if (deck != null) addCard(deck, card.name, version: card, zone: goal.zone);
+    if (deck != null &&
+        last != null &&
+        last.deck?.id == deck.id &&
+        last.zone == goal.zone &&
+        ScanSession.sameCard(last.card, card)) {
+      return last..count += 1;
+    }
+    return ScannedCard(
+      card,
+      candidates.length > 1 ? candidates : const [],
+      deck: deck,
+      zone: goal.zone,
+      count: deck == null ? 0 : 1,
+    );
+  }
+
+  /// Ein Exemplar mehr oder weniger im Deck. Bei null ist die Karte wieder
+  /// heraus.
+  void scanOnlyStep(ScannedCard seen, int delta) {
+    final deck = seen.deck;
+    if (deck == null || delta == 0) return;
+    if (delta > 0) {
+      addCard(deck, seen.card.name, version: seen.card, zone: seen.zone);
+      seen.count++;
+    } else if (seen.count > 0) {
+      removeCard(deck, seen.card.name, version: seen.card, zone: seen.zone);
+      seen.count--;
+    }
+  }
+
+  /// Die Karte ist eine andere Version: Im Deck wechseln genau die
+  /// Exemplare, die der Scan eingetragen hat. Was von der alten Version
+  /// schon vorher in der Liste stand, bleibt.
+  void scanOnlySwap(ScannedCard seen, CardCandidate to) {
+    final deck = seen.deck;
+    if (deck != null && seen.count > 0 && !ScanSession.sameCard(seen.card, to)) {
+      removeCard(deck, seen.card.name, version: seen.card, quantity: seen.count, zone: seen.zone);
+      addCard(deck, to.name, version: to, quantity: seen.count, zone: seen.zone);
+    }
+    seen.card = to;
+  }
+}
+
 /// Symbol der Bibliothek, wie im Reiter unten.
 const IconData _libraryIcon = Icons.collections_bookmark_outlined;
 const IconData _folderIcon = Icons.folder_outlined;
@@ -200,12 +294,17 @@ class TargetPill extends StatelessWidget {
     required this.trade,
     this.onTap,
     this.showZone = true,
+    this.only = false,
   });
 
   final ScanTarget target;
   final ScanSession library;
   final TradeStore? trade;
   final VoidCallback? onTap;
+
+  /// „Nur scannen“ ist an. Ohne Deck als Ziel legt der Scan dann nichts ab:
+  /// Die Anzeige sagt das statt des Ziels.
+  final bool only;
 
   /// Nennt den Bereich des Decks, wenn es nicht das Hauptdeck ist. Aus, wo
   /// daneben der [ZoneSwitch] steht: Der zeigt ihn schon.
@@ -215,16 +314,20 @@ class TargetPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final deck = target.deckOf(trade);
     final folder = library.folder(target.folderId);
-    final name = deck?.name ?? folder?.name ?? tr('Bibliothek', 'Library');
+    final look = only && deck == null;
+    final name = look ? scanOnlyLabel : deck?.name ?? folder?.name ?? tr('Bibliothek', 'Library');
     final zone = showZone && deck != null && target.side ? DeckZone.side.label(deck.game) : null;
-    final icon = deck != null
-        ? _deckIcon
-        : folder != null
-            ? _folderIcon
-            : _libraryIcon;
+    final icon = look
+        ? scanOnlyIcon
+        : deck != null
+            ? _deckIcon
+            : folder != null
+                ? _folderIcon
+                : _libraryIcon;
     final accent = Theme.of(context).colorScheme.primary;
-    // Ein Ordner oder Deck als Ziel fällt auf: Wer es vergessen hat, sieht es.
-    final special = deck != null || folder != null;
+    // Ein Ordner oder Deck als Ziel fällt auf: Wer es vergessen hat, sieht
+    // es. Ebenso „Nur scannen“.
+    final special = deck != null || folder != null || look;
     const text = TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, height: 1);
     return Semantics(
       label: tr('Scannen in: ', 'Scan to: ') + [name, ?zone].join(', '),
@@ -336,6 +439,8 @@ Future<ScanTarget?> pickScanTarget(
   required ScanSession library,
   required TradeStore? trade,
   required ScanTarget current,
+  bool only = false,
+  ValueChanged<bool>? onOnly,
 }) =>
     showModalBottomSheet<ScanTarget>(
       context: context,
@@ -343,15 +448,26 @@ Future<ScanTarget?> pickScanTarget(
       isScrollControlled: true,
       showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
-      builder: (context) => _TargetSheet(library: library, trade: trade, current: current),
+      builder: (context) => _TargetSheet(library: library, trade: trade, current: current, only: only, onOnly: onOnly),
     );
 
 class _TargetSheet extends StatefulWidget {
-  const _TargetSheet({required this.library, required this.trade, required this.current});
+  const _TargetSheet({
+    required this.library,
+    required this.trade,
+    required this.current,
+    required this.only,
+    required this.onOnly,
+  });
 
   final ScanSession library;
   final TradeStore? trade;
   final ScanTarget current;
+
+  /// „Nur scannen“ beim Öffnen und der Weg, es umzustellen. Ohne [onOnly]
+  /// steht der Schalter nicht da.
+  final bool only;
+  final ValueChanged<bool>? onOnly;
 
   @override
   State<_TargetSheet> createState() => _TargetSheetState();
@@ -360,6 +476,7 @@ class _TargetSheet extends StatefulWidget {
 class _TargetSheetState extends State<_TargetSheet> {
   /// Das Deck, dessen Bereiche gerade zur Wahl stehen.
   late int? _open = widget.current.deckId;
+  late bool _only = widget.only;
 
   void _pick(ScanTarget target) => Navigator.pop(context, target);
 
@@ -394,6 +511,24 @@ class _TargetSheetState extends State<_TargetSheet> {
         return SheetBody(
           title: tr('Scannen in', 'Scan to'),
           children: [
+            // Oben, wo man das Ziel wählt (Stove, 17.12.2026): Der Schalter
+            // gilt für jedes Ziel und bleibt offen, bis man eines antippt
+            // oder das Blatt schließt.
+            if (widget.onOnly != null)
+              Group(
+                children: [
+                  GroupSwitch(
+                    key: const ValueKey('nur-scannen'), // l10n-ok
+                    title: scanOnlyLabel,
+                    subtitle: scanOnlyHint,
+                    value: _only,
+                    onChanged: (v) {
+                      setState(() => _only = v);
+                      widget.onOnly!(v);
+                    },
+                  ),
+                ],
+              ),
             Group(
               children: [
                 GroupRow(
@@ -430,10 +565,13 @@ class _TargetSheetState extends State<_TargetSheet> {
             if (trade != null)
               Group(
                 title: 'Decks',
-                footer: tr(
-                  'Jede gescannte Karte kommt in die Bibliothek. Im Deck füllt sie zuerst, was auf der Liste noch fehlt, sonst kommt sie dazu.',
-                  'Every scanned card goes into the library. In a deck it first fills what the list still lacks; otherwise it is added.',
-                ),
+                footer: _only
+                    ? tr('Mit „Nur scannen“ kommt jede gescannte Karte ins Deck dazu und nicht in die Bibliothek.',
+                        'With “Scan only”, every scanned card is added to the deck and not to the library.')
+                    : tr(
+                        'Jede gescannte Karte kommt in die Bibliothek. Im Deck füllt sie zuerst, was auf der Liste noch fehlt, sonst kommt sie dazu.',
+                        'Every scanned card goes into the library. In a deck it first fills what the list still lacks; otherwise it is added.',
+                      ),
                 children: [
                   for (final d in decks) ...[
                     GroupRow(

@@ -25,6 +25,7 @@ import '../scan/full_photo.dart';
 import '../scan/scan_log.dart';
 import '../scan/scan_prefs.dart';
 import '../scan/scan_session.dart';
+import '../scan/scan_target.dart' show scanOnlyHint, scanOnlyLabel;
 import '../trade/trade_store.dart';
 import 'games_screen.dart';
 import 'images_screen.dart';
@@ -445,6 +446,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // unter den Gruppen machten die Seite unruhig (Stove, 09.12.2026:
     // „cleane aufgeräumte ui“).
     return [
+        // Derselbe Schalter wie oben im Blatt „Scannen in“ (Stove,
+        // 17.12.2026: „zusätzlich den Schalter auch in den Scan-Einstellungen“).
+        Group(
+          title: tr('Scannen in', 'Scan to'),
+          children: [
+            GroupSwitch(
+              key: const ValueKey('scan-nur-scannen'), // l10n-ok
+              title: scanOnlyLabel,
+              subtitle: scanOnlyHint,
+              value: widget.settings.scanOnly,
+              onChanged: (v) => setState(() => widget.settings.scanOnly = v),
+            ),
+          ],
+        ),
         Group(
           title: tr('Nach dem Scan', 'After scanning'),
           footer: tr('Beides lässt sich im Scan auch am Doppelhaken oben wählen.',

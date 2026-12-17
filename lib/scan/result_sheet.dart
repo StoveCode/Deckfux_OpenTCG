@@ -159,9 +159,14 @@ class ResultSheet extends StatefulWidget {
     this.initialIndex,
     this.onScanCode,
     this.likely,
+    this.confirmLabel,
   });
 
   final ScanResult result;
+
+  /// Beschriftung des Knopfs statt „Übernehmen“, wo die Wahl nichts ablegt
+  /// („Nur scannen“ ohne Deck: „Zeigen“).
+  final String? confirmLabel;
 
   /// So viele Vorschläge vorn sind wahrscheinlich, die übrigen stehen
   /// eingeklappt darunter (Magic: Drucke, die es auf Deutsch gibt).
@@ -310,7 +315,7 @@ class _ResultSheetState extends State<ResultSheet> {
                 Expanded(
                   child: FilledButton(
                     onPressed: _selected == null ? null : () => Navigator.of(context).pop(_cands[_selected!]),
-                    child: Text(tr('Übernehmen', 'Add')),
+                    child: Text(widget.confirmLabel ?? tr('Übernehmen', 'Add')),
                   ),
                 ),
               ],

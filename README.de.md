@@ -112,6 +112,14 @@ abfragen“. Damit fragt der Scan bei Magic-Karten, die es normal und als Foil
 gibt, welches von beiden es ist. Karten, die es nur als Foil gibt, sind immer
 Foil.
 
+Seit 1.28.0 gibt es „Nur scannen“: der Schalter oben im Blatt „Scannen in“
+(Tippen auf die Anzeige im Kamerabild) und in den Einstellungen unter „Scan“,
+zu Beginn aus. Damit kommt keine gescannte Karte in die Bibliothek. Ist ein
+Deck das Ziel, kommt sie trotzdem ins Deck: So scannt man eine Deckliste ein,
+auch mit Karten, die man nicht besitzt. Ohne Deck zeigt der Scan die Karte nur,
+mit Bild, Druck und Preisen; Antippen zeigt alle Preise und den Kartentext,
+das Plus legt sie doch ab. Dasselbe gilt auf der Seite „Mehrere Karten“.
+
 Seit 1.21.3 ist „Mehrere Karten“ zu Beginn aus: Es erkennt öfter falsch als der
 Einzelscan, der genauso schnell ist. Eingeschaltet wird es in den Einstellungen
 unter Scan. „Mehrere“ im Kamerabild nimmt ein Foto mit mehreren Karten auf, am besten bis

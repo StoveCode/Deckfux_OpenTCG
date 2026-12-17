@@ -111,6 +111,14 @@ top of the scanner; if Magic is your only game, *Ask for foil* sits there.
 With it, the scanner asks "regular or foil?" for Magic cards that exist in
 both. Cards that only exist in foil are always added as foil.
 
+Since 1.28.0 there is *Scan only*: the switch at the top of the *Scan to*
+sheet (tap the indicator in the camera image) and in the settings under
+*Scan*, off by default. With it, no scanned card goes into the library. With a
+deck as the target it still goes into the deck: scan in a deck list, even with
+cards you do not own. Without a deck the scanner only shows the card, with
+image, print and prices; a tap shows all prices and the card text, the plus
+adds it after all. The same applies on the *Several cards per photo* page.
+
 Since 1.21.3 *Several cards per photo* starts switched off: it makes more
 mistakes than the single scan, which is just as fast. Turn it on in the
 settings under Scan. *Multiple* in the camera image takes one photo of several cards, ideally up to

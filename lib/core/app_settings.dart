@@ -215,6 +215,25 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const String scanOnlyKey = 'scan_nur_scannen';
+
+  /// „Nur scannen“ (seit 1.28.0, Vorgabe aus; Stove am 17.12.2026: „deck
+  /// einscannen ohne karten hinzuzufügen“ und „generell nen modus der nur
+  /// scannt nicht direkt hinzufügt“): Gescannte Karten kommen nicht in die
+  /// Bibliothek. Ist ein Deck das Ziel, stehen sie nur dort; sonst zeigt der
+  /// Scan Karte und Preis, und „Hinzufügen“ legt sie von Hand ab. Der
+  /// Schalter steht im Blatt „Scannen in“, wo man das Ziel wählt (Stove:
+  /// „ja das klingt gut und default aus“), und in den Einstellungen.
+  /// Gelesen wird immer der gespeicherte Stand: Das Blatt im Scan und die
+  /// Seite „Mehrere Karten“ schreiben ihn auch ohne dieses Objekt.
+  bool get scanOnly => _db.meta(scanOnlyKey) == '1';
+
+  set scanOnly(bool value) {
+    if (value == scanOnly) return;
+    _db.setMeta(scanOnlyKey, value ? '1' : null);
+    notifyListeners();
+  }
+
   /// „Mehrere Karten“ im Scan (Vorgabe seit 1.21.3: aus). Ein Foto mit
   /// mehreren Karten erkennt öfter falsch als der Einzelscan, der genauso
   /// schnell ist (Stove, 09.12.2026). An: Der Knopf „Mehrere“ steht im

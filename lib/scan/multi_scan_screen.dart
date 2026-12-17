@@ -38,6 +38,7 @@ import 'scan_prefs.dart';
 import 'scan_resolve.dart';
 import 'scan_session.dart';
 import 'scan_target.dart';
+import 'scanned_card_sheet.dart';
 import 'steady_shot.dart';
 import 'sweep.dart';
 import 'text_recognition_service.dart';
@@ -112,6 +113,14 @@ class _Item {
   SessionEntry? entry;
   DeckAdd? deck;
 
+  /// Mit „Nur scannen“ erledigt: ins Deck eingetragen oder nur gezeigt. In
+  /// der Bibliothek liegt die Karte dann nicht ([entry] bleibt leer).
+  bool placed = false;
+
+  /// Trotz „Nur scannen“ soll diese Karte in die Bibliothek: im Blatt der
+  /// Karte so gewählt. Sie wird dann wie jede abgehakte Karte übernommen.
+  bool toLibrary = false;
+
   /// Die Seltenheit ist gewählt oder übersprungen.
   bool rarityDone = false;
 
@@ -123,7 +132,7 @@ class _Item {
   bool foilDone = false;
 
   /// Wird übernommen (oder ist es schon).
-  bool get added => picked != null || entry != null;
+  bool get added => picked != null || entry != null || placed;
   bool get pending => result == null;
   bool get unknown => result != null && result!.candidates.isEmpty;
 }
@@ -287,7 +296,14 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   final Map<String, int> _setsSeen = {};
 
   /// Was die Seite bisher übernommen hat, über alle Fotos.
-  final List<SessionEntry> _done = [];
+  final List<CardCandidate> _done = [];
+
+  /// „Nur scannen“, wie im Scan: Die Karten kommen nicht in die Bibliothek.
+  /// Ein Deck als Ziel bekommt sie trotzdem, sonst zeigt die Liste sie nur.
+  late bool _only = scanOnlyOn(widget.lookup.db);
+
+  /// Nichts wird abgelegt: „Nur scannen“ ohne Deck als Ziel.
+  bool get _lookOnly => _only && _goal.deckOf(widget.trade) == null;
   int _photos = 0;
 
   /// Was gerade läuft, solange das Foto gelesen und nachgeschlagen wird.
@@ -986,7 +1002,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   void _restoreSamePage() {
     setState(() {
       for (final (i, card) in _samePage) {
-        if (i.picked == null && i.entry == null) i.picked = card;
+        if (i.picked == null && i.entry == null && !i.placed) i.picked = card;
       }
       _samePage = const [];
     });
@@ -1157,9 +1173,17 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   /// Übernimmt die Karte in die Bibliothek und, wenn eines das Ziel ist,
-  /// ins Deck: auf demselben Weg wie der Einzelscan.
-  void _add(_Item item, CardCandidate card, {required bool chosen}) {
+  /// ins Deck: auf demselben Weg wie der Einzelscan. Mit „Nur scannen“ kommt
+  /// sie nur ins Deck oder nirgends hin; [library] legt sie trotzdem in die
+  /// Bibliothek (von Hand im Blatt der Karte).
+  void _add(_Item item, CardCandidate card, {required bool chosen, bool library = false}) {
     final cands = item.result?.candidates ?? const <CardCandidate>[];
+    if (_only && !library) {
+      final seen = widget.trade?.scanOnly(_goal, card, cands);
+      item.placed = true;
+      if (seen?.deck != null) _done.add(card);
+      return;
+    }
     final deck = widget.trade?.scanBegin(_goal, card);
     var entry = widget.session.add(
       card,
@@ -1176,14 +1200,16 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     item
       ..entry = entry
       ..deck = deck;
-    _done.add(entry);
+    _done.add(entry.card);
   }
 
   /// Übernimmt, was abgehakt ist und noch nicht in der Bibliothek liegt.
   void _commit() {
     for (final item in _items) {
       final card = item.picked;
-      if (card != null && item.entry == null) _add(item, card, chosen: item.chosen);
+      if (card != null && item.entry == null && !item.placed) {
+        _add(item, card, chosen: item.chosen, library: item.toLibrary);
+      }
     }
   }
 
@@ -1193,6 +1219,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       item
         ..picked = null
         ..chosen = false
+        ..toLibrary = false
         ..rarity = null
         ..foil = false
         ..rarityDone = false
@@ -1218,6 +1245,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
         result: result,
         readout: _readout(item.card.snapshot),
         initialIndex: initial,
+        confirmLabel: _lookOnly ? tr('Zeigen', 'Show') : null,
         onOpenCardmarket: null,
         onManualSearch: () {
           manual = true;
@@ -1445,13 +1473,15 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
             title: Text(card.displayName, style: Theme.of(context).textTheme.titleMedium),
             subtitle: Text(_details(card)),
           ),
-          if (card.game == Game.yugioh)
+          // Seltenheit und Foil gelten dem Exemplar in der Bibliothek: Mit
+          // „Nur scannen“ gibt es keines.
+          if (card.game == Game.yugioh && (!_only || item.toLibrary))
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
               title: Text(tr('Seltenheit wählen', 'Choose rarity')),
               onTap: () => Navigator.of(context).pop('rarity'), // l10n-ok
             ),
-          if (card.game == Game.magic && card.foilChoice)
+          if (card.game == Game.magic && card.foilChoice && (!_only || item.toLibrary))
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
               title: Text(tr('Normal oder Foil wählen', 'Choose regular or foil')),
@@ -1477,6 +1507,30 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     if (action == 'rarity') await _rarity(item); // l10n-ok
     if (action == 'foil') await _foil(item); // l10n-ok
     if (action == 'version') await _choose(item); // l10n-ok
+  }
+
+  /// „Nur scannen“ ohne Deck: Antippen zeigt Preise und Kartentext der
+  /// Karte. Von dort lässt sie sich doch für die Bibliothek vormerken.
+  Future<void> _showSeen(_Item item) async {
+    final card = item.picked;
+    if (card == null) return;
+    final folder = widget.session.folder(_goal.folderId);
+    final action = await showScannedCard(
+      _dark,
+      card: card,
+      texts: CardTexts(widget.lookup.db, widget.lookup.api),
+      addLabel: folder == null
+          ? tr('In die Bibliothek legen', 'Add to the library')
+          : tr('In „${folder.name}“ legen', 'Add to “${folder.name}”'),
+      versions: (item.result?.candidates.length ?? 0) > 1,
+      // Die Seite liegt über dem Cardmarket-Tab.
+      market: false,
+    );
+    if (!mounted) return;
+    // Wie jede abgehakte Karte: übernommen wird mit „Speichern & weiter“
+    // oder „Fertig“.
+    if (action == ScannedAction.add) setState(() => item.toLibrary = true);
+    if (action == ScannedAction.version) await _choose(item);
   }
 
   /// Fragt nach der Seltenheit des Exemplars (Yu-Gi-Oh): Es kommt dann in
@@ -1848,7 +1902,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     if (!mounted) return;
     // Was übernommen wurde, erfährt der Scan: Die Karten liegen meist noch
     // unter der Kamera, er soll sie nicht gleich noch einmal übernehmen.
-    Navigator.of(context).pop([for (final e in _done) e.card]);
+    Navigator.of(context).pop([..._done]);
   }
 
   static String _details(CardCandidate card) => [
@@ -1863,8 +1917,19 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// Lässt das Ziel wählen, wie oben im Scan, und merkt es sich für den
   /// Scan.
   Future<void> _chooseGoal() async {
-    final picked = await pickScanTarget(_dark, library: widget.session, trade: widget.trade, current: _goal);
-    if (picked == null || !mounted) return;
+    final picked = await pickScanTarget(
+      _dark,
+      library: widget.session,
+      trade: widget.trade,
+      current: _goal,
+      only: _only,
+      onOnly: (v) => setScanOnly(widget.lookup.db, null, v),
+    );
+    if (!mounted) return;
+    // Der Schalter „Nur scannen“ gilt auch, wenn kein Ziel gewählt wurde.
+    final only = scanOnlyOn(widget.lookup.db);
+    if (only != _only) setState(() => _only = only);
+    if (picked == null) return;
     widget.lookup.db.setMeta(ScanTarget.metaKey, picked.stored);
     setState(() {
       _goal = picked;
@@ -1929,6 +1994,15 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     );
   }
 
+  /// „Nur scannen“ ohne Deck: Die Zeile unter dem Stand sagt, dass nichts
+  /// abgelegt wird, oder wie viele Karten im Blatt doch vorgemerkt sind.
+  String _lookOnlyLine() {
+    final n = _items.where((i) => i.toLibrary && i.picked != null).length;
+    if (n == 0) return tr('Nur scannen · nichts wird hinzugefügt', 'Scan only · nothing is added');
+    return tr('Nur scannen · $n ${n == 1 ? 'Karte' : 'Karten'} für ${_goalName()} vorgemerkt',
+        'Scan only · $n ${n == 1 ? 'card' : 'cards'} marked for ${_goalName()}');
+  }
+
   String _goalName() {
     final deck = _goal.deckOf(widget.trade);
     final folder = widget.session.folder(_goal.folderId);
@@ -1967,6 +2041,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                         library: widget.session,
                         trade: widget.trade,
                         onTap: _chooseGoal,
+                        only: _only,
                       ),
                     ),
                   ),
@@ -2262,7 +2337,12 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                     Text(headline, key: const ValueKey('stand'), style: theme.textTheme.titleMedium), // l10n-ok
                     if (!busy && _items.isNotEmpty)
                       Text(
-                        _extraStatus ?? tr('in: ${_goalName()}', 'to: ${_goalName()}'),
+                        _extraStatus ??
+                            (_lookOnly
+                                ? _lookOnlyLine()
+                                : _only
+                                    ? tr('in: ${_goalName()} · ohne Bibliothek', 'to: ${_goalName()} · without library')
+                                    : tr('in: ${_goalName()}', 'to: ${_goalName()}')),
                         key: const ValueKey('ziel-zeile'), // l10n-ok
                         style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
@@ -2344,7 +2424,14 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                   child: FilledButton(
                     key: const ValueKey('weiter'), // l10n-ok
                     onPressed: busy ? null : _again,
-                    child: Text(tr('Speichern & weiter', 'Save & next'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    // „Nur scannen“ ohne Deck legt nichts ab: Es geht nur weiter.
+                    child: Text(
+                      _lookOnly && !_items.any((i) => i.toLibrary)
+                          ? tr('Weiter', 'Next')
+                          : tr('Speichern & weiter', 'Save & next'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ],
@@ -2473,14 +2560,31 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       // Gibt es die Karte im Set nur in einer Seltenheit, steht sie fest.
       if (item.only?.$1 != card) item.only = (card, widget.session.rarities?.only(card));
       final only = item.only?.$2;
+      // „Nur scannen“: Die Zeile nennt den Preis, nach Seltenheit und Foil
+      // fragt sie nicht (es gibt kein Exemplar in der Bibliothek).
+      final scanOnly = _only && !item.toLibrary;
       subtitle = elsewhere
-          ? tr('Nur in der Bibliothek: anderes Spiel als das Deck', 'Library only: different game than the deck')
-          : [_details(card), item.rarity ?? only, if (item.foil) 'Foil'].whereType<String>().where((p) => p.isNotEmpty).join(' · ');
-      trailing = card.game == Game.yugioh && _askRarity && !item.rarityDone && only == null
-          ? TextButton(onPressed: () => _rarity(item), child: Text(tr('Seltenheit', 'Rarity')))
-          : _askFoil && card.foilChoice && !item.foil && !item.foilDone
-              ? TextButton(onPressed: () => _foil(item), child: const Text('Foil?'))
-              : Icon(Icons.check_circle, color: theme.colorScheme.primary);
+          ? scanOnly
+              ? tr('Nicht hinzugefügt: anderes Spiel als das Deck', 'Not added: different game than the deck')
+              : tr('Nur in der Bibliothek: anderes Spiel als das Deck', 'Library only: different game than the deck')
+          : scanOnly
+              ? [_details(card), formatEuro(card.price?.value)].where((p) => p.isNotEmpty).join(' · ')
+              : [
+                  _details(card),
+                  item.rarity ?? only,
+                  if (item.foil) 'Foil',
+                  if (item.toLibrary) tr('wird hinzugefügt', 'will be added'),
+                ].whereType<String>().where((p) => p.isNotEmpty).join(' · ');
+      // Der Haken heißt „kommt ins Deck“; was nur gezeigt wird, trägt das Auge.
+      trailing = scanOnly
+          ? deck != null && !elsewhere
+              ? Icon(Icons.check_circle, color: theme.colorScheme.primary)
+              : Icon(scanOnlyIcon, color: elsewhere ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.primary)
+          : card.game == Game.yugioh && _askRarity && !item.rarityDone && only == null
+              ? TextButton(onPressed: () => _rarity(item), child: Text(tr('Seltenheit', 'Rarity')))
+              : _askFoil && card.foilChoice && !item.foil && !item.foilDone
+                  ? TextButton(onPressed: () => _foil(item), child: const Text('Foil?'))
+                  : Icon(Icons.check_circle, color: theme.colorScheme.primary);
     } else if (result == null) {
       title = item.card.snapshot.bestName ?? tr('Karte', 'Card');
       subtitle = tr('wird gesucht …', 'searching …');
@@ -2502,7 +2606,13 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       trailing = const Icon(Icons.chevron_right, color: Color(0xFFFFC857));
     }
     return InkWell(
-      onTap: item.pending ? null : () => item.added ? _addedMenu(item) : _choose(item),
+      onTap: item.pending
+          ? null
+          : () => !item.added
+              ? _choose(item)
+              : _lookOnly && !item.toLibrary
+                  ? _showSeen(item)
+                  : _addedMenu(item),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         child: Row(
