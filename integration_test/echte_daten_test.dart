@@ -88,11 +88,17 @@ void main() {
       }
     }
 
+    /// Schließt ein Blatt über sein Kreuz, die Leiste „Kopieren“ über ihren
+    /// Knopf „Schließen“. Nur wenn ein Blatt ohne beides offen ist, tippt der
+    /// Test daneben; ohne Blatt träfe das unter Android die Suche im Deck.
     Future<void> close() async {
       final x = find.byTooltip(tr('Schließen', 'Close')).hitTestable();
+      final button = find.text(tr('Schließen', 'Close')).hitTestable();
       if (x.evaluate().isNotEmpty) {
         await tester.tap(x.last);
-      } else {
+      } else if (button.evaluate().isNotEmpty) {
+        await tester.tap(button.last);
+      } else if (find.byType(ModalBarrier).hitTestable().evaluate().isNotEmpty) {
         await tester.tapAt(const Offset(20, 120));
       }
       await pumpFor(900);
