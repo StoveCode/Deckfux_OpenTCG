@@ -46,6 +46,8 @@ import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
 import 'package:tcg_collector/data/models.dart';
+import 'package:tcg_collector/scan/fine_print.dart' show GrayImage;
+import 'package:tcg_collector/scan/frame_mapper.dart' show OcrFrame, RawLine;
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/multi_scan.dart';
 import 'package:tcg_collector/scan/scan_aggregator.dart';
@@ -93,6 +95,32 @@ const grenze = int.fromEnvironment('GRENZE', defaultValue: 35);
 // „Keine Rückfragen“ (seit 1.22.2): Dann zählt jede übernommene Karte, auch
 // die wahrscheinlichste aus einer Rückfrage; „falsch“ heißt falsch geraten.
 const keineRueckfragen = bool.fromEnvironment('KEINE_RUECKFRAGEN');
+
+/// „Akku sparen“ (seit 1.29.0): SPAREN=true stellt den Schalter an. LIEGT
+/// lässt die Karte nach dem Ergebnis so viele Millisekunden im Rahmen liegen
+/// (0: sofort weg, wie bisher), damit auch zählt, was der Scan liest, während
+/// die behandelte Karte noch daliegt. Gezählt werden die Aufrufe der
+/// Texterkennung je Abschnitt: bis zum Ergebnis, solange die Karte liegt,
+/// bei leerem Rahmen.
+const sparen = bool.fromEnvironment('SPAREN');
+const liegt = int.fromEnvironment('LIEGT');
+
+/// Zählt, wie oft der Scan die Texterkennung ruft (beide Durchgänge).
+class CountingOcr extends TextRecognitionService {
+  int reads = 0;
+
+  @override
+  Future<OcrFrame> read(CameraFrame frame, {ui.Rect? within}) {
+    reads++;
+    return super.read(frame, within: within);
+  }
+
+  @override
+  Future<List<RawLine>> readGray(GrayImage gray, Rect region, {int slot = 1}) {
+    reads++;
+    return super.readGray(gray, region, slot: slot);
+  }
+}
 
 /// Größe der Kamerabilder: 1080 wie der Scan in Full HD, 2160 wie in 4K
 /// (BREITE=2160). Zeigt, wie viel die Auflösung beim Druckcode ausmacht.
@@ -268,7 +296,7 @@ void main() {
     }
     final session = ScanSession(db, lookup.cardmarket);
     final trade = TradeStore(db, lookup.cardmarket, session);
-    final ocr = TextRecognitionService();
+    final ocr = CountingOcr();
     final temp = (await getTemporaryDirectory()).path;
     final pages = quelle != 'seiten'
         ? const <String, List<String>>{}
@@ -333,6 +361,7 @@ void main() {
     final camera = StreamCamera();
     CameraPlatform.instance = camera;
     final settings = AppSettings(db)
+      ..scanSaver = sparen
       ..scanNoAsk = keineRueckfragen
       ..games = switch (modus) {
         'nur-yugioh' => [Game.yugioh],
@@ -374,6 +403,9 @@ void main() {
       return out;
     }
 
+    // Aufrufe der Texterkennung: bis zum Ergebnis, solange die Karte danach
+    // liegt, bei leerem Rahmen. Dazu die Dauer der Abschnitte in ms.
+    var workFind = 0, workLie = 0, workEmpty = 0, msFind = 0, msLie = 0, msEmpty = 0;
     final totals = <String, List<int>>{};
     final ocrSum = <String, int>{}, ocrFrames = <String, int>{};
     // Modus „Auto“: Zeit bis zur Spielentscheidung, falsches oder kein Spiel.
@@ -395,6 +427,7 @@ void main() {
         lookup.last = null;
         final logged = ScanLog.instance.entries.length;
         final firstEntry = ScanLog.instance.entries.firstOrNull;
+        final readsBefore = ocr.reads;
         final watch = Stopwatch()..start();
         while (watch.elapsedMilliseconds < grenze * 1000) {
           await tester.pump(const Duration(milliseconds: 100));
@@ -402,8 +435,23 @@ void main() {
           if (now != null && (now != firstEntry || ScanLog.instance.entries.length != logged)) break;
         }
         final ms = watch.elapsedMilliseconds;
+        workFind += ocr.reads - readsBefore;
+        msFind += ms;
         final entry = ScanLog.instance.entries.firstOrNull;
         final got = entry != null && entry != firstEntry;
+        // Die behandelte Karte bleibt liegen, wie beim Griff zur nächsten.
+        // Mit offener Rückfrage liest der Scan ohnehin nicht.
+        if (liegt > 0 && got && find.byType(BottomSheet).evaluate().isEmpty) {
+          final at = ocr.reads;
+          final lie = Stopwatch()..start();
+          while (lie.elapsedMilliseconds < liegt) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          workLie += ocr.reads - at;
+          msLie += lie.elapsedMilliseconds;
+        }
+        final emptyAt = ocr.reads;
+        final emptyWatch = Stopwatch()..start();
         if (!got) {
           // Was die Seite zuletzt zeigte: Daran sieht man, ob nichts gelesen
           // wurde oder ob das Gelesene nie für eine Suche reichte.
@@ -507,6 +555,8 @@ void main() {
         for (var i = 0; i < 20; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
+        workEmpty += ocr.reads - emptyAt;
+        msEmpty += emptyWatch.elapsedMilliseconds;
       }
       // ignore: avoid_print
       print('EINZEL-LAGE "$lage" karten ${cards.length} | sicher ${t[0]} + ${t[7]} ohne Übernahme (falsch ${t[1]}) · Auswahl ${t[2]} · '
@@ -521,5 +571,10 @@ void main() {
         'Auswahl ${all[2]} · Rückfrage ${all[3]} · nicht erkannt ${all[4]} · ohne Ergebnis ${all[6]} | '
         'richtig unter Vorschlägen ${all[8]}, davon vorn ${all[9]} | '
         'im Mittel ${all[5] ~/ math.max(1, cards.length * totals.length)} ms');
+    String rate(int n, int ms) => ms == 0 ? '-' : (n * 1000 / ms).toStringAsFixed(1);
+    // ignore: avoid_print
+    print('EINZEL-ARBEIT sparen=$sparen liegt=$liegt | Aufrufe der Texterkennung: bis zum Ergebnis $workFind in ${msFind ~/ 1000} s '
+        '(${rate(workFind, msFind)}/s) · Karte liegt noch $workLie in ${msLie ~/ 1000} s (${rate(workLie, msLie)}/s) · '
+        'leerer Rahmen $workEmpty in ${msEmpty ~/ 1000} s (${rate(workEmpty, msEmpty)}/s) · zusammen ${workFind + workLie + workEmpty}');
   }, timeout: const Timeout(Duration(minutes: 120)));
 }

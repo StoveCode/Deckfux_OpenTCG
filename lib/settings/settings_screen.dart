@@ -568,11 +568,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: prefs.tuningAuto,
               onChanged: (v) => setState(() => prefs.tuningAuto = v),
             ),
+            // 4K und „Akku sparen“ schließen sich aus: Mit Sparen steht 4K
+            // nicht zur Wahl.
+            if (!widget.settings.scanSaver)
+              GroupSwitch(
+                title: tr('Kamera in 4K', 'Camera in 4K'),
+                subtitle: tr('Liest kleinere Schrift, wird wärmer', 'Reads smaller print, runs warmer'),
+                value: widget.settings.scanHighRes,
+                onChanged: (v) => widget.settings.scanHighRes = v,
+              ),
             GroupSwitch(
-              title: tr('Kamera in 4K', 'Camera in 4K'),
-              subtitle: tr('Liest kleinere Schrift, wird wärmer', 'Reads smaller print, runs warmer'),
-              value: widget.settings.scanHighRes,
-              onChanged: (v) => widget.settings.scanHighRes = v,
+              key: const ValueKey('scan-akku-sparen'), // l10n-ok
+              title: tr('Akku sparen', 'Save battery'),
+              subtitle: tr('Liest seltener, ruht nach 45 s ohne Karte', 'Reads less often, rests after 45 s idle'),
+              value: widget.settings.scanSaver,
+              onChanged: (v) => setState(() => widget.settings.scanSaver = v),
             ),
           ],
         ),
@@ -1023,7 +1033,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   category(Icons.contrast, const Color(0xFF4E5A55), tr('Darstellung', 'Appearance'), mode,
                       () => _open(() => tr('Darstellung', 'Appearance'), _appearance)),
                   category(Icons.photo_camera_outlined, const Color(0xFF0E5A49), 'Scan',
-                      widget.settings.scanHighRes ? '4K' : null, () => _open(() => 'Scan', _scan)),
+                      widget.settings.scanSaver
+                          ? tr('Akku sparen', 'Save battery')
+                          : widget.settings.scanHighRes
+                              ? '4K'
+                              : null,
+                      () => _open(() => 'Scan', _scan)),
                 ],
               ),
               Group(

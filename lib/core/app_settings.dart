@@ -160,6 +160,21 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const String scanSaverKey = 'scan_akku_sparen';
+
+  /// „Akku sparen“ im Scan (seit 1.29.0, Vorgabe aus; Stove am 17.12.2026:
+  /// „ein Akku-Sparmodus wäre auch gut“, „die Erkennung zieht massig Akku“):
+  /// Der Scan liest seltener, die Kamera liefert halb so viele Bilder und
+  /// ruht nach einer Weile ohne Karte (siehe `ScanPace`). Ohne den Schalter
+  /// bleibt der Scan, wie er ist.
+  bool get scanSaver => _db.meta(scanSaverKey) == '1';
+
+  set scanSaver(bool value) {
+    if (value == scanSaver) return;
+    _db.setMeta(scanSaverKey, value ? '1' : null);
+    notifyListeners();
+  }
+
   /// Yu-Gi-Oh: Führt Cardmarket einen Druck in mehreren Versionen
   /// (Seltenheiten), fragt der Scan, welche es ist. Ohne Wahl (Vorgabe):
   /// Es gilt die günstigste. `YgoResolver` liest den Eintrag direkt.

@@ -37,6 +37,7 @@ import 'manual_search_screen.dart';
 import 'result_sheet.dart';
 import 'scan_aggregator.dart';
 import 'scan_log.dart';
+import 'scan_pace.dart';
 import 'scan_prefs.dart';
 import 'scan_resolve.dart';
 import 'scan_session.dart';
@@ -100,7 +101,12 @@ class ScanScreen extends StatefulWidget {
     this.onOpenSettings,
     this.settings,
     this.trade,
+    this.onResting,
   });
+
+  /// Meldet, wenn die Kamera mit „Akku sparen“ ruht und wenn sie wieder
+  /// läuft: Solange sie ruht, muss die App den Bildschirm nicht wach halten.
+  final ValueChanged<bool>? onResting;
 
   /// Nur der sichtbare Tab hält die Kamera offen.
   final bool active;
@@ -148,6 +154,31 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Nach so vielen Bildern ohne lesbaren Text gilt der Rahmen als leer.
   static const int _idleAfter = 8;
+
+  /// „Akku sparen“ (seit 1.29.0, Vorgabe aus): seltener lesen, halb so viele
+  /// Kamerabilder, Kamera ruht nach einer Weile ohne Karte. Siehe [ScanPace].
+  bool get _saver => widget.settings?.scanSaver ?? false;
+
+  /// Der Stand, mit dem die Kamera gestartet wurde: Ändert er sich, startet
+  /// sie neu (andere Bildrate).
+  bool _saverActive = false;
+
+  /// Die eben behandelte Karte liegt noch im Rahmen. Mit „Akku sparen“
+  /// sieht der Scan dann nur noch gelegentlich nach, ob sie weg ist.
+  bool _lingering = false;
+
+  /// Die Kamera ruht, weil lange keine Karte kam („Akku sparen“). Ein Tippen
+  /// weckt sie.
+  bool _resting = false;
+  Timer? _restTimer;
+
+  /// Seit der letzten Prüfung geschah etwas, das gegen die Ruhe spricht:
+  /// eine Karte gelesen, die noch nicht behandelt ist, eine Rückfrage oder
+  /// Suche geschlossen, den Scan berührt.
+  bool _activity = false;
+
+  /// So viele Prüfungen in Folge war nichts los.
+  int _quietChecks = 0;
 
   /// Autofokus an (durchgehend) oder aus (Schärfe bleibt stehen).
   bool _autoFocus = true;
@@ -548,6 +579,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (mounted && _multi != (widget.settings?.multiScan ?? false)) setState(() => _multi = !_multi);
     // „Nur scannen“ steht auch in den Einstellungen.
     if (mounted) _syncOnly();
+    // „Akku sparen“ umgestellt: Die Kamera startet mit der anderen Bildrate
+    // neu. Ruht sie gerade und der Schalter ist aus, läuft sie wieder an.
+    if (_saver != _saverActive && (_camera != null || _resting)) {
+      await _stop();
+      if (mounted && widget.active) await _start();
+      return;
+    }
     final want = widget.settings?.scanHighRes;
     if (want == null || want == _wantHighRes || _camera == null) return;
     _wantHighRes = want;
@@ -585,6 +623,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     widget.trade?.removeListener(_onTrade);
     widget.settings?.removeListener(_onSettings);
     _flashTimer?.cancel();
+    _restTimer?.cancel();
     _photoNoteTimer?.cancel();
     _focusMarkTimer?.cancel();
     _streamTimer?.cancel();
@@ -624,6 +663,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _starting = false;
       return;
     }
+    // Jeder Start beendet die Ruhe von „Akku sparen“. (Nach dem Warten:
+    // Der Start läuft auch an, während die App gerade baut.)
+    if (_resting) {
+      _resting = false;
+      widget.onResting?.call(false);
+    }
     setState(() => _cameraError = null);
     CameraController? controller;
     try {
@@ -641,7 +686,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // damit in dieser Sitzung schon zu warm, gilt die normale Auflösung.
       final format = Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888;
       _wantHighRes = widget.settings?.scanHighRes ?? false;
-      var high = _wantHighRes && !_highResSuspended;
+      // „Akku sparen“ und 4K schließen sich aus: Sparen gilt.
+      final saver = _saver;
+      var high = _wantHighRes && !_highResSuspended && !saver;
       if (high) {
         controller = CameraController(back, ResolutionPreset.ultraHigh,
             enableAudio: false, fps: 15, imageFormatGroup: format);
@@ -659,7 +706,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         }
       }
       if (controller == null) {
-        controller = CameraController(back, ResolutionPreset.veryHigh, enableAudio: false, imageFormatGroup: format);
+        controller = CameraController(back, ResolutionPreset.veryHigh,
+            enableAudio: false, fps: saver ? ScanPace.saverFps : null, imageFormatGroup: format);
         await controller.initialize().timeout(_cameraWait);
       }
       await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
@@ -719,6 +767,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (_holdStream) _streamWatch = Timer.periodic(const Duration(seconds: 2), (_) => _watchStream());
       _aggregator.reset();
       _frameTimes.clear();
+      _saverActive = saver;
+      _lingering = false;
+      _activity = false;
+      _quietChecks = 0;
+      _restTimer?.cancel();
+      if (saver) _restTimer = Timer.periodic(ScanPace.restCheck, (_) => _checkRest());
       setState(() {
         _camera = controller;
         _torch = false;
@@ -756,6 +810,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final controller = _camera;
     if (controller == null) return;
     _camera = null;
+    _restTimer?.cancel();
     _streamTimer?.cancel();
     _streamWatch?.cancel();
     _streamStop = null;
@@ -804,7 +859,27 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// nicht warm werden. Sobald etwas gelesen wird, geht es wieder zügig
   /// weiter.
   Duration get _frameGap =>
-      _emptyFrames >= _idleAfter ? const Duration(milliseconds: 350) : const Duration(milliseconds: 60);
+      ScanPace.gap(saver: _saverActive, idle: _emptyFrames >= _idleAfter, lingering: _lingering, reads: _framesRead);
+
+  /// Mit „Akku sparen“: Kam lange keine Karte, ruht die Kamera. Der Scan
+  /// meldet es der App, damit sich das Handy wieder von selbst sperren darf.
+  void _checkRest() {
+    if (_camera == null || !mounted || !widget.active) return;
+    _quietChecks = ScanPace.quietChecks(_quietChecks, busy: _activity || _paused);
+    _activity = false;
+    if (!ScanPace.shouldRest(_quietChecks)) return;
+    _restTimer?.cancel();
+    setState(() => _resting = true);
+    widget.onResting?.call(true);
+    _stop();
+  }
+
+  /// Weckt die ruhende Kamera.
+  void _wake() {
+    if (!_resting) return;
+    HapticFeedback.selectionClick();
+    _start();
+  }
 
   /// Unter Android ruht der Bildstrom, wenn der Scan gerade keine Bilder
   /// braucht: im Leerlauf zwischen zwei Blicken und solange eine Rückfrage
@@ -925,6 +1000,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   /// Eine Rückfrage oder Suche ist zu: Der Scan liest wieder.
   void _unpause() {
     _pauseDepth--;
+    _activity = true;
     if (_pauseDepth > 0 || !_streamParked) return;
     _streamParked = false;
     final controller = _camera;
@@ -1139,6 +1215,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (_autoZoom) _adjustZoom([...frame.lines, ...fineLines], frameInImage);
     if (_autoExposure) _adjustExposure(luma, frameInImage, hasText: inFrame.isNotEmpty);
     if (reading.isEmpty) {
+      _lingering = false;
       _emptyFrames++;
       final now = DateTime.now();
       _emptySince ??= now;
@@ -1186,6 +1263,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // Nur die eben behandelte Karte im Bild. Ist sie übernommen, sagt der
       // Hinweis, warum nichts geschieht.
       if ((_held != null) != _sameAsLast) setState(() => _sameAsLast = _held != null);
+      _lingering = true;
       _resetTiming();
       _cardGone();
       return;
@@ -1222,10 +1300,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       // nächste Karte noch ihren Titel (Stoves Gebirge, gelesen als „Zorn
       // der Nachfahren“, am 09.12.2026).
       _aggregator.reset();
+      _lingering = true;
       _resetTiming();
       _cardGone();
       return;
     }
+    // Eine Karte, die noch nicht behandelt ist: Solange ruht die Kamera
+    // nicht. Die eben behandelte zählt nicht, sie darf liegen bleiben.
+    _lingering = false;
+    _activity = true;
     // Steht der Umschalter auf einem Spiel: Liegt eine Karte des anderen im
     // Rahmen? Dazu dasselbe Bild noch einmal ohne Festlegung gelesen.
     final forced = _forced;
@@ -2276,14 +2359,20 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         child: Scaffold(
           key: _themed,
           backgroundColor: Colors.black,
-          body: SafeArea(
-            child: Column(
-              children: [
-                _toolbar(theme),
-                Expanded(child: _preview()),
-                _dataHint(theme),
-                _footer(theme),
-              ],
+          // Wer den Scan berührt, ist da: Solange ruht die Kamera nicht
+          // („Akku sparen“).
+          body: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _activity = true,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  _toolbar(theme),
+                  Expanded(child: _preview()),
+                  _dataHint(theme),
+                  _footer(theme),
+                ],
+              ),
             ),
           ),
         ),
@@ -2586,6 +2675,33 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   Widget _cameraView() {
     final controller = _camera;
+    if (_resting && _cameraError == null) {
+      // „Akku sparen“: Die Kamera ruht. Die ganze Fläche weckt sie.
+      return GestureDetector(
+        key: const ValueKey('scan-ruht'), // l10n-ok
+        behavior: HitTestBehavior.opaque,
+        onTap: _wake,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.battery_saver_outlined, color: Colors.white70, size: 36),
+                const SizedBox(height: 12),
+                Text(
+                  tr('Die Kamera ruht, um Akku zu sparen.', 'The camera is resting to save battery.'),
+                  style: const TextStyle(color: Colors.white),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                FilledButton(onPressed: _wake, child: Text(tr('Weiterscannen', 'Continue scanning'))),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     if (_cameraError != null) {
       return Center(
         child: Padding(
@@ -2713,7 +2829,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                   tuning: _tuning,
                   onTuning: _setTuning,
                   highRes: widget.settings?.scanHighRes,
-                  onHighRes: widget.settings == null ? null : (v) => widget.settings!.scanHighRes = v,
+                  // Mit „Akku sparen“ steht 4K nicht zur Wahl.
+                  onHighRes: widget.settings == null || _saver ? null : (v) => widget.settings!.scanHighRes = v,
                   onClose: () => setState(() => _panel = false),
                 ),
                 ),

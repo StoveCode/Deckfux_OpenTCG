@@ -453,6 +453,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// Die Kamera des Scans ruht, weil mit „Akku sparen“ lange keine Karte kam.
+  bool _scanResting = false;
+
   void _openSettings() {
     _coverScan(1);
     Navigator.of(context)
@@ -527,7 +530,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             // von selbst. Das gilt auch für seine Auswahl und die Suche von
             // Hand, nicht für andere Reiter und die Einstellungen.
             () => KeepAwakeWhile(
-              on: _tab == 0 && _settingsOpen == 0,
+              // Ruht die Kamera („Akku sparen“), darf sich das Handy wieder
+              // von selbst sperren.
+              on: _tab == 0 && _settingsOpen == 0 && !_scanResting,
               child: ScanScreen(
                 active: _tab == 0,
                 lookup: _lookup,
@@ -539,6 +544,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 onOpenSettings: _openSettings,
                 settings: widget.settings,
                 trade: _trade,
+                onResting: (resting) {
+                  if (mounted && resting != _scanResting) setState(() => _scanResting = resting);
+                },
               ),
             ),
           ),
