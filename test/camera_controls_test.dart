@@ -119,8 +119,9 @@ void main() {
     await show();
     expect(find.text('automatisch'), findsOneWidget);
     expect(find.byKey(const ValueKey('schaerfenregler')), findsNothing);
-    // Dritter Auto-Schalter: Lesbarkeit. Aus heißt: von Hand, mit Schärfen mittel.
-    await tester.tap(find.byType(Switch).at(2));
+    // Vierter Schalter (oben steht 4K, dann Auto-Zoom und Autofokus):
+    // Lesbarkeit. Aus heißt: von Hand, mit Schärfen mittel.
+    await tester.tap(find.byType(Switch).at(3));
     expect(tuning, const ReadTuning());
     await show();
     expect(find.text('von Hand'), findsOneWidget);
@@ -135,6 +136,43 @@ void main() {
     expect(tuning!.strip, isTrue);
     await tester.tap(find.textContaining('Kamera in 4K'));
     expect(fourK, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Ohne Kamerazugriff verweist der Hinweis auf die Einstellungen des Handys, nicht auf die der App', () {
+    expect(cameraMessage('CameraAccessDenied'), contains('in den Einstellungen des Handys'));
+  });
+
+  testWidgets('Akku sparen und 4K stehen oben im Feld, vor dem Zoom', (tester) async {
+    tester.view.physicalSize = const Size(400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    bool? saver;
+    await tester.pumpWidget(host(SizedBox(
+      height: 900,
+      child: CameraPanel(
+        zoom: 2,
+        maxZoom: 5,
+        autoZoom: true,
+        onAutoZoom: (_) {},
+        onZoom: (_) {},
+        onZoomEnd: (_) {},
+        autoFocus: true,
+        onAutoFocus: (_) {},
+        onTuning: (_) {},
+        saver: false,
+        onSaver: (v) => saver = v,
+        highRes: false,
+        onHighRes: (_) {},
+        onClose: () {},
+      ),
+    )));
+    final saverRow = find.byKey(const ValueKey('feld-akku-sparen'));
+    final top = tester.getTopLeft(find.text('Zoom')).dy;
+    expect(tester.getTopLeft(saverRow).dy, lessThan(top));
+    expect(tester.getTopLeft(find.textContaining('Kamera in 4K')).dy, lessThan(top));
+    await tester.tap(saverRow);
+    expect(saver, isTrue);
     expect(tester.takeException(), isNull);
   });
 

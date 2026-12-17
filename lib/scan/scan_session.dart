@@ -213,7 +213,12 @@ class ScanSession extends ChangeNotifier {
       ])
       ..sort(_byName);
     final known = {for (final f in _folders) f.id};
-    for (final r in db.db.select('SELECT * FROM library ORDER BY id DESC')) {
+    // Neueste zuerst nach dem Tag, an dem die Karte dazukam, nicht nach der
+    // Nummer: Wer einen Teil der Exemplare in einen Ordner legt, zum Proxy
+    // macht oder ihm eine Seltenheit gibt, bekommt dafür eine neue Zeile mit
+    // dem Datum der alten. Nach der Nummer stünde die alte Karte danach ganz
+    // oben unter „Neueste zuerst“.
+    for (final r in db.db.select('SELECT * FROM library ORDER BY added_at DESC, id DESC')) {
       try {
         _entries.add(SessionEntry(
           _pictured(
@@ -857,17 +862,44 @@ class ScanSession extends ChangeNotifier {
 
   /// Legt [entries] in den Ordner [folderId], mit null in keinen. Gibt die
   /// Zahl der Karten zurück, die dabei den Ort gewechselt haben.
-  int moveToFolder(Iterable<SessionEntry> entries, int? folderId) {
+  ///
+  /// [log] bekommt je bewegtem Eintrag die Nummer des Eintrags, in dem die
+  /// Karten danach liegen, den Ordner, aus dem sie kamen, und ihre Zahl:
+  /// Damit legt [undoMove] sie zurück. Gleiche Exemplare gehen am Ziel
+  /// ineinander auf, danach wüsste sonst nichts mehr, woher sie kamen.
+  int moveToFolder(Iterable<SessionEntry> entries, int? folderId, {List<(int, int?, int)>? log}) {
     var moved = 0;
     _inTransaction(() {
       for (final e in entries.toList()) {
         if (e.folderId == folderId || !_entries.contains(e)) continue;
-        moved += e.quantity;
-        _place(e, folderId);
+        final from = e.folderId, quantity = e.quantity;
+        moved += quantity;
+        final now = _place(e, folderId);
+        // Ohne Datenbank gibt es keine Nummer, über die es zurückginge.
+        if (now.id case final id?) log?.add((id, from, quantity));
       }
     });
     if (moved > 0) notifyListeners();
     return moved;
+  }
+
+  /// Legt zurück, was [moveToFolder] mit [log] bewegt hat, das Letzte
+  /// zuerst. Gesucht wird nach der Nummer: Kamen inzwischen Preise an, hat
+  /// die Bibliothek neu eingelesen, und derselbe Eintrag ist ein neues
+  /// Objekt. Gingen am Ziel Exemplare mit verschiedenen Einkaufspreisen
+  /// ineinander auf, kommen die Ordner zurück, die getrennten Preise nicht:
+  /// Es bleibt der Schnitt.
+  void undoMove(List<(int, int?, int)> log) {
+    if (log.isEmpty) return;
+    _inTransaction(() {
+      for (final (id, from, quantity) in log.reversed) {
+        final entry = _entries.where((e) => e.id == id).firstOrNull;
+        if (entry == null) continue;
+        // Ein Ordner, den es inzwischen nicht mehr gibt, gilt als keiner.
+        _moveCopies(entry, folder(from) == null ? null : from, quantity.clamp(0, entry.quantity));
+      }
+    });
+    notifyListeners();
   }
 
   /// Legt [count] Exemplare von [entry] in den Ordner [folderId], die
@@ -876,34 +908,37 @@ class ScanSession extends ChangeNotifier {
   SessionEntry moveCopies(SessionEntry entry, int? folderId, int count) {
     if (entry.folderId == folderId || count <= 0) return entry;
     late SessionEntry target;
-    _inTransaction(() {
-      if (count >= entry.quantity) {
-        target = _place(entry, folderId);
-        return;
-      }
-      entry.quantity -= count;
-      _save(entry);
-      final part = SessionEntry(
-        entry.card,
-        quantity: count,
-        alternatives: entry.alternatives,
-        versionOpen: entry.versionOpen,
-        condition: entry.condition,
-        language: entry.language,
-        foil: entry.foil,
-        buyPrice: entry.buyPrice,
-        rarity: entry.rarity,
-        folderId: entry.folderId,
-        proxy: entry.proxy,
-        addedAt: entry.addedAt,
-      );
-      _entries.insert(_entries.indexOf(entry) + 1, part);
-      target = _place(part, folderId);
-      // Ohne Zwilling am Ziel ist der Teil ein neuer Eintrag; _place hat ihn
-      // gespeichert.
-    });
+    _inTransaction(() => target = _moveCopies(entry, folderId, count));
     notifyListeners();
     return target;
+  }
+
+  /// [moveCopies] ohne eigene Transaktion und ohne Meldung: [undoMove] legt
+  /// viele Einträge in einem Zug zurück, und SQLite kennt keine Transaktion
+  /// in einer Transaktion.
+  SessionEntry _moveCopies(SessionEntry entry, int? folderId, int count) {
+    if (entry.folderId == folderId || count <= 0) return entry;
+    if (count >= entry.quantity) return _place(entry, folderId);
+    entry.quantity -= count;
+    _save(entry);
+    final part = SessionEntry(
+      entry.card,
+      quantity: count,
+      alternatives: entry.alternatives,
+      versionOpen: entry.versionOpen,
+      condition: entry.condition,
+      language: entry.language,
+      foil: entry.foil,
+      buyPrice: entry.buyPrice,
+      rarity: entry.rarity,
+      folderId: entry.folderId,
+      proxy: entry.proxy,
+      addedAt: entry.addedAt,
+    );
+    _entries.insert(_entries.indexOf(entry) + 1, part);
+    // Ohne Zwilling am Ziel ist der Teil ein neuer Eintrag; _place hat ihn
+    // gespeichert.
+    return _place(part, folderId);
   }
 
   void setQuantity(SessionEntry entry, int quantity) {
@@ -1213,13 +1248,12 @@ class ScanSession extends ChangeNotifier {
     return [for (final l in lines.entries) '${l.value} ${l.key}'].join('\n');
   }
 
-  /// Zerlegt eine Textliste in (Anzahl, Name). Zeilen wie "4 Name",
-  /// "4x Name" oder "Name"; ein Zusatz in Klammern am Ende wird abgetrennt.
   /// Überschriften in exportierten Listen (Arena, Moxfield, Archidekt):
-  /// „Commander“, „Deck“, „Sideboard“ … Sie sind keine Karten.
+  /// „Commander“, „Deck“, „Sideboard“ … und die der kopierten Deckliste von
+  /// Deckfux („Main Deck“, „Extra Deck“, „Side Deck“). Sie sind keine Karten.
   static final RegExp _header = RegExp(
-    r'^(?://\s*)?(commanders?|befehlshaber|deck|main|mainboard|maindeck|sideboard|maybeboard|companion|'
-    r'considering|tokens?|planes?|attractions?|stickers?)\s*(?:\(\d+\))?\s*:?$',
+    r'^(?://\s*)?(commanders?|befehlshaber|deck|main|mainboard|main ?deck|hauptdeck|extra ?deck|side ?deck|sideboard|'
+    r'maybeboard|companion|considering|tokens?|planes?|attractions?|stickers?)\s*(?:\(\d+\))?\s*:?$',
     caseSensitive: false,
   );
 
@@ -1271,18 +1305,28 @@ class ScanSession extends ChangeNotifier {
     return out;
   }
 
-  static List<(int, String)> parseText(String text) {
-    final out = <(int, String)>[];
+  /// Zerlegt eine Textliste in (Anzahl, Name, Klammer). Zeilen wie "4 Name",
+  /// "4x Name", "Name" oder "SB: 2 Name" (Sideboard bei MTGO). Was am Ende in
+  /// Klammern steht, kommt für sich: In einer kopierten Liste ist es das Set
+  /// („2 Wall of Omens (ROE)“, „2 Wall of Omens (Rise of the Eldrazi)“).
+  static List<(int, String, String?)> parseTextWithSets(String text) {
+    final out = <(int, String, String?)>[];
     for (final raw in const LineSplitter().convert(text)) {
-      final line = cleanListLine(raw);
+      final line = cleanListLine(raw).replaceFirst(RegExp(r'^SB:\s*', caseSensitive: false), '');
       if (line.isEmpty || line.startsWith('//') || line.startsWith('#')) continue;
       if (isListHeader(line)) continue;
-      final m = RegExp(r'^(?:(\d{1,3})\s*[xX]?\s+)?(.+?)(?:\s*\([^()]*\))?$').firstMatch(line);
+      final m = RegExp(r'^(?:(\d{1,3})\s*[xX]?\s+)?(.+?)(?:\s*\(([^()]*)\))?$').firstMatch(line);
       if (m == null) continue;
       final name = m.group(2)!.trim();
       if (name.isEmpty) continue;
-      out.add((int.tryParse(m.group(1) ?? '') ?? 1, name));
+      final bracket = m.group(3)?.trim();
+      out.add((int.tryParse(m.group(1) ?? '') ?? 1, name, bracket == null || bracket.isEmpty ? null : bracket));
     }
     return out;
   }
+
+  /// Wie [parseTextWithSets], ohne die Klammer.
+  static List<(int, String)> parseText(String text) => [
+        for (final (qty, name, _) in parseTextWithSets(text)) (qty, name),
+      ];
 }

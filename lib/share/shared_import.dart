@@ -125,8 +125,9 @@ SharedImportResult importShared(ScanSession library, List<SharedEntry> entries, 
   return added;
 }
 
-/// Nimmt wieder heraus, was [importShared] hineingelegt hat. Einträge, die
-/// es inzwischen nicht mehr gibt, bleiben, wie sie sind.
+/// Nimmt wieder heraus, was [importShared] hineingelegt hat, ebenso eine
+/// eingefügte Kartenliste oder eine CSV-Datei. Einträge, die es inzwischen
+/// nicht mehr gibt, bleiben, wie sie sind.
 void undoSharedImport(ScanSession library, SharedImportResult added) {
   library.bulk(() {
     for (final (entry, n) in added) {

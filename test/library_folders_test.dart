@@ -143,6 +143,41 @@ CREATE TABLE library (
     expect(again.entries.where((e) => e.folderId == box.id).fold<int>(0, (n, e) => n + e.quantity), 3);
   });
 
+  test('Verschieben rückgängig: Jede Karte kommt in ihren Ordner zurück, auch wenn sie am Ziel aufgegangen ist', () {
+    final db = open();
+    final lib = ScanSession(db);
+    final kiste = lib.addFolder('Kiste')!, mappe = lib.addFolder('Mappe')!, ziel = lib.addFolder('Ziel')!;
+    final ausKiste = lib.add(magic('Adler', 1, trend: 2), quantity: 2, folderId: kiste.id);
+    final ausMappe = lib.add(magic('Adler', 1, trend: 2), folderId: mappe.id);
+    final biber = lib.add(magic('Biber', 2, trend: 1));
+    lib.add(magic('Adler', 1, trend: 2), folderId: ziel.id);
+    Map<(String, String?), int> places(ScanSession s) => {for (final e in s.entries) (e.card.name, s.folderName(e)): e.quantity};
+    final before = places(lib);
+    expect(before, {('Adler', 'Kiste'): 2, ('Adler', 'Mappe'): 1, ('Biber', null): 1, ('Adler', 'Ziel'): 1});
+
+    final log = <(int, int?, int)>[];
+    expect(lib.moveToFolder([ausKiste, ausMappe, biber], ziel.id, log: log), 4);
+    expect(places(lib), {('Adler', 'Ziel'): 4, ('Biber', 'Ziel'): 1});
+    lib.undoMove(log);
+    expect(places(lib), before);
+    expect(places(ScanSession(db)), before);
+  });
+
+  test('Neueste zuerst: Ein abgetrennter Teil bleibt beim Tag, an dem die Karte dazukam', () {
+    final db = open();
+    final lib = ScanSession(db);
+    final adler = lib.add(magic('Adler', 1), quantity: 3);
+    lib.add(magic('Biber', 2));
+    // Der Adler kam vor gut einem Monat dazu, der Biber eben.
+    db.db.execute('UPDATE library SET added_at = ? WHERE id = ?', ['2026-11-01T10:00:00.000', adler.id]);
+    final again = ScanSession(db);
+    expect([for (final e in again.entries) e.card.name], ['Biber', 'Adler']);
+    // Ein Exemplar in einen Ordner: Der neue Teil ist jünger nach der Nummer,
+    // nicht nach dem Tag.
+    again.moveCopies(again.entries.firstWhere((e) => e.card.name == 'Adler'), again.addFolder('Kiste')!.id, 1);
+    expect([for (final e in ScanSession(db).entries) e.card.name], ['Biber', 'Adler', 'Adler']);
+  });
+
   test('Sicherung nimmt Ordner mit, auch leere; alte Sicherungen gehen weiter', () {
     final lib = ScanSession(open());
     final box = lib.addFolder('Kiste')!;
@@ -225,6 +260,30 @@ CREATE TABLE library (
       expect(f.any, isTrue);
       f.clear();
       expect(f.any, isFalse);
+    });
+
+    test('Version ungeprüft: nur Einträge, deren Version offen ist', () {
+      final open = SessionEntry(magic('A', 1), versionOpen: true);
+      final sure = entry(magic('B', 2));
+      final f = LibraryFilter()..unverified = true;
+      expect([open, sure].where(f.matches), [open]);
+      expect(f.count, 1);
+      f.clearSheet();
+      expect(f.unverified, isFalse);
+      expect([open, sure].where(f.matches), [open, sure]);
+    });
+
+    test('Set: mehrere zugleich, leer für alle', () {
+      CardCandidate inSet(String name, String set) => CardCandidate(game: Game.magic, name: name, setName: set);
+      final a = entry(inSet('A', 'Kaldheim'));
+      final b = entry(inSet('B', 'Zendikar Rising'));
+      final c = entry(inSet('C', 'Testset'));
+      final f = LibraryFilter()..sets.addAll(['Kaldheim', 'Zendikar Rising']);
+      expect([a, b, c].where(f.matches), [a, b]);
+      expect(f.count, 1, reason: 'die Sets sind eine Gruppe des Blatts');
+      f.clearSheet();
+      expect(f.sets, isEmpty);
+      expect([a, b, c].where(f.matches), [a, b, c]);
     });
 
     test('Seltenheit: Magic aus dem Druck, Yu-Gi-Oh von Hand', () {

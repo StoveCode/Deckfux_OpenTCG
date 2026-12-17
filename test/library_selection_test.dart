@@ -404,6 +404,68 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Ordner: „Rückgängig“ legt die gewählten Karten zurück, wo sie vorher lagen', (tester) async {
+      lib.add(magic('Zebra', 2, 5), quantity: 3);
+      lib.add(magic('Adler', 1, 2), quantity: 2, folderId: lib.addFolder('Mappe')!.id);
+      lib.addFolder('Kiste');
+      await open(tester);
+      await tester.longPress(find.text('Adler'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Zebra'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('auswahl-ordner')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kiste').last);
+      await tester.pumpAndSettle();
+      expect(find.text('5 Karten liegen jetzt in „Kiste“.'), findsOneWidget);
+      await tester.tap(find.text('Rückgängig'));
+      await tester.pumpAndSettle();
+      List<SessionEntry> named(String n) => [for (final e in lib.entries) if (e.card.name == n) e];
+      expect(lib.folderName(named('Adler').single), 'Mappe');
+      expect(named('Adler').single.quantity, 2);
+      expect(named('Zebra').single.folderId, isNull);
+      expect(named('Zebra').single.quantity, 3);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Ordner: Liegt die gewählte Karte schon dort, sagt es die Meldung, und die Auswahl bleibt', (tester) async {
+      lib.add(magic('Adler', 1, 2), folderId: lib.addFolder('Kiste')!.id);
+      lib.add(magic('Zebra', 2, 5));
+      await open(tester);
+      await tester.longPress(find.text('Adler'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('auswahl-ordner')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kiste').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Die Karte liegt schon dort.'), findsOneWidget);
+      expect(find.text('Rückgängig'), findsNothing, reason: 'es hat sich nichts geändert');
+      expect(find.text('1 Karte ausgewählt'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Bearbeiten: Ein geleertes Preisfeld gibt verschiedenen Einkaufspreisen ihre Werte zurück', (tester) async {
+      lib.add(magic('Zebra', 2, 5), buyPrice: 1);
+      lib.add(magic('Adler', 1, 2), buyPrice: 2);
+      await open(tester);
+      await tester.longPress(find.text('Adler'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Zebra'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('auswahl-bearbeiten')));
+      await tester.pumpAndSettle();
+      final field = find.descendant(of: find.byKey(const ValueKey('auswahl-einkaufspreis')), matching: find.byType(TextField));
+      List<double?> paid() => [for (final n in ['Zebra', 'Adler']) lib.entries.firstWhere((e) => e.card.name == n).buyPrice];
+      await tester.enterText(field, '3');
+      await tester.pumpAndSettle();
+      expect(paid(), [3, 3]);
+      // Die Ziffer war ein Versehen: Feld leeren heißt „wie vorher“.
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      expect(paid(), [1, 2]);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Teilen: nur die gewählten Karten kommen in die Datei, Proxys nie', (tester) async {
       db.setMeta(ShareSheet.ownerKey, 'Stove');
       lib.add(magic('Zebra', 2, 5), quantity: 3);
@@ -453,13 +515,13 @@ void main() {
       await tester.pumpAndSettle();
       await more(tester, 'auswahl-exportieren');
       expect(find.text('Auswahl exportieren'), findsOneWidget);
-      expect(find.text('Exportiert wird die Auswahl: 1 Eintrag.'), findsOneWidget);
+      // Gezählt wird wie im Kopf der Bibliothek: Karten, nicht Einträge.
+      expect(find.text('Exportiert wird die Auswahl: 2 Karten.'), findsOneWidget);
       await tester.tap(find.byType(GroupRow).first);
       await tester.pumpAndSettle();
       expect(copied, contains('Adler'));
       expect(copied, isNot(contains('Zebra')));
-      expect(find.text('1 Eintrag kopiert.'), findsNothing, reason: 'Wortlaut wie beim Kopieren der Liste');
-      expect(find.text('1 Einträge kopiert.'), findsOneWidget);
+      expect(find.text('2 Karten kopiert.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

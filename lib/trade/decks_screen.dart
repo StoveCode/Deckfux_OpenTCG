@@ -1681,7 +1681,10 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
           maxLines: 6,
           autofocus: true,
           decoration: InputDecoration(
-            hintText: tr('Eine Karte pro Zeile, zum Beispiel\n3 Plains', 'One card per line, for example\n3 Plains'),
+            // Das Beispiel passt zum Spiel des Decks.
+            hintText: _deck.game == Game.yugioh
+                ? tr('Eine Karte pro Zeile, zum Beispiel\n3 Dark Magician', 'One card per line, for example\n3 Dark Magician')
+                : tr('Eine Karte pro Zeile, zum Beispiel\n3 Plains', 'One card per line, for example\n3 Plains'),
             border: OutlineInputBorder(),
           ),
         ),
@@ -1692,7 +1695,11 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
       ),
     );
     if (ok != true) return;
-    _store.addList(_deck, DeckList.parse(list.text, _deck.game));
+    // Meldungen wie beim Einfügen in die Bibliothek: Ohne sie sähe man nicht,
+    // ob etwas dazukam.
+    final cards = DeckList.parse(list.text, _deck.game);
+    if (cards.isEmpty) return _toast(tr('Keine Zeile erkannt.', 'No lines recognized.'));
+    _store.addList(_deck, cards);
     // EDH: Commander aus der Liste übernehmen, wenn noch keiner gewählt ist.
     final leaders = DeckList.commanders(list.text, _deck.game);
     if ((DeckFormat.byKey(_deck.format)?.hasBrackets ?? false) &&
@@ -1700,6 +1707,8 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
         !_store.lines(_deck).any((l) => l.commander)) {
       _store.setCommanders(_deck, leaders);
     }
+    final n = cards.fold<int>(0, (s, c) => s + c.quantity);
+    _toast(tr('$n ${n == 1 ? 'Karte' : 'Karten'} hinzugefügt.', n == 1 ? '1 card added.' : '$n cards added.'));
   }
 
   Future<void> _rename() async {

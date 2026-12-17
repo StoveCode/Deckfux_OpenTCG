@@ -22,21 +22,88 @@ Future<void> showPropertyPicker(
   required Map<String, int> counts,
   required String Function() summary,
 }) =>
-    showModalBottomSheet<void>(
+    _showPicker(
+      context,
+      _PickerSheet(
+        filter: filter,
+        title: property.name,
+        counts: counts,
+        chosen: () => filter.chosen(property.id),
+        toggle: (v) => filter.toggleProp(property.id, v),
+        reset: () {
+          filter.props.remove(property.id);
+          filter.changed();
+        },
+        label: property.label,
+        sorted: property.sorted,
+        summary: summary,
+      ),
+    );
+
+/// Die Sets in derselben Liste wie die Eigenschaften: In einer Bibliothek
+/// mit hundert Sets findet man eines über die Suche, sieht je Set die Zahl
+/// der Karten und kann mehrere wählen.
+Future<void> showSetPicker(
+  BuildContext context, {
+  required LibraryFilter filter,
+  required Map<String, int> counts,
+  required String Function() summary,
+}) =>
+    _showPicker(
+      context,
+      _PickerSheet(
+        filter: filter,
+        title: 'Set',
+        counts: counts,
+        chosen: () => filter.sets,
+        toggle: (v) {
+          if (!filter.sets.remove(v)) filter.sets.add(v);
+          filter.changed();
+        },
+        reset: () {
+          filter.sets.clear();
+          filter.changed();
+        },
+        label: (v) => v,
+        sorted: (values) => values.toList()..sort(),
+        summary: summary,
+      ),
+    );
+
+Future<void> _showPicker(BuildContext context, _PickerSheet sheet) => showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
       showDragHandle: true,
       constraints: _sheetHeight(context),
-      builder: (context) => _PickerSheet(filter: filter, property: property, counts: counts, summary: summary),
+      builder: (context) => sheet,
     );
 
 class _PickerSheet extends StatefulWidget {
-  const _PickerSheet({required this.filter, required this.property, required this.counts, required this.summary});
+  const _PickerSheet({
+    required this.filter,
+    required this.title,
+    required this.counts,
+    required this.chosen,
+    required this.toggle,
+    required this.reset,
+    required this.label,
+    required this.sorted,
+    required this.summary,
+  });
 
   final LibraryFilter filter;
-  final CardProperty property;
+  final String title;
   final Map<String, int> counts;
+
+  /// Was gerade gewählt ist; gelesen bei jedem Neuzeichnen.
+  final Set<String> Function() chosen;
+  final void Function(String value) toggle;
+  final VoidCallback reset;
+  final String Function(String value) label;
+
+  /// Die Reihenfolge der Zeilen: Zahlen der Größe nach, sonst nach dem Alphabet.
+  final List<String> Function(Iterable<String> values) sorted;
   final String Function() summary;
 
   @override
@@ -56,28 +123,23 @@ class _PickerSheetState extends State<_PickerSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final property = widget.property;
+    final title = widget.title;
     return ListenableBuilder(
       listenable: widget.filter,
       builder: (context, _) {
-        final chosen = widget.filter.chosen(property.id);
-        final all = property.sorted({...widget.counts.keys, ...chosen});
+        final chosen = widget.chosen();
+        final all = widget.sorted({...widget.counts.keys, ...chosen});
         final shown = [
           for (final v in all)
-            if (_query.isEmpty || normName(property.label(v)).contains(_query) || normName(v).contains(_query)) v,
+            if (_query.isEmpty || normName(widget.label(v)).contains(_query) || normName(v).contains(_query)) v,
         ];
         return SheetBody(
-          title: property.name,
+          title: title,
           pinned: FilterResult(
             text: widget.summary(),
             textKey: const ValueKey('auswahl-ergebnis'),
             resetKey: const ValueKey('auswahl-zuruecksetzen'),
-            onReset: chosen.isEmpty
-                ? null
-                : () {
-                    widget.filter.props.remove(property.id);
-                    widget.filter.changed();
-                  },
+            onReset: chosen.isEmpty ? null : widget.reset,
           ),
           children: [
             const SizedBox(height: Space.m),
@@ -89,8 +151,19 @@ class _PickerSheetState extends State<_PickerSheet> {
                   selectionHeightStyle: Caret.selection,
                   controller: _search,
                   decoration: InputDecoration(
-                    hintText: tr('${property.name} suchen', 'Search ${property.name.toLowerCase()}'),
+                    hintText: tr('$title suchen', 'Search ${title.toLowerCase()}'),
                     prefixIcon: const Icon(Icons.search),
+                    // Wie in den übrigen Suchfeldern: Ein Tipp leert die Eingabe.
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: tr('Eingabe löschen', 'Clear input'),
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _search.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
                     isDense: true,
                   ),
                   onChanged: (v) => setState(() => _query = normName(v)),
@@ -107,13 +180,13 @@ class _PickerSheetState extends State<_PickerSheet> {
                   for (final v in shown)
                     GroupCheck(
                       key: ValueKey('wert-$v'),
-                      title: property.label(v),
+                      title: widget.label(v),
                       subtitle: switch (widget.counts[v]) {
                         null => null,
                         final n => tr('$n ${n == 1 ? 'Karte' : 'Karten'}', n == 1 ? '1 card' : '$n cards'),
                       },
                       selected: chosen.contains(v),
-                      onTap: () => widget.filter.toggleProp(property.id, v),
+                      onTap: () => widget.toggle(v),
                     ),
                 ],
               ),

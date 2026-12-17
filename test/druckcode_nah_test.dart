@@ -1,9 +1,26 @@
 // Den Druckcode einer Karte mit offener Version nah fotografieren: Gelesen
 // wird mit den Drucken der Karte als Vorgabe (Stove am 08.12.2026).
+import 'package:camera_platform_interface/camera_platform_interface.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/print_code_screen.dart';
+import 'package:tcg_collector/scan/text_recognition_service.dart';
+
+import '../integration_test/support/quiet_camera.dart';
+
+/// Eine Kamera, die beim ersten Versuch noch belegt ist, etwa weil der
+/// Schwenk sie hält, und danach startet.
+class _BusyOnce extends QuietCamera {
+  int asked = 0;
+
+  @override
+  Future<List<CameraDescription>> availableCameras() async {
+    if (asked++ == 0) throw CameraException('CameraInUse', null);
+    return super.availableCameras();
+  }
+}
 
 void main() {
   CardCandidate ruf(String code, {String set = 'Set'}) =>
@@ -57,5 +74,28 @@ void main() {
     expect(PrintCodeScreen.confirms(result([ruf('RA05-DE073')], Confidence.unsicher), read), isFalse);
     expect(PrintCodeScreen.confirms(result([ruf('RA05-DE073')], Confidence.sicher), null), isTrue);
     expect(PrintCodeScreen.confirms(result(const [], Confidence.nichtGefunden), read), isFalse);
+  });
+
+  testWidgets('Startet die Kamera nicht, geht es auf der Seite mit „Noch einmal versuchen“ weiter', (tester) async {
+    final camera = _BusyOnce();
+    CameraPlatform.instance = camera;
+    await tester.pumpWidget(MaterialApp(
+      home: PrintCodeScreen(candidates: cands, ocr: TextRecognitionService(), title: 'Call of the Haunted'),
+    ));
+    await tester.pump();
+    expect(find.text('Die Kamera ließ sich nicht starten.'), findsOneWidget);
+    expect(camera.fps, isEmpty);
+
+    await tester.tap(find.text('Noch einmal versuchen'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(camera.fps.length, 1, reason: 'jetzt läuft die Kamera');
+    expect(find.byKey(const ValueKey('druckcode-ausloeser')), findsOneWidget);
+    // Wo der Code steht, ohne „rechts unter dem Bild“: Bei Pendelkarten
+    // steht er unten links.
+    expect(find.text('Den Druckcode in den Rahmen halten und auslösen. Bei Pendelkarten steht er unten links.'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

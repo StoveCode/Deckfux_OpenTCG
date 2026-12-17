@@ -50,8 +50,9 @@ class LibraryFilter extends ChangeNotifier {
   double? minValue;
   double? maxValue;
 
-  /// Name des Sets; null für alle.
-  String? set;
+  /// Namen der Sets; leer für alle. Mehrere wie bei den übrigen Listen: Wer
+  /// zwei Erweiterungen eines Blocks durchsieht, wählt beide.
+  final Set<String> sets = {};
 
   final Set<String> conditions = {};
   final Set<String> languages = {};
@@ -62,6 +63,11 @@ class LibraryFilter extends ChangeNotifier {
 
   /// true: nur Foil, false: ohne Foil, null: beides.
   bool? foil;
+
+  /// Nur Einträge mit „Version ungeprüft“: Was ein Import oder ein Scan
+  /// ohne Rückfragen offen ließ, steht so beisammen, statt über die ganze
+  /// Liste verstreut.
+  bool unverified = false;
 
   /// Die Wahl je Eigenschaft der Karten, unter dem Schlüssel der
   /// Eigenschaft ([CardProperty.id]); ohne Wahl fehlt der Eintrag.
@@ -97,12 +103,13 @@ class LibraryFilter extends ChangeNotifier {
   int get count =>
       [
         hasValue,
-        set != null,
+        sets.isNotEmpty,
         conditions.isNotEmpty,
         languages.isNotEmpty,
         rarities.isNotEmpty,
         colors.isNotEmpty,
         foil != null,
+        unverified,
       ].where((on) => on).length +
       props.length +
       ranges.length;
@@ -136,6 +143,19 @@ class LibraryFilter extends ChangeNotifier {
     return dropped;
   }
 
+  /// Lässt aus [sets] fallen, was keine Karte des Spiels [game] in [entries]
+  /// hat (ohne Spiel: keine Karte), und mit Spiel aus [rarities], was dieses
+  /// Spiel nicht kennt: „Mythic“ nach dem Wechsel zu Yu-Gi-Oh ließe die
+  /// Liste leer. „Common“ und „Rare“ gibt es in beiden Spielen, sie bleiben.
+  /// Meldet nichts, wie [limitTo]: Bibliothek und Filterblatt rufen es beim
+  /// Zeichnen beide, so zeigen sie dasselbe, gleich welches zuerst zeichnet.
+  void dropMissing(Iterable<SessionEntry> entries, Game? game) {
+    sets.removeWhere((set) => !entries.any((e) => (game == null || e.card.game == game) && e.card.setName == set));
+    if (game != null) {
+      rarities.removeWhere((r) => !entries.any((e) => e.card.game == game && (rarityOf(e) ?? noRarity) == r));
+    }
+  }
+
   bool get any => folder != null || count > 0;
 
   void changed() => notifyListeners();
@@ -144,12 +164,13 @@ class LibraryFilter extends ChangeNotifier {
   void clearSheet() {
     minValue = null;
     maxValue = null;
-    set = null;
+    sets.clear();
     conditions.clear();
     languages.clear();
     rarities.clear();
     colors.clear();
     foil = null;
+    unverified = false;
     props.clear();
     ranges.clear();
     notifyListeners();
@@ -213,11 +234,12 @@ class LibraryFilter extends ChangeNotifier {
       if (minValue != null && value < minValue!) return false;
       if (maxValue != null && value > maxValue!) return false;
     }
-    if (set != null && e.card.setName != set) return false;
+    if (sets.isNotEmpty && !sets.contains(e.card.setName)) return false;
     if (conditions.isNotEmpty && !conditions.contains(e.condition)) return false;
     if (languages.isNotEmpty && !languages.contains(e.language)) return false;
     if (rarities.isNotEmpty && !rarities.contains(rarityOf(e) ?? noRarity)) return false;
     if (foil != null && e.isFoil != foil) return false;
+    if (unverified && !e.versionOpen) return false;
     final needsFacts = props.isNotEmpty || ranges.isNotEmpty;
     final facts = needsFacts || colors.isNotEmpty ? factsOf?.call(e) : null;
     if (colors.isNotEmpty) {

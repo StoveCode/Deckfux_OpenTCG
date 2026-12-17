@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -15,6 +16,7 @@ import '../core/grouped.dart';
 import '../core/keep_awake.dart';
 import '../core/language.dart';
 import '../core/update_check.dart';
+import '../data/api_client.dart';
 import '../data/card_data.dart';
 import '../data/card_lookup.dart';
 import '../data/cardmarket_data.dart';
@@ -44,7 +46,12 @@ class SettingsScreen extends StatefulWidget {
     this.alerts,
     this.images,
     this.onEraseAll,
+    this.openCardData = false,
   });
+
+  /// Gleich die Seite „Kartendaten“ öffnen: für den Hinweis „Laden“ im Scan,
+  /// der verspricht, die Daten zu laden. Zurück führt zur Übersicht.
+  final bool openCardData;
 
   /// Alle Daten löschen; danach beginnt die App wie beim ersten Start. Ohne
   /// Angabe fehlt die Zeile (Tests).
@@ -70,7 +77,10 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  String? _error;
+  /// Jeder Fehler steht auf der Seite, auf der er entstand: Ein
+  /// gescheitertes Paket gehört nicht unter „Cardmarket-Preise“.
+  String? _dataError;
+  String? _priceError;
   bool _pricesBusy = false;
 
   /// Läuft „Alle laden“ oder „Alle aktualisieren“, steht hier der Schritt.
@@ -113,27 +123,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (path == null || !mounted) return;
       final text = await File(path).readAsString();
       if (!mounted) return;
-      final replace = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(tr('Sicherung einlesen', 'Import backup')),
-          content: Text(tr(
-            'Soll die Sicherung Bibliothek, Decks und Handel ersetzen oder soll ihr Inhalt dazukommen?',
-            'Should the backup replace the library, decks and trade, or should its contents be added?',
-          )),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Dazu', 'Add'))),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Ersetzen', 'Replace'))),
-          ],
-        ),
-      );
+      // Auf einem leeren Gerät, dem Fall „neues Handy“, gibt es nichts zu
+      // ersetzen: Die Frage entfällt, und die Sicherung bringt ihren
+      // Wertverlauf mit, den „Dazu“ liegen ließe. Leer heißt auch ohne
+      // Karten und Decks eines ausgeblendeten Spiels und ohne leere Ordner,
+      // die „Ersetzen“ mitlöschte.
+      final (haveCards, haveDecks) = _stored;
+      final empty = haveCards == 0 &&
+          haveDecks == 0 &&
+          !Game.values.any(widget.trade.hasGame) &&
+          widget.session.folders.isEmpty &&
+          widget.trade.deckFolders.isEmpty;
+      // Die Ordner stehen im Satz: Gibt es sonst nichts, sind sie der Grund
+      // der Frage, und „Ersetzen“ löscht sie.
+      final folders = widget.session.folders.length + widget.trade.deckFolders.length;
+      final what = [
+        ..._storedParts(haveCards, haveDecks),
+        if (folders > 0) tr('$folders Ordner', '$folders ${folders == 1 ? 'folder' : 'folders'}'),
+        tr('Handel und Preisalarme', 'trade and price alerts'),
+      ].join(', ');
+      final s = Theme.of(context).colorScheme;
+      final replace = empty
+          ? true
+          : await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: Text(tr('Sicherung einlesen', 'Import backup')),
+                content: Text(tr(
+                  '„Ersetzen“ löscht, was jetzt in der App ist ($what), und nimmt dafür die Sicherung. '
+                      '„Dazu“ behält alles und fügt die Sicherung hinzu.',
+                  '“Replace” deletes what is in the app now ($what) and takes the backup instead. '
+                      '“Add” keeps everything and adds the backup.',
+                )),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
+                  TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Dazu', 'Add'))),
+                  // Rot wie „Löschen“ bei „Alle Daten löschen“: Diese Antwort nimmt etwas weg.
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: s.error, foregroundColor: s.onError),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(tr('Ersetzen', 'Replace')),
+                  ),
+                ],
+              ),
+            );
       if (replace == null) return;
       final n = widget.session.importBackup(text, replace: replace);
       final (decks, trades) = widget.trade.importBackup(text, replace: replace);
       // Ersetzt die Sicherung die Bibliothek, gilt auch ihr Wertverlauf.
       ValueHistory(widget.lookup.db).importBackup(text, replace: replace);
-      (widget.alerts ?? PriceAlerts(widget.lookup.db)).importBackup(text, replace: replace);
+      // Ohne Frage bleiben Preisalarme, die auf dem neuen Gerät schon stehen.
+      (widget.alerts ?? PriceAlerts(widget.lookup.db)).importBackup(text, replace: replace && !empty);
       final parts = [
         tr('$n ${n == 1 ? 'Eintrag' : 'Einträge'} der Bibliothek', n == 1 ? '1 library entry' : '$n library entries'),
         if (decks > 0) tr('$decks ${decks == 1 ? 'Deck' : 'Decks'}', decks == 1 ? '1 deck' : '$decks decks'),
@@ -148,16 +188,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _run(Future<void> Function() job, String what) async {
-    setState(() => _error = null);
+  /// [prices]: Der Fehler gehört auf die Seite „Cardmarket-Preise“.
+  Future<void> _run(Future<void> Function() job, String what, {bool prices = false}) async {
+    void show(String? error) => prices ? _priceError = error : _dataError = error;
+    setState(() => show(null));
     try {
       await KeepAwake.during(job);
       widget.lookup.clearCache();
     } catch (e) {
-      if (mounted) setState(() => _error = tr('$what fehlgeschlagen: $e', '$what failed: $e'));
+      if (mounted) setState(() => show(tr('$what fehlgeschlagen: ${_why(e)}', '$what failed: ${_why(e)}')));
     }
     if (mounted) setState(() {});
   }
+
+  /// Warum ein Download scheiterte, in Worten: „HTTP 503: api.scryfall.com“
+  /// oder „ClientException with SocketException: …“ sagt niemandem etwas.
+  /// Unbekanntes bleibt, wie es ist. Den Text prüft der Rückfall, weil die
+  /// Ausnahmen je nach Gerät verpackt ankommen.
+  String _why(Object e) => e is ApiException
+      ? tr('Server antwortet mit ${e.status}', 'server answered ${e.status}')
+      : e is SocketException ||
+              e is TimeoutException ||
+              '$e'.contains('SocketException') ||
+              '$e'.contains('ClientException')
+          ? tr('keine Verbindung', 'no connection')
+          : e is FormatException
+              ? e.message
+              : '$e';
 
   /// Lädt in einem Zug alles, was an Kartendaten noch fehlt. Schlägt ein
   /// Paket fehl, gehen die übrigen trotzdem weiter.
@@ -206,32 +263,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
         failed: tr('Nicht aktualisiert', 'Not updated'));
   }
 
+  /// Läuft auch weiter, wenn man die Einstellungen verlässt: Niemand bleibt
+  /// die Minuten auf der Seite, und bis 1.29.4 blieben die übrigen Pakete
+  /// dann ohne Hinweis ungeladen.
   Future<void> _runAll(List<(String, Future<void> Function())> steps,
       {required String done, required String failed}) async {
     final problems = <String>[];
-    setState(() => _error = null);
+    final lookup = widget.lookup;
+    setState(() => _dataError = null);
     for (var i = 0; i < steps.length; i++) {
       final (label, job) = steps[i];
-      if (!mounted) return;
-      setState(() => _allStep = tr('Schritt ${i + 1} von ${steps.length}: $label', 'Step ${i + 1} of ${steps.length}: $label'));
+      if (mounted) {
+        setState(() => _allStep = tr('Schritt ${i + 1} von ${steps.length}: $label', 'Step ${i + 1} of ${steps.length}: $label'));
+      }
       try {
         await KeepAwake.during(job);
       } catch (e) {
-        problems.add('$label ($e)');
+        problems.add('$label (${_why(e)})');
       }
     }
-    widget.lookup.clearCache();
+    lookup.clearCache();
     if (!mounted) return;
     setState(() {
       _allStep = null;
-      _error = problems.isEmpty ? null : '$failed: ${problems.join(', ')}';
+      _dataError = problems.isEmpty ? null : '$failed: ${problems.join(', ')}';
     });
     if (problems.isEmpty) _toast(done);
   }
 
   Future<void> _loadPrices(Game game) async {
     setState(() => _pricesBusy = true);
-    await _run(() => _cm.ensure(game, force: true), tr('Laden der Preise', 'Loading prices'));
+    await _run(() => _cm.ensure(game, force: true), tr('Laden der Preise', 'Loading prices'), prices: true);
     if (mounted) setState(() => _pricesBusy = false);
   }
 
@@ -282,6 +344,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               for (var i = 0; i < actions.length; i++)
                 GroupRow(
                   title: actions[i].$1,
+                  // Die deutschen Yu-Gi-Oh-Namen hängen an den englischen
+                  // Karten: CardData.remove löscht sie mit.
+                  subtitle: actions[i].$4 && g == Game.yugioh && !german && cards.germanLoaded(g)
+                      ? tr('Die deutschen Namen gehen mit', 'The German names go too')
+                      : null,
                   action: !actions[i].$4,
                   destructive: actions[i].$4,
                   onTap: () => Navigator.pop(context, i),
@@ -297,22 +364,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   String _packageStatus(Game g, {required bool german}) {
     final cards = widget.lookup.cards;
+    final mb = CardData.downloadMegabytes(g, german: german);
     if (german) {
       if (!cards.germanLoaded(g)) {
+        // Ein Rat wie bei „Alle Kartendaten laden“, keine Regel: Geladen
+        // wird auch über Mobilfunk. („Nur im WLAN“ ist bei den Kartenbildern
+        // ein Schalter, der es wirklich verhindert.)
         return g == Game.magic
-            ? tr('Nicht geladen · rund 408 MB, nur im WLAN', 'Not loaded · about 408 MB, Wi-Fi only')
-            : tr('Nicht geladen · rund 25 MB', 'Not loaded · about 25 MB');
+            ? tr('Nicht geladen · rund $mb MB, am besten im WLAN', 'Not loaded · about $mb MB, best over Wi-Fi')
+            : tr('Nicht geladen · rund $mb MB', 'Not loaded · about $mb MB');
       }
       final at = cards.germanLoadedAt(g);
       final n = cards.germanCount(g);
       final when = at == null ? '' : ' · ${_date(at)}';
       return tr('$n deutsche Namen$when', n == 1 ? '1 German name$when' : '$n German names$when');
     }
-    if (!cards.loaded(g)) {
-      return g == Game.magic
-          ? tr('Nicht geladen · rund 81 MB', 'Not loaded · about 81 MB')
-          : tr('Nicht geladen · rund 4 MB', 'Not loaded · about 4 MB');
-    }
+    if (!cards.loaded(g)) return tr('Nicht geladen · rund $mb MB', 'Not loaded · about $mb MB');
     final n = cards.count(g);
     final what = g == Game.magic ? (n == 1 ? 'print' : 'prints') : (n == 1 ? 'card' : 'cards');
     return tr('$n ${g == Game.magic ? 'Drucke' : 'Karten'} · ${_date(cards.loadedAt(g))}',
@@ -328,6 +395,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void setState(VoidCallback fn) {
     super.setState(fn);
     _tick.value++;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openCardData) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _open(() => tr('Kartendaten', 'Card data'), _data);
+      });
+    }
   }
 
   @override
@@ -476,8 +553,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         Group(
           title: tr('Nach dem Scan', 'After scanning'),
-          footer: tr('Beides lässt sich im Scan auch am Doppelhaken oben wählen.',
-              'Both can also be chosen with the double check mark in the scan.'),
           children: [
             GroupSwitch(
               key: const ValueKey('scan-automatik'), // l10n-ok
@@ -532,13 +607,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: prefs.autoShoot,
                 onChanged: (v) => setState(() => prefs.autoShoot = v),
               ),
-              GroupSwitch(
-                key: const ValueKey('mehrfach-fokusreihe'), // l10n-ok
-                title: tr('Fokusreihe', 'Focus series'),
-                subtitle: tr('Zwei Fotos mehr für unscharfe Karten', 'Two more photos for blurry cards'),
-                value: prefs.focusSeries,
-                onChanged: (v) => setState(() => prefs.focusSeries = v),
-              ),
+              // Die Fokusreihe stellt die Schärfe neu ein: Ohne Autofokus
+              // gibt es sie nicht, wie im Feld im Scan.
+              if (prefs.autoFocus)
+                GroupSwitch(
+                  key: const ValueKey('mehrfach-fokusreihe'), // l10n-ok
+                  title: tr('Fokusreihe', 'Focus series'),
+                  subtitle: tr('Zwei Fotos mehr für unscharfe Karten', 'Two more photos for blurry cards'),
+                  value: prefs.focusSeries,
+                  onChanged: (v) => setState(() => prefs.focusSeries = v),
+                ),
               if (FullPhoto.supported)
                 GroupSwitch(
                   title: tr('Volle Auflösung', 'Full resolution'),
@@ -551,8 +629,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         Group(
           title: tr('Kamera', 'Camera'),
-          footer: tr('Von Hand einstellen: im Scan über das Kamera-Symbol.',
-              'Manual settings: in the scan via the camera icon.'),
+          footer: tr('Von Hand einstellen: im Scan über das Regler-Symbol oben rechts im Kamerabild.',
+              'Manual settings: in the scan via the sliders icon at the top right of the camera image.'),
           children: [
             GroupSwitch(
               key: const ValueKey('scan-autozoom'), // l10n-ok
@@ -684,21 +762,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               }),
           ],
         ),
-      if (_error != null)
-        Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      if (_dataError != null)
+        Text(_dataError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
     ];
   }
 
   List<Widget> _prices() => [
         Group(
-          footer: _error ??
+          footer: _priceError ??
               _cm.status.value ??
               tr(
                   'Cardmarket legt die Preise täglich neu ab. Die App holt sie von selbst, beim Öffnen und '
                       'während sie läuft. Als Preis gilt der Trend.',
                   'Cardmarket publishes new prices every day. The app fetches them by itself, on opening and '
                       'while it runs. The trend counts as the price.'),
-          footerColor: _error != null ? Theme.of(context).colorScheme.error : null,
+          footerColor: _priceError != null ? Theme.of(context).colorScheme.error : null,
           children: [
             for (final g in activeGames)
               GroupRow(
@@ -727,13 +805,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       if (widget.onEraseAll != null)
         Group(
-          footer: busy
-              ? tr('Geht, sobald die App nichts mehr lädt.', 'Available once the app has finished downloading.')
-              : tr('Danach beginnt die App wie beim ersten Start.', 'Afterwards the app starts as if new.'),
           children: [
             GroupRow(
               key: const ValueKey('alles-loeschen'), // l10n-ok
               title: tr('Alle Daten löschen', 'Erase all data'),
+              subtitle: busy
+                  ? tr('Geht, sobald die App nichts mehr lädt', 'Available once downloads have finished')
+                  : tr('Danach beginnt die App wie beim ersten Start', 'Afterwards the app starts as if new'),
               destructive: true,
               onTap: busy ? null : _confirmErase,
             ),
@@ -742,13 +820,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ];
   }
 
+  /// Karten in der Bibliothek und Decks, auch die eines ausgeblendeten
+  /// Spiels: „Alle Daten löschen“ und „Ersetzen“ beim Einlesen einer
+  /// Sicherung treffen alle. Bis 1.29.4 zählte die Rückfrage nur Sichtbares
+  /// und bot ohne sichtbare Karten nicht einmal „Erst sichern“ an.
+  (int, int) get _stored =>
+      (widget.session.everything.fold<int>(0, (s, e) => s + e.quantity), widget.trade.deckCount);
+
+  /// [_stored] als Teile eines Satzes, etwa „2 Karten in der Bibliothek, 1 Deck“.
+  List<String> _storedParts(int cards, int decks) => [
+        if (cards > 0) tr('$cards ${cards == 1 ? 'Karte' : 'Karten'} in der Bibliothek', '$cards ${cards == 1 ? 'card' : 'cards'} in the library'),
+        if (decks > 0) tr('$decks ${decks == 1 ? 'Deck' : 'Decks'}', '$decks ${decks == 1 ? 'deck' : 'decks'}'),
+      ];
+
   /// Fragt nach, sagt, was verloren geht, und bietet die Sicherung vorher an.
   Future<void> _confirmErase() async {
-    final cards = widget.session.count;
-    final decks = widget.trade.decks.length;
+    final (cards, decks) = _stored;
     final what = [
-      if (cards > 0) tr('$cards ${cards == 1 ? 'Karte' : 'Karten'} in der Bibliothek', '$cards ${cards == 1 ? 'card' : 'cards'} in the library'),
-      if (decks > 0) tr('$decks ${decks == 1 ? 'Deck' : 'Decks'}', '$decks ${decks == 1 ? 'deck' : 'decks'}'),
+      ..._storedParts(cards, decks),
       tr('Handel, Preisalarme und Einstellungen', 'trade, price alerts and settings'),
       tr('Kartendaten, Bilder und die Anmeldung bei Cardmarket', 'card data, images and the Cardmarket login'),
     ];

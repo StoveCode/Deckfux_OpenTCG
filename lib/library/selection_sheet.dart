@@ -181,6 +181,15 @@ class _SelectionSheet extends StatefulWidget {
 class _SelectionSheetState extends State<_SelectionSheet> {
   late final TextEditingController _price;
 
+  /// Die Einkaufspreise beim Öffnen, je Nummer des Eintrags, und ob sie
+  /// verschieden waren. Das Feld schreibt bei jedem Tastendruck: Wer eine
+  /// versehentliche Ziffer unter „Verschieden“ wieder löscht, bekommt die
+  /// eigenen Preise zurück, statt dass alle gewählten Karten ihren verlieren.
+  /// Beim Öffnen festgehalten, nicht erst beim ersten Lesen: Dann stünde
+  /// schon die getippte Ziffer darin.
+  late final Map<int, double?> _paidBefore;
+  late final bool _mixedBefore;
+
   ScanSession get _lib => widget.library;
 
   List<SessionEntry> get _list => widget.selected.toList();
@@ -195,6 +204,8 @@ class _SelectionSheetState extends State<_SelectionSheet> {
   @override
   void initState() {
     super.initState();
+    _paidBefore = {for (final e in _list) if (e.id != null) e.id!: e.buyPrice};
+    _mixedBefore = _paidBefore.values.toSet().length > 1;
     final (paid, same) = _shared([for (final e in _list) e.buyPrice]);
     _price = TextEditingController(text: same && paid != null ? formatNumber(paid) : '');
   }
@@ -328,7 +339,12 @@ class _SelectionSheetState extends State<_SelectionSheet> {
               suffix: appLanguage == AppLanguage.en ? null : '€',
               hint: samePrice ? formatNumber(0) : mixed,
               subtitle: tr('je Karte', 'per card'),
-              onChanged: (v) => _apply((e) => e.buyPrice = parseNumber(v)),
+              onChanged: (v) {
+                final p = parseNumber(v);
+                // Ein geleertes Feld unter „Verschieden“ heißt: wie vorher.
+                // Mit einem gemeinsamen Preis leert es ihn wie bisher.
+                _apply((e) => e.buyPrice = p ?? (_mixedBefore && _paidBefore.containsKey(e.id) ? _paidBefore[e.id] : null));
+              },
             ),
           ],
         ),

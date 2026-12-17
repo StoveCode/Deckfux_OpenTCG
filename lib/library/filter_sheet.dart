@@ -80,7 +80,12 @@ class _FilterSheetState extends State<_FilterSheet> {
 
   LibraryFilter get _f => widget.filter;
 
-  Iterable<SessionEntry> get _scope => widget.library.entries.where((e) => _f.game == null || e.card.game == _f.game);
+  /// Die Karten, aus denen das Blatt wählt: die des Spiels und des Ordners,
+  /// beide stehen in der Zeile über dem Blatt. So zählen Abschnitte, Listen
+  /// und das Ergebnis oben dieselben Karten.
+  Iterable<SessionEntry> get _scope => widget.library.entries.where((e) =>
+      (_f.game == null || e.card.game == _f.game) &&
+      (_f.folder == null || (_f.folder == LibraryFilter.noFolder ? e.folderId == null : e.folderId == _f.folder)));
 
   /// Das Spiel, dessen Eigenschaften zur Wahl stehen: das gewählte, oder das
   /// einzige, wenn es nichts zu wählen gibt.
@@ -119,9 +124,11 @@ class _FilterSheetState extends State<_FilterSheet> {
     if (cards.every(widget.props.knows)) return;
     _loading = true;
     final added = await widget.props.load(cards);
+    // Auch wenn das Blatt inzwischen zu ist: Die Bibliothek zeichnet nur
+    // auf diese Meldung neu, sonst fehlten ihr die eben passenden Karten.
+    if (added) _f.changed();
     if (!mounted) return;
     setState(() => _loading = false);
-    if (added) _f.changed();
   }
 
   void _toggle(Set<String> set, String key) {
@@ -206,16 +213,11 @@ class _FilterSheetState extends State<_FilterSheet> {
         if (_f.game != null && (games.length < 2 || !games.contains(_f.game))) _f.game = null;
         final game = _propertyGame(games);
         _f.limitTo(game);
+        // Wie die Bibliothek dahinter, nicht erst dort: Zeichnet das Blatt
+        // zuerst, stünde sonst nach dem Wechsel zu Yu-Gi-Oh noch „Mythic“
+        // gewählt unter dessen Seltenheiten.
+        _f.dropMissing(widget.library.entries, _f.game);
         final scope = _scope.toList();
-        final conditions = [
-          for (final c in cardConditions)
-            if (_f.conditions.contains(c) || scope.any((e) => e.condition == c)) c,
-        ];
-        final languages = LibraryFilter.languagesIn(scope);
-        languages.addAll(_f.languages.where((l) => !languages.contains(l)));
-        final rarities = LibraryFilter.raritiesIn(scope);
-        rarities.addAll(_f.rarities.where((r) => !rarities.contains(r)));
-        final sets = {for (final e in scope) e.card.setName, ?_f.set}.toList()..sort();
         final euroFirst = appLanguage == AppLanguage.en;
         final hasMagic = game == Game.magic && scope.any((e) => e.card.game == Game.magic);
 
@@ -234,6 +236,8 @@ class _FilterSheetState extends State<_FilterSheet> {
         final among = <String, int>{};
         var unknown = 0, unasked = 0;
         var mono = false, multi = false;
+        // Was die Wahl der Eigenschaften übrig lässt; null, solange keine gilt.
+        List<SessionEntry>? narrowed;
         if (game != null) {
           var pool = <(SessionEntry, CardFacts)>[];
           for (final e in scope) {
@@ -287,6 +291,33 @@ class _FilterSheetState extends State<_FilterSheet> {
               ];
             }
           }
+          // Ohne Wahl bleibt es beim ganzen Bereich: Karten mit unbekannten
+          // Eigenschaften fehlen im Pool, gehören aber zu Set und Seltenheit.
+          // Die Farbe allein grenzt nur ein, wenn alle Eigenschaften bekannt
+          // sind: Die Liste kennt die Farbe mancher Karte auch ohne sie (aus
+          // den gespeicherten Farben, etwa eines Decks), und Karten, die sie
+          // zeigt, fehlten hier sonst mit Set und Seltenheit.
+          if (_f.props.isNotEmpty || _f.ranges.isNotEmpty || (_f.colors.isNotEmpty && unknown == 0)) {
+            narrowed = [for (final (e, _) in pool) e];
+          }
+        }
+        // Set, Seltenheit, Zustand, Sprache, Foil und Version stehen unter den
+        // Eigenschaften der Karte und lesen sich wie sie von oben nach unten:
+        // Nach „Falle“ stehen nur die Seltenheiten und Sets der Fallen da,
+        // nicht solche, die zu „Kein Eintrag passt.“ führten.
+        final below = narrowed ?? scope;
+        final conditions = [
+          for (final c in cardConditions)
+            if (_f.conditions.contains(c) || below.any((e) => e.condition == c)) c,
+        ];
+        final languages = LibraryFilter.languagesIn(below);
+        languages.addAll(_f.languages.where((l) => !languages.contains(l)));
+        final rarities = LibraryFilter.raritiesIn(below);
+        rarities.addAll(_f.rarities.where((r) => !rarities.contains(r)));
+        // Je Set die Zahl der Karten: steht in der Liste der Sets an jeder Zeile.
+        final setCounts = <String, int>{};
+        for (final e in below) {
+          setCounts[e.card.setName] = (setCounts[e.card.setName] ?? 0) + e.quantity;
         }
         // Eine einzige Wahl, die auf jede Karte zutrifft, filtert nichts:
         // Der Abschnitt bleibt dann weg, solange nichts darin gewählt ist.
@@ -468,17 +499,15 @@ class _FilterSheetState extends State<_FilterSheet> {
                   ),
                 ],
               ),
-            if (sets.length > 1 || _f.set != null)
+            if (setCounts.length > 1 || _f.sets.isNotEmpty)
               _section('Set', [
-                MenuChip<String>(
-                  label: tr('Alle Sets', 'All sets'),
-                  allLabel: tr('Alle Sets', 'All sets'),
-                  value: _f.set,
-                  items: [for (final s in sets) (s, s)],
-                  onChanged: (v) {
-                    _f.set = v;
-                    _f.changed();
-                  },
+                // Dieselbe Liste wie für Untertyp, Typ und Archetyp: Suche,
+                // Zahl der Karten je Set, mehrere zugleich.
+                SheetChip(
+                  key: const ValueKey('filter-set'),
+                  label: _f.sets.isEmpty ? tr('Alle Sets', 'All sets') : (_f.sets.toList()..sort()).join(', '),
+                  selected: _f.sets.isNotEmpty,
+                  onTap: () => showSetPicker(context, filter: _f, counts: setCounts, summary: _summary),
                 ),
               ]),
             // Ein Abschnitt mit nur einer Wahl filtert nichts: Er bleibt weg,
@@ -494,8 +523,8 @@ class _FilterSheetState extends State<_FilterSheet> {
               _section(tr('Sprache', 'Language'), [for (final l in languages) _multi(_f.languages, l, l)]),
             if (game == Game.magic &&
                 (_f.foil != null ||
-                    (scope.any((e) => e.card.game == Game.magic && e.isFoil) &&
-                        scope.any((e) => e.card.game == Game.magic && !e.isFoil))))
+                    (below.any((e) => e.card.game == Game.magic && e.isFoil) &&
+                        below.any((e) => e.card.game == Game.magic && !e.isFoil))))
               _section('Foil', [
                 for (final (value, label) in [
                   (null, tr('Alle', 'All')),
@@ -510,6 +539,19 @@ class _FilterSheetState extends State<_FilterSheet> {
                       _f.changed();
                     },
                   ),
+              ]),
+            // Wie die Abschnitte darüber nur, wenn er eingrenzt: Es gibt
+            // Einträge mit und ohne offene Version.
+            if (_f.unverified || (below.any((e) => e.versionOpen) && below.any((e) => !e.versionOpen)))
+              _section('Version', [
+                FilterChip(
+                  label: Text(tr('Version ungeprüft', 'Version unverified')),
+                  selected: _f.unverified,
+                  onSelected: (on) {
+                    _f.unverified = on;
+                    _f.changed();
+                  },
+                ),
               ]),
           ],
         );

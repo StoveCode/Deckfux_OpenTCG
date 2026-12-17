@@ -261,8 +261,10 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
       // Fürs Gegenüber: die Zeile, die am ehesten ein Druckcode ist.
       final shaped = lines.where((l) => RegExp(r'[A-Z0-9]{2,5}-?[A-Z]{0,2}\d{2,3}').hasMatch(l.toUpperCase()));
       setState(() => _note = shaped.isEmpty
-          ? tr('Kein Druckcode zu sehen. Etwas näher heran oder mehr Licht, dann noch einmal.',
-              'No set code visible. Move a little closer or add light, then try again.')
+          // Nicht „näher heran“: Die Seite zoomt, weil die Kamera nah nicht
+          // scharf stellt. Näher wird das Foto nur unschärfer.
+          ? tr('Kein Druckcode zu sehen. Nicht näher herangehen, lieber mehr Licht, dann noch einmal.',
+              'No set code visible. Do not move closer; add light, then try again.')
           : tr('Gelesen: „${shaped.first}“. Das passt zu keinem Druck dieser Karte. Bitte noch einmal.',
               'Read: “${shaped.first}”. That matches no print of this card. Try again.'));
     } catch (e) {
@@ -304,8 +306,8 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
     }
     final read = [reading.collector?.printed, reading.setCode].whereType<String>().join(' ');
     setState(() => _note = read.isEmpty
-        ? tr('Keine Nummer zu sehen. Etwas näher heran oder mehr Licht, dann noch einmal.',
-            'No number visible. Move a little closer or add light, then try again.')
+        ? tr('Keine Nummer zu sehen. Nicht näher herangehen, lieber mehr Licht, dann noch einmal.',
+            'No number visible. Do not move closer; add light, then try again.')
         : tr('Gelesen: „$read“. Das passt zu keinem Druck dieser Karte. Bitte noch einmal.',
             'Read: “$read”. That matches no print of this card. Try again.'));
   }
@@ -322,12 +324,28 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
           backgroundColor: Colors.black,
           appBar: AppBar(backgroundColor: Colors.black, title: Text(widget.title, overflow: TextOverflow.ellipsis)),
           body: SafeArea(
+            // Wie auf der Seite „Mehrere Karten“: Startet die Kamera nicht
+            // (etwa weil der Schwenk sie noch hält), geht es von hier weiter,
+            // ohne das Blatt neu zu öffnen.
             child: _error != null
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(Space.xl),
-                      child: Text(cameraMessage(_error!),
-                          textAlign: TextAlign.center),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(cameraMessage(_error!),
+                              textAlign: TextAlign.center),
+                          const SizedBox(height: Space.l),
+                          FilledButton(
+                            onPressed: () {
+                              setState(() => _error = null);
+                              _start();
+                            },
+                            child: Text(tr('Noch einmal versuchen', 'Try again')),
+                          ),
+                        ],
+                      ),
                     ),
                   )
                 : controller == null || !controller.value.isInitialized
@@ -342,8 +360,8 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
                                   (widget.game == Game.magic
                                       ? tr('Nummer und Set unten links in den Rahmen halten und auslösen.',
                                           'Hold the number and set (bottom left) inside the frame and take the photo.')
-                                      : tr('Den Druckcode rechts unter dem Bild in den Rahmen halten und auslösen.',
-                                          'Hold the set code (right below the artwork) inside the frame and take the photo.')),
+                                      : tr('Den Druckcode in den Rahmen halten und auslösen. Bei Pendelkarten steht er unten links.',
+                                          'Hold the set code inside the frame and take the photo. On Pendulum cards it is at the bottom left.')),
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodyMedium,
                             ),

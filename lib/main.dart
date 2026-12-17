@@ -461,7 +461,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Die Kamera des Scans ruht, weil mit „Akku sparen“ lange keine Karte kam.
   bool _scanResting = false;
 
-  void _openSettings() {
+  /// [cardData]: gleich die Kartendaten öffnen (Hinweis „Laden“ im Scan).
+  void _openSettings({bool cardData = false}) {
     _coverScan(1);
     Navigator.of(context)
         .push(
@@ -475,6 +476,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               alerts: _alerts,
               images: _images,
               onEraseAll: widget.onEraseAll,
+              openCardData: cardData,
             ),
           ),
         )
@@ -551,6 +553,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 },
                 covered: _settingsOpen > 0,
                 onOpenSettings: _openSettings,
+                onOpenCardData: () => _openSettings(cardData: true),
                 settings: widget.settings,
                 trade: _trade,
                 onResting: (resting) {

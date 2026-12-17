@@ -293,7 +293,7 @@ void main() {
       expect(find.byIcon(Icons.chevron_right), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'adl');
       await tester.pump();
-      expect(find.text('Wert der Auswahl'), findsOneWidget);
+      expect(find.text('Wert der gezeigten Karten'), findsOneWidget);
       expect(find.byIcon(Icons.chevron_right), findsNothing);
       await tester.tap(find.byKey(const ValueKey('wert-oeffnen')));
       await tester.pumpAndSettle();

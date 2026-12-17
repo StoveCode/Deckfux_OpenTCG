@@ -11,12 +11,14 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
+import '../core/grouped.dart';
 import '../core/keep_awake.dart';
 import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../data/card_lookup.dart';
 import '../data/card_search.dart';
 import '../data/card_texts.dart';
+import '../data/local_names.dart';
 import '../data/models.dart';
 import '../library/rarity_picker.dart';
 import 'camera_controls.dart';
@@ -52,7 +54,7 @@ class MultiScanPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = tr('Mehrere', 'Multiple');
+    final label = tr('Mehrere', 'Several');
     return Tooltip(
       message: tr('Mehrere Karten mit einem Foto scannen', 'Scan several cards with one photo'),
       child: Semantics(
@@ -111,7 +113,6 @@ class _Item {
 
   /// Der Eintrag der Bibliothek, sobald die Karte übernommen ist.
   SessionEntry? entry;
-  DeckAdd? deck;
 
   /// Mit „Nur scannen“ erledigt: ins Deck eingetragen oder nur gezeigt. In
   /// der Bibliothek liegt die Karte dann nicht ([entry] bleibt leer).
@@ -244,6 +245,10 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   late bool _focusSeries = _prefs.focusSeries;
   bool _panel = false;
 
+  /// Das Blatt „Scannen in“ ist offen: Dort wird das Ziel vor dem Foto
+  /// gestellt, die Seite soll nicht darunter auslösen.
+  bool _choosing = false;
+
   /// Helligkeit: Belichtungskorrektur, von Hand oder automatisch.
   double _exposure = 0, _minExposure = 0, _maxExposure = 0;
   bool _exposureSending = false;
@@ -263,6 +268,13 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// Was für das alte Foto noch läuft (weitere Fotos der Fokusreihe),
   /// endet dann.
   int _run = 0;
+
+  /// Die Seite schließt gerade. Ein zweites Zurück oder „Fertig“, während
+  /// die Kamera noch freigegeben wird, schlösse sonst auch den Scan darunter.
+  bool _leaving = false;
+
+  /// „Speichern & weiter“ läuft: Ein zweites Tippen zählte das Foto doppelt.
+  bool _advancing = false;
 
   /// Die Fokusreihe wird gelesen, nachdem die Liste steht.
   String? _extraStatus;
@@ -297,6 +309,10 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
 
   /// Was die Seite bisher übernommen hat, über alle Fotos.
   final List<CardCandidate> _done = [];
+
+  /// Wie viele davon eine Lücke im Deck gefüllt haben, statt es wachsen zu
+  /// lassen („erst füllen“). Der Hinweis unter der Kamera nennt sie.
+  int _filled = 0;
 
   /// „Nur scannen“, wie im Scan: Die Karten kommen nicht in die Bibliothek.
   /// Ein Deck als Ziel bekommt sie trotzdem, sonst zeigt die Liste sie nur.
@@ -602,8 +618,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     final grid = LumaGrid.of(luma);
     if (_autoExposure) _adjustExposure(luma, grid);
     if (!_autoShoot) return;
-    // Solange das Einstellfeld offen ist, löst die Seite nicht selbst aus.
-    if (_panel) {
+    // Solange das Einstellfeld oder die Wahl des Ziels offen ist, löst die
+    // Seite nicht selbst aus.
+    if (_panel || _choosing) {
       if (_steady.progress > 0) setState(_steady.restart);
       return;
     }
@@ -1193,13 +1210,16 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     // Lag die gewählte Version schon in der Bibliothek, steht die Karte
     // danach in jenem Eintrag.
     if (chosen && cands.length > 1) entry = widget.session.chooseVersion(entry, card);
-    if (deck != null) widget.trade!.scanCommit(deck, entry);
     final rarity = item.rarity;
     if (rarity != null && rarity.isNotEmpty) entry = widget.session.splitRarity(entry, rarity);
     if (item.foil) entry = widget.session.splitFoil(entry);
-    item
-      ..entry = entry
-      ..deck = deck;
+    // Erst nach der Seltenheit: Sie bestimmt die Version, die auch die
+    // Deckzeile bekommt, wie im Einzelscan.
+    if (deck != null) {
+      widget.trade!.scanCommit(deck, entry);
+      if (!deck.grew.last) _filled++;
+    }
+    item.entry = entry;
     _done.add(entry.card);
   }
 
@@ -1232,7 +1252,18 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
     final result = item.result;
     if (result == null) return;
     final known = widget.session.remembered(result.candidates);
-    final initial = known == null ? item.preselect : result.candidates.indexOf(known);
+    // Wie im Einzelscan: Bei Magic mit deutschem Titel stehen die Drucke
+    // vorn, die es auf Deutsch gibt. Nur für das Blatt; die Liste der Seite
+    // behält ihre Reihenfolge, auf die [_Item.preselect] zeigt.
+    final (shown, likely) = germanFirst(result, LocalNames(widget.lookup.db));
+    final pre = item.preselect == null || item.preselect! >= result.candidates.length
+        ? null
+        : result.candidates[item.preselect!];
+    final initial = known != null
+        ? shown.candidates.indexOf(known)
+        : pre == null
+            ? null
+            : shown.candidates.indexOf(pre);
     var manual = false, scanCode = false;
     _sweepPaused = true;
     final picked = await showModalBottomSheet<CardCandidate>(
@@ -1242,9 +1273,10 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
       builder: (context) => ResultSheet(
-        result: result,
+        result: shown,
         readout: _readout(item.card.snapshot),
         initialIndex: initial,
+        likely: likely,
         confirmLabel: _lookOnly ? tr('Zeigen', 'Show') : null,
         onOpenCardmarket: null,
         onManualSearch: () {
@@ -1457,48 +1489,52 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   /// Zu einer abgehakten Karte: Seltenheit wählen (Yu-Gi-Oh), Foil wählen
-  /// (Magic), eine andere Version wählen oder sie nicht übernehmen.
+  /// (Magic), die Version ändern oder sie nicht übernehmen. Gebaut wie die
+  /// übrigen Blätter, mit denselben Begriffen wie im Scan.
   Future<void> _addedMenu(_Item item) async {
     final card = item.picked;
     if (card == null) return;
     final versions = item.result?.candidates.length ?? 0;
+    // Seltenheit und Foil gelten dem Exemplar in der Bibliothek: Mit
+    // „Nur scannen“ gibt es keines.
+    final copy = !_only || item.toLibrary;
     final action = await showModalBottomSheet<String>(
       context: _dark,
       useSafeArea: true,
+      isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
+      builder: (context) => SheetBody(
+        title: card.displayName,
         children: [
-          ListTile(
-            title: Text(card.displayName, style: Theme.of(context).textTheme.titleMedium),
-            subtitle: Text(_details(card)),
+          Text(_details(card), style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: Space.s),
+          Group(
+            children: [
+              if (card.game == Game.yugioh && copy)
+                GroupRow(
+                  title: tr('Seltenheit', 'Rarity'),
+                  value: item.rarity ?? item.only?.$2 ?? tr('Keine Angabe', 'Not specified'),
+                  onTap: () => Navigator.pop(context, 'rarity'), // l10n-ok
+                ),
+              if (card.game == Game.magic && card.foilChoice && copy)
+                GroupRow(
+                  title: 'Foil',
+                  value: item.foil ? tr('Ja', 'Yes') : tr('Nein', 'No'),
+                  onTap: () => Navigator.pop(context, 'foil'), // l10n-ok
+                ),
+              if (versions > 1)
+                GroupRow(
+                  title: tr('Version ändern', 'Change version'),
+                  action: true,
+                  onTap: () => Navigator.pop(context, 'version'), // l10n-ok
+                ),
+              GroupRow(
+                title: tr('Nicht übernehmen', 'Do not add'),
+                action: true,
+                onTap: () => Navigator.pop(context, 'remove'), // l10n-ok
+              ),
+            ],
           ),
-          // Seltenheit und Foil gelten dem Exemplar in der Bibliothek: Mit
-          // „Nur scannen“ gibt es keines.
-          if (card.game == Game.yugioh && (!_only || item.toLibrary))
-            ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: Text(tr('Seltenheit wählen', 'Choose rarity')),
-              onTap: () => Navigator.of(context).pop('rarity'), // l10n-ok
-            ),
-          if (card.game == Game.magic && card.foilChoice && (!_only || item.toLibrary))
-            ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: Text(tr('Normal oder Foil wählen', 'Choose regular or foil')),
-              onTap: () => Navigator.of(context).pop('foil'), // l10n-ok
-            ),
-          if (versions > 1)
-            ListTile(
-              leading: const Icon(Icons.swap_horiz),
-              title: Text(tr('Andere Version wählen', 'Choose another version')),
-              onTap: () => Navigator.of(context).pop('version'), // l10n-ok
-            ),
-          ListTile(
-            leading: const Icon(Icons.undo),
-            title: Text(tr('Nicht übernehmen', 'Do not add')),
-            onTap: () => Navigator.of(context).pop('remove'), // l10n-ok
-          ),
-          const SizedBox(height: 8),
         ],
       ),
     );
@@ -1539,16 +1575,21 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   Future<void> _rarity(_Item item) async {
     final card = item.picked;
     if (card == null) return;
+    // Ist schon eine gewählt, steht sie angehakt da, und „Keine Angabe“
+    // nimmt sie zurück. Ohne Wahl überspringt die leere Zeile nur die Frage.
+    // Die einzige Seltenheit des Sets steht angehakt da wie im Blatt
+    // darüber: Sie gilt beim Übernehmen ohnehin.
     final picked = await pickRarity(
       _dark,
       card: card,
       texts: CardTexts(widget.lookup.db, widget.lookup.api),
-      noneLabel: tr('Überspringen', 'Skip'),
+      current: item.rarity ?? item.only?.$2,
+      noneLabel: item.rarity == null ? tr('Überspringen', 'Skip') : null,
     );
     if (!mounted) return;
     setState(() {
       item.rarityDone = true;
-      if (picked != null && picked.isNotEmpty) item.rarity = picked;
+      if (picked != null) item.rarity = picked.isEmpty ? null : picked;
     });
   }
 
@@ -1567,10 +1608,19 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// „Speichern & weiter“: Übernimmt die abgehakten Karten und fotografiert
   /// die nächste Seite.
   Future<void> _again() async {
-    _lastPage = [for (final i in _items) if (i.picked case final card?) _pageKey(card)];
-    _commit();
-    if (_items.isNotEmpty) _photos++;
-    await _retake(forget: false);
+    if (_advancing || _leaving) return;
+    _advancing = true;
+    try {
+      _lastPage = [for (final i in _items) if (i.picked case final card?) _pageKey(card)];
+      final before = _done.length;
+      _commit();
+      // Gespeichert: spürbar, auch wenn die Kamera gleich wieder da ist.
+      if (_done.length > before) HapticFeedback.mediumImpact();
+      if (_items.isNotEmpty) _photos++;
+      await _retake(forget: false);
+    } finally {
+      _advancing = false;
+    }
   }
 
   /// Kann der Schwenk bei dieser Karte noch helfen? Eine Karte, die weder
@@ -1895,14 +1945,26 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// bricht ab (Stoves Wunsch vom 08.12.2026): Die Haken dieses Fotos
   /// verfallen, was mit „Speichern & weiter“ schon übernommen ist, bleibt.
   Future<void> _leave({bool save = true}) async {
-    _run++;
-    if (save) _commit();
-    await _stopSweep();
-    await _closeCamera();
-    if (!mounted) return;
-    // Was übernommen wurde, erfährt der Scan: Die Karten liegen meist noch
-    // unter der Kamera, er soll sie nicht gleich noch einmal übernehmen.
-    Navigator.of(context).pop([..._done]);
+    if (_leaving) return;
+    _leaving = true;
+    try {
+      _run++;
+      if (save) _commit();
+      // Die Freigabe der Kamera abwarten, aber nicht ewig, wie im Scan: Hängt
+      // sie, endete jedes weitere Zurück an [_leaving], und die Seite ließe
+      // sich nicht mehr verlassen.
+      await _stopSweep().timeout(const Duration(seconds: 8), onTimeout: () {});
+      await _closeCamera().timeout(const Duration(seconds: 8), onTimeout: () {});
+      if (!mounted) return;
+      // Was übernommen wurde, erfährt der Scan: Die Karten liegen meist noch
+      // unter der Kamera, er soll sie nicht gleich noch einmal übernehmen.
+      Navigator.of(context).pop([..._done]);
+    } catch (_) {
+      // Ohne Rücksetzen ließe sich die Seite nicht mehr verlassen: Zurück
+      // ist abgefangen (PopScope).
+      _leaving = false;
+      rethrow;
+    }
   }
 
   static String _details(CardCandidate card) => [
@@ -1917,14 +1979,21 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   /// Lässt das Ziel wählen, wie oben im Scan, und merkt es sich für den
   /// Scan.
   Future<void> _chooseGoal() async {
-    final picked = await pickScanTarget(
-      _dark,
-      library: widget.session,
-      trade: widget.trade,
-      current: _goal,
-      only: _only,
-      onOnly: (v) => setScanOnly(widget.lookup.db, null, v),
-    );
+    _choosing = true;
+    ScanTarget? chosen;
+    try {
+      chosen = await pickScanTarget(
+        _dark,
+        library: widget.session,
+        trade: widget.trade,
+        current: _goal,
+        only: _only,
+        onOnly: (v) => setScanOnly(widget.lookup.db, null, v),
+      );
+    } finally {
+      _choosing = false;
+    }
+    final picked = chosen;
     if (!mounted) return;
     // Der Schalter „Nur scannen“ gilt auch, wenn kein Ziel gewählt wurde.
     final only = scanOnlyOn(widget.lookup.db);
@@ -1995,12 +2064,30 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
   }
 
   /// „Nur scannen“ ohne Deck: Die Zeile unter dem Stand sagt, dass nichts
-  /// abgelegt wird, oder wie viele Karten im Blatt doch vorgemerkt sind.
+  /// abgelegt wird, oder wie viele Karten im Blatt doch in die Bibliothek
+  /// sollen. Mit denselben Worten wie die Zeile der Karte („wird
+  /// hinzugefügt“); „vorgemerkt“ heißt im Handel etwas anderes.
   String _lookOnlyLine() {
     final n = _items.where((i) => i.toLibrary && i.picked != null).length;
     if (n == 0) return tr('Nur scannen · nichts wird hinzugefügt', 'Scan only · nothing is added');
-    return tr('Nur scannen · $n ${n == 1 ? 'Karte' : 'Karten'} für ${_goalName()} vorgemerkt',
-        'Scan only · $n ${n == 1 ? 'card' : 'cards'} marked for ${_goalName()}');
+    final folder = widget.session.folder(_goal.folderId);
+    return tr('Nur scannen · $n ${n == 1 ? 'Karte wird' : 'Karten werden'} hinzugefügt',
+            'Scan only · ${n == 1 ? '1 card' : '$n cards'} will be added') +
+        (folder == null ? '' : tr(' · in „${folder.name}“', ' · to “${folder.name}”'));
+  }
+
+  /// Was die Seite bisher übernommen hat, für den Hinweis unter der Kamera.
+  /// Wie der Einzelscan („Fehlte in … · jetzt da“) sagt sie, wie viele
+  /// Karten eine Lücke im Deck gefüllt haben: Sonst bleibt offen, ob das
+  /// Deck um alle gewachsen ist.
+  String _savedLine() {
+    final n = _done.length;
+    final saved = tr('$n ${n == 1 ? 'Karte' : 'Karten'} aus $_photos ${_photos == 1 ? 'Foto' : 'Fotos'} übernommen',
+        '$n ${n == 1 ? 'card' : 'cards'} from $_photos ${_photos == 1 ? 'photo' : 'photos'} added');
+    if (_filled == 0) return saved;
+    return saved +
+        tr(' · $_filled ${_filled == 1 ? 'fehlte' : 'fehlten'} im Deck',
+            ' · $_filled ${_filled == 1 ? 'was' : 'were'} missing in the deck');
   }
 
   String _goalName() {
@@ -2165,17 +2252,21 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                 ? _shotSteps > 1
                     ? tr('Ruhig halten … Foto $_shotStep von $_shotSteps', 'Hold still … photo $_shotStep of $_shotSteps')
                     : tr('Ruhig halten …', 'Hold still …')
+                // Nach „Speichern & weiter“ liegt meist dieselbe Seite noch da:
+                // Die Bestätigung bleibt stehen, statt vom Hinweis aufs
+                // Umblättern verdrängt zu werden.
                 : _autoShoot && _steady.same
-                    ? tr('Dieselbe Seite wie eben. Umblättern, dann löst die App wieder aus.',
-                        'Same page as before. Turn the page and the app shoots again.')
+                    ? _done.isEmpty
+                        ? tr('Dieselbe Seite wie eben. Umblättern, dann löst die App wieder aus.',
+                            'Same page as before. Turn the page and the app shoots again.')
+                        : '${_savedLine()}. ${tr('Umblättern, dann löst die App wieder aus.', 'Turn the page and the app shoots again.')}'
                     : _done.isEmpty
                         ? _autoShoot
                             ? tr('Bis zu 9 Karten oder eine Binderseite von oben, aus mindestens 25 cm. Ruhig halten, die App löst selbst aus.',
                                 'Up to 9 cards or a binder page from above, from at least 25 cm. Hold still and the app shoots by itself.')
                             : tr('Bis zu 9 Karten nebeneinander legen oder eine Binderseite von oben fotografieren, aus mindestens 25 cm.',
                                 'Lay out up to 9 cards side by side or photograph a binder page from above, from at least 25 cm.')
-                        : tr('${_done.length} ${_done.length == 1 ? 'Karte' : 'Karten'} aus $_photos ${_photos == 1 ? 'Foto' : 'Fotos'} übernommen. Weiter mit der nächsten Seite.',
-                            '${_done.length} ${_done.length == 1 ? 'card' : 'cards'} from $_photos ${_photos == 1 ? 'photo' : 'photos'} added. Go on with the next page.'),
+                        : '${_savedLine()}. ${tr('Weiter mit der nächsten Seite.', 'Go on with the next page.')}',
             key: const ValueKey('bisher'), // l10n-ok
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
@@ -2305,7 +2396,17 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                 : open == 0
                     ? tr('$added ${added == 1 ? 'Karte' : 'Karten'} erkannt',
                         '$added ${added == 1 ? 'card' : 'cards'} recognized')
-                    : tr('$added erkannt, $open offen', '$added recognized, $open open'));
+                    // Gezählt ist, was abgehakt ist, wie in „Doch abhaken“:
+                    // Eine offene Zeile kann „Sicher erkannt“ sagen.
+                    : tr('$added abgehakt, $open offen', '$added ticked, $open open'));
+    // Wie oben in der Anzeige vor dem Foto: Wer speichert, sieht, ob die
+    // Karten ins Side Deck gehen.
+    final deck = _goal.deckOf(widget.trade);
+    final zone = deck != null && _goal.side ? ' · ${DeckZone.side.label(deck.game)}' : '';
+    // Keine Karte erkannt: Es gibt nichts zu speichern. Der Hauptknopf nimmt
+    // dieselbe Seite neu auf; nach „Speichern & weiter“ wartete die Kamera
+    // aufs Umblättern.
+    final nothing = !busy && _items.isEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2341,8 +2442,9 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                             (_lookOnly
                                 ? _lookOnlyLine()
                                 : _only
-                                    ? tr('in: ${_goalName()} · ohne Bibliothek', 'to: ${_goalName()} · without library')
-                                    : tr('in: ${_goalName()}', 'to: ${_goalName()}')),
+                                    ? tr('in: ${_goalName()}$zone · ohne Bibliothek',
+                                        'to: ${_goalName()}$zone · without library')
+                                    : tr('in: ${_goalName()}$zone', 'to: ${_goalName()}$zone')),
                         key: const ValueKey('ziel-zeile'), // l10n-ok
                         style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
@@ -2400,7 +2502,7 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
           // Seite für Seite durch einen Binder. „Nochmal“ verwirft das Foto.
           child: Row(
             children: [
-              if (widget.photo == null) ...[
+              if (widget.photo == null && !nothing) ...[
                 IconButton.outlined(
                   key: const ValueKey('nochmal'), // l10n-ok
                   tooltip: tr('Neues Foto', 'Retake photo'),
@@ -2423,12 +2525,14 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
                   flex: 3,
                   child: FilledButton(
                     key: const ValueKey('weiter'), // l10n-ok
-                    onPressed: busy ? null : _again,
+                    onPressed: busy ? null : nothing ? _retake : _again,
                     // „Nur scannen“ ohne Deck legt nichts ab: Es geht nur weiter.
                     child: Text(
-                      _lookOnly && !_items.any((i) => i.toLibrary)
-                          ? tr('Weiter', 'Next')
-                          : tr('Speichern & weiter', 'Save & next'),
+                      nothing
+                          ? tr('Neues Foto', 'Retake photo')
+                          : _lookOnly && !_items.any((i) => i.toLibrary)
+                              ? tr('Weiter', 'Next')
+                              : tr('Speichern & weiter', 'Save & next'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2595,14 +2699,20 @@ class _MultiScanScreenState extends State<MultiScanScreen> with WidgetsBindingOb
       trailing = Icon(Icons.search, color: theme.colorScheme.error);
     } else {
       // Wie im Blatt beim Antippen: „Version wählen“ steht fest, nur der
-      // Druck ist offen; „Nicht sicher“ ist auch die Karte zu prüfen.
+      // Druck ist offen; „Nicht sicher“ ist auch die Karte zu prüfen. Sicher
+      // erkannt und doch ohne Haken ist eine Karte, wenn die App bei jeder
+      // Karte fragt, die Seite dieselbe war oder der Haken weggenommen wurde.
       final n = result.candidates.length;
       title = (result.best ?? result.candidates.first).displayName;
-      subtitle = result.confidence == Confidence.auswahl && n > 1
-          ? tr('$n Versionen: antippen und wählen', '$n versions: tap to choose')
-          : n > 1
-              ? tr('Nicht sicher, $n Versionen: antippen und prüfen', 'Not sure, $n versions: tap to check')
-              : tr('Nicht sicher: antippen und bestätigen', 'Not sure: tap to confirm');
+      subtitle = result.confidence == Confidence.sicher
+          ? _lookOnly
+              ? tr('Sicher erkannt: antippen und zeigen', 'Recognized: tap to show')
+              : tr('Sicher erkannt: antippen und übernehmen', 'Recognized: tap to add')
+          : result.confidence == Confidence.auswahl && n > 1
+              ? tr('$n Versionen: antippen und wählen', '$n versions: tap to choose')
+              : n > 1
+                  ? tr('Nicht sicher, $n Versionen: antippen und prüfen', 'Not sure, $n versions: tap to check')
+                  : tr('Nicht sicher: antippen und bestätigen', 'Not sure: tap to confirm');
       trailing = const Icon(Icons.chevron_right, color: Color(0xFFFFC857));
     }
     return InkWell(

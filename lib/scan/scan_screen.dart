@@ -55,39 +55,6 @@ import 'text_recognition_service.dart';
 /// Sekunden Messwerte ins Geräteprotokoll (Bildgröße, gelesene Zeilen).
 const bool _scanDiagnostics = bool.fromEnvironment('SCAN_DIAG');
 
-/// Magic mit deutschem Titel und mehreren Drucken (seit 1.22.2): Die Drucke,
-/// die es laut den Daten auf Deutsch gibt, stehen vorn, die übrigen klappt
-/// die Rückfrage ein. Der Wildherz-Beschwörer hat 8 Drucke mit gleichem
-/// Motiv, 3 davon auf Deutsch. Eingeklappt, nicht gestrichen: Die deutschen
-/// Daten kennen nicht jeden Druck (neue Sets, Standardländer). Gibt das
-/// Ergebnis zurück und wie viele Drucke vorn stehen, null ohne Änderung.
-(ScanResult, int?) germanFirst(ScanResult r, LocalNames names) {
-  if (r.game != Game.magic || r.candidates.length < 2 || r.confidence == Confidence.sicher) return (r, null);
-  if (r.candidates.any((c) => c.language != 'DE')) return (r, null);
-  final german = [
-    for (final c in r.candidates)
-      if (names.germanMagicImage(c.setCode, c.collectorNumber) != null) c,
-  ];
-  if (german.isEmpty || german.length == r.candidates.length) return (r, null);
-  return (
-    ScanResult(
-      game: r.game,
-      confidence: r.confidence,
-      candidates: [...german, for (final c in r.candidates) if (!german.contains(c)) c],
-      summary: r.summary,
-      steps: [
-        ...r.steps,
-        tr('${german.length} der ${r.candidates.length} Drucke gibt es auf Deutsch: vorn',
-            '${german.length} of ${r.candidates.length} prints exist in German: first'),
-      ],
-      requests: r.requests,
-      needsSecondProof: r.needsSecondProof,
-      firstFits: r.firstFits && german.contains(r.candidates.first),
-    ),
-    german.length,
-  );
-}
-
 class ScanScreen extends StatefulWidget {
   const ScanScreen({
     super.key,
@@ -99,6 +66,7 @@ class ScanScreen extends StatefulWidget {
     required this.onShowList,
     this.onShowDeck,
     this.onOpenSettings,
+    this.onOpenCardData,
     this.settings,
     this.trade,
     this.onResting,
@@ -127,6 +95,10 @@ class ScanScreen extends StatefulWidget {
   /// in ein Deck gescannt wird.
   final ValueChanged<int>? onShowDeck;
   final VoidCallback? onOpenSettings;
+
+  /// Öffnet in den Einstellungen gleich die Kartendaten: Dorthin führt
+  /// „Laden“ im Hinweis unten. Ohne Angabe führt er zu den Einstellungen.
+  final VoidCallback? onOpenCardData;
   final AppSettings? settings;
 
   /// Die Decks, in die sich scannen lässt. Ohne stehen nur Bibliothek und
@@ -566,8 +538,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       ..showSnackBar(SnackBar(
         duration: const Duration(seconds: 3),
         content: Text(on
-            ? tr('Nach jedem Scan fragt die App nach der Seltenheit der Karte.',
-                'After every scan the app asks for the rarity of the card.')
+            ? tr('Gibt es die Karte im Set in mehreren Seltenheiten, fragt die App nach dem Scan.',
+                'If the set has the card in several rarities, the app asks after the scan.')
             : tr('Die App fragt nicht mehr nach der Seltenheit.', 'The app no longer asks for the rarity.')),
       ));
   }
@@ -630,11 +602,33 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         // übernommene Karte wieder frei, und sie zählte doppelt.
         _emptySince = null;
         _unpause();
+        // Erst nach dem Bildaufbau: Die Schalter rufen setState und stellen
+        // die Kamera um.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _syncCameraPrefs();
+        });
         // Ruht die Kamera inzwischen („Akku sparen“), weckt die Rückkehr
         // sie: Wer zum Scan zurückkommt, will scannen.
         if (_resting && widget.active) _start();
       }
     }
+  }
+
+  /// Auto-Zoom, Autofokus, automatische Helligkeit und Lesbarkeit stehen auch
+  /// in den Einstellungen, die dieselben Einträge schreiben. Bis 1.29.4 galt
+  /// dort Umgestelltes erst beim nächsten Start der Kamera, und das Feld im
+  /// Scan zeigte bis dahin das Gegenteil. Jetzt gilt es nach dem Zurück, über
+  /// dieselben Wege wie im Feld, ohne die Kamera neu zu starten. Ohne Kamera
+  /// liest der nächste Start die Einträge ohnehin.
+  void _syncCameraPrefs() {
+    if (_camera == null) return;
+    final db = widget.lookup.db;
+    _setAutoZoom(db.meta(_zoomModeKey) != '0');
+    _setAutoFocus(db.meta(_focusKey) != '0');
+    final exposure = db.meta(_exposureKey) != '0';
+    if (exposure != _autoExposure) _setAutoExposure(exposure);
+    final tuning = ReadTuning.decode(db.meta(_tuningKey));
+    if (tuning?.encode() != _tuning?.encode()) _setTuning(tuning);
   }
 
   @override
@@ -1483,6 +1477,18 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       );
       _photoCards = added ?? const [];
       _photoUntil = DateTime.now().add(const Duration(seconds: 90));
+      // „Fertig“ schließt die Seite ohne eigene Bestätigung: Der Scan sagt,
+      // wie viele Karten das Foto gebracht hat. Die Kamera braucht zum
+      // Anlaufen etwa eine Sekunde, darum steht der Hinweis länger.
+      if (mounted && _photoCards.isNotEmpty) {
+        final n = _photoCards.length;
+        _photoNoteTimer?.cancel();
+        setState(() => _photoNote = tr('$n ${n == 1 ? 'Karte' : 'Karten'} mit dem Foto übernommen',
+            '${n == 1 ? '1 card' : '$n cards'} added with the photo'));
+        _photoNoteTimer = Timer(const Duration(seconds: 4), () {
+          if (mounted) setState(() => _photoNote = null);
+        });
+      }
     } finally {
       _handedOver = false;
       _aggregator.reset();
@@ -2930,10 +2936,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   /// Solange für kein Spiel Kartendaten auf dem Gerät liegen, sucht der Scan
-  /// im Netz. Der Hinweis führt zu den Einstellungen und lässt sich wegtippen.
+  /// im Netz. Der Hinweis führt zu den Kartendaten in den Einstellungen und
+  /// lässt sich wegtippen.
   Widget _dataHint(ThemeData theme) {
     final settings = widget.settings;
-    if (settings == null || widget.onOpenSettings == null) return const SizedBox.shrink();
+    final open = widget.onOpenCardData ?? widget.onOpenSettings;
+    if (settings == null || open == null) return const SizedBox.shrink();
     final cards = widget.lookup.cards;
     return ListenableBuilder(
       listenable: Listenable.merge([cards, settings]),
@@ -2954,7 +2962,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                     style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
                   ),
                 ),
-                TextButton(onPressed: widget.onOpenSettings, child: Text(tr('Laden', 'Download'))),
+                TextButton(onPressed: open, child: Text(tr('Laden', 'Download'))),
                 IconButton(
                   tooltip: tr('Hinweis schließen', 'Dismiss hint'),
                   visualDensity: VisualDensity.compact,
@@ -3220,7 +3228,7 @@ String _countLine(int n, String total) => tr('$n ${n == 1 ? 'Karte' : 'Karten'} 
     '$n ${n == 1 ? 'card' : 'cards'} · Total $total');
 
 String _openLine(int n) =>
-    tr(' · $n Versionen ungeprüft', ' · $n ${n == 1 ? 'version' : 'versions'} unchecked');
+    tr(' · $n ${n == 1 ? 'Version' : 'Versionen'} ungeprüft', ' · $n ${n == 1 ? 'version' : 'versions'} unchecked');
 
 /// Rückmeldung nach dem Übernehmen: Bild, Name, Version und Preis der Karte.
 class AddedBanner extends StatelessWidget {

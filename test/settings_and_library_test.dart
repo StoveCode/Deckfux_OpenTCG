@@ -5,10 +5,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
 import 'package:tcg_collector/core/app_settings.dart';
 import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/cached_image.dart';
+import 'package:tcg_collector/core/host_pause.dart';
 import 'package:tcg_collector/core/keep_awake.dart';
 import 'package:tcg_collector/core/update_check.dart';
 import 'package:tcg_collector/data/api_client.dart';
@@ -19,7 +22,9 @@ import 'package:tcg_collector/data/models.dart';
 import 'package:tcg_collector/library/library_screen.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
 import 'package:tcg_collector/scan/scan_prefs.dart';
+import 'package:tcg_collector/scan/scan_screen.dart';
 import 'package:tcg_collector/scan/scan_session.dart';
+import 'package:tcg_collector/scan/text_recognition_service.dart';
 import 'package:tcg_collector/settings/settings_screen.dart';
 import 'package:tcg_collector/trade/trade_store.dart';
 
@@ -307,6 +312,8 @@ void main() {
     expect(find.textContaining('Zusammen rund 518 MB.'), findsOneWidget);
     expect(find.text('Alle Kartendaten laden'), findsOneWidget);
     expect(find.textContaining('Zusammen rund 518 MB.'), findsOneWidget);
+    // Ein Rat, keine Regel: Geladen wird auch über Mobilfunk.
+    expect(find.text('Nicht geladen · rund 408 MB, am besten im WLAN'), findsOneWidget);
     await tester.tap(find.text('Alle Kartendaten laden'));
     await tester.pumpAndSettle();
     expect(find.text('Alle Kartendaten laden?'), findsOneWidget);
@@ -338,6 +345,226 @@ void main() {
     expect(find.text('Alle Kartendaten aktualisieren'), findsOneWidget);
     expect(find.text('Beide Spiele sind in Englisch und Deutsch geladen.'), findsOneWidget);
     expect(find.text('Alle Kartendaten laden'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: alle Kartendaten laden geht weiter, wenn man die Einstellungen verlässt', (tester) async {
+    await phone(tester);
+    // Den Bildschirm hält die App über diesen Kanal an; ohne Antwort hinge
+    // der Download im Test.
+    const device = MethodChannel('tcg_collector/wach');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, (call) async => null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, null));
+    // Ohne Netz scheitert jedes Paket am ersten Abruf: Magic fragt nach der
+    // Dateiliste, Yu-Gi-Oh nach der Version der Daten. Die Antwort kommt nach
+    // einer Sekunde: So ist die Seite weg, während das erste Paket lädt.
+    final asked = <String>[];
+    final offline = CardLookup(db,
+        api: ApiClient(
+          client: MockClient((req) async {
+            asked.add(req.url.path);
+            await Future<void>.delayed(const Duration(seconds: 1));
+            return http.Response('', 500);
+          }),
+          pause: HostPause(),
+        ));
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: nav,
+      theme: AppTheme.light,
+      home: const Scaffold(body: Text('Scan')),
+    ));
+    nav.currentState!.push(MaterialPageRoute<void>(
+      builder: (_) =>
+          SettingsScreen(lookup: offline, session: lib, trade: trade, settings: AppSettings(db), updates: UpdateCheck(db)),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kartendaten'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alle Kartendaten laden'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Laden'));
+    await tester.pump();
+    // Gleich zurück zum Scan, während das erste Paket noch lädt.
+    nav.currentState!.popUntil((route) => route.isFirst);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(find.text('Scan'), findsOneWidget);
+    expect(asked, ['/bulk-data', '/bulk-data', '/api/v7/checkDBVer.php', '/api/v7/checkDBVer.php'],
+        reason: 'alle vier Pakete, nicht nur das, das beim Verlassen lief');
+    expect(offline.cards.busy, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: „Fokusreihe“ steht nur mit Autofokus da, wie im Feld im Scan', (tester) async {
+    await phone(tester);
+    final settings = AppSettings(db)..multiScan = true;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings, updates: UpdateCheck(db)),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('Scan'));
+    await tester.pumpAndSettle();
+    final series = find.byKey(const ValueKey('mehrfach-fokusreihe'));
+    final focus = find.byKey(const ValueKey('scan-autofokus'));
+    final page = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(series, 150, scrollable: page);
+    expect(series, findsOneWidget);
+    await tester.scrollUntilVisible(focus, 150, scrollable: page);
+    await tester.tap(focus);
+    await tester.pump();
+    expect(ScanPrefs(db).autoFocus, isFalse);
+    expect(series, findsNothing);
+    await tester.tap(focus);
+    await tester.pump();
+    expect(series, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: „Löschen“ bei Yu-Gi-Oh Englisch sagt, dass die deutschen Namen mitgehen', (tester) async {
+    await phone(tester);
+    // Beide Spiele in Englisch und Deutsch geladen.
+    for (final key in ['cards_magic_at', 'names_de_magic_at', 'cards_yugioh_at', 'names_de_yugioh_at']) {
+      db.setMeta(key, '2026-12-01T10:00:00');
+    }
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: AppSettings(db), updates: UpdateCheck(db)),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('Kartendaten'));
+    await tester.pumpAndSettle();
+    Future<void> sheet(int englishRow) async {
+      final row = find.text('Englisch').at(englishRow);
+      await tester.scrollUntilVisible(row, 150, scrollable: find.byType(Scrollable).last);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+
+    await sheet(1);
+    expect(find.text('Yu-Gi-Oh Englisch'), findsOneWidget);
+    expect(find.text('Die deutschen Namen gehen mit'), findsOneWidget);
+    await tester.tapAt(const Offset(195, 40));
+    await tester.pumpAndSettle();
+    // Bei Magic bleiben die deutschen Namen: kein Zusatz.
+    await sheet(0);
+    expect(find.text('Magic Englisch'), findsOneWidget);
+    expect(find.text('Die deutschen Namen gehen mit'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: ein Fehler beim Laden der Preise steht bei den Preisen, nicht bei den Kartendaten',
+      (tester) async {
+    await phone(tester);
+    const device = MethodChannel('tcg_collector/wach');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, (call) async => null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, null));
+    final failing = CardLookup(db,
+        api: ApiClient(client: MockClient((_) async => http.Response('', 500)), pause: HostPause()));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(
+          lookup: failing, session: lib, trade: trade, settings: AppSettings(db), updates: UpdateCheck(db)),
+    ));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Cardmarket-Preise'), 200);
+    await tester.tap(find.text('Cardmarket-Preise'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Laden').first);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Laden der Preise fehlgeschlagen: Server antwortet mit 500'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Kartendaten'), -200);
+    await tester.tap(find.text('Kartendaten'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('fehlgeschlagen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: ohne Netz sagt ein gescheiterter Download „keine Verbindung“', (tester) async {
+    await phone(tester);
+    const device = MethodChannel('tcg_collector/wach');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, (call) async => null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, null));
+    final offline = CardLookup(db,
+        api: ApiClient(
+          client: MockClient((_) async => throw const SocketException('Failed host lookup: api.scryfall.com')),
+          pause: HostPause(),
+        ));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(
+          lookup: offline, session: lib, trade: trade, settings: AppSettings(db), updates: UpdateCheck(db)),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kartendaten'));
+    await tester.pumpAndSettle();
+    // Magic steht zuerst.
+    await tester.tap(find.text('Englisch').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Englisch laden'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Download fehlgeschlagen: keine Verbindung'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: vom Hinweis im Scan aus öffnen sie gleich die Kartendaten, zurück geht es zur Übersicht',
+      (tester) async {
+    await phone(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(
+        lookup: lookup,
+        session: lib,
+        trade: trade,
+        settings: AppSettings(db),
+        updates: UpdateCheck(db),
+        openCardData: true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Alle Kartendaten laden'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Einstellungen'), findsOneWidget);
+    expect(find.text('Alle Kartendaten laden'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Scan: „Laden“ im Hinweis führt zu den Kartendaten, das Zahnrad zur Übersicht', (tester) async {
+    await phone(tester);
+    final opened = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      // Verdeckt (active: false) öffnet der Scan keine Kamera.
+      home: ScanScreen(
+        active: false,
+        lookup: lookup,
+        session: lib,
+        cardmarket: CardmarketNavigator(),
+        ocr: TextRecognitionService(),
+        onShowList: () {},
+        onOpenSettings: () => opened.add('Übersicht'),
+        onOpenCardData: () => opened.add('Kartendaten'),
+        settings: AppSettings(db),
+        trade: trade,
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('Mit Kartendaten auf dem Handy erkennt der Scan schneller und auch ohne Netz.'), findsOneWidget);
+    await tester.tap(find.text('Laden'));
+    await tester.pump();
+    expect(opened, ['Kartendaten']);
+    await tester.tap(find.byTooltip('Einstellungen'));
+    await tester.pump();
+    expect(opened, ['Kartendaten', 'Übersicht']);
     expect(tester.takeException(), isNull);
   });
 
@@ -437,7 +664,10 @@ void main() {
     await tester.enterText(find.byType(TextField).last, List.filled(12, '1 Lightning Bolt').join('\n'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Aus der Zwischenablage'));
+    // Mit Tastatur rollt der Inhalt des Fensters: Der Knopf liegt weiter unten.
+    await tester.ensureVisible(find.text('Aus der Zwischenablage einfügen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Aus der Zwischenablage einfügen'));
     await tester.pumpAndSettle();
     expect(reads, 1);
     expect(find.text('2 Wall of Omens\n1 Plains'), findsOneWidget);
@@ -612,6 +842,22 @@ void main() {
     expect(find.byType(CardImage), findsNWidgets(3));
     expect(find.text('2×'), findsOneWidget);
     expect(find.byTooltip('Als Liste zeigen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: Ein Proxy zeigt in der Liste „Proxy“ statt des Trends', (tester) async {
+    await phone(tester);
+    lib.changeAll([lib.add(card('Adler', 2, 80))], (e) => e.proxy = true);
+    lib.add(card('Zebra', 1, 9));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: LibraryScreen(session: lib, cardmarket: CardmarketNavigator(), lookup: lookup, trade: trade),
+    ));
+    await tester.pump();
+    expect(find.text('Proxy'), findsOneWidget);
+    expect(find.text('Trend ${formatEuro(80)}'), findsNothing);
+    expect(find.text('Trend ${formatEuro(9)}'), findsOneWidget);
+    expect(find.text('NM · EN'), findsNWidgets(2), reason: '„Proxy“ steht nicht noch einmal in der Zeile darüber');
     expect(tester.takeException(), isNull);
   });
 

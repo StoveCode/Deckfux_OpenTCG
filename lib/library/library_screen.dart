@@ -23,8 +23,10 @@ import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
 import '../scan/scan_session.dart';
 import '../share/share_sheet.dart';
+import '../share/shared_import.dart';
 import '../share/shared_screens.dart';
 import '../share/shared_store.dart';
+import '../trade/copy_dialogs.dart';
 import '../trade/decks_screen.dart' show ManaSymbol;
 import '../trade/trade_store.dart';
 import 'card_sheet.dart';
@@ -323,9 +325,14 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
       current: folders.length == 1 ? folders.single ?? LibraryFilter.noFolder : null,
     );
     if (pick == null || !mounted) return;
-    final moved = _lib.moveToFolder(_selected.toList(), pick.target);
+    final cards = _selected.fold<int>(0, (n, e) => n + e.quantity);
+    final log = <(int, int?, int)>[];
+    final moved = _lib.moveToFolder(_selected.toList(), pick.target, log: log);
+    // Nichts geändert: Die Auswahl bleibt, wie bei „Ins Deck legen“, etwa für
+    // den Ordner, der gemeint war.
+    if (moved == 0) return _toast(_alreadyThere(cards));
     _endSelection();
-    _toast(_movedText(moved, pick.target));
+    _toast(_movedText(moved, pick.target), undo: () => _lib.undoMove(log));
   }
 
   /// Knopf „Mehr“: ins Deck legen, vormerken, teilen, exportieren, entfernen.
@@ -511,25 +518,38 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
       ),
     );
     if (pick == null || !mounted) return;
-    final moved = _lib.moveToFolder(list, pick.target);
-    _toast(_movedText(moved, pick.target));
+    // Kamen neue Preise an, während das Blatt offen war, hat die Bibliothek
+    // ihre Einträge neu eingelesen: dieselben Karten als neue Objekte. Über
+    // die Nummer findet sie sie wieder, sonst verschöbe sich nichts.
+    final byId = {for (final e in _lib.entries) if (e.id != null) e.id!: e};
+    final now = [for (final e in list) byId[e.id] ?? e];
+    final log = <(int, int?, int)>[];
+    final moved = _lib.moveToFolder(now, pick.target, log: log);
+    if (moved == 0) return _toast(_alreadyThere(qty));
+    // Ein Tipp verschiebt alles Gezeigte, ohne Filter die ganze Bibliothek:
+    // Ein falscher Ordner ließe sich sonst nur mit einer Sicherung beheben.
+    _toast(_movedText(moved, pick.target), undo: () => _lib.undoMove(log));
   }
 
   /// Was nach dem Verschieben unten steht.
   String _movedText(int moved, int? folderId) {
     final name = _lib.folder(folderId)?.name;
-    return moved == 0
-        ? tr('Die Karten liegen schon dort.', 'The cards are already there.')
-        : name == null
-            ? tr(
-                '$moved ${moved == 1 ? 'Karte liegt' : 'Karten liegen'} jetzt in keinem Ordner.',
-                '${moved == 1 ? '1 card is' : '$moved cards are'} now in no folder.',
-              )
-            : tr(
-                '$moved ${moved == 1 ? 'Karte liegt' : 'Karten liegen'} jetzt in „$name“.',
-                '${moved == 1 ? '1 card is' : '$moved cards are'} now in “$name”.',
-              );
+    return name == null
+        ? tr(
+            '$moved ${moved == 1 ? 'Karte liegt' : 'Karten liegen'} jetzt in keinem Ordner.',
+            '${moved == 1 ? '1 card is' : '$moved cards are'} now in no folder.',
+          )
+        : tr(
+            '$moved ${moved == 1 ? 'Karte liegt' : 'Karten liegen'} jetzt in „$name“.',
+            '${moved == 1 ? '1 card is' : '$moved cards are'} now in “$name”.',
+          );
   }
+
+  /// Was unten steht, wenn keine der [cards] Karten den Ort gewechselt hat.
+  static String _alreadyThere(int cards) => tr(
+        '${cards == 1 ? 'Die Karte liegt' : 'Die Karten liegen'} schon dort.',
+        '${cards == 1 ? 'The card is' : 'The cards are'} already there.',
+      );
 
   /// Die Gruppen des Filterblatts, in denen etwas gewählt ist: Schlüssel,
   /// Beschriftung und was die Gruppe wieder leert.
@@ -548,7 +568,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
         ('wert', text(label), clearing(() => f
           ..minValue = null
           ..maxValue = null)),
-      if (f.set case final set?) ('set', text(set), clearing(() => f.set = null)),
+      if (f.sets.isNotEmpty) ('set', text((f.sets.toList()..sort()).join(', ')), clearing(f.sets.clear)),
       if (f.conditions.isNotEmpty)
         (
           'zustand',
@@ -589,6 +609,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
         if (f.ranges[r.id] case (final min, final max))
           (r.id, text('${r.name} ${CardRange.rangeLabel(min, max)}'), clearing(() => f.ranges.remove(r.id))),
       if (f.foil case final foil?) ('foil', text(foil ? 'Foil' : tr('Ohne Foil', 'No foil')), clearing(() => f.foil = null)),
+      if (f.unverified) ('version', text(tr('Version ungeprüft', 'Version unverified')), clearing(() => f.unverified = false)),
     ];
   }
 
@@ -632,26 +653,49 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
     return list;
   }
 
-  void _toast(String text) {
+  /// Kurze Meldung unten. Mit [undo] steht daneben „Rückgängig“, und sie
+  /// bleibt 8 Sekunden.
+  void _toast(String text, {VoidCallback? undo}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+      ..showSnackBar(SnackBar(
+        content: Text(text),
+        // Mit Knopf bliebe die Meldung sonst stehen, bis man ihn antippt.
+        persist: false,
+        duration: Duration(seconds: undo == null ? 4 : 8),
+        action: undo == null ? null : SnackBarAction(label: tr('Rückgängig', 'Undo'), onPressed: undo),
+      ));
   }
 
   late final CsvTransfer _csv = CsvTransfer(library: _lib, lookup: widget.lookup);
 
-  /// Exportieren: ein Eintrag im Menü, die Form wählt man im Blatt, mit
-  /// Beispiel. Exportiert wird, was gerade zu sehen ist.
+  /// Läuft die Suche einer CSV-Datei, steht hier, ob sie angehalten werden
+  /// soll; sonst null. Solange sie läuft, zeigt die Fortschrittszeile
+  /// „Abbrechen“.
+  bool? _stopCsv;
+
   /// Was Exportieren und Kopieren hinausgeben: die Auswahl, solange etwas
   /// gewählt ist, sonst was die Liste zeigt.
   List<SessionEntry> get _outgoing => _selecting && _selected.isNotEmpty ? _pickedInOrder : _filtered;
 
+  /// Exportieren: ein Eintrag im Menü, die Form wählt man im Blatt, mit
+  /// Beispiel. Exportiert wird, was gerade zu sehen ist.
   Future<void> _export() async {
-    final list = _outgoing;
+    final all = _outgoing;
+    // Proxys bleiben draußen wie beim Teilen und in der CSV-Datei: Wer die
+    // Liste bekommt, hielte sie für echte Karten.
+    final list = [for (final e in all) if (!e.proxy) e];
+    // Ohne etwas zum Exportieren gleich die Antwort, nicht erst nach der Wahl
+    // im Blatt.
+    if (list.isEmpty) {
+      return _toast(all.isEmpty
+          ? tr('Es gibt nichts zu exportieren.', 'There is nothing to export.')
+          : tr('Proxys werden nicht exportiert.', 'Proxies are not exported.'));
+    }
     final style = await showExportSheet(
       context,
-      count: list.length,
+      count: list.fold(0, (n, e) => n + e.quantity),
       hasMagic: list.any((e) => e.card.game == Game.magic),
       selection: _selecting && _selected.isNotEmpty,
     );
@@ -659,7 +703,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
     return switch (style) {
       'manabox' => _csv.export(CsvSource.manaBox, list, toast: _toast),
       'dragonshield' => _csv.export(CsvSource.dragonShield, list, toast: _toast),
-      _ => _copy(style),
+      _ => _copy(style, list),
     };
   }
 
@@ -673,24 +717,46 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
     if (way == 'shared') {
       return openSharedFile(context, store: _shared, trade: widget.trade, library: _lib, offerImport: true);
     }
-    await _csv.import(
-      context,
-      busy: (text) {
-        if (mounted) setState(() => _busy = text);
-      },
-      toast: _toast,
-      fallback: (result, name) => pickForTextImport(result, name, _lib.remembered(result.candidates)),
-    );
+    setState(() => _stopCsv = false);
+    try {
+      await _csv.import(
+        context,
+        busy: (text) {
+          if (mounted) setState(() => _busy = text);
+        },
+        toast: _toast,
+        fallback: (result, name) => pickForTextImport(result, name, _lib.remembered(result.candidates)),
+        stopped: () => _stopCsv ?? false,
+      );
+    } finally {
+      if (mounted) setState(() => _stopCsv = null);
+    }
   }
 
-  Future<void> _copy(String style) async {
-    final list = _outgoing;
-    if (list.isEmpty) return _toast(tr('Es gibt nichts zu kopieren.', 'There is nothing to copy.'));
-    await Clipboard.setData(ClipboardData(text: ScanSession.asText(list, style: style)));
-    _toast(tr(
-      '${list.length} Einträge kopiert.',
-      list.length == 1 ? '1 entry copied.' : '${list.length} entries copied.',
-    ));
+  /// Kopiert [list] als Text. Für die Wants bei Cardmarket fragt es wie beim
+  /// Deck und beim Einkauf nach Spiel und Block: Cardmarket führt Wants je
+  /// Spiel, und eine Wantslist fasst 150 Zeilen.
+  Future<void> _copy(String style, List<SessionEntry> list) async {
+    List<String> lines;
+    if (style != 'cardmarket') {
+      lines = ScanSession.asText(list, style: style).split('\n');
+    } else {
+      final counts = <Game, int>{};
+      for (final e in list) {
+        counts[e.card.game] = (counts[e.card.game] ?? 0) + e.quantity;
+      }
+      final game = await pickGame(context, counts);
+      if (game == null || !mounted) return;
+      final all = ScanSession.asText([for (final e in list) if (e.card.game == game) e], style: style).split('\n');
+      final block = await pickBlock(context, (all.length / 150).ceil());
+      if (block == null || !mounted) return;
+      lines = all.skip(block * 150).take(150).toList();
+    }
+    await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+    // Jede Zeile beginnt mit ihrer Stückzahl: So zählt die Meldung Karten
+    // wie der Kopf der Bibliothek, auch wenn nur ein Block kopiert ist.
+    final n = lines.fold<int>(0, (s, l) => s + int.parse(l.split(' ').first));
+    _toast(tr('$n ${n == 1 ? 'Karte' : 'Karten'} kopiert.', n == 1 ? '1 card copied.' : '$n cards copied.'));
   }
 
   Future<void> _importText() async {
@@ -725,10 +791,13 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                   minLines: 4,
                   maxLines: 7,
                   decoration: InputDecoration(
-                    hintText: tr(
-                      'Eine Karte pro Zeile, zum Beispiel\n2 Wall of Omens\n1 Plains (ZEN)',
-                      'One card per line, for example\n2 Wall of Omens\n1 Plains (ZEN)',
-                    ),
+                    // Das Beispiel passt zum gewählten Spiel.
+                    hintText: game == Game.yugioh
+                        ? tr('Eine Karte pro Zeile, zum Beispiel\n3 Dark Magician', 'One card per line, for example\n3 Dark Magician')
+                        : tr(
+                            'Eine Karte pro Zeile, zum Beispiel\n2 Wall of Omens\n1 Plains (ZEN)',
+                            'One card per line, for example\n2 Wall of Omens\n1 Plains (ZEN)',
+                          ),
                     border: const OutlineInputBorder(),
                   ),
                 ),
@@ -737,10 +806,15 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                   child: TextButton.icon(
                     onPressed: () async {
                       final clip = (await Clipboard.getData('text/plain'))?.text ?? '';
-                      if (clip.trim().isNotEmpty) setLocal(() => text.text = clip);
+                      // Wie auf der Seite „Neues Deck“: Ein Knopf, der nichts
+                      // tut, sagt wenigstens, warum.
+                      if (clip.trim().isEmpty) {
+                        return _toast(tr('In der Zwischenablage steht kein Text.', 'There is no text on the clipboard.'));
+                      }
+                      setLocal(() => text.text = clip);
                     },
                     icon: const Icon(Icons.content_paste, size: 18),
-                    label: Text(tr('Aus der Zwischenablage', 'From clipboard')),
+                    label: Text(tr('Aus der Zwischenablage einfügen', 'Paste from clipboard')),
                   ),
                 ),
               ],
@@ -754,42 +828,90 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
       ),
     );
     if (ok != true) return;
-    final lines = ScanSession.parseText(text.text);
+    final lines = ScanSession.parseTextWithSets(text.text);
     if (lines.isEmpty) return _toast(tr('Keine Zeile erkannt.', 'No lines recognized.'));
-    var found = 0;
+    // Erst suchen, dann übernehmen: Fehlt etwas, entscheidet man vorher, ob
+    // der Rest in die Bibliothek kommt, wie bei einer CSV-Datei.
+    final found = <CsvMatch>[];
     final missing = <String>[];
     for (var i = 0; i < lines.length; i++) {
-      final (qty, name) = lines[i];
+      final (qty, name, bracket) = lines[i];
       if (mounted) {
         setState(() => _busy = tr('Suche ${i + 1} von ${lines.length}: $name', 'Searching ${i + 1} of ${lines.length}: $name'));
       }
       try {
-        final r = await widget.lookup.searchByName(game, name);
+        // Nennt die Zeile ein Set, kommt jeder Druck der Karte in Frage.
+        final r = await widget.lookup.searchByName(game, name, maxVersions: bracket == null ? null : 100000);
         final card = pickForTextImport(r, name, _lib.remembered(r.candidates));
         if (card == null) {
           missing.add(name);
           continue;
         }
-        _lib.add(card, alternatives: r.candidates, versionOpen: r.candidates.length > 1, quantity: qty, language: 'EN');
-        found++;
+        final row = CsvCard(
+          line: i + 1,
+          name: name,
+          // „(ROE)“ ist ein Kürzel, „(Rise of the Eldrazi)“ ein Name; ein
+          // kurzes Wort wie „(Ixalan)“ kann beides sein. Passt kein Set der
+          // Karte, gilt die Wahl wie ohne Klammer.
+          setCode: bracket != null && RegExp(r'^[A-Za-z0-9]{2,6}$').hasMatch(bracket) ? bracket.toUpperCase() : null,
+          setName: bracket,
+          quantity: qty,
+        );
+        if (bracket == null) {
+          found.add(CsvMatch(row, card, alternatives: r.candidates, versionOpen: r.candidates.length > 1));
+        } else {
+          // Ist die gewählte Version (die zuletzt gewählte, sonst die
+          // günstigste) einer der Drucke des Sets, bleibt sie: Sonst käme der
+          // erste Druck des Sets als neuer Eintrag neben den gemerkten.
+          final m = matchCsvCard(row, r, () => card)!;
+          found.add(m.alternatives.any((c) => ScanSession.sameCard(c, card))
+              ? CsvMatch(row, card, alternatives: m.alternatives, versionOpen: m.versionOpen)
+              : m);
+        }
       } catch (_) {
         missing.add(name);
       }
     }
     if (!mounted) return;
     setState(() => _busy = null);
-    if (missing.isEmpty) {
-      _toast(tr('$found Karten eingefügt.', found == 1 ? '1 card added.' : '$found cards added.'));
-    } else {
-      await showDialog<void>(
+    final n = found.fold<int>(0, (s, m) => s + m.row.quantity);
+    if (missing.isNotEmpty) {
+      final k = missing.length;
+      final go = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(tr('$found eingefügt, ${missing.length} nicht gefunden', '$found added, ${missing.length} not found')),
+          title: Text(tr(
+            '${selectionCards(n)} gefunden, $k ${k == 1 ? 'Zeile' : 'Zeilen'} nicht gefunden',
+            '${selectionCards(n)} found, ${k == 1 ? '1 row' : '$k rows'} not found',
+          )),
           content: SingleChildScrollView(child: Text(missing.join('\n'))),
-          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+          // Ohne Treffer gibt es nichts hinzuzufügen.
+          actions: found.isEmpty
+              ? [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))]
+              : [
+                  TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
+                  FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Hinzufügen', 'Add'))),
+                ],
         ),
       );
+      if (go != true || !mounted) return;
     }
+    // Was dazukam, je Eintrag mit Stückzahl: So nimmt „Rückgängig“ genau
+    // das wieder heraus.
+    final added = <(SessionEntry, int)>[];
+    _lib.bulk(() {
+      for (final m in found) {
+        final entry = _lib.add(
+          m.card,
+          alternatives: m.alternatives,
+          versionOpen: m.versionOpen,
+          quantity: m.row.quantity,
+          language: 'EN',
+        );
+        added.add((entry, m.row.quantity));
+      }
+    });
+    _toast(tr('${selectionCards(n)} hinzugefügt.', '${selectionCards(n)} added.'), undo: () => undoSharedImport(_lib, added));
   }
 
   Future<void> _clear() async {
@@ -844,11 +966,12 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
         // Was es nur für ein Spiel gibt (Farbe, Kartentyp, Attribut …), gilt
         // allein, solange dieses Spiel gewählt oder das einzige ist.
         _filter.limitTo(_game ?? (games.length == 1 ? games.single : null));
+        // Ein gewähltes Set oder eine Seltenheit kann es im gewählten Spiel
+        // nicht mehr geben. Das steht vor den Chips der aktiven Filter: Sonst
+        // stünde dort noch ein Set, das nicht mehr gilt, und der Filterknopf
+        // zählte es mit.
+        _filter.dropMissing(_lib.entries, _game);
         final active = _activeFilters();
-        // Das gewählte Set kann es im gewählten Spiel nicht mehr geben.
-        if (_filter.set case final set? when !_lib.entries.any((e) => (_game == null || e.card.game == _game) && e.card.setName == set)) {
-          _filter.set = null;
-        }
         final list = _filtered;
         final groups = _groupByCard(list);
         // Was nicht mehr in der Bibliothek liegt, ist auch nicht mehr gewählt.
@@ -881,6 +1004,8 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
         // Auswahl nach Suche, Ordner oder Filterblatt.
         final opensValue =
             widget.history != null && _query.isEmpty && !_filter.any && _lib.entries.isNotEmpty && !_selecting;
+        // Allein ein getippter Name grenzt ein: kein Spiel, Ordner oder Filter.
+        final searchOnly = _query.isNotEmpty && _game == null && !_filter.any;
         return PopScope(
           // Zurück beendet zuerst die Auswahl.
           canPop: !_selecting,
@@ -946,7 +1071,8 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                   const PopupMenuDivider(),
                   // Alles, was Karten hinein- oder hinausbringt, steht hinter
                   // zwei Einträgen: Text und CSV-Datei wählt man im Blatt.
-                  menuEntry('import', Icons.file_download_outlined, tr('Importieren', 'Import')),
+                  // Solange eine Suche läuft, startet keine zweite darüber.
+                  menuEntry('import', Icons.file_download_outlined, tr('Importieren', 'Import'), enabled: _busy == null),
                   menuEntry('export', Icons.file_upload_outlined, tr('Exportieren', 'Export')),
                   menuEntry('folder', Icons.drive_file_move_outlined, tr('In Ordner legen', 'Move to folder')),
                   const PopupMenuDivider(),
@@ -983,9 +1109,16 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  _anyFilter || picked.isNotEmpty
+                                  // „Auswahl“ ist das, was man in der
+                                  // Mehrfachauswahl gewählt hat; was ein Filter
+                                  // übrig lässt, sind die gezeigten Karten.
+                                  picked.isNotEmpty
                                       ? tr('Wert der Auswahl', 'Selection value')
-                                      : tr('Wert der Sammlung', 'Collection value'),
+                                      : _anyFilter
+                                          ? tr('Wert der gezeigten Karten', 'Value of cards shown')
+                                          : tr('Wert der Sammlung', 'Collection value'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                                 ),
                                 Row(
@@ -1046,22 +1179,38 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                     // beiden Sprachen.
                     hintText: tr('Karte suchen', 'Search cards'),
                     prefixIcon: const Icon(Icons.search),
-                    // Alle weiteren Filter liegen hinter einem Knopf, damit die
-                    // Seite ruhig bleibt; die Zahl zeigt, wie viele gelten.
-                    suffixIcon: IconButton(
-                      key: const ValueKey('filter-knopf'),
-                      tooltip: active.isEmpty
-                          ? 'Filter'
-                          : tr('Filter, ${active.length} aktiv', 'Filters, ${active.length} active'),
-                      onPressed: _openFilter,
-                      // In der Farbe der App: Die Zahl ist ein Hinweis, kein Alarm.
-                      icon: Badge(
-                        isLabelVisible: active.isNotEmpty,
-                        backgroundColor: theme.colorScheme.primary,
-                        textColor: theme.colorScheme.onPrimary,
-                        label: Text('${active.length}'),
-                        child: const Icon(Icons.tune),
-                      ),
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Wie in den übrigen Suchfeldern: Ein Tipp leert die
+                        // Eingabe, statt Buchstabe für Buchstabe zu löschen.
+                        if (_search.text.isNotEmpty)
+                          IconButton(
+                            tooltip: tr('Eingabe löschen', 'Clear input'),
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _search.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                        // Alle weiteren Filter liegen hinter einem Knopf, damit
+                        // die Seite ruhig bleibt; die Zahl zeigt, wie viele gelten.
+                        IconButton(
+                          key: const ValueKey('filter-knopf'),
+                          tooltip: active.isEmpty
+                              ? 'Filter'
+                              : tr('Filter, ${active.length} aktiv', 'Filters, ${active.length} active'),
+                          onPressed: _openFilter,
+                          // In der Farbe der App: Die Zahl ist ein Hinweis, kein Alarm.
+                          icon: Badge(
+                            isLabelVisible: active.isNotEmpty,
+                            backgroundColor: theme.colorScheme.primary,
+                            textColor: theme.colorScheme.onPrimary,
+                            label: Text('${active.length}'),
+                            child: const Icon(Icons.tune),
+                          ),
+                        ),
+                      ],
                     ),
                     isDense: true,
                   ),
@@ -1160,6 +1309,13 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                       const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
                       const SizedBox(width: 12),
                       Expanded(child: Text(_busy!, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      // Eine falsche Datei muss nicht bis zum Ende durchsucht
+                      // werden: Übernommen ist bis zur Übersicht nichts.
+                      if (_stopCsv == false)
+                        TextButton(
+                          onPressed: () => setState(() => _stopCsv = true),
+                          child: Text(tr('Abbrechen', 'Cancel')),
+                        ),
                     ],
                   ),
                 ),
@@ -1168,11 +1324,22 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                     ? EmptyState(
                         _lib.entries.isEmpty
                             ? tr(
-                                'Noch keine Karte in der Bibliothek.\nScanne Karten oder füge eine Liste ein.',
-                                'No cards in the library yet.\nScan cards or paste a list.',
+                                'Noch keine Karte in der Bibliothek.\nScanne Karten oder importiere sie über das Menü.',
+                                'No cards in the library yet.\nScan cards or import them from the menu.',
                               )
-                            : tr('Kein Eintrag passt zum Filter.', 'No entry matches the filter.'),
-                        action: _anyFilter ? tr('Filter zurücksetzen', 'Reset filters') : null,
+                            // Nur ein Name getippt: Von einem Filter zu
+                            // sprechen, führte auf die falsche Spur.
+                            : searchOnly
+                                ? tr(
+                                    'Nichts in der Bibliothek passt zu „${_search.text.trim()}“.',
+                                    'Nothing in the library matches “${_search.text.trim()}”.',
+                                  )
+                                : tr('Kein Eintrag passt zum Filter.', 'No entry matches the filter.'),
+                        action: !_anyFilter
+                            ? null
+                            : searchOnly
+                                ? tr('Eingabe löschen', 'Clear input')
+                                : tr('Filter zurücksetzen', 'Reset filters'),
                         onAction: _resetFilters,
                       )
                     : album
@@ -1203,12 +1370,15 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                             selected: isPicked,
                             onTap: () => _selecting ? _toggle(group) : _edit(e),
                             onLongPress: () => _toggle(group),
+                            // Ein Proxy zählt nichts und steht unter
+                            // „Wertvollste zuerst“ am Ende: „Proxy“ statt des
+                            // Trends, wie im Album und im Kartenblatt.
+                            priceText: e.proxy ? 'Proxy' : null,
                             subtitle: [
                               if (e.rarity != null) e.rarity!,
                               e.condition,
                               e.language,
                               if (e.isFoil) 'Foil',
-                              if (e.proxy) 'Proxy',
                               if (e.versionOpen) tr('Version ungeprüft', 'Version unverified'),
                               if (e.buyPrice != null) tr('gekauft für ${formatEuro(e.buyPrice)}', 'bought for ${formatEuro(e.buyPrice)}'),
                               ?_lib.folderName(e),

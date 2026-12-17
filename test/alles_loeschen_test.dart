@@ -97,6 +97,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Rückfrage zählt auch Karten und Decks eines ausgeblendeten Spiels mit', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(() {
+      activeGames = Game.values;
+      hideOtherGames = true;
+    });
+    // Nur Yu-Gi-Oh gewählt: Magic ist ausgeblendet (Vorgabe), Karten und
+    // Deck aus setUp stehen nirgends, gelöscht werden sie trotzdem.
+    final settings = AppSettings(db)..games = [Game.yugioh];
+    expect((lib.count, trade.decks.length), (0, 0));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(
+        lookup: lookup,
+        session: lib,
+        trade: trade,
+        settings: settings,
+        updates: UpdateCheck(db),
+        onEraseAll: () async {},
+      ),
+    ));
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('Sicherung und Löschen'), 200);
+    await tester.tap(find.text('Sicherung und Löschen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('alles-loeschen')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 Karten in der Bibliothek, 1 Deck'), findsOneWidget);
+    expect(find.byKey(const ValueKey('erst-sichern')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Ohne Rückruf (Tests anderer Bereiche) heißt der Bereich nur Sicherung', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: AppSettings(db), updates: UpdateCheck(db)),

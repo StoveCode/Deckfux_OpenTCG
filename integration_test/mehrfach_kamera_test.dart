@@ -336,13 +336,14 @@ void main() {
     await station('selbst-ausgeloest', seconds: 2);
 
     // Speichern & weiter, dieselbe Seite liegt noch da: Die App löst nicht
-    // noch einmal aus und sagt, warum.
+    // noch einmal aus und sagt, warum. Wurde gespeichert, steht davor, wie
+    // viele Karten übernommen sind.
     await tester.tap(find.byKey(const ValueKey('weiter')));
     await wait(() => find.byType(CameraPreview).evaluate().isNotEmpty, seconds: 10);
     await station('gleiche-seite-kamera', seconds: 4);
     expect(camera.pictures, 1, reason: 'dieselbe Seite nicht noch einmal');
     expect(tester.widget<Text>(find.byKey(const ValueKey('bisher'))).data,
-        contains(tr('Dieselbe Seite wie eben', 'Same page as before')));
+        contains(tr('Umblättern, dann löst die App wieder aus', 'Turn the page and the app shoots again')));
     await tester.pageBack();
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 150));

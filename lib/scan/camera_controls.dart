@@ -22,8 +22,8 @@ String cameraMessage(String code, {bool manualSearch = false}) => code == 'Timeo
     ? tr('Die Kamera antwortet nicht. Vielleicht benutzt sie gerade eine andere App; schließe sie und versuche es noch einmal.',
         'The camera is not responding. Another app may be using it; close that app and try again.')
     : code.contains('AccessDenied')
-        ? tr('Die App braucht die Kamera, um Karten zu lesen. Bitte erlaube den Zugriff in den Einstellungen.',
-            'The app needs the camera to read cards. Please allow access in Settings.')
+        ? tr('Die App braucht die Kamera, um Karten zu lesen. Bitte erlaube den Zugriff in den Einstellungen des Handys.',
+            "The app needs the camera to read cards. Please allow access in the phone's Settings.")
         : code == 'NoCamera'
             ? manualSearch
                 ? tr('Dieses Gerät hat keine Kamera. Im iOS-Simulator ist das normal, die Suche von Hand geht trotzdem.',
@@ -237,6 +237,20 @@ class CameraPanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Oben, nicht am Ende des rollenden Felds: Stove fand „Akku
+              // sparen“ am Ende der Einstellungsseite „Scan“ nicht (1.29.1);
+              // neue Scan-Schalter gehören nach oben.
+              if (onSaver != null)
+                _switchRow(
+                    tr('Akku sparen (liest seltener, ruht nach 45 s ohne Karte)',
+                        'Save battery (reads less often, rests after 45 s idle)'),
+                    saver ?? false,
+                    small,
+                    onSaver!,
+                    key: const ValueKey('feld-akku-sparen')), // l10n-ok
+              if (onHighRes != null)
+                _switchRow(tr('Kamera in 4K (liest kleinere Schrift, wird wärmer)', 'Camera in 4K (reads smaller print, runs warmer)'),
+                    highRes ?? false, small, onHighRes!),
               // Zoom
               head(
                 'Zoom', // l10n-ok
@@ -394,17 +408,6 @@ class CameraPanel extends StatelessWidget {
                   _switchRow(tr('Volle Auflösung, ${fullResLabel ?? ''}', 'Full resolution, ${fullResLabel ?? ''}'), fullRes,
                       small, onFullRes!),
               ],
-              if (onSaver != null)
-                _switchRow(
-                    tr('Akku sparen (liest seltener, ruht nach 45 s ohne Karte)',
-                        'Save battery (reads less often, rests after 45 s idle)'),
-                    saver ?? false,
-                    small,
-                    onSaver!,
-                    key: const ValueKey('feld-akku-sparen')), // l10n-ok
-              if (onHighRes != null)
-                _switchRow(tr('Kamera in 4K (liest kleinere Schrift, wird wärmer)', 'Camera in 4K (reads smaller print, runs warmer)'),
-                    highRes ?? false, small, onHighRes!),
               Row(
                 children: [
                   Expanded(

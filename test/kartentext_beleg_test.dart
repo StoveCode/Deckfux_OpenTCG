@@ -14,7 +14,7 @@ import 'package:tcg_collector/data/ygo_texts.dart';
 import 'package:tcg_collector/scan/art_decision.dart';
 import 'package:tcg_collector/scan/frame_mapper.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
-import 'package:tcg_collector/scan/scan_screen.dart';
+import 'package:tcg_collector/scan/scan_resolve.dart';
 import 'package:tcg_collector/scan/signal_parser.dart';
 
 /// Eine Karte von 600 × 870 Punkten; Zeilen im Textfeld ab 62 % der Höhe.

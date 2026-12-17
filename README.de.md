@@ -423,14 +423,18 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   ManaBox, Dragon Shield oder Delver Lens öffnen oder eine aus Deckfux
   geteilte Sammlung öffnen; bei CSV kommen Ordner, Zustand, Sprache
   und Foil mit, und vor dem Übernehmen zeigt die App, was in der Datei
-  steht. Exportieren: als Text in drei Formaten kopieren oder als CSV-Datei
+  steht. Seit 1.29.5 zeigt auch eine eingefügte Liste vorher, was nicht
+  gefunden wurde, ein Set in Klammern („1 Plains (ZEN)“) legt die Version
+  fest, und beides lässt sich mit „Rückgängig“ zurücknehmen. Exportieren: als Text in drei Formaten kopieren oder als CSV-Datei
   für ManaBox oder Dragon Shield. Die Spalten folgen der Anleitung von
   ManaBox und frei einsehbaren Lesern der beiden anderen Apps; mit
   Exportdateien aus den Apps selbst ist das nicht geprüft.
   Ordner als Lagerort (jeder Eintrag liegt in höchstens einem; einzelne
   Exemplare oder die ganze Auswahl verschieben). Filterblatt mit Wert von/bis,
   Set, Seltenheit, Zustand, Sprache und Foil; aktive Filter
-  stehen als Chips unter der Filterzeile.
+  stehen als Chips unter der Filterzeile. Seit 1.29.5 wählt man Sets aus
+  einer Liste mit Suche (auch mehrere), und „Version ungeprüft“ zeigt alle
+  Karten, deren Version noch offen ist.
   Karteneigenschaften im Filterblatt (seit 1.26.0): Spielwahl oben (nur bei
   mehr als einem Spiel, gekoppelt an die Spiel-Chips der Bibliothek), darunter
   nur die Eigenschaften dieses Spiels. Innerhalb einer Eigenschaft gilt

@@ -234,7 +234,9 @@ Import and export sit behind two menu entries. Import: paste a card list,
 open a CSV file from ManaBox, Dragon Shield or Delver Lens, or open a
 collection shared from Deckfux. For CSV, folders,
 condition, language and foil come along, and you see what the file holds
-before anything is added. Export: copy as text in three formats, or write a
+before anything is added. Since 1.29.5 a pasted list also shows first what
+was not found, a set in brackets ("1 Plains (ZEN)") fixes the print, and
+both can be taken back with "Undo". Export: copy as text in three formats, or write a
 CSV file for ManaBox or Dragon Shield. The columns follow ManaBox's own guide
 and open-source readers of the other two apps; they have not been checked
 against files exported by the apps themselves.
@@ -242,7 +244,9 @@ against files exported by the apps themselves.
 Folders say where a card is kept, such as a box or a binder: move single
 copies or everything shown at once, then filter by folder. One filter sheet
 holds the rest: value (say, everything from €10 up), set, rarity, condition,
-language and foil.
+language and foil. Since 1.29.5 sets are chosen from a searchable list
+(several at once), and "Version unverified" shows every card whose print is
+still open.
 
 Card properties (since 1.26.0): pick the game at the top of the filter sheet
 and only that game's properties are listed below. For Magic: card type

@@ -2,10 +2,10 @@ import '../data/app_db.dart';
 import 'print_code_boost.dart';
 
 /// Die Schalter der Kamera im Scan, so wie der Scan sie in der Datenbank
-/// ablegt. Der Scan stellt sie im Feld unter dem Kamera-Symbol, die
+/// ablegt. Der Scan stellt sie im Feld unter dem Regler-Symbol, die
 /// Einstellungen stellen dieselben Einträge unter „Scan“. Der Scan liest sie
-/// bei jedem Start der Kamera, also auch nach dem Schließen der
-/// Einstellungen.
+/// bei jedem Start der Kamera und übernimmt sie beim Zurück aus den
+/// Einstellungen in die laufende Kamera.
 class ScanPrefs {
   ScanPrefs(this._db);
 

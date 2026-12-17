@@ -195,8 +195,10 @@ String cardsCount(int n) => tr('$n ${n == 1 ? 'Karte' : 'Karten'}', n == 1 ? '1 
 
 /// Name und Symbol des Modus „Nur scannen“, überall dieselben.
 String get scanOnlyLabel => tr('Nur scannen', 'Scan only');
-String get scanOnlyHint => tr('Nichts kommt in die Bibliothek, ein Deck füllt sich trotzdem',
-    'Nothing goes into the library; a deck still fills up');
+/// Sagt, dass ein Deck jede Karte dazubekommt: Die Regel „erst füllen“ gilt
+/// hier nicht ([ScanOnlyIntoDeck]), und sonst steht das nirgends im Blatt.
+String get scanOnlyHint => tr('Nichts kommt in die Bibliothek, ein Deck bekommt jede Karte dazu',
+    'Nothing goes into the library; a deck gets every card added');
 const IconData scanOnlyIcon = Icons.visibility_outlined;
 
 /// Ob „Nur scannen“ gilt, wie gespeichert.
@@ -591,9 +593,9 @@ class _TargetSheetState extends State<_TargetSheet> {
             if (trade != null)
               Group(
                 title: 'Decks',
+                // Mit „Nur scannen“ sagt der Schalter oben schon, was gilt.
                 footer: _only
-                    ? tr('Mit „Nur scannen“ kommt jede gescannte Karte ins Deck dazu und nicht in die Bibliothek.',
-                        'With “Scan only”, every scanned card is added to the deck and not to the library.')
+                    ? null
                     : tr(
                         'Jede gescannte Karte kommt in die Bibliothek. Im Deck füllt sie zuerst, was auf der Liste noch fehlt, sonst kommt sie dazu.',
                         'Every scanned card goes into the library. In a deck it first fills what the list still lacks; otherwise it is added.',

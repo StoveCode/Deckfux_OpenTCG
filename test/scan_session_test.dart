@@ -216,6 +216,33 @@ void bibliothekTests() {
     );
   });
 
+  test('Textliste: Die Klammer am Ende kommt für sich, als Kürzel oder Name des Sets', () {
+    expect(
+      ScanSession.parseTextWithSets('2 Wall of Omens (ROE)\n1 Wall of Omens (Rise of the Eldrazi)\n3 Plains\n1 Sol Ring ()'),
+      [
+        (2, 'Wall of Omens', 'ROE'),
+        (1, 'Wall of Omens', 'Rise of the Eldrazi'),
+        (3, 'Plains', null),
+        (1, 'Sol Ring', null),
+      ],
+    );
+  });
+
+  test('Textliste: Überschriften der kopierten Yu-Gi-Oh-Deckliste und „SB:“ von MTGO sind keine Karten', () {
+    expect(
+      ScanSession.parseText('Main Deck\n3 Ash Blossom & Joyous Spring\nExtra Deck\n1 Accesscode Talker\nSide Deck\n'
+          '2 Nibiru, the Primal Being\nHauptdeck\n1 Pot of Desires\nMaindeck\n1 Sol Ring\nSB: 2 Pyroblast'),
+      [
+        (3, 'Ash Blossom & Joyous Spring'),
+        (1, 'Accesscode Talker'),
+        (2, 'Nibiru, the Primal Being'),
+        (1, 'Pot of Desires'),
+        (1, 'Sol Ring'),
+        (2, 'Pyroblast'),
+      ],
+    );
+  });
+
   test('Commander in exportierten Listen erkennen', () {
     // Arena: eigene Überschrift.
     expect(ScanSession.commandersIn("Commander\n1 Atraxa, Praetors' Voice (ONE) 196\n\nDeck\n1 Sol Ring"),

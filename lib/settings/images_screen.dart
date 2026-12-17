@@ -103,7 +103,8 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
         title: Text(tr('Alle ${g.label}-Bilder laden?', 'Download all ${g.label} images?')),
         content: Text([
           if (missing != null)
-            tr('Es fehlen noch ${_amount(missing, g)}.', '${_amount(missing, g)} still to download.'),
+            tr('Es ${missing == 1 ? 'fehlt' : 'fehlen'} noch ${_amount(missing, g)}.',
+                '${_amount(missing, g)} still to download.'),
           if (g == Game.yugioh && missing != null && missing > 300)
             tr(
                 'YGOPRODeck bittet darum, Bilder nicht in großer Zahl pro Sekunde abzurufen. Die App lädt darum '
@@ -216,8 +217,8 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
                           ? '…'
                           : files == 0
                               ? tr('noch keine', 'none yet')
-                              : tr('${formatCount(files)} Bilder · ${formatBytes(bytes!)}',
-                                  '${formatCount(files)} images · ${formatBytes(bytes)}'),
+                              : tr('${formatCount(files)} ${files == 1 ? 'Bild' : 'Bilder'} · ${formatBytes(bytes!)}',
+                                  '${formatCount(files)} ${files == 1 ? 'image' : 'images'} · ${formatBytes(bytes)}'),
                     ),
                   ],
                 ),
@@ -246,11 +247,11 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
                   ),
                 for (final g in activeGames) _game(g, stock?[g]),
                 Group(
-                  footer: tr('Gilt nur fürs Laden vorab.', 'Only for downloading in advance.'),
                   children: [
                     GroupSwitch(
                       key: const ValueKey('bilder-wlan'), // l10n-ok
                       title: tr('Nur im WLAN laden', 'Wi-Fi only'),
+                      subtitle: tr('Gilt nur fürs Laden vorab', 'Only for downloading in advance'),
                       value: _images.wifiOnly,
                       onChanged: (v) => _images.wifiOnly = v,
                     ),
@@ -426,12 +427,15 @@ class _ImageSetsScreenState extends State<ImageSetsScreen> {
   String _subtitle(ImageSet s, bool wanted) {
     final year = (s.released ?? '').length >= 4 ? s.released!.substring(0, 4) : null;
     final size = formatBytes(s.images * averageImageBytes(widget.game));
+    final one = s.images == 1;
     final state = s.complete
-        ? tr('${formatCount(s.images)} Bilder auf dem Gerät', '${formatCount(s.images)} images on the device')
+        ? tr('${formatCount(s.images)} ${one ? 'Bild' : 'Bilder'} auf dem Gerät',
+            '${formatCount(s.images)} ${one ? 'image' : 'images'} on the device')
         : wanted
-            ? tr('${formatCount(s.stored)} von ${formatCount(s.images)} Bildern, lädt',
-                '${formatCount(s.stored)} of ${formatCount(s.images)} images, downloading')
-            : tr('${formatCount(s.images)} Bilder, rund $size', '${formatCount(s.images)} images, about $size');
+            ? tr('${formatCount(s.stored)} von ${formatCount(s.images)} ${one ? 'Bild' : 'Bildern'}, lädt',
+                '${formatCount(s.stored)} of ${formatCount(s.images)} ${one ? 'image' : 'images'}, downloading')
+            : tr('${formatCount(s.images)} ${one ? 'Bild' : 'Bilder'}, rund $size',
+                '${formatCount(s.images)} ${one ? 'image' : 'images'}, about $size');
     return [?s.code, ?year, state].join(' · ');
   }
 

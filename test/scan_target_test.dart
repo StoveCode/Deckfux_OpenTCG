@@ -342,6 +342,8 @@ void main() {
       await tester.pump();
       expect(settings.ygoAskVersion, isTrue);
       expect(db.meta('ygo_ask_version'), '1', reason: 'der Scan liest genau diesen Eintrag');
+      // Gefragt wird nur bei mehreren Seltenheiten, wie in den Einstellungen.
+      expect(find.text('Gibt es die Karte im Set in mehreren Seltenheiten, fragt die App nach dem Scan.'), findsOneWidget);
       // In den Einstellungen umgestellt: Der Scan zeigt es.
       settings.ygoAskVersion = false;
       await tester.pump();
@@ -508,6 +510,22 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('scan-ziel-stand')));
       expect((opened.length, list), (1, 1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Fußzeile: eine offene Version heißt „1 Version ungeprüft“, mehrere „Versionen“', (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      final a = card(Game.yugioh, 'Ash Blossom', 5), b = card(Game.yugioh, 'Ash Blossom', 6);
+      lib.add(a, alternatives: [a, b], versionOpen: true);
+      await tester.pumpWidget(scan(settings));
+      final line = find.textContaining(' · Summe ');
+      expect(tester.widget<Text>(line).data, endsWith(' · 1 Version ungeprüft'));
+
+      final c = card(Game.yugioh, 'Effect Veiler', 7), d = card(Game.yugioh, 'Effect Veiler', 8);
+      lib.add(c, alternatives: [c, d], versionOpen: true);
+      await tester.pump();
+      expect(tester.widget<Text>(line).data, endsWith(' · 2 Versionen ungeprüft'));
       expect(tester.takeException(), isNull);
     });
 

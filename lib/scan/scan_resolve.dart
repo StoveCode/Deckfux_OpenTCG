@@ -4,6 +4,7 @@ import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../data/art_hash_index.dart';
 import '../data/card_lookup.dart';
+import '../data/local_names.dart';
 import '../data/magic_resolver.dart';
 import '../data/models.dart';
 import '../data/ygo_texts.dart';
@@ -54,6 +55,39 @@ class ArtHashMatch {
         p.$1.toLowerCase() == c.setCode?.toLowerCase() &&
         p.$2 == c.collectorNumber;
   }
+}
+
+/// Magic mit deutschem Titel und mehreren Drucken (seit 1.22.2): Die Drucke,
+/// die es laut den Daten auf Deutsch gibt, stehen vorn, die übrigen klappt
+/// die Rückfrage ein. Der Wildherz-Beschwörer hat 8 Drucke mit gleichem
+/// Motiv, 3 davon auf Deutsch. Eingeklappt, nicht gestrichen: Die deutschen
+/// Daten kennen nicht jeden Druck (neue Sets, Standardländer). Gibt das
+/// Ergebnis zurück und wie viele Drucke vorn stehen, null ohne Änderung.
+(ScanResult, int?) germanFirst(ScanResult r, LocalNames names) {
+  if (r.game != Game.magic || r.candidates.length < 2 || r.confidence == Confidence.sicher) return (r, null);
+  if (r.candidates.any((c) => c.language != 'DE')) return (r, null);
+  final german = [
+    for (final c in r.candidates)
+      if (names.germanMagicImage(c.setCode, c.collectorNumber) != null) c,
+  ];
+  if (german.isEmpty || german.length == r.candidates.length) return (r, null);
+  return (
+    ScanResult(
+      game: r.game,
+      confidence: r.confidence,
+      candidates: [...german, for (final c in r.candidates) if (!german.contains(c)) c],
+      summary: r.summary,
+      steps: [
+        ...r.steps,
+        tr('${german.length} der ${r.candidates.length} Drucke gibt es auf Deutsch: vorn',
+            '${german.length} of ${r.candidates.length} prints exist in German: first'),
+      ],
+      requests: r.requests,
+      needsSecondProof: r.needsSecondProof,
+      firstFits: r.firstFits && german.contains(r.candidates.first),
+    ),
+    german.length,
+  );
 }
 
 /// Schlägt nach, was von einer Karte gelesen wurde, und vergleicht danach

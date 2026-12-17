@@ -19,6 +19,7 @@ class CandidateTile extends StatelessWidget {
     this.trailing,
     this.subtitle,
     this.foil = false,
+    this.priceText,
   });
 
   final CardCandidate card;
@@ -35,6 +36,10 @@ class CandidateTile extends StatelessWidget {
 
   /// Zeigt als Hauptpreis den Foil-Trend.
   final bool foil;
+
+  /// Steht statt des Preises da, ohne Nebenpreise: in der Bibliothek
+  /// „Proxy“, denn ein Proxy zählt nichts, wie im Album und im Kartenblatt.
+  final String? priceText;
 
   @override
   Widget build(BuildContext context) {
@@ -102,23 +107,24 @@ class CandidateTile extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          card.cardmarketId == null
-                              // Nur mit dem Namen vorgemerkt (Einkauf aus einem Deck): keine Version, kein Fehler.
-                              ? (card.setName.isEmpty
-                                  ? tr('beliebige Version', 'any version')
-                                  : tr('noch kein Cardmarket-Produkt', 'no Cardmarket product yet'))
-                              : foilShown
-                                  ? tr('Foil-Trend ${formatEuro(price!.foilValue)}', 'Foil trend ${formatEuro(price.foilValue)}')
-                                  : price?.value == null
-                                      ? tr('kein Preis', 'no price')
-                                      : 'Trend ${formatEuro(price!.value)}',
-                          style: card.cardmarketId != null && price?.value != null
+                          priceText ??
+                              (card.cardmarketId == null
+                                  // Nur mit dem Namen vorgemerkt (Einkauf aus einem Deck): keine Version, kein Fehler.
+                                  ? (card.setName.isEmpty
+                                      ? tr('beliebige Version', 'any version')
+                                      : tr('noch kein Cardmarket-Produkt', 'no Cardmarket product yet'))
+                                  : foilShown
+                                      ? tr('Foil-Trend ${formatEuro(price!.foilValue)}', 'Foil trend ${formatEuro(price.foilValue)}')
+                                      : price?.value == null
+                                          ? tr('kein Preis', 'no price')
+                                          : 'Trend ${formatEuro(price!.value)}'),
+                          style: priceText != null || (card.cardmarketId != null && price?.value != null)
                               ? theme.textTheme.titleSmall
                               : theme.textTheme.bodySmall,
                         ),
                         // Foil gibt es nur bei Magic. Bei Yu-Gi-Oh ist die
                         // Seltenheit die Version, ein Foil-Preis ergibt keinen Sinn.
-                        if (card.cardmarketId != null && (price?.low != null || foilBeside))
+                        if (priceText == null && card.cardmarketId != null && (price?.low != null || foilBeside))
                           Text(
                             [
                               if (price?.low != null) tr('ab ${formatEuro(price!.low)}', 'from ${formatEuro(price.low)}'),

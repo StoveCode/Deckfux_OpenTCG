@@ -9,11 +9,14 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
+import '../core/keep_awake.dart';
 import '../core/language.dart';
 import '../data/card_lookup.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
+import '../share/collection_share.dart';
+import '../share/shared_import.dart';
 import 'csv_exchange.dart';
 
 /// Blatt „Importieren“: Karten kommen als getippte oder eingefügte Liste,
@@ -65,7 +68,7 @@ Future<String?> showImportSheet(BuildContext context) => showModalBottomSheet<St
 /// Blatt „Exportieren“: als Text in die Zwischenablage oder als CSV-Datei
 /// für eine andere App. Liefert 'name', 'code', 'cardmarket', 'manabox'
 /// oder 'dragonshield'. Exportiert wird, was gerade zu sehen ist ([count]
-/// Einträge); ManaBox steht nur zur Wahl, wenn Magic-Karten dabei sind.
+/// Karten); ManaBox steht nur zur Wahl, wenn Magic-Karten dabei sind.
 Future<String?> showExportSheet(
   BuildContext context, {
   required int count,
@@ -108,14 +111,15 @@ Future<String?> showExportSheet(
           ),
           Group(
             title: tr('Als CSV-Datei', 'As CSV file'),
+            // Gezählt wird wie im Kopf der Bibliothek: Karten, nicht Zeilen.
             footer: selection
                 ? tr(
-                    'Exportiert wird die Auswahl: $count ${count == 1 ? 'Eintrag' : 'Einträge'}.',
-                    'Exports the selection: ${count == 1 ? '1 entry' : '$count entries'}.',
+                    'Exportiert wird die Auswahl: $count ${count == 1 ? 'Karte' : 'Karten'}.',
+                    'Exports the selection: ${count == 1 ? '1 card' : '$count cards'}.',
                   )
                 : tr(
-                    'Exportiert wird, was gerade angezeigt wird: $count ${count == 1 ? 'Eintrag' : 'Einträge'}.',
-                    'Exports what is shown right now: ${count == 1 ? '1 entry' : '$count entries'}.',
+                    'Exportiert wird, was gerade angezeigt wird: $count ${count == 1 ? 'Karte' : 'Karten'}.',
+                    'Exports what is shown right now: ${count == 1 ? '1 card' : '$count cards'}.',
                   ),
             children: [
               if (hasMagic)
@@ -196,18 +200,36 @@ class CsvTransfer {
   }
 
   /// Der ganze Weg vom Dateidialog bis in die Bibliothek. [busy] zeigt den
-  /// Fortschritt (null räumt ihn weg), [toast] eine kurze Meldung,
-  /// [fallback] wählt die Version, wenn die Datei kein Set nennt.
+  /// Fortschritt (null räumt ihn weg), [toast] eine kurze Meldung, mit
+  /// `undo` samt „Rückgängig“, [fallback] wählt die Version, wenn die Datei
+  /// kein Set nennt. Sagt [stopped] ja, endet die Suche vor der nächsten
+  /// Zeile, nach der letzten Zeile kommt keine Übersicht; übernommen ist bis
+  /// dahin nichts.
   Future<void> import(
     BuildContext context, {
     required void Function(String? text) busy,
-    required void Function(String text) toast,
+    required void Function(String text, {VoidCallback? undo}) toast,
     required CardCandidate? Function(ScanResult result, String name) fallback,
+    required bool Function() stopped,
   }) async {
     final CsvFile file;
     try {
       final text = await (pick ?? _pickFile)();
       if (text == null) return;
+      // Die eigenen Dateien kennt die App an ihrer Kennung: Sie sagt, wo sie
+      // hingehören, statt eine fehlende Spalte zu melden.
+      if (text.contains('"tcg-collector-bibliothek"')) {
+        return toast(tr(
+          'Das ist eine Deckfux-Sicherung. Sie wird in den Einstellungen über „Sicherung einlesen“ eingelesen.',
+          'This is a Deckfux backup. Import it in Settings with “Import backup”.',
+        ));
+      }
+      if (text.contains(SharedCollection.format)) {
+        return toast(tr(
+          'Das ist eine geteilte Sammlung. Öffne sie über „Geteilte Sammlung öffnen“.',
+          'This is a shared collection. Open it with “Open shared collection”.',
+        ));
+      }
       file = CsvFile.read(text);
     } catch (e) {
       return toast(tr(
@@ -215,7 +237,16 @@ class CsvTransfer {
         'Could not read the file: ${e is FormatException ? e.message : e}',
       ));
     }
-    if (file.cards.isEmpty) return toast(tr('In der Datei steht keine Karte.', 'The file contains no cards.'));
+    if (file.cards.isEmpty) {
+      // Eine Datei voller Wunschlisten enthält Karten, nur keine, die man hat.
+      final wish = file.wishRows;
+      return toast(wish > 0
+          ? tr(
+              'Die Datei enthält nur Wunschlisten ($wish ${wish == 1 ? 'Zeile' : 'Zeilen'}). Sie bleiben draußen.',
+              'The file contains only wish lists (${wish == 1 ? '1 row' : '$wish rows'}). They are left out.',
+            )
+          : tr('In der Datei steht keine Karte.', 'The file contains no cards.'));
+    }
     if (!context.mounted) return;
     final game = await _gameOf(context, file, toast);
     if (game == null || !context.mounted) return;
@@ -223,33 +254,47 @@ class CsvTransfer {
     final matches = <CsvMatch>[];
     final missing = <CsvCard>[];
     final searched = <String, ScanResult>{};
-    for (var i = 0; i < file.cards.length; i++) {
-      var row = file.cards[i];
-      try {
-        row = await _named(row);
-        if (row.name.isEmpty) {
+    // Eine ganze Sammlung dauert: Sperrt sich das Gerät, hält es die Suche an.
+    final complete = await KeepAwake.during(() async {
+      for (var i = 0; i < file.cards.length; i++) {
+        if (stopped()) return false;
+        var row = file.cards[i];
+        // Die Nummer vor dem Nachschlagen: Nennt die Zeile nur die Kennung
+        // des Drucks, kommt ihr Name womöglich erst aus dem Netz.
+        final label = row.name.isEmpty ? '' : ': ${row.name}';
+        busy(tr('Suche ${i + 1} von ${file.cards.length}$label', 'Searching ${i + 1} of ${file.cards.length}$label'));
+        try {
+          row = await _named(row);
+          if (row.name.isEmpty) {
+            missing.add(row);
+            continue;
+          }
+          // Deutsche Yu-Gi-Oh-Karten tragen den deutschen Druckcode
+          // (LOB-DE005), wie nach dem Wechsel der Sprache im Kartenblatt.
+          final german = game == Game.yugioh && row.language == 'DE';
+          final result = searched['${row.name}|$german'] ??=
+              await lookup.searchByName(game, row.name, maxVersions: 100000, language: german ? 'DE' : null);
+          final match = matchCsvCard(row, result, () => fallback(result, row.name));
+          match == null ? missing.add(row) : matches.add(match);
+        } catch (_) {
           missing.add(row);
-          continue;
         }
-        busy(tr(
-          'Suche ${i + 1} von ${file.cards.length}: ${row.name}',
-          'Searching ${i + 1} of ${file.cards.length}: ${row.name}',
-        ));
-        final result = searched[row.name] ??= await lookup.searchByName(game, row.name, maxVersions: 100000);
-        final match = matchCsvCard(row, result, () => fallback(result, row.name));
-        match == null ? missing.add(row) : matches.add(match);
-      } catch (_) {
-        missing.add(row);
       }
-    }
+      // „Abbrechen“ während der Suche der letzten Zeile: Die Suche läuft
+      // noch zu Ende, die Übersicht kommt aber nicht mehr.
+      return !stopped();
+    });
     busy(null);
-    if (!context.mounted) return;
+    if (!complete || !context.mounted) return;
     final ok = await _confirm(context, file, matches, missing);
     if (ok != true) return;
+    // Was dazukam, je Eintrag mit Stückzahl: So nimmt „Rückgängig“ genau
+    // das wieder heraus.
+    final added = <(SessionEntry, int)>[];
     library.bulk(() {
       // In der Reihenfolge der Datei: Die erste Zeile steht danach oben.
       for (final m in matches.reversed) {
-        library.add(
+        final entry = library.add(
           m.card,
           alternatives: m.alternatives,
           versionOpen: m.versionOpen,
@@ -257,13 +302,20 @@ class CsvTransfer {
           language: m.row.language,
           folderId: m.row.folder == null ? null : library.addFolder(m.row.folder!)?.id,
           condition: m.row.condition,
-          foil: m.row.foil,
+          // Foil gibt es so nur bei Magic (Stove: „foil gibt es in der art
+          // nicht für yugi nur rarety“); bei Yu-Gi-Oh ließe es sich nirgends
+          // wieder abschalten.
+          foil: game == Game.magic && m.row.foil,
           buyPrice: m.row.buyPrice,
         );
+        added.add((entry, m.row.quantity));
       }
     });
     final n = matches.fold<int>(0, (s, m) => s + m.row.quantity);
-    toast(tr('$n ${n == 1 ? 'Karte' : 'Karten'} hinzugefügt.', n == 1 ? '1 card added.' : '$n cards added.'));
+    toast(
+      tr('$n ${n == 1 ? 'Karte' : 'Karten'} hinzugefügt.', n == 1 ? '1 card added.' : '$n cards added.'),
+      undo: () => undoSharedImport(library, added),
+    );
   }
 
   /// Das Spiel der Datei. Steht es fest und ist abgewählt, gibt es nichts
@@ -318,6 +370,13 @@ class CsvTransfer {
     final n = matches.fold<int>(0, (s, m) => s + m.row.quantity);
     final open = matches.where((m) => m.versionOpen).length;
     final folders = {for (final m in matches) ?m.row.folder}.length;
+    // Wer dieselbe Datei ein zweites Mal einliest, hätte alles doppelt: Das
+    // steht vorher da, nicht erst an den Stückzahlen in der Bibliothek.
+    final have = library.entries;
+    final again = matches
+        .where((m) => have.any((e) =>
+            ScanSession.sameCard(e.card, m.card) && e.condition == m.row.condition && e.language == m.row.language))
+        .fold<int>(0, (s, m) => s + m.row.quantity);
     final theme = Theme.of(context);
     String rows(int k) => tr(k == 1 ? '1 Zeile' : '$k Zeilen', k == 1 ? '1 row' : '$k rows');
     return showDialog<bool>(
@@ -339,6 +398,14 @@ class CsvTransfer {
                         '${n == 1 ? '1 card' : '$n cards'} found in ${rows(matches.length)}.',
                       ),
               ),
+              if (again > 0) ...[
+                const SizedBox(height: Space.s),
+                Text(tr(
+                  '$again davon ${again == 1 ? 'liegt' : 'liegen'} schon in der Bibliothek und '
+                      '${again == 1 ? 'kommt' : 'kommen'} noch einmal dazu.',
+                  '${again == 1 ? '1 of them is' : '$again of them are'} already in the library and will be added again.',
+                )),
+              ],
               if (folders > 0) ...[
                 const SizedBox(height: Space.s),
                 Text(tr(
@@ -378,7 +445,7 @@ class CsvTransfer {
                 Text(
                   [
                     for (final c in missing.take(200))
-                      tr('Zeile ${c.line}: ', 'Line ${c.line}: ') +
+                      tr('Zeile ${c.line}: ', 'Row ${c.line}: ') +
                           (c.name.isEmpty ? (c.scryfallId ?? '') : c.name) +
                           (c.setCode == null ? '' : ' (${c.setCode})'),
                     if (missing.length > 200) '…',

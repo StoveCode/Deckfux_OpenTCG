@@ -1076,6 +1076,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  /// Öffnet „Liste einfügen“ im Menü des Decks.
+  Future<void> openPaste(WidgetTester tester) async {
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Liste einfügen'));
+    await tester.pumpAndSettle();
+  }
+
+  /// Fügt [text] über „Liste einfügen“ ein.
+  Future<void> pasteIntoDeck(WidgetTester tester, String text) async {
+    await openPaste(tester);
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), text);
+    await tester.tap(find.text('Hinzufügen'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Deck: Liste einfügen meldet, wie viele Karten dazukamen', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    await open(tester, deckScreen(deck));
+    await pasteIntoDeck(tester, '3 Bone Archfiend\n1 $_dingirsuName');
+    expect(find.text('4 Karten hinzugefügt.'), findsOneWidget);
+    expect(store.lines(deck).fold<int>(0, (n, l) => n + l.quantity), 4);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: Liste einfügen ohne erkannte Zeile sagt das, statt still nichts zu tun', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    await open(tester, deckScreen(deck));
+    await pasteIntoDeck(tester, '// nur ein Kommentar');
+    expect(find.text('Keine Zeile erkannt.'), findsOneWidget);
+    expect(store.lines(deck), isEmpty);
+  });
+
+  testWidgets('Deck: Das Beispiel beim Einfügen passt zum Spiel des Decks', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    await open(tester, deckScreen(deck));
+    await openPaste(tester);
+    expect(find.text('Eine Karte pro Zeile, zum Beispiel\n3 Dark Magician'), findsOneWidget);
+    expect(find.text('Eine Karte pro Zeile, zum Beispiel\n3 Plains'), findsNothing);
+  });
+
   testWidgets('Deck: umbenennen und nach Rückfrage löschen', (tester) async {
     final deck = seededDeck();
     await open(tester, deckScreen(deck));

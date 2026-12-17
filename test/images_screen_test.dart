@@ -109,6 +109,7 @@ void main() {
     // Bis ans Ende scrollen: Unten am Rand läge der Schalter unter der Meldung.
     await tester.scrollUntilVisible(find.byKey(const ValueKey('bilder-loeschen')), 200);
     await tester.pumpAndSettle();
+    expect(find.text('Gilt nur fürs Laden vorab'), findsOneWidget, reason: 'Untertitel statt Fußtext');
     await tester.tap(find.byKey(const ValueKey('bilder-wlan')));
     await tester.pump();
     expect(images.wifiOnly, isFalse);
@@ -124,6 +125,59 @@ void main() {
     expect(images.active, isFalse);
     expect(imagesSummary(images), 'bei Bedarf');
     await settle(() => find.text('noch keine').evaluate().isNotEmpty, 'Bestand nach dem Löschen');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ein einzelnes Bild heißt „1 Bild“: im Set, im Bestand und in der Rückfrage', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // Jedes Set mit einem Bild: Von NEO bleibt nur Karte 2.
+    db.db.execute('DELETE FROM mtg_prints WHERE id = ?', [mid(1)]);
+    final store = CardImageStore.forTest(
+      Directory('${tmp.path}/kartenbilder'),
+      MockClient((req) async {
+        asked.add(req.url.toString());
+        return http.Response.bytes(List.filled(1000, 7), 200);
+      }),
+      pause: HostPause(),
+    );
+    final images = CardImageDownload(db, store: store, pause: HostPause(), onWifi: () async => true);
+    addTearDown(images.dispose);
+    final cards = CardData(db, ApiClient(client: MockClient((_) async => http.Response('', 500))));
+
+    /// Lässt Dateizugriffe und Rechnen nebenher zu Ende laufen.
+    Future<void> settle(bool Function() done, String what) async {
+      for (var i = 0; i < 200 && !done(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+      expect(done(), isTrue, reason: what);
+    }
+
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light, home: CardImagesScreen(images: images, cards: cards)));
+    await settle(() => find.text('noch keine').evaluate().isNotEmpty, 'Bestand gezählt');
+    await tester.tap(find.byKey(const ValueKey('bilder-sets-magic')));
+    await tester.pump();
+    await settle(() => find.text('Modern Horizons 3').evaluate().isNotEmpty, 'Sets gelistet');
+    expect(find.textContaining('NEO · 2022 · 1 Bild, rund'), findsOneWidget);
+    await tester.tap(find.text('Modern Horizons 3'));
+    await tester.pump();
+    await settle(() => images.complete && asked.length == 1, 'das Bild des Sets geladen');
+    await settle(() => find.textContaining('MH3 · 2024 · 1 Bild auf dem Gerät').evaluate().isNotEmpty, 'Stand des Sets');
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(() => find.textContaining('1 Bild · ').evaluate().isNotEmpty, 'Bestand nach dem Laden');
+    await settle(() => find.text('1 von 2 auf dem Gerät').evaluate().isNotEmpty, 'Stand bei Magic');
+    await tester.ensureVisible(find.byKey(const ValueKey('bilder-alle-magic')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('bilder-alle-magic')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('Es fehlt noch 1 Bild, rund'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(images.wantsAll(Game.magic), isFalse);
     expect(tester.takeException(), isNull);
   });
 }

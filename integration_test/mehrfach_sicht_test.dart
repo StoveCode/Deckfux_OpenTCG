@@ -196,7 +196,7 @@ void main() {
       await station('blatt', seconds: 8);
       await tap(find.byKey(const ValueKey('gescannt-hinzufuegen')));
       expect(find.textContaining(tr('· wird hinzugefügt', '· will be added')), findsOneWidget);
-      expect(find.textContaining(tr('1 Karte für', '1 card marked for')), findsOneWidget);
+      expect(find.textContaining(tr('1 Karte wird hinzugefügt', '1 card will be added')), findsOneWidget);
       await station('vorgemerkt');
       await tap(find.byKey(const ValueKey('fertig')));
       for (var i = 0; i < 12; i++) {

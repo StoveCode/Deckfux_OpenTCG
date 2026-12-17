@@ -64,15 +64,18 @@ void main() {
 
   /// Eine Yu-Gi-Oh-Karte in der Bibliothek, mit ihren Eigenschaften.
   void ygo(String name, String frame,
-      {String types = '', String? race, String? attribute, int? level, int? link, int? atk, int? def, String? archetype}) {
-    lib.add(CardCandidate(
-      game: Game.yugioh,
-      name: name,
-      setName: 'Testset',
-      setCode: 'TST-EN00${++id}',
-      cardmarketId: id,
-      price: const PriceInfo(trend: 2),
-    ));
+      {String types = '', String? race, String? attribute, int? level, int? link, int? atk, int? def, String? archetype, String? rarity}) {
+    lib.add(
+      CardCandidate(
+        game: Game.yugioh,
+        name: name,
+        setName: 'Testset',
+        setCode: 'TST-EN00${++id}',
+        cardmarketId: id,
+        price: const PriceInfo(trend: 2),
+      ),
+      rarity: rarity,
+    );
     db.db.execute(
       'INSERT OR REPLACE INTO ygo_props VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       [normYgoName(name), frame, types, race, attribute, level, link, null, atk, def, archetype],
@@ -406,6 +409,51 @@ void main() {
     expect(find.textContaining('Die Eigenschaften von 1 Karte fehlen noch.'), findsOneWidget);
     await tapChip(tester, 'Kreatur');
     expect(summary(tester), '3 Karten · ${formatEuro(3)}', reason: 'die unbekannte Karte passt zu keinem Typ');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Weitere Eigenschaften: Das Kreuz leert die Suche der Liste', (tester) async {
+    sample();
+    for (final (n, race) in [
+      ('A', 'Spellcaster'), ('B', 'Fiend'), ('C', 'Machine'), ('D', 'Zombie'), ('E', 'Fairy'), ('F', 'Rock'), ('G', 'Plant'), //
+    ]) {
+      ygo('Monster $n', 'normal', types: '$race|Normal', race: race, attribute: 'EARTH', level: 4, atk: 1000, def: 1000);
+    }
+    activeGames = [Game.yugioh];
+    hideOtherGames = true;
+    addTearDown(() => hideOtherGames = true);
+    await open(tester);
+    await tapKey(tester, 'mehr-ygo.typ');
+    expect(find.byTooltip('Eingabe löschen'), findsNothing, reason: 'ohne Eingabe gibt es nichts zu löschen');
+    await tester.enterText(find.byType(TextField).last, 'hex');
+    await tester.pumpAndSettle();
+    expect(find.text('Drache'), findsNothing);
+    await tester.tap(find.byTooltip('Eingabe löschen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Drache'), findsOneWidget);
+    expect(find.text('Hexer'), findsOneWidget);
+    expect(find.byTooltip('Eingabe löschen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Von oben nach unten: Auch die Seltenheit zeigt nur, was zur Wahl der Eigenschaften passt', (tester) async {
+    ygo('Stardust Dragon', 'synchro', types: 'Dragon|Synchro|Effect', race: 'Dragon', attribute: 'WIND', level: 8, rarity: 'Ultra Rare');
+    ygo('Junk Synchron', 'effect', types: 'Warrior|Tuner|Effect', race: 'Warrior', attribute: 'DARK', level: 3, rarity: 'Common');
+    ygo('Solemn Judgment', 'trap', race: 'Counter', rarity: 'Secret Rare');
+    ygo('Mirror Force', 'trap', race: 'Normal', rarity: 'Super Rare');
+    activeGames = [Game.yugioh];
+    await open(tester);
+    for (final shown in ['Ultra Rare', 'Common', 'Secret Rare', 'Super Rare']) {
+      expect(chip(shown), findsOneWidget, reason: shown);
+    }
+    await tapChip(tester, 'Falle');
+    expect(summary(tester), '2 Karten · ${formatEuro(4)}');
+    for (final shown in ['Secret Rare', 'Super Rare']) {
+      expect(chip(shown), findsOneWidget, reason: shown);
+    }
+    for (final hidden in ['Ultra Rare', 'Common']) {
+      expect(chip(hidden), findsNothing, reason: 'keine Falle ist $hidden');
+    }
     expect(tester.takeException(), isNull);
   });
 }

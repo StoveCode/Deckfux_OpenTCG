@@ -250,6 +250,27 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Blatt „Scannen in“: Mit „Nur scannen“ steht unter den Decks kein Text, der Schalter sagt es',
+        (tester) async {
+      phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      trade.createDeck(Game.yugioh, 'Drachen', const []);
+      await tester.pumpWidget(scan(settings));
+      await tester.tap(find.byKey(const ValueKey('scan-ziel')));
+      await tester.pumpAndSettle();
+      const footer =
+          'Jede gescannte Karte kommt in die Bibliothek. Im Deck füllt sie zuerst, was auf der Liste noch fehlt, sonst kommt sie dazu.';
+      expect(find.text(footer), findsOneWidget);
+
+      await tester.tap(find.text('Nur scannen'));
+      await tester.pumpAndSettle();
+      expect(settings.scanOnly, isTrue);
+      expect(find.text(footer), findsNothing);
+      expect(find.textContaining('Mit „Nur scannen“'), findsNothing, reason: 'nicht noch einmal unter den Decks');
+      expect(find.text(scanOnlyHint), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Ohne Deck: Der Scan zeigt die Karte mit Preisen, nichts kommt in die Bibliothek', (tester) async {
       phone(tester);
       final settings = AppSettings(db)
@@ -381,7 +402,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('scan-ziel')));
       await tester.pumpAndSettle();
       expect(find.text('Scan only'), findsWidgets);
-      expect(find.text('Nothing goes into the library; a deck still fills up'), findsOneWidget);
+      expect(find.text('Nothing goes into the library; a deck gets every card added'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
