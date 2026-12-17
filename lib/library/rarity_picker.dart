@@ -20,8 +20,35 @@ Future<String?> pickRarity(
   String? title,
   String? noneLabel,
   String? footer,
+}) async =>
+    (await _show(context, card: card, texts: texts, current: current, title: title, noneLabel: noneLabel, footer: footer))
+        ?.$1;
+
+/// Wie [pickRarity] für einen Eintrag mit [copies] Exemplaren: Liegt mehr
+/// als eines da, steht oben, für wie viele die Wahl gilt (vorgewählt alle).
+/// So tragen Exemplare desselben Drucks verschiedene Seltenheiten. Rückgabe:
+/// die Seltenheit (leer für „keine Angabe“) und die Stückzahl; null, wenn
+/// das Blatt ohne Wahl geschlossen wurde.
+Future<(String, int)?> pickRarityFor(
+  BuildContext context, {
+  required CardCandidate card,
+  required CardTexts texts,
+  required int copies,
+  String? current,
 }) =>
-    showModalBottomSheet<String>(
+    _show(context, card: card, texts: texts, current: current, copies: copies);
+
+Future<(String, int)?> _show(
+  BuildContext context, {
+  required CardCandidate card,
+  required CardTexts texts,
+  String? current,
+  String? title,
+  String? noneLabel,
+  String? footer,
+  int copies = 1,
+}) =>
+    showModalBottomSheet<(String, int)>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -34,6 +61,7 @@ Future<String?> pickRarity(
         title: title,
         noneLabel: noneLabel,
         footer: footer,
+        copies: copies,
       ),
     );
 
@@ -45,6 +73,7 @@ class _RarityPicker extends StatefulWidget {
     required this.title,
     required this.noneLabel,
     required this.footer,
+    required this.copies,
   });
 
   final CardCandidate card;
@@ -54,6 +83,10 @@ class _RarityPicker extends StatefulWidget {
   final String? noneLabel;
   final String? footer;
 
+  /// Stückzahl des Eintrags. Ab zwei lässt sich wählen, für wie viele
+  /// Exemplare die Seltenheit gilt.
+  final int copies;
+
   @override
   State<_RarityPicker> createState() => _RarityPickerState();
 }
@@ -61,6 +94,9 @@ class _RarityPicker extends StatefulWidget {
 class _RarityPickerState extends State<_RarityPicker> {
   List<String>? _set;
   bool _others = false;
+  late int _count = widget.copies;
+
+  void _pick(String rarity) => Navigator.pop(context, (rarity, _count));
 
   @override
   void initState() {
@@ -73,7 +109,7 @@ class _RarityPickerState extends State<_RarityPicker> {
   Widget _row(String r) => GroupCheck(
         title: r,
         selected: widget.current == r,
-        onTap: () => Navigator.pop(context, r),
+        onTap: () => _pick(r),
       );
 
   @override
@@ -91,6 +127,22 @@ class _RarityPickerState extends State<_RarityPicker> {
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: Space.m),
+        // Mehrere Exemplare: Die Wahl gilt so vielen, wie hier stehen.
+        if (widget.copies > 1)
+          Group(
+            children: [
+              GroupStepper(
+                key: const ValueKey('seltenheit-stueckzahl'), // l10n-ok
+                label: tr('Stückzahl', 'Quantity'),
+                subtitle: _count < widget.copies
+                    ? tr('Die übrigen bleiben, wie sie sind', 'The others stay as they are')
+                    : tr('Alle Exemplare dieses Eintrags', 'All copies of this entry'),
+                value: _count,
+                max: widget.copies,
+                onChanged: (v) => setState(() => _count = v),
+              ),
+            ],
+          ),
         if (set == null)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.xl),
@@ -129,7 +181,7 @@ class _RarityPickerState extends State<_RarityPicker> {
               // Angehakt ist „Keine Angabe“ nur ohne eigene Beschriftung,
               // nicht etwa bei „Überspringen“.
               selected: widget.current == null && widget.noneLabel == null,
-              onTap: () => Navigator.pop(context, ''),
+              onTap: () => _pick(''),
             ),
           ],
         ),

@@ -104,7 +104,9 @@ Bibliothek, gleich in einen Ordner oder in ein Deck (Hauptdeck oder Sideboard;
 bei Yu-Gi-Oh entscheidet die Karte selbst zwischen Main und Extra Deck). Jede
 gescannte Karte liegt in der Bibliothek. Im Deck füllt sie zuerst, was auf der
 Liste noch fehlt, sonst kommt sie dazu: So hakt man eine fertige Liste ab oder
-baut ein Deck aus dem Stapel. Wer nur Yu-Gi-Oh nutzt, findet den Schalter
+baut ein Deck aus dem Stapel. Ist ein Deck das Ziel, steht seit 1.27.0 der
+Umschalter „Main | Side“ daneben: Ein Tippen, und die nächsten Karten gehen ins
+Side Deck (bei Magic ins Sideboard) statt ins Main Deck. Wer nur Yu-Gi-Oh nutzt, findet den Schalter
 „Seltenheit abfragen“ direkt oben im Scan, wer nur Magic nutzt, dort „Foil
 abfragen“. Damit fragt der Scan bei Magic-Karten, die es normal und als Foil
 gibt, welches von beiden es ist. Karten, die es nur als Foil gibt, sind immer
@@ -191,7 +193,10 @@ Bekommt ein Exemplar eine Seltenheit, öffnet Deckfux seit 1.21.4 die Seiten
 dieser Versionen einmal unsichtbar im Hintergrund und liest die Seltenheit aus
 Adresse und Titel; danach gilt der Preis deiner Seltenheit. Zeigt Cardmarket
 dabei seine Browserprüfung, wartet die App, bis du den Cardmarket-Tab wieder
-geöffnet hast. Die Kartenansicht zeigt Bild, Kartentext
+geöffnet hast. Liegen mehrere Exemplare desselben Drucks da, fragt die Zeile
+„Seltenheit“ seit 1.27.0, für wie viele die Wahl gilt; die übrigen bleiben,
+wie sie sind, etwa zwei als Ultra Rare und eines als Secret Rare. Die
+Kartenansicht zeigt Bild, Kartentext
 auf Deutsch oder Englisch und jede Version, die du hast, zum Aufklappen und
 Bearbeiten. Suche auf Deutsch und Englisch, Liste oder Album, als Text
 kopieren, Liste einfügen, Sammlung als HTML-Datei mit Kartenbildern teilen
@@ -465,7 +470,16 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   fallen weg). Karten suchen mit Bild, Set, Seltenheit (Magic) und Preis,
   Version festlegen oder offen lassen, Abgleich mit der Bibliothek („4 von 6
   da · 2 fehlen“; seit 1.21.7 zählt dieselbe Karte in einem anderen Druck
-  oder Artwork mit, die Zeile sagt dann „andere Version“), Preis je Karte. „Als Proxy spielen“
+  oder Artwork mit, die Zeile sagt dann „andere Version“), Preis je Karte.
+  Seit 1.27.0 nennt die Versionswahl zuerst, was du hast („Aus deiner
+  Bibliothek“ mit Stückzahl, Seltenheit, Zustand, Sprache und Ordner), danach
+  die übrigen Versionen. Das Blatt einer Deckkarte zeigt unter „Aus der
+  Bibliothek“ die Exemplare, aus denen sich die Zeile bedient; Antippen
+  öffnet das Blatt der Bibliothek, und was du dort änderst (Seltenheit,
+  Zustand, Sprache, Ordner …), gilt im Deck und in der Bibliothek, weil es
+  dasselbe Exemplar ist. Die Deckzeile nennt bei Yu-Gi-Oh die Seltenheit
+  dieser Exemplare. Karten, die du nicht hast, stellst du wie bisher über
+  „Version wählen“ ein. „Als Proxy spielen“
   je Zeile (seit 1.22.1 ein Schalter für Deck und Bibliothek: Fehlt die
   Karte, gilt er nur im Deck; liegt sie in der Bibliothek, wird das Exemplar
   dort zum Proxy, bei mehreren fragt die App welches);

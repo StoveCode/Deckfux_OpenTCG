@@ -103,6 +103,9 @@ library, straight into a folder, or into a deck (main deck or sideboard; for
 Yu-Gi-Oh the card itself decides between Main and Extra Deck). Every scanned
 card lands in the library. In a deck it first fills what the list still lacks;
 otherwise it is added: tick off a finished list or build a deck from a pile.
+With a deck as the target, the switch *Main | Side* sits next to it since
+1.27.0: one tap, and the next cards go into the Side Deck (the sideboard for
+Magic) instead of the Main Deck.
 If Yu-Gi-Oh is your only game, the switch *Ask for rarity* sits right at the
 top of the scanner; if Magic is your only game, *Ask for foil* sits there.
 With it, the scanner asks "regular or foil?" for Magic cards that exist in
@@ -188,7 +191,9 @@ keeps them. Since 1.22.1 deck and library work as one: "Play as proxy" on a
 deck line marks the copy in the library (the app asks which one when there
 are several), and the card sheet lists the decks the card is in. A Yu-Gi-Oh card that exists in only one rarity in its
 set gets that rarity right away; otherwise you set it by hand or when
-scanning. Cardmarket lists each rarity as its own product but does not say
+scanning. With several copies of the same print, the *Rarity* row asks since
+1.27.0 how many of them the choice applies to; the others stay as they are,
+say two as Ultra Rare and one as Secret Rare. Cardmarket lists each rarity as its own product but does not say
 which is which in its files. So the price is that of your rarity once the
 version is known: when you open a version in the Cardmarket tab, Deckfux reads
 the rarity from the page address, or you assign the version yourself under
@@ -282,6 +287,15 @@ colours and card types, for Yu-Gi-Oh monsters, spells and traps. The sample
 hand shuffles the deck and draws the opening hand, with mulligans for Magic.
 Folders group decks, for example for a tournament or for ideas; the deck list
 can show a single folder.
+
+Since 1.27.0 the version picker of a deck card names first what you own
+(*From your library*, with quantity, rarity, condition, language and folder),
+then the other versions. The sheet of a deck card lists under *From the
+library* the copies the line draws on; tapping one opens the library's card
+sheet, and what you change there (rarity, condition, language, folder …)
+holds for deck and library alike, because it is the same copy. For Yu-Gi-Oh
+the deck line names the rarity of these copies. Cards you do not own are set
+through *Choose version* as before.
 
 <p align="center">
   <img src="docs/screenshots/en/ios/deck.jpg" width="200" alt="Yu-Gi-Oh deck">

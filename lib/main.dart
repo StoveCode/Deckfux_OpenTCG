@@ -565,6 +565,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               session: _session,
               cardmarket: _cardmarket,
               onOpenSettings: _openSettings,
+              history: _history,
+              alerts: _alerts,
+              alertDevice: _device,
             ),
           ),
           _screen(

@@ -351,7 +351,9 @@ void main() {
       await tester.tap(find.byKey(ValueKey('ziel-deck-${deck.id}-side')));
       await tester.pumpAndSettle();
       expect(find.descendant(of: pill, matching: find.text('Elfen')), findsOneWidget);
-      expect(find.descendant(of: pill, matching: find.text(' · Sideboard')), findsOneWidget);
+      // Den Bereich zeigt der Umschalter daneben, nicht mehr das Ziel selbst.
+      expect(find.descendant(of: pill, matching: find.text(' · Sideboard')), findsNothing);
+      expect(tester.widget<ZoneSwitch>(find.byKey(const ValueKey('scan-bereich'))).side, isTrue);
       expect(db.meta(ScanTarget.metaKey), 'deck:${deck.id}:side');
       expect(find.text('Elfen · Sideboard · noch leer'), findsOneWidget);
       // In ein Magic-Deck scannt man Magic: Der Umschalter steht darauf.
@@ -398,6 +400,55 @@ void main() {
       await tester.pump();
       await pick(const ValueKey('ziel-bibliothek'));
       expect(switched(), {Game.yugioh});
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Deck als Ziel: Der Umschalter daneben wechselt mit einem Tippen ins Side Deck und zurück',
+        (tester) async {
+      await phone(tester);
+      final settings = AppSettings(db)..games = [Game.yugioh];
+      final deck = trade.createDeck(Game.yugioh, 'Blauäugige Drachen mit langem Namen', const []);
+      await tester.pumpWidget(scan(settings));
+      final zone = find.byKey(const ValueKey('scan-bereich'));
+      // Ohne Deck als Ziel gibt es nichts umzuschalten.
+      expect(zone, findsNothing);
+
+      db.setMeta(ScanTarget.metaKey, ScanTarget.deck(deck.id).stored);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(scan(settings));
+      expect(zone, findsOneWidget);
+      expect(tester.widget<ZoneSwitch>(zone).side, isFalse);
+      expect(find.text('Main'), findsOneWidget);
+      expect(find.text('Side'), findsOneWidget);
+      expect(find.byTooltip('Main und Extra Deck'), findsOneWidget);
+      expect(find.byTooltip('Side Deck'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'kein Überlauf neben den Knöpfen der Leiste');
+
+      await tester.tap(find.byKey(const ValueKey('scan-bereich-side')));
+      await tester.pump();
+      expect(tester.widget<ZoneSwitch>(zone).side, isTrue);
+      expect(db.meta(ScanTarget.metaKey), 'deck:${deck.id}:side');
+      expect(find.text('${deck.name} · Side Deck · noch leer'), findsOneWidget);
+      // Was jetzt gescannt wird, liegt im Side Deck, nicht im Main Deck.
+      final goal = ScanTarget.parse(db.meta(ScanTarget.metaKey));
+      final ash = card(Game.yugioh, 'Ash Blossom', 5);
+      final add = trade.scanBegin(goal, ash)!;
+      trade.scanCommit(add, lib.add(ash));
+      expect([for (final l in trade.lines(deck)) (l.name, l.zone)], [('Ash Blossom', DeckZone.side)]);
+
+      await tester.tap(find.byKey(const ValueKey('scan-bereich-main')));
+      await tester.pump();
+      expect(tester.widget<ZoneSwitch>(zone).side, isFalse);
+      expect(db.meta(ScanTarget.metaKey), 'deck:${deck.id}');
+      // Das Blatt „Scannen in“ zeigt denselben Stand.
+      await tester.tap(find.byKey(const ValueKey('scan-ziel')));
+      await tester.pumpAndSettle();
+      expect(find.text('Main und Extra Deck'), findsOneWidget);
+      expect(find.text('Side Deck'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('ziel-deck-${deck.id}-side')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ZoneSwitch>(zone).side, isTrue);
+      await tester.pump(const Duration(seconds: 4));
       expect(tester.takeException(), isNull);
     });
 

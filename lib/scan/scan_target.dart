@@ -193,19 +193,30 @@ const IconData _deckIcon = Icons.layers_outlined;
 /// Kleine Anzeige im Kamerabild, wohin die Karten gehen. Antippen öffnet
 /// die Auswahl. Sie sieht aus wie die Anzeige der Kamera gegenüber.
 class TargetPill extends StatelessWidget {
-  const TargetPill({super.key, required this.target, required this.library, required this.trade, this.onTap});
+  const TargetPill({
+    super.key,
+    required this.target,
+    required this.library,
+    required this.trade,
+    this.onTap,
+    this.showZone = true,
+  });
 
   final ScanTarget target;
   final ScanSession library;
   final TradeStore? trade;
   final VoidCallback? onTap;
 
+  /// Nennt den Bereich des Decks, wenn es nicht das Hauptdeck ist. Aus, wo
+  /// daneben der [ZoneSwitch] steht: Der zeigt ihn schon.
+  final bool showZone;
+
   @override
   Widget build(BuildContext context) {
     final deck = target.deckOf(trade);
     final folder = library.folder(target.folderId);
     final name = deck?.name ?? folder?.name ?? tr('Bibliothek', 'Library');
-    final zone = deck != null && target.side ? DeckZone.side.label(deck.game) : null;
+    final zone = showZone && deck != null && target.side ? DeckZone.side.label(deck.game) : null;
     final icon = deck != null
         ? _deckIcon
         : folder != null
@@ -243,6 +254,76 @@ class TargetPill extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Umschalter neben dem Ziel, in welchen Bereich des Decks gescannt wird:
+/// links das Hauptdeck (bei Yu-Gi-Oh entscheidet die Karte selbst zwischen
+/// Main und Extra Deck), rechts Side Deck oder Sideboard. Er steht da,
+/// solange ein Deck das Ziel ist: So wechselt man beim Einscannen eines
+/// Decks mit einem Tippen vom Main ins Side Deck (Stove, 17.12.2026: „es
+/// fehlt noch die Funktion, dass man das Side Deck scannen kann“; die Wahl
+/// stand bis dahin nur im Blatt „Scannen in“).
+class ZoneSwitch extends StatelessWidget {
+  const ZoneSwitch({super.key, required this.game, required this.side, required this.onChanged});
+
+  final Game game;
+
+  /// Ins Side Deck oder Sideboard.
+  final bool side;
+  final ValueChanged<bool> onChanged;
+
+  /// Ausgeschrieben, für Tooltip und Vorlesen.
+  static String zoneName(Game game, {required bool side}) => side
+      ? DeckZone.side.label(game)
+      : game == Game.yugioh
+          ? tr('Main und Extra Deck', 'Main and Extra Deck')
+          : DeckZone.main.label(game);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    Widget segment(bool value) {
+      final on = side == value;
+      final name = zoneName(game, side: value);
+      return Tooltip(
+        message: name,
+        child: Semantics(
+          label: tr('Scannen in: ', 'Scan to: ') + name,
+          button: true,
+          selected: on,
+          excludeSemantics: true,
+          child: InkWell(
+            key: ValueKey(value ? 'scan-bereich-side' : 'scan-bereich-main'), // l10n-ok
+            onTap: on ? null : () => onChanged(value),
+            child: Container(
+              height: 34,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              color: on ? s.primaryContainer : Colors.transparent,
+              child: Text(
+                // In beiden Spielen und Sprachen so gesagt.
+                value ? 'Side' : 'Main', // l10n-ok
+                maxLines: 1,
+                style: TextStyle(
+                  color: on ? s.onPrimaryContainer : Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  height: 1,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: Colors.black38,
+      shape: const StadiumBorder(side: BorderSide(color: Colors.white24)),
+      clipBehavior: Clip.antiAlias,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [segment(false), segment(true)]),
     );
   }
 }
@@ -375,11 +456,7 @@ class _TargetSheetState extends State<_TargetSheet> {
                         GroupRow(
                           key: ValueKey('ziel-deck-${d.id}-${side ? 'side' : 'main'}'), // l10n-ok
                           leading: const SizedBox(width: 22),
-                          title: side
-                              ? DeckZone.side.label(d.game)
-                              : d.game == Game.yugioh
-                                  ? tr('Main und Extra Deck', 'Main and Extra Deck')
-                                  : DeckZone.main.label(d.game),
+                          title: ZoneSwitch.zoneName(d.game, side: side),
                           value: cardsCount(trade.cardCount(d, side: side)),
                           trailing: check(current.deckId == d.id && current.side == side),
                           onTap: () => _pick(ScanTarget.deck(d.id, side: side)),

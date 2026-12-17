@@ -2106,16 +2106,48 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   /// Wohin gescannte Karten kommen. Steht über dem Kamerabild, bei nur einem
   /// Spiel oben in der Leiste.
-  Widget _targetPill() => Tooltip(
-        message: tr('Wohin gescannte Karten kommen', 'Where scanned cards go'),
-        child: TargetPill(
-          key: const ValueKey('scan-ziel'), // l10n-ok
-          target: _goal,
-          library: widget.session,
-          trade: widget.trade,
-          onTap: _chooseTarget,
+  ///
+  /// Ist ein Deck das Ziel, steht daneben der Umschalter für den Bereich:
+  /// Main (mit Extra Deck) oder Side.
+  Widget _targetPill() {
+    final goal = _goal;
+    final deck = goal.deckOf(widget.trade);
+    final pill = Tooltip(
+      message: tr('Wohin gescannte Karten kommen', 'Where scanned cards go'),
+      child: TargetPill(
+        key: const ValueKey('scan-ziel'), // l10n-ok
+        target: goal,
+        library: widget.session,
+        trade: widget.trade,
+        onTap: _chooseTarget,
+        showZone: deck == null,
+      ),
+    );
+    if (deck == null) return pill;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: pill),
+        const SizedBox(width: 6),
+        ZoneSwitch(
+          key: const ValueKey('scan-bereich'), // l10n-ok
+          game: deck.game,
+          side: goal.side,
+          onChanged: _setZone,
         ),
-      );
+      ],
+    );
+  }
+
+  /// Wechselt den Bereich des Decks, in das gescannt wird.
+  void _setZone(bool side) {
+    final id = _goal.deckId;
+    if (id == null || _goal.side == side) return;
+    final picked = ScanTarget.deck(id, side: side);
+    widget.lookup.db.setMeta(ScanTarget.metaKey, picked.stored);
+    HapticFeedback.selectionClick();
+    setState(() => _applyTarget(picked));
+  }
 
   /// Nur Yu-Gi-Oh: die Frage nach der Seltenheit an- und abschalten, über
   /// dem Kamerabild (Stove, 07.12.2026). Derselbe Schalter wie in den

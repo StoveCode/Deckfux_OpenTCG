@@ -132,7 +132,19 @@ class GroupRow extends StatelessWidget {
               if (value != null)
                 Padding(
                   padding: const EdgeInsets.only(left: Space.s),
-                  child: Text(value!, style: theme.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant)),
+                  // Ein langer Wert (etwa „Quarter Century Secret Rare“ auf
+                  // einem schmalen Handy) bricht um, statt über den Rand zu
+                  // laufen; dem Titel bleibt Platz.
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.55),
+                    child: Text(
+                      value!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant),
+                    ),
+                  ),
                 ),
               if (trailing != null) Padding(padding: const EdgeInsets.only(left: Space.s), child: trailing!),
               if (showChevron)
@@ -350,9 +362,13 @@ class GroupStepper extends StatelessWidget {
     required this.onChanged,
     this.min = 1,
     this.max,
+    this.subtitle,
   });
 
   final String label;
+
+  /// Zweite Zeile unter der Beschriftung, etwa wofür die Zahl gilt.
+  final String? subtitle;
   final int value;
   final int min;
 
@@ -365,6 +381,7 @@ class GroupStepper extends StatelessWidget {
     final theme = Theme.of(context);
     return GroupRow(
       title: label,
+      subtitle: subtitle,
       chevron: false,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

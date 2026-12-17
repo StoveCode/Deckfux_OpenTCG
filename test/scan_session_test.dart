@@ -90,6 +90,43 @@ void bibliothekTests() {
     expect(jsonDecode(s.exportBackup())['version'], 6);
   });
 
+  test('Yu-Gi-Oh: Seltenheit für einzelne Exemplare desselben Drucks, die übrigen bleiben', () {
+    final dir = Directory.systemTemp.createTempSync('seltenheit');
+    final db = AppDb.at('${dir.path}/t.sqlite');
+    addTearDown(() {
+      db.db.close();
+      dir.deleteSync(recursive: true);
+    });
+    final s = ScanSession(db);
+    final box = s.addFolder('Kiste 1')!;
+    final e = s.add(c(1, 0.5), quantity: 5, folderId: box.id, buyPrice: 2);
+    Map<String?, int> byRarity(ScanSession x) => {for (final y in x.entries) y.rarity: y.quantity};
+    // Zwei von fünf als Ultra Rare: eigener Eintrag mit denselben Angaben.
+    final ultra = s.setRarity(e, 'Ultra Rare', count: 2);
+    expect(identical(ultra, e), isFalse);
+    expect((e.quantity, e.rarity), (3, null));
+    expect((ultra.quantity, ultra.rarity, ultra.folderId, ultra.buyPrice), (2, 'Ultra Rare', box.id, 2));
+    // Eins als Secret Rare, dann noch eins: Es kommt zum vorhandenen Eintrag.
+    final secret = s.setRarity(e, 'Secret Rare', count: 1);
+    expect(identical(s.setRarity(e, 'Secret Rare', count: 1), secret), isTrue);
+    expect(byRarity(s), {null: 1, 'Ultra Rare': 2, 'Secret Rare': 2});
+    // Ohne Stückzahl gilt die Wahl allen Exemplaren des Eintrags; der Eintrag
+    // geht im gleichen auf.
+    final all = s.setRarity(e, 'Ultra Rare');
+    expect(identical(all, ultra), isTrue);
+    expect(s.entries.contains(e), isFalse);
+    expect(byRarity(s), {'Ultra Rare': 3, 'Secret Rare': 2});
+    // Dieselbe Seltenheit noch einmal ändert nichts, mehr als da ist nimmt alle.
+    expect(identical(s.setRarity(ultra, 'Ultra Rare', count: 1), ultra), isTrue);
+    final none = s.setRarity(secret, null, count: 9);
+    expect((none.quantity, none.rarity), (2, null));
+    expect(byRarity(s), {'Ultra Rare': 3, null: 2});
+    // Nichts geht verloren, auch nicht nach dem Neustart.
+    expect(s.count, 5);
+    expect(byRarity(ScanSession(db)), {'Ultra Rare': 3, null: 2});
+    expect(ScanSession(db).entries.every((x) => x.folderId == box.id), isTrue);
+  });
+
   test('Yu-Gi-Oh: Seltenheit von Hand, Exemplare aufteilen, gespeichert und in der Sicherung', () {
     final dir = Directory.systemTemp.createTempSync('seltenheit');
     final db = AppDb.at('${dir.path}/t.sqlite');

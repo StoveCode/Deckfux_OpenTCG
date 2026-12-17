@@ -593,6 +593,46 @@ class ScanSession extends ChangeNotifier {
   /// Exemplar danach liegt.
   SessionEntry splitRarity(SessionEntry entry, String? rarity) => _split(entry, (e) => e.rarity = rarity);
 
+  /// Gibt [count] Exemplaren von [entry] die Seltenheit [rarity] (null:
+  /// keine Angabe), ohne [count] allen. Die übrigen bleiben, wie sie sind:
+  /// So tragen Exemplare desselben Drucks verschiedene Seltenheiten (Stove,
+  /// 17.12.2026: „aktuell wird eine Seltenheit für alle übernommen“). Gibt
+  /// es den Eintrag mit diesen Angaben schon, kommen die Exemplare dazu.
+  /// Gibt den Eintrag zurück, in dem sie danach liegen.
+  SessionEntry setRarity(SessionEntry entry, String? rarity, {int? count}) {
+    final n = (count ?? entry.quantity).clamp(0, entry.quantity);
+    if (entry.rarity == rarity || n == 0 || !_entries.contains(entry)) return entry;
+    late SessionEntry target;
+    _inTransaction(() {
+      if (n >= entry.quantity) {
+        entry.rarity = rarity;
+        entry.card = _forRarity(entry.card, rarity);
+        target = _merge(entry);
+        return;
+      }
+      entry.quantity -= n;
+      _save(entry);
+      final part = SessionEntry(
+        _forRarity(entry.card, rarity),
+        quantity: n,
+        alternatives: entry.alternatives,
+        versionOpen: entry.versionOpen,
+        condition: entry.condition,
+        language: entry.language,
+        foil: entry.foil,
+        buyPrice: entry.buyPrice,
+        rarity: rarity,
+        folderId: entry.folderId,
+        proxy: entry.proxy,
+        addedAt: entry.addedAt,
+      );
+      _entries.insert(_entries.indexOf(entry) + 1, part);
+      target = _merge(part);
+    });
+    notifyListeners();
+    return target;
+  }
+
   /// Legt ein Exemplar von [entry] als Foil ab, nach derselben Regel wie
   /// [splitRarity].
   SessionEntry splitFoil(SessionEntry entry) => entry.isFoil ? entry : _split(entry, (e) => e.foil = true);

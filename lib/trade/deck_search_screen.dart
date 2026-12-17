@@ -23,6 +23,18 @@ void showOnCardmarket(BuildContext context, CardmarketNavigator cardmarket, Uri 
   navigator.popUntil((route) => route.isFirst);
 }
 
+/// Ein Exemplar der Bibliothek in einer Zeile: Seltenheit, Zustand, Sprache,
+/// Foil, Proxy und Ordner. So steht es überall, wo das Deck zeigt, woher
+/// eine Karte kommt.
+String libraryCopyText(SessionEntry e, {String? folder}) => [
+      if (e.rarity != null) e.rarity!,
+      e.condition,
+      e.language,
+      if (e.isFoil) 'Foil',
+      if (e.proxy) 'Proxy',
+      ?folder,
+    ].join(' · ');
+
 /// Minus und Plus für die Stückzahl einer Deckzeile. Mit [showCount] steht
 /// die Zahl dazwischen. Unter eins verschwindet die Zeile.
 class DeckStepper extends StatelessWidget {
@@ -543,6 +555,24 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
             if (e.card.game == _game && TradeStore.nameKey(_game, e.card.name) == key) e,
         ];
         final versions = _versions;
+        // Je Version, was davon in der Bibliothek liegt. Die übrigen
+        // Versionen stehen darunter, keine doppelt.
+        final mine = <(CardCandidate, List<SessionEntry>)>[];
+        for (final e in owned) {
+          final at = mine.indexWhere((m) => ScanSession.sameCard(m.$1, e.card));
+          if (at < 0) {
+            mine.add((e.card, [e]));
+          } else {
+            mine[at].$2.add(e);
+          }
+        }
+        // Vorn die Version, von der am meisten da ist.
+        int count((CardCandidate, List<SessionEntry>) m) => m.$2.fold<int>(0, (s, e) => s + e.quantity);
+        mine.sort((a, b) => count(b).compareTo(count(a)));
+        final others = [
+          for (final v in versions ?? const <CardCandidate>[])
+            if (!mine.any((m) => ScanSession.sameCard(m.$1, v))) v,
+        ];
         var cheapest = widget.store.cheapest(_game, _name);
         if (cheapest == null) {
           for (final v in versions ?? const <CardCandidate>[]) {
@@ -566,84 +596,110 @@ class _DeckVersionPickerState extends State<DeckVersionPicker> {
               ],
             ),
           ),
-          body: ListView.builder(
+          body: ListView(
             // Rand wie auf jeder Seite der App.
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.l),
-            itemCount: 1 + (versions == null || versions.isEmpty ? 1 : versions.length),
-            itemBuilder: (context, i) {
-              if (i == 0) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (_choosing)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Space.s),
-                        child: Text(tr('Tippe auf die Version, die im Deck stehen soll.',
-                            'Tap the version that should be in the deck.')),
-                      ),
-                    if (_renames)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Space.s),
-                        child: Text(
-                          tr(
-                            'Unter „${widget.line!.name}“ wurde die Karte „$_name“ gefunden. Mit deiner Wahl '
-                                'bekommt die Zeile diesen Namen.',
-                            'Searching for “${widget.line!.name}” found the card “$_name”. Your choice gives the line '
-                                'this name.',
-                          ),
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                    if (_partial)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Space.s),
-                        child: Text(_partialHint, style: theme.textTheme.bodySmall),
-                      ),
-                    _anyTile(
-                      theme,
-                      line: lineOf(null),
-                      selected: current != null && current.isAnyVersion,
-                      owned: owned.fold<int>(0, (s, e) => s + e.quantity),
-                      cheapest: cheapest,
+            children: [
+              if (_choosing)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.s),
+                  child: Text(tr('Tippe auf die Version, die im Deck stehen soll.',
+                      'Tap the version that should be in the deck.')),
+                ),
+              if (_renames)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.s),
+                  child: Text(
+                    tr(
+                      'Unter „${widget.line!.name}“ wurde die Karte „$_name“ gefunden. Mit deiner Wahl '
+                          'bekommt die Zeile diesen Namen.',
+                      'Searching for “${widget.line!.name}” found the card “$_name”. Your choice gives the line '
+                          'this name.',
                     ),
-                  ],
-                );
-              }
-              if (versions == null) {
-                return _failed
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              if (_partial)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.s),
+                  child: Text(_partialHint, style: theme.textTheme.bodySmall),
+                ),
+              _anyTile(
+                theme,
+                line: lineOf(null),
+                selected: current != null && current.isAnyVersion,
+                owned: owned.fold<int>(0, (s, e) => s + e.quantity),
+                cheapest: cheapest,
+              ),
+              // Oben, was in der Bibliothek liegt: Man sieht, woher die Karte
+              // kommt, auch ohne Netz und bevor die übrigen geladen sind.
+              if (mine.isNotEmpty) ...[
+                _sectionTitle(theme, tr('Aus deiner Bibliothek', 'From your library'), key: 'aus-bibliothek'), // l10n-ok
+                for (final (card, entries) in mine)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: CandidateTile(
+                      key: ValueKey('eigene-${TradeStore.versionKey(card)}'),
+                      card: card,
+                      selected: current != null && TradeStore.versionKey(current.card) == TradeStore.versionKey(card),
+                      onTap: _choosing ? () => _choose(card) : null,
+                      subtitle: _ownedText(entries),
+                      trailing: _actions(card, lineOf(card)),
+                    ),
+                  ),
+              ],
+              if (versions == null)
+                _failed
                     ? _Notice(
                         text: tr('Die Versionen ließen sich nicht laden. Besteht eine Internetverbindung?',
                             "Couldn't load the versions. Are you connected to the internet?"),
                         onRetry: _load,
                         fill: false,
                       )
-                    : _Notice(text: tr('Lade Versionen …', 'Loading versions …'), busy: true, fill: false);
-              }
-              if (versions.isEmpty) {
-                return _Notice(
+                    : _Notice(text: tr('Lade Versionen …', 'Loading versions …'), busy: true, fill: false)
+              else if (versions.isEmpty && mine.isEmpty)
+                _Notice(
                   text: tr('Zu dieser Karte wurde keine Version gefunden.', 'No version of this card was found.'),
                   fill: false,
-                );
-              }
-              final v = versions[i - 1];
-              final have = owned
-                  .where((e) => ScanSession.sameCard(e.card, v))
-                  .fold<int>(0, (s, e) => s + e.quantity);
-              return Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: CandidateTile(
-                  card: v,
-                  selected: current != null && TradeStore.versionKey(current.card) == TradeStore.versionKey(v),
-                  onTap: _choosing ? () => _choose(v) : null,
-                  subtitle: have > 0 ? tr('besitzt $have', '$have owned') : null,
-                  trailing: _actions(v, lineOf(v)),
-                ),
-              );
-            },
+                )
+              else ...[
+                if (mine.isNotEmpty && others.isNotEmpty)
+                  _sectionTitle(theme, tr('Weitere Versionen', 'Other versions'), key: 'weitere-versionen'), // l10n-ok
+                for (final v in others)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: CandidateTile(
+                      card: v,
+                      selected: current != null && TradeStore.versionKey(current.card) == TradeStore.versionKey(v),
+                      onTap: _choosing ? () => _choose(v) : null,
+                      trailing: _actions(v, lineOf(v)),
+                    ),
+                  ),
+              ],
+            ],
           ),
         );
       },
     );
+  }
+
+  /// Überschrift eines Abschnitts der Liste, leise wie die der Gruppen.
+  Widget _sectionTitle(ThemeData theme, String text, {required String key}) => Padding(
+        key: ValueKey(key),
+        padding: const EdgeInsets.fromLTRB(8, Space.l, 8, 0),
+        child: Text(text, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      );
+
+  /// Was von einer Version in der Bibliothek liegt: Stückzahl, dann je
+  /// Exemplar Seltenheit, Zustand, Sprache und Ordner. Liegt sie in mehreren
+  /// Einträgen da (verschiedene Seltenheiten oder Ordner), steht jeder in
+  /// eigener Zeile mit seiner Stückzahl.
+  String _ownedText(List<SessionEntry> entries) {
+    final n = entries.fold<int>(0, (s, e) => s + e.quantity);
+    final have = tr('besitzt $n', '$n owned');
+    String copy(SessionEntry e) => libraryCopyText(e, folder: widget.session.folderName(e));
+    if (entries.length == 1) return '$have · ${copy(entries.single)}';
+    return [have, for (final e in entries) '${e.quantity}× ${copy(e)}'].join('\n');
   }
 
   /// Der Eintrag ohne festgelegte Version, im Aufbau wie eine Version.

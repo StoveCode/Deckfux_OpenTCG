@@ -433,6 +433,94 @@ void main() {
     expect(find.text('In der Bibliothek als Proxy geführt'), findsNothing);
   });
 
+  testWidgets('Deck: Das Blatt zeigt die Exemplare aus der Bibliothek, Bearbeiten gilt in der Bibliothek',
+      (tester) async {
+    // Der Druck von Dingirsu erscheint im Set in zwei Seltenheiten.
+    db.db.execute('UPDATE ygo_cards SET json = ? WHERE id = 100', [
+      jsonEncode({
+        'id': 100,
+        'name': _dingirsuName,
+        'card_sets': [
+          for (final r in ['Ultra Rare', 'Secret Rare'])
+            {'set_name': 'Magnificent Maestros', 'set_code': 'MAMS-EN036', 'set_rarity': r},
+        ],
+      }),
+    ]);
+    final box = library.addFolder('Kiste 1')!;
+    library.add(_dingirsu(1), quantity: 3, folderId: box.id);
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    store.addCard(deck, _dingirsuName, version: _dingirsu(1), quantity: 3);
+    store.addCard(deck, 'Bone Archfiend', quantity: 2);
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
+
+    // Eine Karte, die nicht da ist: Es gibt nichts aus der Bibliothek zu zeigen.
+    await tapLine(tester, 'Bone Archfiend');
+    expect(find.text('Aus der Bibliothek'), findsNothing);
+    await tester.tap(find.byTooltip('Schließen').last);
+    await tester.pumpAndSettle();
+
+    // Eine Karte, die da ist: Das Blatt nennt die Exemplare und ihren Ordner.
+    await tapLine(tester, _dingirsuName);
+    expect(find.text('Aus der Bibliothek'), findsOneWidget);
+    final copy = find.descendant(
+      of: find.byKey(const ValueKey('aus-bibliothek')),
+      matching: find.text('MAMS-EN036 · Magnificent Maestros'),
+    );
+    expect(copy, findsOneWidget);
+    expect(find.text('NM · EN · Kiste 1'), findsOneWidget);
+    // Antippen öffnet dasselbe Blatt wie in der Bibliothek.
+    await tester.ensureVisible(copy);
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(find.text('In der Bibliothek'), findsOneWidget);
+    expect(find.text('Im Deck: Orcust'), findsOneWidget);
+
+    // Dort bekommt eines der drei Exemplare eine Seltenheit.
+    final entry = library.entries.single;
+    final row = find.byKey(ValueKey('seltenheit-zeile-${entry.id}'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final fewer = find.descendant(
+      of: find.byKey(const ValueKey('seltenheit-stueckzahl')),
+      matching: find.byTooltip('Eine weniger'),
+    );
+    await tester.tap(fewer);
+    await tester.pump();
+    await tester.tap(fewer);
+    await tester.pump();
+    await tester.tap(find.text('Secret Rare'));
+    await tester.pumpAndSettle();
+    expect({for (final e in library.entries) e.rarity: e.quantity}, {null: 2, 'Secret Rare': 1});
+    await tester.tap(find.byTooltip('Schließen').last);
+    await tester.pumpAndSettle();
+
+    // Das Deck zeigt dieselbe Angabe: in der Zeile und im Blatt je Exemplar.
+    // Nur eines der drei hat die Seltenheit: Die Zahl steht dabei.
+    expect(find.text('Magnificent Maestros · MAMS-EN036 · 1×\u00A0Secret\u00A0Rare'), findsOneWidget);
+    await tapLine(tester, _dingirsuName);
+    expect(find.text('Secret Rare · NM · EN · Kiste 1'), findsOneWidget);
+    expect(find.text('NM · EN · Kiste 1'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('aus-bibliothek')), matching: find.text('2×')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('aus-bibliothek')), matching: find.text('1×')), findsOneWidget);
+    // Alle drei mit Seltenheit: Die Zeile zählt sie auf.
+    library.setRarity(library.entries.firstWhere((e) => e.rarity == null), 'Ultra Rare');
+    await tester.pumpAndSettle();
+    expect(
+      deckRarityText(store.lines(deck).firstWhere((l) => l.name == _dingirsuName)),
+      anyOf('2× Ultra Rare, 1× Secret Rare', '1× Secret Rare, 2× Ultra Rare'),
+    );
+    // Alle drei gleich: nur der Name.
+    library.setRarity(library.entries.firstWhere((e) => e.rarity == 'Secret Rare'), 'Ultra Rare');
+    await tester.pumpAndSettle();
+    // (in der Deckzeile und im offenen Blatt)
+    expect(find.text('Magnificent Maestros · MAMS-EN036 · Ultra\u00A0Rare'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Deck: Name kopieren und Version wählen', (tester) async {
     final copied = clipboard(tester);
     final deck = seededDeck();
@@ -461,7 +549,10 @@ void main() {
     expect(find.textContaining('Common'), findsNothing, reason: 'bei Yu-Gi-Oh zeigt die App keine Seltenheit');
     expect(find.textContaining('MAMS-EN036'), findsNothing);
     expect(find.text(_estimateHint), findsNothing);
-    expect(find.text('besitzt 1'), findsOneWidget);
+    // Was in der Bibliothek liegt, steht oben und sagt, welches Exemplar es ist.
+    expect(find.text('Aus deiner Bibliothek'), findsOneWidget);
+    expect(find.text('besitzt 1 · NM · EN'), findsOneWidget);
+    expect(find.text('Weitere Versionen'), findsNothing, reason: 'es gibt keine andere');
     // Im Wahlmodus gibt es kein Hinzufügen.
     expect(find.byTooltip('Zum Deck hinzufügen'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -800,14 +891,23 @@ void main() {
     expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
     expect(find.textContaining('Ultra Rare'), findsNothing);
     expect(find.text('Trend 4,29 €'), findsOneWidget);
-    expect(find.text('besitzt 1'), findsOneWidget);
+    // Beide Versionen liegen in der Bibliothek: Sie stehen unter „Aus deiner
+    // Bibliothek“, vorn die, von der mehr da ist.
+    expect(find.text('Aus deiner Bibliothek'), findsOneWidget);
+    expect(find.text('Weitere Versionen'), findsNothing);
+    expect(find.text('besitzt 1 · NM · EN'), findsOneWidget);
+    expect(find.text('besitzt 2 · NM · EN'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('besitzt 2 · NM · EN')).dy,
+      lessThan(tester.getTopLeft(find.text('besitzt 1 · NM · EN')).dy),
+    );
     expect(find.textContaining('MAMS-EN077'), findsNothing);
     // Hinzufügen gibt es für die beliebige Version und für jede der beiden Versionen.
     expect(find.byTooltip('Zum Deck hinzufügen'), findsNWidgets(3));
     expect(tester.takeException(), isNull);
 
-    // Die erste Version kommt ins Deck und zeigt danach ihre Stückzahl.
-    await tester.tap(find.byTooltip('Zum Deck hinzufügen').at(1));
+    // Die Version aus Magnificent Maestros kommt ins Deck und zeigt danach ihre Stückzahl.
+    await tester.tap(find.byTooltip('Zum Deck hinzufügen').at(2));
     await tester.pump();
     expect(find.text('$_dingirsuName hinzugefügt, Magnificent Maestros.'), findsOneWidget);
     expect(find.text('Im Deck: 1'), findsOneWidget);

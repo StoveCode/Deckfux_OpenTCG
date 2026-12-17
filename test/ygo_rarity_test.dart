@@ -302,4 +302,66 @@ void main() {
     expect(find.text('Cardmarket-Version'), findsNothing);
     expect(find.text('Common'), findsWidgets);
   });
+  testWidgets('Bibliothek: Seltenheit gilt für so viele Exemplare, wie man wählt', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final lookup = CardLookup(db, api: ApiClient());
+    final lib = ScanSession(db, lookup.cardmarket);
+    final e = lib.add(c('Mehrfach', 20), quantity: 3);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryScreen(
+          session: lib,
+          cardmarket: CardmarketNavigator(),
+          lookup: lookup,
+          trade: TradeStore(db, lookup.cardmarket, lib),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Mehrfach'));
+    await tester.pumpAndSettle();
+    Map<String?, int> byRarity() => {for (final x in lib.entries) x.rarity: x.quantity};
+    Future<void> openRarity(SessionEntry of) async {
+      final row = find.byKey(ValueKey('seltenheit-zeile-${of.id}'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+
+    // Drei Exemplare: Das Blatt fragt, für wie viele die Seltenheit gilt.
+    await openRarity(e);
+    final count = find.byKey(const ValueKey('seltenheit-stueckzahl'));
+    expect(count, findsOneWidget);
+    expect(find.text('Alle Exemplare dieses Eintrags'), findsOneWidget);
+    final fewer = find.descendant(of: count, matching: find.byTooltip('Eine weniger'));
+    await tester.tap(fewer);
+    await tester.pump();
+    await tester.tap(fewer);
+    await tester.pump();
+    expect(find.text('Die übrigen bleiben, wie sie sind'), findsOneWidget);
+    await tester.tap(find.text('Quarter Century Secret Rare'));
+    await tester.pumpAndSettle();
+    expect(byRarity(), {null: 2, 'Quarter Century Secret Rare': 1});
+    // Beide Einträge desselben Drucks stehen im Blatt.
+    expect(find.text('TEST-EN001 · Test Set'), findsNWidgets(2));
+    expect(find.text('Ein Exemplar in anderer Seltenheit'), findsNothing, reason: 'die Zeile Seltenheit kann es selbst');
+
+    // Ohne die Zahl zu ändern, gilt die Wahl den übrigen zwei.
+    await openRarity(e);
+    expect(find.text('Alle Exemplare dieses Eintrags'), findsOneWidget);
+    await tester.tap(find.text('Ultra Rare').last);
+    await tester.pumpAndSettle();
+    expect(byRarity(), {'Ultra Rare': 2, 'Quarter Century Secret Rare': 1});
+
+    // Ein einzelnes Exemplar: keine Frage nach der Stückzahl.
+    await openRarity(lib.entries.firstWhere((x) => x.quantity == 1));
+    expect(find.byKey(const ValueKey('seltenheit-stueckzahl')), findsNothing);
+    await tester.tap(find.text('Ultra Rare').last);
+    await tester.pumpAndSettle();
+    expect(byRarity(), {'Ultra Rare': 3});
+    expect(tester.takeException(), isNull);
+  });
 }

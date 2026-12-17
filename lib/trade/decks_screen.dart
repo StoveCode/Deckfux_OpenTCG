@@ -16,9 +16,13 @@ import '../data/magic_colors.dart';
 import '../data/card_search.dart';
 import '../data/models.dart';
 import '../data/ygo_kinds.dart';
+import '../alerts/alert_service.dart';
+import '../alerts/price_alerts.dart';
+import '../library/card_sheet.dart';
 import '../library/folder_sheet.dart';
 import '../library/library_filter.dart';
 import '../library/proxy_dialogs.dart';
+import '../library/value_history.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 import 'commander_picker.dart';
@@ -35,6 +39,8 @@ import 'trade_store.dart';
 import '../core/text_fields.dart';
 
 /// Version einer Deckzeile in einer Zeile: Set, Code mit Nummer, Seltenheit.
+/// Bei Yu-Gi-Oh steht die Seltenheit der Exemplare dabei, die die Zeile sich
+/// aus der Bibliothek nimmt: Deck und Bibliothek zeigen dasselbe.
 String deckVersionText(DeckLine line) {
   final c = line.card;
   if (c == null) return tr('Beliebige Version', 'Any version');
@@ -45,8 +51,31 @@ String deckVersionText(DeckLine line) {
     else if (c.setCode != null)
       c.setCode!,
     if (c.shownVariant != null) c.shownVariant!,
+    // Geschützte Leerzeichen: „1× Secret Rare“ bricht nicht mittendrin um.
+    ?deckRarityText(line)?.split(', ').map((r) => r.replaceAll(' ', '\u00A0')).join(', '),
   ];
   return parts.isEmpty ? tr('Festgelegte Version', 'Specific version') : parts.join(' · ');
+}
+
+/// Die Seltenheiten der Exemplare, die eine Yu-Gi-Oh-Zeile mit festgelegter
+/// Version in genau dieser Version aus der Bibliothek nimmt: „Ultra Rare“,
+/// bei verschiedenen „2× Ultra Rare, 1× Secret Rare“. Null ohne Angabe.
+String? deckRarityText(DeckLine line) {
+  final c = line.card;
+  if (c == null || c.game != Game.yugioh) return null;
+  final counts = <String, int>{};
+  var copies = 0;
+  for (final (e, n) in line.used) {
+    if (!ScanSession.sameCard(e.card, c)) continue;
+    copies += n;
+    final r = e.rarity;
+    if (r != null) counts[r] = (counts[r] ?? 0) + n;
+  }
+  if (counts.isEmpty) return null;
+  // Eine Seltenheit für alle Exemplare: ohne Zahl. Sonst steht dabei, für
+  // wie viele sie gilt.
+  if (counts.length == 1 && counts.values.single == copies) return counts.keys.single;
+  return [for (final MapEntry(:key, :value) in counts.entries) '$value× $key'].join(', ');
 }
 
 /// Besitz einer Deckzeile in Worten. Bei festgelegter Version zählt eine
@@ -95,6 +124,9 @@ class DecksScreen extends StatefulWidget {
     required this.session,
     required this.cardmarket,
     this.onOpenSettings,
+    this.history,
+    this.alerts,
+    this.alertDevice,
   });
 
   final TradeStore store;
@@ -104,6 +136,12 @@ class DecksScreen extends StatefulWidget {
   final ScanSession session;
   final CardmarketNavigator cardmarket;
   final VoidCallback? onOpenSettings;
+
+  /// Für das Kartenblatt der Bibliothek, das sich aus einem Deck öffnet:
+  /// Preisverlauf und Preisalarm je Exemplar.
+  final ValueHistory? history;
+  final PriceAlerts? alerts;
+  final AlertDevice? alertDevice;
 
   @override
   State<DecksScreen> createState() => _DecksScreenState();
@@ -251,6 +289,9 @@ class _DecksScreenState extends State<DecksScreen> {
         cardmarket: widget.cardmarket,
         deck: deck,
         askCommander: askCommander,
+        history: widget.history,
+        alerts: widget.alerts,
+        alertDevice: widget.alertDevice,
       ),
     ),
   );
@@ -896,6 +937,9 @@ class DeckScreen extends StatefulWidget {
     required this.cardmarket,
     required this.deck,
     this.askCommander = false,
+    this.history,
+    this.alerts,
+    this.alertDevice,
   });
 
   final TradeStore store;
@@ -904,6 +948,11 @@ class DeckScreen extends StatefulWidget {
   final CardmarketNavigator cardmarket;
   final Deck deck;
 
+  /// Für das Kartenblatt der Bibliothek ([LibraryCardSheet]).
+  final ValueHistory? history;
+  final PriceAlerts? alerts;
+  final AlertDevice? alertDevice;
+
   /// Gleich nach dem Commander fragen (neues EDH-Deck ohne Commander).
   final bool askCommander;
 
@@ -911,7 +960,46 @@ class DeckScreen extends StatefulWidget {
   State<DeckScreen> createState() => _DeckScreenState();
 }
 
-class _DeckScreenState extends State<DeckScreen> {
+class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScreen> {
+  // Das Kartenblatt der Bibliothek öffnet sich auch hier, für die Exemplare,
+  // die im Deck stecken: Was man dort einstellt, gilt in der Bibliothek.
+  @override
+  ScanSession get cardLibrary => widget.session;
+  @override
+  TradeStore get cardTrade => widget.store;
+  @override
+  CardLookup get cardLookup => widget.lookup;
+  @override
+  CardmarketNavigator get cardMarket => widget.cardmarket;
+  @override
+  ValueHistory? get cardHistory => widget.history;
+  @override
+  PriceAlerts? get cardAlerts => widget.alerts;
+  @override
+  AlertDevice? get cardAlertDevice => widget.alertDevice;
+  @override
+  void cardToast(String text) => _toast(text);
+  @override
+  void cardOpenMarket(Uri url) => showOnCardmarket(context, widget.cardmarket, url);
+
+  /// Eine laufende Suche steht unten als Meldung, bis sie fertig ist.
+  @override
+  void cardBusy(String? text) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    if (text == null) return;
+    messenger.showSnackBar(SnackBar(
+      duration: const Duration(minutes: 1),
+      content: Row(
+        children: [
+          const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ],
+      ),
+    ));
+  }
+
   late final CardSearch _cardSearch = CardSearch(widget.lookup.db, widget.lookup);
   late final MagicColors _colors = MagicColors(widget.lookup.db, widget.lookup.api);
   late final YgoBanlist _ban = YgoBanlist(widget.lookup.db, widget.lookup.api);
@@ -1335,6 +1423,28 @@ class _DeckScreenState extends State<DeckScreen> {
                     ),
                 ],
               ),
+              // Woher die Karten der Zeile kommen: die Exemplare der
+              // Bibliothek, die in ihr stecken. Antippen öffnet das Exemplar
+              // zum Bearbeiten; es ist dasselbe wie in der Bibliothek.
+              if (now.used.isNotEmpty)
+                Group(
+                  key: const ValueKey('aus-bibliothek'), // l10n-ok
+                  title: tr('Aus der Bibliothek', 'From the library'),
+                  children: [
+                    for (final (e, n) in now.used)
+                      GroupRow(
+                        key: ValueKey('exemplar-${e.id ?? identityHashCode(e)}'),
+                        title: LibraryCardSheet.versionLabel(e),
+                        subtitle: libraryCopyText(e, folder: _store.libraryFolderName(e)),
+                        value: '$n×',
+                        chevron: true,
+                        onTap: () {
+                          Navigator.pop(sheet);
+                          openLibraryCard(e, open: e);
+                        },
+                      ),
+                  ],
+                ),
               Group(
                 children: [
                   GroupRow(
@@ -2273,7 +2383,14 @@ class _LineTile extends StatelessWidget {
                     ),
                   Text(line.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
                   if (german != null) Text(german!, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
-                  Text(deckVersionText(line), maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+                  // Mit Seltenheit darf die Zeile umbrechen: Sie steht am Ende
+                  // und fiele bei langen Set-Namen sonst weg.
+                  Text(
+                    deckVersionText(line),
+                    maxLines: deckRarityText(line) == null ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: small,
+                  ),
                   Text(
                     line.proxies > 0 ? '${deckOwnedText(line)} · ${tr('als Proxy', 'as proxy')}' : deckOwnedText(line),
                     maxLines: 2,
