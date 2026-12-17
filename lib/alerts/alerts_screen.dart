@@ -258,10 +258,19 @@ class _AlertsScreenState extends State<AlertsScreen> with WidgetsBindingObserver
                   ? [
                       Text(formatEuro(a.reachedPrice),
                           style: theme.textTheme.titleMedium?.copyWith(color: s.primary, fontWeight: FontWeight.w600)),
-                      Text(
-                        tr('Ziel ${a.above ? 'ab' : 'bis'} ${formatEuro(a.target)}',
-                            'Target ${formatEuro(a.target)} or ${a.above ? 'more' : 'less'}'),
-                        style: theme.textTheme.bodySmall,
+                      // Ein Wort wie in Mitteilung, Blatt und leerer Liste. Auf
+                      // schmalen Handys bricht es um, statt dem Namen links
+                      // den Platz zu nehmen (wie der Wert einer GroupRow).
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
+                        child: Text(
+                          tr('Wunschpreis ${a.above ? 'ab' : 'bis'} ${formatEuro(a.target)}',
+                              'Target ${formatEuro(a.target)} or ${a.above ? 'more' : 'less'}'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: theme.textTheme.bodySmall,
+                        ),
                       ),
                     ]
                   : [

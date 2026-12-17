@@ -205,7 +205,14 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
               'export are created as a file and handed to the share dialog of the device: you decide where '
               'they go.'),
       children: [
-        host('github.com', tr('Code, Neuigkeiten, Download der APK', 'Code, news, APK download')),
+        // Neuigkeiten und APK kommen nur über die Update-Frage (Android);
+        // auf dem iPhone führt einzig „Code auf GitHub“ dorthin.
+        host(
+          'github.com',
+          updates
+              ? tr('Code, Neuigkeiten, Download der APK', 'Code, news, APK download')
+              : tr('Code von $appName', '$appName source code'),
+        ),
         host('ko-fi.com', tr('$appName unterstützen', 'Support $appName')),
       ],
     ),

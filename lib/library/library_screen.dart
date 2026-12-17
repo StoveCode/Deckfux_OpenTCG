@@ -755,6 +755,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
       count: list.fold(0, (n, e) => n + e.quantity),
       hasMagic: list.any((e) => e.card.game == Game.magic),
       selection: _selecting && _selected.isNotEmpty,
+      proxies: all.where((e) => e.proxy).fold(0, (n, e) => n + e.quantity),
     );
     if (style == null || !mounted) return;
     return switch (style) {
@@ -1239,17 +1240,18 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                       children: [
                         // Bei einer Auswahl steht die Zahl der Karten schon im
                         // Titel der Seite.
-                        if (picked.isEmpty || proxies > 0)
+                        if (picked.isEmpty)
+                          Text(tr('$qty ${qty == 1 ? 'Karte' : 'Karten'}', qty == 1 ? '1 card' : '$qty cards'),
+                              style: theme.textTheme.bodyMedium),
+                        // Die Proxys in eigener Zeile wie „bezahlt“ und „ohne
+                        // Preis“: Hinter der Zahl schnitt „davon 33 Proxys“
+                        // auf dem iPhone den Titel „Wert der gezeigten
+                        // Karten“ ab.
+                        if (proxies > 0)
                           Text(
-                            [
-                              if (picked.isEmpty)
-                                tr('$qty ${qty == 1 ? 'Karte' : 'Karten'}', qty == 1 ? '1 card' : '$qty cards'),
-                              if (proxies > 0)
-                                tr('davon $proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}',
-                                    proxies == 1 ? '1 of them a proxy' : '$proxies of them proxies'),
-                            ].join(' · '),
-                            style: theme.textTheme.bodyMedium,
-                          ),
+                              tr('davon $proxies ${proxies == 1 ? 'Proxy' : 'Proxys'}',
+                                  proxies == 1 ? '1 of them a proxy' : '$proxies of them proxies'),
+                              style: theme.textTheme.bodySmall),
                         if (paid > 0)
                           Text(tr('bezahlt ${formatEuro(paid)}', 'paid ${formatEuro(paid)}'), style: theme.textTheme.bodySmall),
                         if (noPrice > 0)
@@ -1477,14 +1479,17 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
                             // „Wertvollste zuerst“ am Ende: „Proxy“ statt des
                             // Trends, wie im Album und im Kartenblatt.
                             priceText: e.proxy ? 'Proxy' : null,
+                            // Foil steht nicht dabei: Das Schild am Namen und
+                            // „Foil-Trend“ sagen es schon.
                             subtitle: [
                               if (e.rarity != null) e.rarity!,
                               e.condition,
                               e.language,
-                              if (e.isFoil) 'Foil',
                               if (e.versionOpen) tr('Version ungeprüft', 'Version unverified'),
                               if (e.buyPrice != null) tr('gekauft für ${formatEuro(e.buyPrice)}', 'bought for ${formatEuro(e.buyPrice)}'),
-                              ?_lib.folderName(e),
+                              // Ist ein Ordner gewählt, steht er oben im Chip und
+                              // nicht in jeder Zeile noch einmal.
+                              if (_filter.folder == null) ?_lib.folderName(e),
                             ].join(' · '),
                             foil: e.isFoil,
                             // Die Stückzahl ändert sich im Blatt beim Antippen;
@@ -1741,8 +1746,9 @@ class _GroupTile extends StatelessWidget {
             : [e.shown.setCode, e.shown.collectorNumber].whereType<String>().join(' '),
     };
     // Exemplare desselben Drucks in anderem Ordner, Zustand oder als Proxy
-    // sind keine eigene Version. Liegen mehrere Seltenheiten eines Drucks
-    // darin, heißen sie Versionen, sonst bei Yu-Gi-Oh Drucke.
+    // sind keine eigene Version. Liegen mehrere Seltenheiten oder
+    // Cardmarket-Versionen eines Drucks darin, heißen sie Versionen, sonst
+    // bei Yu-Gi-Oh Drucke.
     final n = LibraryCardSheet.versionCount(entries);
     final prints = ygo && labels.length == n;
     final picked = (selected ?? 0) > 0;

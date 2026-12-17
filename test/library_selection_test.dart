@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -698,6 +699,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('5 Karten ausgewählt'), findsOneWidget);
       expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Kopf: Proxys in eigener Zeile, der Titel bleibt ganz; im gewählten Ordner kein Ordnername in der Zeile',
+        (tester) async {
+      final box = lib.addFolder('Kiste')!;
+      lib.add(magic('Zebra', 2, 5), folderId: box.id);
+      lib.markProxy(lib.add(magic('Adler', 1, 2), quantity: 2, folderId: box.id), true);
+      await open(tester);
+      // Breit genug für Titel und Zahl nebeneinander, solange „davon 2 Proxys“
+      // nicht hinter der Kartenzahl steht (die Schrift der Tests ist breit).
+      tester.view.physicalSize = const Size(640, 932);
+      await tester.pumpAndSettle();
+      expect(find.text('3 Karten'), findsOneWidget);
+      expect(find.text('davon 2 Proxys'), findsOneWidget);
+      expect(find.textContaining('· Kiste'), findsNWidgets(2), reason: 'ohne Ordnerwahl nennt jede Zeile ihren Ordner');
+
+      await tester.tap(find.byKey(const ValueKey('ordner-chip')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(SheetBody), matching: find.text('Kiste')));
+      await tester.pumpAndSettle();
+      final title = tester.renderObject<RenderParagraph>(find.text('Wert der gezeigten Karten'));
+      expect(title.didExceedMaxLines, isFalse, reason: 'der Titel wird nicht mehr abgeschnitten');
+      expect(find.textContaining('· Kiste'), findsNothing, reason: 'der gewählte Ordner steht im Chip, nicht in jeder Zeile');
+      expect(find.text('Zebra'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

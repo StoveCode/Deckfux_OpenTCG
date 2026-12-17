@@ -71,10 +71,14 @@ void main() {
       expect(android, contains('ML Kit'));
       expect(android, contains('429'));
       expect(android, contains('Deckfux/$appVersion'), reason: 'die Kennung, mit der sich die App meldet');
-      // iPhone: keine Frage nach Updates, also auch kein Server dafür.
+      expect(android, contains(tr('Download der APK', 'APK download')));
+      // iPhone: keine Frage nach Updates, also auch kein Server dafür. Eine
+      // APK gibt es dort nicht: GitHub nennt nur den Code.
       final iphone = await page(updates: false);
       expect(iphone, isNot(contains('api.github.com')));
       expect(iphone, contains('App Store'));
+      expect(iphone, isNot(contains('APK')));
+      expect(iphone, contains(tr('Code von $appName', '$appName source code')));
     });
   }
 }

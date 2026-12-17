@@ -234,16 +234,19 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: SalesScreen(store: store, cardmarket: CardmarketNavigator())));
     await tester.pump();
     // Am Tag des Vormerkens ist der Preis der Trend: Daneben steht nichts.
-    expect(find.text('1 × 12,00 €'), findsOneWidget);
-    expect(find.text('1 × 5,00 €'), findsOneWidget);
+    // Ein Exemplar: Der Preis steht nur rechts, ohne „1 ×“ in der Zeile.
+    expect(find.text('12,00 €'), findsOneWidget);
+    expect(find.text('5,00 €'), findsOneWidget);
+    expect(find.textContaining('×'), findsNothing);
     expect(find.textContaining('Trend'), findsNothing);
 
     // Die nächste Preisdatei: Der Foil-Trend fällt von 12 auf 4 €.
     db.db.execute('UPDATE prices SET trend_foil = 4 WHERE id_product = 1');
     store.refresh();
     await tester.pump();
-    expect(find.text('1 × 12,00 € · Trend 4,00 €'), findsOneWidget);
-    expect(find.text('1 × 5,00 €'), findsOneWidget, reason: 'dieser Preis hat sich nicht bewegt');
+    expect(find.text('Trend 4,00 €'), findsOneWidget);
+    expect(find.textContaining('Trend'), findsOneWidget, reason: 'der Preis von Bolt hat sich nicht bewegt');
+    expect(find.textContaining('×'), findsNothing);
     // Der eingetragene Preis ist auch der Wunschpreis: Er bleibt, die Summe mit ihm.
     expect(find.text('17,00 €'), findsOneWidget);
 
@@ -251,6 +254,31 @@ void main() {
     store.setStatus(store.sales.firstWhere((s) => s.card.name == 'Ragavan'), 'verkauft');
     await tester.pump();
     expect(find.textContaining('Trend'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Vorgemerkt: Bei langer Yu-Gi-Oh-Seltenheit darf die Version umbrechen, Zustand und Sprache bleiben', (tester) async {
+    // Stoves Handel vom 17.12.2026: „MP24-EN025 · Quarter Century Secr…“,
+    // NM und EN fielen aus der Zeile.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = priced();
+    final cm = CardmarketData(db, ApiClient());
+    final library = ScanSession(db, cm);
+    final store = TradeStore(db, cm, library);
+    const archfiend = CardCandidate(
+      game: Game.yugioh,
+      name: 'Red Dragon Archfiend',
+      setName: '25th Anniversary Tin: Dueling Mirrors',
+      setCode: 'MP24-EN025',
+      cardmarketId: 7,
+    );
+    store.offer(library.add(archfiend, rarity: 'Quarter Century Secret Rare'));
+    await tester.pumpWidget(MaterialApp(home: SalesScreen(store: store, cardmarket: CardmarketNavigator())));
+    await tester.pump();
+    final version = tester.widget<Text>(find.text('MP24-EN025 · Quarter Century Secret Rare · NM · EN'));
+    expect((version.maxLines, version.overflow), (2, TextOverflow.ellipsis));
     expect(tester.takeException(), isNull);
   });
 

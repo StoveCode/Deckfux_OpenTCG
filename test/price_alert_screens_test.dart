@@ -333,7 +333,8 @@ void main() {
     expect(find.text('Wartet'), findsOneWidget);
     expect(tester.getTopLeft(find.text('Sol Ring')).dy, lessThan(tester.getTopLeft(find.text('Counterspell')).dy));
     expect(find.text('5,40 €'), findsOneWidget);
-    expect(find.text('Ziel ab 5,00 €'), findsOneWidget);
+    // Derselbe Begriff wie in der Mitteilung und im Blatt.
+    expect(find.text('Wunschpreis ab 5,00 €'), findsOneWidget);
     expect(find.text('1,00 €'), findsOneWidget);
     expect(find.text('heute 3,20 €'), findsOneWidget);
     expect(find.textContaining('prüft das Handy im Hintergrund'), findsOneWidget);

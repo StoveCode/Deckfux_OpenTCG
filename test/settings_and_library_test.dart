@@ -11,6 +11,7 @@ import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
 import 'package:tcg_collector/core/app_settings.dart';
 import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/cached_image.dart';
+import 'package:tcg_collector/core/foil.dart';
 import 'package:tcg_collector/core/host_pause.dart';
 import 'package:tcg_collector/core/keep_awake.dart';
 import 'package:tcg_collector/core/update_check.dart';
@@ -197,6 +198,8 @@ void main() {
     // Ein Wort je Richtung: exportieren und importieren.
     expect(find.text('Sicherung exportieren'), findsOneWidget);
     expect(find.text('Sicherung importieren'), findsOneWidget);
+    // Was in der Datei steht, wie die Frage beim Importieren: auch die Preisalarme.
+    expect(find.text('Bibliothek, Decks, Handel und Preisalarme in einer Datei, etwa für ein neues Handy.'), findsOneWidget);
     await back();
     await open('Über $appName');
     expect(find.text(appName), findsOneWidget);
@@ -398,6 +401,53 @@ void main() {
     await tester.pump();
     expect(find.text('geladen'), findsOneWidget);
     expect(find.textContaining('MB fehlen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: Die Übersicht sagt bei den Cardmarket-Preisen, ob sie geladen sind', (tester) async {
+    // Kartendaten und Kartenbilder sagten „geladen“, die Preise darunter nichts.
+    await phone(tester);
+    Widget overview() => MaterialApp(
+          key: UniqueKey(),
+          theme: AppTheme.light,
+          home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: AppSettings(db), updates: UpdateCheck(db)),
+        );
+    await tester.pumpWidget(overview());
+    await tester.pump();
+    expect(find.text('fehlen'), findsOneWidget);
+    // Die Preise eines Spiels reichen nicht, solange beide gewählt sind.
+    db.setMeta('cm_prices_1_created', '2026-12-17');
+    await tester.pumpWidget(overview());
+    await tester.pump();
+    expect(find.text('fehlen'), findsOneWidget);
+    for (final key in ['cm_prices_3_created', 'cm_singles_3_created', 'cm_sealed_3_created']) {
+      db.setMeta(key, '2026-12-17');
+    }
+    await tester.pumpWidget(overview());
+    await tester.pump();
+    expect(find.text('fehlen'), findsNothing);
+    expect(find.text('geladen'), findsOneWidget, reason: 'die Kartendaten fehlen noch');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Einstellungen: Holt die App die Preise von selbst, sagt die Übersicht „lädt …“ statt „fehlen“', (tester) async {
+    // Beim ersten Start lädt die App die Preise ohne Knopf (CardLookup.warmUp):
+    // Die Seite dahinter zeigte den Fortschritt, die Übersicht „fehlen“.
+    await phone(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: AppSettings(db), updates: UpdateCheck(db)),
+    ));
+    await tester.pump();
+    expect(find.text('fehlen'), findsOneWidget);
+    lookup.cardmarket.status.value = 'Lade Preise Yu-Gi-Oh … 40 %';
+    await tester.pump();
+    expect(find.text('lädt …'), findsOneWidget);
+    expect(find.text('fehlen'), findsNothing);
+    // Fertig oder abgebrochen: Die Übersicht folgt von selbst.
+    lookup.cardmarket.status.value = null;
+    await tester.pump();
+    expect(find.text('fehlen'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -816,6 +866,18 @@ void main() {
     await tester.tap(find.text('Dark Magician').first);
     await tester.pumpAndSettle();
     expect(find.text('2 Karten in 2 Versionen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bibliothek: Eine Foil-Karte sagt „Foil“ in der Liste einmal, am Schild neben dem Namen', (tester) async {
+    // Stoves Princess Irulan Corrino: Schild, „… · NM · EN · Foil · …“ und
+    // „Foil-Trend“ standen in einer Zeile.
+    await phone(tester);
+    lib.add(zen.copyWith(price: const PriceInfo(trend: 9, trendFoil: 15)), foil: true);
+    await openLibrary(tester);
+    expect(find.byType(FoilTag), findsOneWidget);
+    expect(find.text('NM · EN'), findsOneWidget);
+    expect(find.text('Foil-Trend 15,00 €'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

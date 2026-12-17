@@ -302,6 +302,81 @@ void main() {
     expect(find.text('Cardmarket-Version'), findsNothing);
     expect(find.text('Common'), findsWidgets);
   });
+  testWidgets('Bibliothek: Zwei Cardmarket-Versionen desselben Drucks nennen ihre Version und zählen als zwei', (tester) async {
+    // Stoves Perfectron Hydradrive Dragon vom 17.12.2026: zwei Einträge
+    // MAMS-DE028 ohne Seltenheit, zwei Produkte. Beide Zeilen lasen
+    // „NM · DE“, der Kopf sagte nur „4 Karten“.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final lookup = CardLookup(db, api: ApiClient());
+    final lib = ScanSession(db, lookup.cardmarket);
+    lib.add(c('Mehrfach', 20), quantity: 2);
+    lib.add(c('Mehrfach', 21), quantity: 2);
+    expect(lib.entries, hasLength(2));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryScreen(
+          session: lib,
+          cardmarket: CardmarketNavigator(),
+          lookup: lookup,
+          trade: TradeStore(db, lookup.cardmarket, lib),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('2 Versionen: TEST-EN001'), findsOneWidget);
+    await tester.tap(find.text('Mehrfach'));
+    await tester.pumpAndSettle();
+    expect(find.text('4 Karten in 2 Versionen'), findsOneWidget);
+    // In den Worten des Blatts „Cardmarket-Version“, nach Preis geordnet.
+    expect(find.text('Version 1 von 2 · NM · EN'), findsOneWidget);
+    expect(find.text('Version 2 von 2 · NM · EN'), findsOneWidget);
+    // Mit Seltenheit von Hand steht sie da, nicht die Stelle.
+    lib.setRarity(lib.entries.firstWhere((e) => e.card.cardmarketId == 21), 'Ultra Rare');
+    await tester.pumpAndSettle();
+    expect(find.text('Version 2 von 2 · NM · EN'), findsNothing);
+    expect(find.text('Ultra Rare · NM · EN'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('Bibliothek: Ohne Seltenheit nennt die Zeile die Stelle der Version, nicht die Seltenheit des Produkts', (tester) async {
+    // Stoves Future Fusion Nova vom 17.12.2026: derselbe Druck zweimal, ein
+    // Eintrag mit „Ultra Rare“ von Hand, einer ohne. Cardmarket führt das
+    // Produkt als Ultra Rare: Beide Zeilen lasen „Ultra Rare · NM · DE“,
+    // dabei hat das zweite Exemplar keine Seltenheit.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final lookup = CardLookup(db, api: ApiClient());
+    final lib = ScanSession(db, lookup.cardmarket);
+    lib.rarities!.learn(20, 1, 'Ultra Rare');
+    lib.add(c('Mehrfach', 20), quantity: 2, rarity: 'Ultra Rare');
+    final none = lib.add(c('Mehrfach', 20), quantity: 2);
+    expect(lib.entries, hasLength(2));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryScreen(
+          session: lib,
+          cardmarket: CardmarketNavigator(),
+          lookup: lookup,
+          trade: TradeStore(db, lookup.cardmarket, lib),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Mehrfach'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ultra Rare · NM · EN'), findsOneWidget);
+    expect(find.text('Version 1 von 2 · NM · EN'), findsOneWidget);
+    // Aufgeklappt: Seltenheit „Keine Angabe“, die des Produkts steht unter
+    // „Cardmarket-Version“.
+    await tester.tap(find.text('Version 1 von 2 · NM · EN'));
+    await tester.pumpAndSettle();
+    final id = none.id ?? identityHashCode(none);
+    expect(find.descendant(of: find.byKey(ValueKey('seltenheit-zeile-$id')), matching: find.text('Keine Angabe')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(ValueKey('preisversion-zeile-$id')), matching: find.text('Ultra Rare')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('Bibliothek: Seltenheit gilt für so viele Exemplare, wie man wählt', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

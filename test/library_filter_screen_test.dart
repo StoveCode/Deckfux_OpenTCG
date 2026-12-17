@@ -294,6 +294,8 @@ void main() {
     // Ordner anlegen; derselbe Name geht kein zweites Mal.
     await tapFolderChip(tester);
     expect(find.text('Alle Karten'), findsOneWidget);
+    // Ohne einen Ordner zeigte „Ohne Ordner“ dieselben Karten wie „Alle Karten“.
+    expect(find.text('Ohne Ordner'), findsNothing);
     expect(find.textContaining('Ein Ordner ist der Ort'), findsOneWidget);
     await tester.tap(find.text('Neuer Ordner'));
     await tester.pumpAndSettle();
@@ -303,6 +305,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Kiste 1'), findsOneWidget);
     expect(find.text('Leer'), findsOneWidget);
+    expect(find.text('Ohne Ordner'), findsOneWidget, reason: 'mit einem Ordner ist es eine Wahl');
     await tester.tap(find.text('Neuer Ordner'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'kiste 1');

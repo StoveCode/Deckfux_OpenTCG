@@ -109,8 +109,11 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
 
   /// Wie viele Versionen der Karte [es] sind. Exemplare desselben Drucks in
   /// anderem Ordner, Zustand oder als Proxy sind keine eigene Version, eine
-  /// andere Seltenheit desselben Drucks schon.
-  static int versionCount(List<SessionEntry> es) => {for (final e in es) '${versionLabel(e)}|${e.rarity ?? ''}'}.length;
+  /// andere Seltenheit desselben Drucks schon. Bei Yu-Gi-Oh ohne Seltenheit
+  /// auch ein anderes Cardmarket-Produkt: Die Zeilen nennen es.
+  static int versionCount(List<SessionEntry> es) => {
+        for (final e in es) '${versionLabel(e)}|${e.rarity ?? (e.card.game == Game.yugioh ? '${e.card.cardmarketId}' : '')}',
+      }.length;
 
   late final CardTexts cardTexts = CardTexts(cardLookup.db, cardLookup.api);
 
@@ -422,7 +425,9 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
                     key: ValueKey('eintrag-${e.id ?? identityHashCode(e)}'),
                     title: versionLabel(e),
                     subtitle: [
-                      if (e.rarity != null) e.rarity!,
+                      // Ohne Seltenheit von Hand nennt die Zeile die
+                      // Cardmarket-Version, sonst unterschiede sie nichts.
+                      if (e.rarity != null) e.rarity! else ?_priceVersionText(e),
                       e.condition,
                       e.language,
                       if (e.isFoil) 'Foil',
@@ -578,23 +583,43 @@ mixin LibraryCardSheet<T extends StatefulWidget> on State<T> {
     }
   }
 
+  /// Cardmarket-Version eines Yu-Gi-Oh-Exemplars, wenn Cardmarket die Karte
+  /// im Set in mehreren Versionen führt: ihre Stelle nach Preis und ihre
+  /// Seltenheit, soweit bekannt. Sonst null.
+  ({int place, int count, String? known})? _priceVersion(SessionEntry e) {
+    final rarities = cardLibrary.rarities;
+    final id = e.card.cardmarketId;
+    if (e.card.game != Game.yugioh || rarities == null || id == null) return null;
+    final versions = priceVersions(rarities, id, (p) => cardLookup.cardmarket.price(Game.yugioh, p));
+    if (versions.length < 2) return null;
+    return (place: versions.indexWhere((v) => v.$1 == id) + 1, count: versions.length, known: rarities.rarityOf(id));
+  }
+
+  /// Die Version in der Zeile eines Exemplars: ihre Stelle nach Preis. Liegt
+  /// derselbe Druck in zwei Versionen da, sähen beide Zeilen sonst gleich aus
+  /// (Stoves Perfectron Hydradrive Dragon). Nie die Seltenheit der Version:
+  /// An dieser Stelle steht die Seltenheit des Exemplars, und die hat hier
+  /// niemand gewählt (ohne Seltenheit gilt das günstigste Produkt). Die Zeile
+  /// „Cardmarket-Version“ nennt sie unter eigener Beschriftung.
+  String? _priceVersionText(SessionEntry e) {
+    final v = _priceVersion(e);
+    if (v == null) return null;
+    return tr('Version ${v.place} von ${v.count}', 'Version ${v.place} of ${v.count}');
+  }
+
   /// Zeile „Cardmarket-Version“ eines Yu-Gi-Oh-Exemplars, wenn Cardmarket
   /// die Karte im Set in mehreren Versionen führt: deren Seltenheit, sonst
   /// die Stelle nach Preis. Offen (bernsteinfarben) ist es, wenn das
   /// Exemplar eine Seltenheit hat, der Preis aber noch keiner Version
   /// zugeordnet ist.
   Widget? _priceVersionRow(BuildContext context, SessionEntry e) {
-    final rarities = cardLibrary.rarities;
-    final id = e.card.cardmarketId;
-    if (rarities == null || id == null) return null;
-    final versions = priceVersions(rarities, id, (p) => cardLookup.cardmarket.price(Game.yugioh, p));
-    if (versions.length < 2) return null;
-    final known = rarities.rarityOf(id);
-    final place = versions.indexWhere((v) => v.$1 == id) + 1;
+    final v = _priceVersion(e);
+    if (v == null) return null;
+    final known = v.known;
     return GroupRow(
       key: ValueKey('preisversion-zeile-${e.id ?? identityHashCode(e)}'),
       title: tr('Cardmarket-Version', 'Cardmarket version'),
-      value: known ?? tr('$place von ${versions.length}', '$place of ${versions.length}'),
+      value: known ?? tr('${v.place} von ${v.count}', '${v.place} of ${v.count}'),
       subtitle: known == null && e.rarity != null
           ? tr('Preis von ${e.rarity} noch offen', 'Price of ${e.rarity} still open')
           : null,

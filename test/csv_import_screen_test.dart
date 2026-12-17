@@ -594,7 +594,8 @@ void main() {
     lib.markProxy(lib.add(magic('Lightning Bolt', 'M11', '149', 20)), true);
     await open(tester);
     await menu(tester, 'Exportieren');
-    expect(find.text('Exportiert wird, was gerade angezeigt wird: 2 Karten.'), findsOneWidget);
+    // Das Blatt sagt, warum es weniger Karten nennt als die Liste.
+    expect(find.text('Exportiert wird, was gerade angezeigt wird: 2 Karten, ohne 1 Proxy.'), findsOneWidget);
     await tester.tap(find.text('Nur Namen'));
     await tester.pumpAndSettle();
     expect(copied.single, '2 Wall of Omens');

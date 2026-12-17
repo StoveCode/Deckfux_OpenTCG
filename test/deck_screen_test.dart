@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
 import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/cached_image.dart';
+import 'package:tcg_collector/core/empty_state.dart';
 import 'package:tcg_collector/core/grouped.dart';
 import 'package:tcg_collector/core/text_norm.dart';
 import 'package:tcg_collector/data/app_db.dart';
@@ -242,7 +243,7 @@ void main() {
 
     expect(find.text(_dingirsuName), findsOneWidget);
     expect(find.text(_dingirsuGerman), findsOneWidget);
-    expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
+    expect(find.text('MAMS-EN036 · Magnificent Maestros'), findsOneWidget);
     // Die zwei anderen Versionen decken, was der festgelegten fehlt.
     expect(find.text('alle 3 da · 2 in anderer Version'), findsOneWidget);
     expect(find.text('Trend 4,29 €'), findsOneWidget);
@@ -663,7 +664,7 @@ void main() {
     store.addCard(deck, _dingirsuName, version: _dingirsu(1), quantity: 3);
     store.addCard(deck, 'Bone Archfiend', quantity: 2);
     await open(tester, deckScreen(deck), size: const Size(390, 844));
-    expect(find.text('Magnificent Maestros · MAMS-EN036'), findsOneWidget);
+    expect(find.text('MAMS-EN036 · Magnificent Maestros'), findsOneWidget);
 
     // Eine Karte, die nicht da ist: Es gibt nichts aus der Bibliothek zu zeigen.
     await tapLine(tester, 'Bone Archfiend');
@@ -712,7 +713,7 @@ void main() {
 
     // Das Deck zeigt dieselbe Angabe: in der Zeile und im Blatt je Exemplar.
     // Nur eines der drei hat die Seltenheit: Die Zahl steht dabei.
-    expect(find.text('Magnificent Maestros · MAMS-EN036 · 1×\u00A0Secret\u00A0Rare'), findsOneWidget);
+    expect(find.text('MAMS-EN036 · 1×\u00A0Secret\u00A0Rare · Magnificent Maestros'), findsOneWidget);
     await tapLine(tester, _dingirsuName);
     expect(find.text('Secret Rare · NM · EN · Kiste 1'), findsOneWidget);
     expect(find.text('NM · EN · Kiste 1'), findsOneWidget);
@@ -729,7 +730,7 @@ void main() {
     library.setRarity(library.entries.firstWhere((e) => e.rarity == 'Secret Rare'), 'Ultra Rare');
     await tester.pumpAndSettle();
     // (in der Deckzeile und im offenen Blatt)
-    expect(find.text('Magnificent Maestros · MAMS-EN036 · Ultra\u00A0Rare'), findsWidgets);
+    expect(find.text('MAMS-EN036 · Ultra\u00A0Rare · Magnificent Maestros'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -766,15 +767,38 @@ void main() {
         );
     final deck = store.createDeck(Game.yugioh, 'Rot', const []);
     store.addCard(deck, 'Bone Archfiend', version: print('MAMS-DE077'), quantity: 2);
-    expect(deckVersionText(store.lines(deck).single), 'Magnificent Maestros · MAMS-DE077', reason: 'nichts in der Bibliothek');
+    expect(deckVersionText(store.lines(deck).single), 'MAMS-DE077 · Magnificent Maestros', reason: 'nichts in der Bibliothek');
     library.add(print('MAMS-EN077'), language: 'en');
-    expect(deckVersionText(store.lines(deck).single), 'Magnificent Maestros · MAMS-EN077');
+    expect(deckVersionText(store.lines(deck).single), 'MAMS-EN077 · Magnificent Maestros');
     // Beide Sprachen im Deck: Es bleibt der festgelegte Code.
     library.add(print('MAMS-DE077'), language: 'de');
     final line = store.lines(deck).single;
     expect(line.missing, 0);
     expect({for (final (e, _) in line.used) e.card.setCode}, {'MAMS-EN077', 'MAMS-DE077'});
-    expect(deckVersionText(line), 'Magnificent Maestros · MAMS-DE077');
+    expect(deckVersionText(line), 'MAMS-DE077 · Magnificent Maestros');
+  });
+
+  testWidgets('Deck: Bei langem Set-Namen stehen Druckcode und Seltenheit vorn, nur der Set-Name wird gekürzt', (tester) async {
+    // Stoves Deck vom 17.12.2026: Die Zeile endete „… (All-Foil Edition) ·
+    // CH01-DE011 ·…“, die Seltenheit fehlte, der Code brach am Bindestrich um.
+    const set = 'THE CHRONICLES DECK: The Fallen & The Virtuous (All-Foil Edition)';
+    const card = CardCandidate(
+      game: Game.yugioh,
+      name: 'Bystial Magnamhut',
+      setName: set,
+      setCode: 'CH01-DE011',
+      cardmarketId: 11,
+      price: PriceInfo(trend: 1.5),
+    );
+    library.add(card, language: 'de', rarity: 'Ultra Rare');
+    final deck = store.createDeck(Game.yugioh, 'Rot', const []);
+    store.addCard(deck, 'Bystial Magnamhut', version: card, quantity: 1);
+    const text = 'CH01-DE011 · Ultra Rare · $set';
+    expect(deckVersionText(store.lines(deck).single), text);
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    final row = tester.widget<Text>(find.text(text));
+    expect((row.maxLines, row.overflow), (2, TextOverflow.ellipsis));
+    expect(tester.takeException(), isNull);
   });
 
   test('Deck: Eine entfernte Zeile kommt wieder, wie sie war; steht die Karte inzwischen wieder da, kommen die Exemplare dazu', () {
@@ -1024,7 +1048,7 @@ void main() {
   testWidgets('Deck: Die Version darf auch ohne Seltenheit umbrechen, der Druckcode bleibt sichtbar', (tester) async {
     final deck = seededDeck();
     await open(tester, deckScreen(deck));
-    expect(tester.widget<Text>(find.text('Magnificent Maestros · MAMS-EN036')).maxLines, 2);
+    expect(tester.widget<Text>(find.text('MAMS-EN036 · Magnificent Maestros')).maxLines, 2);
   });
 
   testWidgets('Deck: Ohne einen einzigen Preis steht „kein Preis“ statt 0,00 € und nichts „zu kaufen“', (tester) async {
@@ -1150,7 +1174,7 @@ void main() {
     await tester.tap(find.text('Magnificent Maestros · MAMS-EN077'));
     await tester.pumpAndSettle();
     expect(find.byType(DeckVersionPicker), findsNothing);
-    expect(find.text('Magnificent Maestros · MAMS-EN077'), findsOneWidget);
+    expect(find.text('MAMS-EN077 · Magnificent Maestros'), findsOneWidget);
     expect(find.text('1 von 3 da · 2 fehlen'), findsOneWidget);
     expect(find.text('Trend 0,09 €'), findsOneWidget);
     final line = store.lines(deck).firstWhere((l) => l.name == 'Bone Archfiend');
@@ -1651,6 +1675,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Suche: Das Feld hat vorn die Lupe und das X im Feld, nur mit Eingabe', (tester) async {
+    final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
+    await open(tester, searchScreen(deck));
+    final field = find.byType(TextField);
+    expect(find.descendant(of: field, matching: find.byIcon(Icons.search)), findsOneWidget);
+    // Ohne Knopf oben rechts lief das Feld bis an den Bildschirmrand (320).
+    expect(tester.getRect(field).right, lessThanOrEqualTo(320 - Space.l));
+    // Leer gibt es nichts zu löschen. Ein X allein oben rechts sah aus wie
+    // „Suche schließen“ und tat nichts.
+    expect(find.byTooltip('Eingabe löschen'), findsNothing);
+    await tester.enterText(field, 'ding');
+    await tester.pump();
+    expect(find.descendant(of: field, matching: find.byTooltip('Eingabe löschen')), findsOneWidget);
+    await tester.tap(find.byTooltip('Eingabe löschen'));
+    await tester.pump();
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.byTooltip('Eingabe löschen'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Suche: Cardmarket aus der Versionswahl schließt Suche und Deck', (tester) async {
     final deck = store.createDeck(Game.yugioh, 'Orcust', const []);
     lookup.candidates = [_dingirsu(1), _dingirsu(2)];
@@ -1903,6 +1948,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Deckzeile: Im Blatt steht „Besitz“ rechts in der Zeile wie „Bereich“ und „Preis“', (tester) async {
+    final deck = seededDeck();
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    await tapLine(tester, 'Bone Archfiend');
+    final owned = tester.widget<GroupRow>(find.widgetWithText(GroupRow, 'Besitz'));
+    expect((owned.value, owned.subtitle), ('1 von 3 da · 2 fehlen', null));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deckzeile: Ein langer Besitz steht im Blatt unter „Besitz“ und wird nicht gekürzt', (tester) async {
+    // Rechts kürzt die Zeile nach zwei Zeilen: Mit großer Schrift fiel so
+    // „im Einkauf“ weg, das vor doppeltem Kauf warnt.
+    final deck = seededDeck();
+    store.planPurchase(const CardCandidate(game: Game.yugioh, name: 'Bone Archfiend', setName: ''));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await open(tester, deckScreen(deck), size: const Size(390, 844));
+    await tapLine(tester, 'Bone Archfiend');
+    const text = '1 von 3 da · 2 fehlen · 1 im Einkauf';
+    final row = find.widgetWithText(GroupRow, 'Besitz');
+    expect((tester.widget<GroupRow>(row).value, tester.widget<GroupRow>(row).subtitle), (null, text));
+    expect(tester.widget<Text>(find.descendant(of: row, matching: find.text(text))).maxLines, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Deck: „ohne Preis“ zählt Karten wie die Kartenzahl daneben, nicht Zeilen', (tester) async {
+    final deck = seededDeck(others: 0);
+    // Eine Zeile mit drei Exemplaren ohne Preis: Dem Deckwert fehlen drei
+    // Karten, nicht eine.
+    store.addCard(deck, 'Unbekannte Karte', quantity: 3);
+    await open(tester, deckScreen(deck));
+    expect(find.text('3 Karten ohne Preis.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Deck: Bei großer Schrift bleibt die Kartenliste neben der Fußleiste sichtbar', (tester) async {
     final deck = seededDeck(others: 0);
     // Eine Karte ohne Preis: Dann stehen alle Texte der Fußleiste da.
@@ -2083,13 +2163,22 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
     ));
+    expect(find.byType(EmptyState), findsOneWidget);
     // Verkauf: in der Suchleiste tippen, vormerken, Version wählen.
     await tester.enterText(find.byType(TextField), 'abendst');
     await tester.pump();
+    // Die Zeile „vormerken“ sagt, wie es weitergeht: kein Fuchs darunter,
+    // der mit offener Tastatur abgeschnitten über die Leiste ragte.
+    expect(find.byType(EmptyState), findsNothing);
     await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
     await tester.pumpAndSettle();
     // Nur Yu-Gi-Oh liegt auf dem Gerät: Die Suche beginnt dort, mit dem getippten Text.
     expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh')).selected, isTrue);
+    // Das Feld sieht aus wie jede Suche der App: Lupe vorn, das X im Feld,
+    // rechts mit Rand statt bis an den Bildschirmrand (320).
+    expect(find.descendant(of: find.byType(TextField), matching: find.byIcon(Icons.search)), findsOneWidget);
+    expect(find.descendant(of: find.byType(TextField), matching: find.byTooltip('Eingabe löschen')), findsOneWidget);
+    expect(tester.getRect(find.byType(TextField)).right, lessThanOrEqualTo(320 - Space.l));
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
     expect(find.text('beliebige Version'), findsNothing, reason: 'verkauft wird eine bestimmte Karte');
@@ -2104,7 +2193,9 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text(_dingirsuGerman), findsNothing, reason: 'die Liste zeigt den englischen Namen');
-    expect(find.textContaining('1 × 4,29 €'), findsOneWidget);
+    // Ein Exemplar: Der Preis steht rechts in der Zeile, ohne „1 ×“.
+    expect(find.text('4,29 €'), findsWidgets);
+    expect(find.textContaining('1 ×'), findsNothing);
     expect(find.text('Summe der Verkäufe'), findsOneWidget);
 
     // Einkauf: zweimal Plus heißt zwei Stück, beliebige Version geht auch.
@@ -2425,6 +2516,32 @@ void main() {
             MaterialApp(theme: theme, home: DeckStatsScreen(store: store, lookup: lookup, deck: deck)));
         await tester.pumpAndSettle();
         expect(find.text('Schwarz'), findsOneWidget);
+        expect(bars(), contains(shown));
+        expect(bars(), isNot(contains(notShown)));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Statistik: Im hellen Aussehen bleibt der Balken für Weiß sichtbar', (tester) async {
+      // Stoves Deck „jace“ vom 17.12.2026: Weiß hatte die meisten Symbole,
+      // der cremefarbene Balken sah aus wie die leere Bahn.
+      db.db.execute("INSERT INTO mtg_colors VALUES ('swords to plowshares', 'W')");
+      db.db.execute("INSERT INTO mtg_stats VALUES ('swords to plowshares', 1.0, '{W}')");
+      db.db.execute("INSERT INTO mtg_types (name_norm, type_line, lead) VALUES ('swords to plowshares', 'Instant', 0)");
+      final deck = store.createDeck(Game.magic, 'Plowshares', const [(4, 'Swords to Plowshares')]);
+      tester.view.physicalSize = const Size(400, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const straw = Color(0xFF94762B);
+      final cream = ManaSymbol.fills['W']!;
+      List<Color?> bars() => [
+            for (final w in tester.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator))) w.color,
+          ];
+      for (final (theme, shown, notShown) in [(AppTheme.light, straw, cream), (AppTheme.dark, cream, straw)]) {
+        await tester.pumpWidget(
+            MaterialApp(theme: theme, home: DeckStatsScreen(store: store, lookup: lookup, deck: deck)));
+        await tester.pumpAndSettle();
+        expect(find.text('Weiß'), findsOneWidget);
         expect(bars(), contains(shown));
         expect(bars(), isNot(contains(notShown)));
       }

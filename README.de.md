@@ -316,7 +316,9 @@ Deckliste zeigt auf Wunsch nur einen Ordner.
   1.22.1 greifen Handel und Bibliothek ineinander: Beim Verkauf verlässt
   genau das vorgemerkte Exemplar die Bibliothek, der Schritt zurück auf
   „vorgemerkt“ legt es wieder hin, und ein angekommener Einkauf bringt
-  seinen Preis als Einkaufspreis mit.
+  seinen Preis als Einkaufspreis mit. Seit 1.29.7 nennt eine Zeile den Preis
+  eines einzelnen Exemplars nur einmal und zeigt Zustand und Sprache auch
+  neben einer langen Yu-Gi-Oh-Seltenheit vollständig.
 - **Verkaufsvorschlag:** zeigt, welche Karten der Sammlung ab einem Betrag
   wert sind und sich zu verkaufen lohnen. Karten antippen und unten zum
   Verkauf vormerken, oder alle auf einmal. Was ein Deck braucht, steht
@@ -331,7 +333,7 @@ Deckliste zeigt auf Wunsch nur einen Ordner.
 - **Datenverkehr:** „Über Deckfux“ nennt jede Verbindung der App: was sie
   wann wohin sendet.
 - **Hell und dunkel**, oder wie das Gerät.
-- **Sicherung** von Bibliothek, Decks, Handel und Wertverlauf als Datei. Unter „Sicherung und Löschen“ lassen
+- **Sicherung** von Bibliothek, Decks, Handel, Preisalarmen und Wertverlauf als Datei. Unter „Sicherung und Löschen“ lassen
   sich auch alle Daten der App löschen; danach beginnt sie wie beim ersten Start.
 - **Updates** aus diesem Repository, einmal am Tag geprüft (Android).
 
@@ -420,7 +422,7 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   das Kartenblatt die Decks, in denen die Karte steht, seit 1.29.2 mit der Stückzahl dort („Im Deck: 1× …“);
   „Aus der Bibliothek entfernen“ fragt seitdem nach, wie die Mehrfachauswahl. Seit 1.29.3 steht dort auch,
   wie viele Exemplare im Handel zum Verkauf vorgemerkt sind, und das Album zeigt unter jeder Karte den Wert
-  eines Exemplars, bei mehreren Versionen die Spanne („13,22–39,83 €“); die Liste nennt sie dort vor der Summe. Seit 1.29.6 findet die Suche eine Karte auch über den Druckcode (Yu-Gi-Oh) oder Set-Kürzel und Nummer (Magic), und oben steht, wie viele Karten noch ohne Preis sind. Suche auf Deutsch und Englisch, beide Namen an
+  eines Exemplars, bei mehreren Versionen die Spanne („13,22–39,83 €“); die Liste nennt sie dort vor der Summe. Seit 1.29.6 findet die Suche eine Karte auch über den Druckcode (Yu-Gi-Oh) oder Set-Kürzel und Nummer (Magic), und oben steht, wie viele Karten noch ohne Preis sind. Seit 1.29.7 stehen die Proxys oben in einer eigenen Zeile, sodass der Titel eines Filters („Wert der gezeigten Karten“) auf dem iPhone nicht mehr abgeschnitten wird; in einem gewählten Ordner nennen die Zeilen seinen Namen nicht noch einmal; die Seite „Wert“ und das Blatt „Exportieren“ sagen, dass Proxys nicht mitzählen; und liegt ein Yu-Gi-Oh-Druck in zwei Cardmarket-Versionen in der Bibliothek, nennt das Kartenblatt in jeder Zeile die Version („Version 1 von 2“) und zählt beide. Suche auf Deutsch und Englisch, beide Namen an
   jeder Karte, als Liste oder als Album, sortiert nach neuesten, Name oder
   Wert. Importieren: Kartenliste als Text einfügen, eine CSV-Datei aus
   ManaBox, Dragon Shield oder Delver Lens öffnen oder eine aus Deckfux
@@ -512,7 +514,10 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Zustand, Sprache, Ordner …), gilt im Deck und in der Bibliothek, weil es
   dasselbe Exemplar ist. Die Deckzeile nennt bei Yu-Gi-Oh die Seltenheit
   dieser Exemplare. Karten, die du nicht hast, stellst du wie bisher über
-  „Version wählen“ ein. „Als Proxy spielen“
+  „Version wählen“ ein. Seit 1.29.7 stehen in der Deckzeile Druckcode und
+  Seltenheit vor dem Set-Namen, damit ein langer Set-Name sie nicht
+  abschneidet; „ohne Preis“ im Kopf des Decks zählt Karten statt Zeilen, und
+  in der Statistik ist der Balken für Weiß im hellen Design gut zu sehen. „Als Proxy spielen“
   je Zeile (seit 1.22.1 ein Schalter für Deck und Bibliothek: Fehlt die
   Karte, gilt er nur im Deck; liegt sie in der Bibliothek, wird das Exemplar
   dort zum Proxy, bei mehreren fragt die App welches);

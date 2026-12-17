@@ -203,10 +203,23 @@ void main() {
     testWidgets('im Handel führt ein Knopf zum Vorschlag, nur im Verkauf', (tester) async {
       await open(tester);
       expect(find.text('Verkaufsvorschlag'), findsOneWidget);
+      // Umrandet wie die Knöpfe unter dem Einkauf: Er öffnet eine Seite und
+      // ist nicht die Hauptaktion der Liste.
+      expect(find.widgetWithText(OutlinedButton, 'Verkaufsvorschlag'), findsOneWidget);
       await tester.tap(find.text('Einkauf'));
       await tester.pumpAndSettle();
       expect(find.text('Verkaufsvorschlag'), findsNothing);
       expect(find.text('Für Wants kopieren'), findsOneWidget);
+    });
+
+    testWidgets('eine lange Yu-Gi-Oh-Seltenheit lässt Zustand und Sprache in der Zeile', (tester) async {
+      // Wie im Handel: Die Angaben zum Exemplar dürfen umbrechen, sonst
+      // schnitt „Quarter Century Secret Rare“ NM und EN ab.
+      lib.add(card('Red Dragon Archfiend', 7, 38, game: Game.yugioh), rarity: 'Quarter Century Secret Rare');
+      await openPage(tester);
+      final details = tester.widget<Text>(find.text('TST · Quarter Century Secret Rare · NM · EN'));
+      expect((details.maxLines, details.overflow), (2, TextOverflow.ellipsis));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('Tippen wählt aus, der Knopf merkt die Auswahl vor', (tester) async {

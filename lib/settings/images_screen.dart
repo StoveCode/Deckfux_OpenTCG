@@ -235,6 +235,7 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
                         done: _images.done,
                         total: _images.total,
                         counting: phase == ImagePhase.counting,
+                        finished: phase == ImagePhase.idle && _images.failed == 0,
                         action: _images.paused
                             ? TextButton(
                                 key: const ValueKey('bilder-weiter'), // l10n-ok
@@ -332,11 +333,22 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
 
 /// Fortschritt des Downloads: Balken, Zahlen und der Knopf zum Anhalten.
 class _Progress extends StatelessWidget {
-  const _Progress({required this.done, required this.total, required this.counting, this.action});
+  const _Progress({
+    required this.done,
+    required this.total,
+    required this.counting,
+    this.finished = false,
+    this.action,
+  });
 
   final int done;
   final int total;
   final bool counting;
+
+  /// Alles Gewählte liegt auf dem Gerät. Nach einem Neustart sind `done` und
+  /// `total` 0; ein leerer Balken stünde dann neben „Alles Gewählte liegt auf
+  /// dem Gerät“.
+  final bool finished;
   final Widget? action;
 
   @override
@@ -366,7 +378,7 @@ class _Progress extends StatelessWidget {
             padding: const EdgeInsets.only(right: Space.s),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(value: counting ? null : share ?? 0, minHeight: 6),
+              child: LinearProgressIndicator(value: counting ? null : (finished ? 1.0 : share ?? 0), minHeight: 6),
             ),
           ),
         ],

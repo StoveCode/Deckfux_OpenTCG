@@ -215,7 +215,7 @@ planned for sale, do not count towards the value and cover the card in a deck
 as owned ("· 1 proxy"); sharing and CSV export leave them out, the backup
 keeps them. Since 1.22.1 deck and library work as one: "Play as proxy" on a
 deck line marks the copy in the library (the app asks which one when there
-are several), and the card sheet lists the decks the card is in, since 1.29.2 with the number of copies there (*In deck: 1× …*); *Remove from library* now asks first, like the multi-selection. Since 1.29.3 the sheet also says how many copies are planned for sale, the album shows the value of one copy under each card (a range such as *€13.22–39.83* for several prints), a deck line says when a missing card is already among your purchases (*missing · in purchases*), *Remove from deck* can be undone, and the selling suggestions are ordered by the row total. Since 1.29.4 a planned sale shows today's trend beside the entered price when the two differ, *Delete* in a sale's sheet asks first, a sale planned from the library never holds more cards than the library has and goes with the card when it leaves the library, *Plan to sell* asks how many when an entry has several copies, and for a shared collection *Only what is new* recognizes a card whose print or rarity was corrected in the meantime instead of adding it twice. Since 1.29.6 the library search also finds a card by its print code (Yu-Gi-Oh) or set code and number (Magic), and the header says how many cards still have no price. A Yu-Gi-Oh card that exists in only one rarity in its
+are several), and the card sheet lists the decks the card is in, since 1.29.2 with the number of copies there (*In deck: 1× …*); *Remove from library* now asks first, like the multi-selection. Since 1.29.3 the sheet also says how many copies are planned for sale, the album shows the value of one copy under each card (a range such as *€13.22–39.83* for several prints), a deck line says when a missing card is already among your purchases (*missing · in purchases*), *Remove from deck* can be undone, and the selling suggestions are ordered by the row total. Since 1.29.4 a planned sale shows today's trend beside the entered price when the two differ, *Delete* in a sale's sheet asks first, a sale planned from the library never holds more cards than the library has and goes with the card when it leaves the library, *Plan to sell* asks how many when an entry has several copies, and for a shared collection *Only what is new* recognizes a card whose print or rarity was corrected in the meantime instead of adding it twice. Since 1.29.6 the library search also finds a card by its print code (Yu-Gi-Oh) or set code and number (Magic), and the header says how many cards still have no price. Since 1.29.7 the header names the proxies on a line of their own, so the title of a filter (*Value of cards shown*) is no longer cut off on the iPhone; inside a chosen folder the rows no longer repeat its name; the Value page and the Export sheet say that proxies are not counted; and when a Yu-Gi-Oh print is in the library in two Cardmarket versions, the card sheet names the version on each row (*Version 1 of 2*) and counts both. A Yu-Gi-Oh card that exists in only one rarity in its
 set gets that rarity right away; otherwise you set it by hand or when
 scanning. With several copies of the same print, the *Rarity* row asks since
 1.27.0 how many of them the choice applies to; the others stay as they are,
@@ -325,7 +325,10 @@ library* the copies the line draws on; tapping one opens the library's card
 sheet, and what you change there (rarity, condition, language, folder …)
 holds for deck and library alike, because it is the same copy. For Yu-Gi-Oh
 the deck line names the rarity of these copies. Cards you do not own are set
-through *Choose version* as before.
+through *Choose version* as before. Since 1.29.7 a deck row puts print code and
+rarity before the set name, so a long set name no longer cuts them off; the
+note *without a price* in the deck header counts cards, not lines; and the
+statistics show the bar for white clearly in the light theme.
 
 <p align="center">
   <img src="docs/screenshots/en/ios/deck.jpg" width="200" alt="Yu-Gi-Oh deck">
@@ -341,7 +344,9 @@ through *Choose version* as before.
   Deckfux does not buy or sell by itself. Since 1.22.1 trade and library
   work as one: a sale takes exactly the planned copy out of the library,
   going back to "planned" puts it back, and an arrived purchase brings its
-  price along as the purchase price.
+  price along as the purchase price. Since 1.29.7 a row shows the price of
+  a single copy once and keeps condition and language in full, even next to
+  a long Yu-Gi-Oh rarity.
 - **Selling suggestions:** shows which cards of your collection are worth a
   chosen amount or more and so worth selling. Tap cards and plan them for
   sale at the bottom, or all at once. Cards one of your decks needs are
@@ -358,7 +363,7 @@ through *Choose version* as before.
 - **Network use:** the About page lists every connection the app makes:
   what it sends, when and where.
 - **Light and dark mode**, or as the device.
-- **Backup** of library, decks, trades and value history as a file. “Backup and erase” can also erase all app
+- **Backup** of library, decks, trades, price alerts and value history as a file. “Backup and erase” can also erase all app
   data; the app then starts as if new.
 - **Updates** from this repository, checked once a day (Android).
 

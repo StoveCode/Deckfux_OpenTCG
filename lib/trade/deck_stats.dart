@@ -231,11 +231,15 @@ class _DeckStatsScreenState extends State<DeckStatsScreen> {
                   value: s.pips[c]!,
                   of: mostPips,
                   // Im dunklen Aussehen verschwände der Balken für Schwarz fast
-                  // im Hintergrund; ein mittleres Grau bleibt sichtbar. Das
-                  // Symbol davor behält seine Farbe.
-                  color: c == 'B' && Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF8E8782)
-                      : ManaSymbol.fills[c],
+                  // im Hintergrund; ein mittleres Grau bleibt sichtbar. Im
+                  // hellen sah der cremefarbene Balken für Weiß aus wie die
+                  // leere Bahn (1,1 : 1); ein dunkleres Stroh hebt sich ab.
+                  // Das Symbol davor behält seine Farbe.
+                  color: switch ((c, Theme.of(context).brightness)) {
+                    ('B', Brightness.dark) => const Color(0xFF8E8782),
+                    ('W', Brightness.light) => const Color(0xFF94762B),
+                    _ => ManaSymbol.fills[c],
+                  },
                 ),
           ],
         ),

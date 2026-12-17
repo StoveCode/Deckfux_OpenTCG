@@ -197,34 +197,46 @@ class _TradeSearchScreenState extends State<TradeSearchScreen> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: TextField(
-          cursorHeight: Caret.height(context),
-          selectionHeightStyle: Caret.selection,
-          controller: _text,
-          focusNode: _focus,
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: widget.pick?.hint ??
-                (widget.purchase
-                    ? tr('Karte zum Kauf, deutsch oder englisch', 'Card to buy, German or English')
-                    : tr('Karte zum Verkauf, deutsch oder englisch', 'Card to sell, German or English')),
-            border: InputBorder.none,
+        // Wie jedes Suchfeld der App: Lupe vorn, das X im Feld und nur mit
+        // Text. Allein oben rechts sah es aus wie „Suche schließen“ und tat
+        // bei leerem Feld nichts.
+        title: ListenableBuilder(
+          listenable: _text,
+          builder: (context, _) => Padding(
+            // Rechts der Rand jedes Suchfelds: Ohne Knopf oben rechts liefe
+            // das Feld mit seinem Rahmen bis an den Bildschirmrand.
+            padding: const EdgeInsets.only(right: Space.l),
+            child: TextField(
+              cursorHeight: Caret.height(context),
+              selectionHeightStyle: Caret.selection,
+              controller: _text,
+              focusNode: _focus,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: widget.pick?.hint ??
+                    (widget.purchase
+                        ? tr('Karte zum Kauf, deutsch oder englisch', 'Card to buy, German or English')
+                        : tr('Karte zum Verkauf, deutsch oder englisch', 'Card to sell, German or English')),
+                border: InputBorder.none,
+                suffixIcon: _text.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: tr('Eingabe löschen', 'Clear input'),
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _text.clear();
+                          setState(() => _apply(''));
+                          _focus.requestFocus();
+                        },
+                      ),
+              ),
+              onChanged: _onChanged,
+              onSubmitted: (_) => _submit(),
+            ),
           ),
-          onChanged: _onChanged,
-          onSubmitted: (_) => _submit(),
         ),
-        actions: [
-          IconButton(
-            tooltip: tr('Eingabe löschen', 'Clear input'),
-            icon: const Icon(Icons.close),
-            onPressed: () {
-              _text.clear();
-              setState(() => _apply(''));
-              _focus.requestFocus();
-            },
-          ),
-        ],
         // Bei nur einem Spiel gibt es nichts zu wählen.
         bottom: _games.length < 2 ? null : PreferredSize(
           preferredSize: const Size.fromHeight(48),

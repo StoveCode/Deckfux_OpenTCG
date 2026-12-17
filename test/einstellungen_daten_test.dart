@@ -36,6 +36,31 @@ void main() {
     appLanguage = AppLanguage.de;
   });
 
+  testWidgets('Kartendaten: große Zahlen mit Tausenderpunkt, wie auf der Seite „Kartenbilder“', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    db
+      ..setMeta('cards_yugioh_at', DateTime(2026, 12, 13, 14, 40).toIso8601String())
+      ..setMeta('cards_yugioh_n', '14734');
+    final lookup = CardLookup(db,
+        api: ApiClient(client: MockClient((_) async => http.Response('', 503)), pause: HostPause()));
+    final lib = ScanSession(db, lookup.cardmarket);
+    final trade = TradeStore(db, lookup.cardmarket, lib);
+    final settings = AppSettings(db)..games = [Game.yugioh];
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings, updates: UpdateCheck(db)),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('Kartendaten'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.textContaining('14.734 Karten · '), findsOneWidget);
+    expect(find.textContaining('14734'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Alle Kartendaten aktualisieren: Ein Preisalarm am Ende folgt auf „fertig“, statt zu verschwinden',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);

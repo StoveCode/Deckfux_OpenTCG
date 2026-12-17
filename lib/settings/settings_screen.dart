@@ -399,13 +399,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final at = cards.germanLoadedAt(g);
       final n = cards.germanCount(g);
       final when = at == null ? '' : ' · ${_date(at)}';
-      return tr('$n deutsche Namen$when', n == 1 ? '1 German name$when' : '$n German names$when');
+      // Mit Tausenderpunkt wie auf der Seite „Kartenbilder“ („161.050“).
+      final count = formatCount(n);
+      return tr('$count deutsche Namen$when', n == 1 ? '1 German name$when' : '$count German names$when');
     }
     if (!cards.loaded(g)) return tr('Nicht geladen · rund $mb MB', 'Not loaded · about $mb MB');
     final n = cards.count(g);
     final what = g == Game.magic ? (n == 1 ? 'print' : 'prints') : (n == 1 ? 'card' : 'cards');
-    return tr('$n ${g == Game.magic ? 'Drucke' : 'Karten'} · ${_date(cards.loadedAt(g))}',
-        '$n $what · ${_date(cards.loadedAt(g))}');
+    return tr('${formatCount(n)} ${g == Game.magic ? 'Drucke' : 'Karten'} · ${_date(cards.loadedAt(g))}',
+        '${formatCount(n)} $what · ${_date(cards.loadedAt(g))}');
   }
 
   /// Meldet den Unterseiten, dass sich etwas am Zustand dieser Seite
@@ -830,8 +832,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final busy = widget.lookup.cards.busy || _pricesBusy || _allStep != null;
     return [
       Group(
-        footer: tr('Bibliothek, Decks und Handel in einer Datei, etwa für ein neues Handy.',
-            'Library, decks and trade in one file, for example for a new phone.'),
+        // Wie die Frage beim Importieren: Die Preisalarme kommen mit.
+        footer: tr('Bibliothek, Decks, Handel und Preisalarme in einer Datei, etwa für ein neues Handy.',
+            'Library, decks, trade and price alerts in one file, for example for a new phone.'),
         children: [
           GroupRow(title: tr('Sicherung exportieren', 'Export backup'), action: true, onTap: _exportBackup),
           // Ein Wort für eine Richtung, wie „Importieren“ in der Bibliothek.
@@ -1191,8 +1194,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   if (widget.images case final images?)
                     category(Icons.image_outlined, const Color(0xFF5B4A7A), tr('Kartenbilder', 'Card images'),
                         imagesSummary(images), _openImages),
-                  category(Icons.euro, const Color(0xFF7A5B12), tr('Cardmarket-Preise', 'Cardmarket prices'),
-                      _pricesBusy ? tr('lädt …', 'loading …') : null,
+                  // Wie Kartendaten und Kartenbilder darüber: ob sie da sind.
+                  // „lädt …“ auch, wenn die App sie von selbst holt (Start,
+                  // „Alle Kartendaten aktualisieren“): Die Seite dahinter
+                  // zeigt dann den Fortschritt, „fehlen“ widerspräche ihr.
+                  category(
+                      Icons.euro,
+                      const Color(0xFF7A5B12),
+                      tr('Cardmarket-Preise', 'Cardmarket prices'),
+                      _pricesBusy || _cm.status.value != null
+                          ? tr('lädt …', 'loading …')
+                          : activeGames.every(_cm.isLoaded)
+                              ? tr('geladen', 'downloaded')
+                              : tr('fehlen', 'missing'),
                       () => _open(() => tr('Cardmarket-Preise', 'Cardmarket prices'), _prices)),
                 ],
               ),

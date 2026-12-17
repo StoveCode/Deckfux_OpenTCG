@@ -810,7 +810,10 @@ class _SalesScreenState extends State<SalesScreen> {
                             ),
                           ),
                         ),
-                      if (list.isEmpty)
+                      // Mit der Zeile „„q“ vormerken“ darüber bleibt der Fuchs
+                      // weg: Die Zeile sagt schon, wie es weitergeht, und mit
+                      // offener Tastatur ragte er abgeschnitten über die Leiste.
+                      if (list.isEmpty && !(q.isNotEmpty && _search != null))
                         SizedBox(
                           height: 320,
                           child: EmptyState(
@@ -911,11 +914,13 @@ class _SalesScreenState extends State<SalesScreen> {
                         color: s.surfaceContainer,
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(Space.l, 10, Space.l, 10),
-                          child: FilledButton.tonalIcon(
+                          // Umrandet wie „Wants öffnen“ unter dem Einkauf: Er
+                          // öffnet eine Seite und ist nicht die Hauptaktion
+                          // der Liste. Tonal-Knöpfe gibt es in der App nicht.
+                          child: OutlinedButton(
                             key: const ValueKey('vorschlag-oeffnen'), // l10n-ok
                             onPressed: _openSuggestions,
-                            icon: const Icon(Icons.lightbulb_outline),
-                            label: Text(tr('Verkaufsvorschlag', 'Selling suggestions')),
+                            child: Text(tr('Verkaufsvorschlag', 'Selling suggestions')),
                           ),
                         ),
                       )
@@ -1004,12 +1009,13 @@ class _TradeTile extends StatelessWidget {
       ?sale.copyText,
     ].join(' · ');
     final amount = [
-      // Ohne Preis steht „kein Preis“ einmal, rechts. Ein „1 ×“ ohne Betrag
-      // sagt nichts; die Stückzahl steht erst ab zwei da.
-      if (sale.price != null)
-        '${sale.quantity} × ${formatEuro(sale.price)}'
-      else if (sale.quantity > 1)
-        tr('${sale.quantity} Stück', '${sale.quantity} copies'),
+      // Die Stückzahl steht erst ab zwei da: Bei einem Exemplar nennt der
+      // Betrag rechts den Preis schon, „1 × 11,22 €“ wiederholte ihn und
+      // brach die Zeile um. Ohne Preis steht „kein Preis“ einmal, rechts.
+      if (sale.quantity > 1)
+        sale.price != null
+            ? '${sale.quantity} × ${formatEuro(sale.price)}'
+            : tr('${sale.quantity} Stück', '${sale.quantity} copies'),
       if (_trendBeside(sale) case final trend?) 'Trend ${formatEuro(trend)}',
       ?sale.buyer,
     ].join(' · ');
@@ -1035,7 +1041,10 @@ class _TradeTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(shown.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
-                    Text(version, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                    // Zwei Zeilen: Bei Yu-Gi-Oh steht die Seltenheit vorn, eine
+                    // lange (Quarter Century Secret Rare) schnitte sonst
+                    // Zustand und Sprache ab.
+                    Text(version, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,

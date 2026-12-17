@@ -91,6 +91,27 @@ void main() {
     expect(history.series(Game.values).single.value, 5);
   });
 
+  testWidgets('Proxys: Der Kopf sagt, dass sie nicht mitzählen, statt ohne Erklärung weniger Karten', (tester) async {
+    // Stoves Bibliothek vom 17.12.2026: „1037 Karten · davon 33 Proxys“ in
+    // der Bibliothek, „1004 Karten“ auf der Seite „Wert“.
+    lib.add(card('Adler', 1, 2.5), quantity: 2);
+    lib.markProxy(lib.add(card('Bär', 2, 7)), true);
+    lib.add(card('Yeti', 3, 9, game: Game.yugioh));
+    await openValue(tester);
+    expect(amount(tester), '14,00 €');
+    expect(find.text('3 Karten ohne Proxys'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Magic'));
+    await tester.pumpAndSettle();
+    expect(amount(tester), '5,00 €');
+    expect(find.text('2 Karten ohne Proxys'), findsOneWidget);
+    // Ein Spiel ohne Proxys: die Zahl allein.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 Karte'), findsOneWidget);
+    expect(find.textContaining('Proxys'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('erste Woche: keine Wahl des Zeitraums, jeder zeigte dasselbe', (tester) async {
     lib.add(card('Adler', 1, 2.5), quantity: 2);
     total(7, 4, 2);

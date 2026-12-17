@@ -245,24 +245,38 @@ class _DeckSearchScreenState extends State<DeckSearchScreen> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: TextField(
-          cursorHeight: Caret.height(context),
-          selectionHeightStyle: Caret.selection,
-          controller: _text,
-          focusNode: _focus,
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            // Im Sideboard sagt das Feld, wohin die Karte kommt.
-            hintText: widget.zone == DeckZone.side
-                ? tr('Karte fürs ${widget.zone.label(_game)}', 'Card for the ${widget.zone.label(_game)}')
-                : tr('Name, deutsch oder englisch', 'Name, German or English'),
-            border: InputBorder.none,
+        // Wie jedes Suchfeld der App: Lupe vorn, das X im Feld und nur mit
+        // Text. Allein oben rechts sah es aus wie „Suche schließen“ und tat
+        // bei leerem Feld nichts.
+        title: ListenableBuilder(
+          listenable: _text,
+          builder: (context, _) => Padding(
+            // Rechts der Rand jedes Suchfelds: Ohne Knopf oben rechts liefe
+            // das Feld mit seinem Rahmen bis an den Bildschirmrand.
+            padding: const EdgeInsets.only(right: Space.l),
+            child: TextField(
+              cursorHeight: Caret.height(context),
+              selectionHeightStyle: Caret.selection,
+              controller: _text,
+              focusNode: _focus,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                // Im Sideboard sagt das Feld, wohin die Karte kommt.
+                hintText: widget.zone == DeckZone.side
+                    ? tr('Karte fürs ${widget.zone.label(_game)}', 'Card for the ${widget.zone.label(_game)}')
+                    : tr('Name, deutsch oder englisch', 'Name, German or English'),
+                border: InputBorder.none,
+                suffixIcon: _text.text.isEmpty
+                    ? null
+                    : IconButton(tooltip: tr('Eingabe löschen', 'Clear input'), icon: const Icon(Icons.close), onPressed: _clear),
+              ),
+              onChanged: _onChanged,
+              onSubmitted: (_) => _submit(),
+            ),
           ),
-          onChanged: _onChanged,
-          onSubmitted: (_) => _submit(),
         ),
-        actions: [IconButton(tooltip: tr('Eingabe löschen', 'Clear input'), icon: const Icon(Icons.close), onPressed: _clear)],
       ),
       // Das Deck zählt mit: Aus der Versionswahl zurück, steht die neue Zahl da.
       body: ListenableBuilder(

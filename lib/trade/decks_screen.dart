@@ -39,19 +39,22 @@ import 'sample_hand.dart';
 import 'trade_store.dart';
 import '../core/text_fields.dart';
 
-/// Version einer Deckzeile in einer Zeile: Set, Code mit Nummer, Seltenheit.
+/// Version einer Deckzeile in einer Zeile: Code mit Nummer, Seltenheit, Set.
 /// Bei Yu-Gi-Oh steht die Seltenheit der Exemplare dabei, die die Zeile sich
 /// aus der Bibliothek nimmt: Deck und Bibliothek zeigen dasselbe.
 String deckVersionText(DeckLine line) {
   final c = line.card;
   if (c == null) return tr('Beliebige Version', 'Any version');
   final code = _ownedCode(line) ?? c.setCode;
+  // Der Set-Name zuletzt: Ist er lang, kürzt die Ellipse nur ihn, Code und
+  // Seltenheit bleiben stehen, und der Code bricht nicht am Bindestrich um.
+  // Dieselbe Reihenfolge wie die Zeilen „Aus der Bibliothek“ im Blatt.
   final parts = [
-    if (c.setName.isNotEmpty) c.setName,
     if (code != null && c.collectorNumber != null) '$code ${c.collectorNumber}' else ?code,
     if (c.shownVariant != null) c.shownVariant!,
     // Geschützte Leerzeichen: „1× Secret Rare“ bricht nicht mittendrin um.
     ?deckRarityText(line)?.split(', ').map((r) => r.replaceAll(' ', '\u00A0')).join(', '),
+    if (c.setName.isNotEmpty) c.setName,
   ];
   return parts.isEmpty ? tr('Festgelegte Version', 'Specific version') : parts.join(' · ');
 }
@@ -1508,6 +1511,7 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
           // Was von dieser Zeile schon im Einkauf steht (Handel), auch wenn
           // ihr Fehlendes als Proxy gespielt wird.
           final coming = _store.incomingFor(_deck, all, proxies: true)[now.id] ?? 0;
+          final owned = deckOwnedText(now, incoming: coming);
           return SheetBody(
             title: now.name,
             children: [
@@ -1525,9 +1529,15 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                       items: [for (final z in zones) (z, z.label(_deck.game))],
                       onChanged: (z) => shownId = _store.setLineZone(now, z),
                     ),
+                  // Rechts in der Zeile wie „Bereich“ und „Preis“: ein Wert,
+                  // keine Erklärung unter der Beschriftung. Ein langer Text
+                  // steht darunter: Rechts kürzt die Zeile nach zwei Zeilen
+                  // (gut 28 Zeichen je Zeile auf kleinen Handys), und gerade
+                  // das Ende „im Einkauf“ soll man lesen können.
                   GroupRow(
                     title: tr('Besitz', 'Owned'),
-                    subtitle: deckOwnedText(now, incoming: coming),
+                    value: owned.length <= 28 ? owned : null,
+                    subtitle: owned.length > 28 ? owned : null,
                     chevron: false,
                   ),
                   GroupRow(title: tr('Preis', 'Price'), value: deckPriceText(now), chevron: false),
@@ -2423,7 +2433,9 @@ class _DeckHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final cards = lines.fold<int>(0, (s, l) => s + l.quantity);
     final missing = lines.fold<int>(0, (s, l) => s + l.missing);
-    final unpriced = lines.where((l) => l.unitPrice == null).length;
+    // Karten, nicht Zeilen: wie die Kartenzahl daneben und der Kopf der
+    // Bibliothek. Eine 3×-Zeile ohne Preis sind drei Karten.
+    final unpriced = lines.where((l) => l.unitPrice == null).fold<int>(0, (s, l) => s + l.quantity);
     final have = cards - missing;
     final cost = TradeStore.missingCost(lines, count: wanted);
     final needsData = deck.game == Game.magic && store.magicPricesNeedData;
@@ -2445,7 +2457,7 @@ class _DeckHeader extends StatelessWidget {
                     ),
                     // Ohne einen einzigen Preis ist der Wert unbekannt, nicht
                     // null: „0,00 €“ läse sich wie wertlos.
-                    if (unpriced == lines.length)
+                    if (lines.every((l) => l.unitPrice == null))
                       Text(
                         formatEuro(null),
                         style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -2639,9 +2651,9 @@ class _LineTile extends StatelessWidget {
                     ),
                   Text(line.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
                   if (german != null) Text(german!, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
-                  // Die Version darf umbrechen: Druckcode und Seltenheit stehen
-                  // am Ende und fielen bei langen Set-Namen sonst weg, dabei
-                  // sagen sie, welches Exemplar es ist.
+                  // Die Version darf umbrechen. Druckcode und Seltenheit stehen
+                  // vorn, nur ein langer Set-Name am Ende wird gekürzt: Sie
+                  // sagen, welches Exemplar es ist.
                   Text(
                     deckVersionText(line),
                     maxLines: 2,

@@ -349,7 +349,9 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(card.displayName, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
-                      Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                      // Zwei Zeilen wie im Handel: Eine lange Seltenheit vorn
+                      // schnitte sonst Zustand und Sprache ab.
+                      Text(details, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
                       if (x.decks.isNotEmpty)
                         Text(
                           x.decks.join(', '),

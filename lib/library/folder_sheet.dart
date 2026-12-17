@@ -345,14 +345,18 @@ class _FolderSheetState extends State<_FolderSheet> {
                     trailing: check(widget.current == null),
                     onTap: () => _pick(null),
                   ),
-                GroupRow(
-                  key: const ValueKey('ordner-ohne'), // l10n-ok
-                  leading: const Icon(Icons.folder_off_outlined, size: 22),
-                  title: tr('Ohne Ordner', 'No folder'),
-                  subtitle: _book.summary(LibraryFilter.noFolder),
-                  trailing: check(widget.current == LibraryFilter.noFolder),
-                  onTap: () => _pick(LibraryFilter.noFolder),
-                ),
+                // Ohne einen Ordner zeigte „Ohne Ordner“ als Filter dieselben
+                // Karten wie „Alle“: eine Wahl, die keine ist. Als Ziel und
+                // solange sie gewählt ist, bleibt die Zeile.
+                if (!widget.filter || folders.isNotEmpty || widget.current == LibraryFilter.noFolder)
+                  GroupRow(
+                    key: const ValueKey('ordner-ohne'), // l10n-ok
+                    leading: const Icon(Icons.folder_off_outlined, size: 22),
+                    title: tr('Ohne Ordner', 'No folder'),
+                    subtitle: _book.summary(LibraryFilter.noFolder),
+                    trailing: check(widget.current == LibraryFilter.noFolder),
+                    onTap: () => _pick(LibraryFilter.noFolder),
+                  ),
               ],
             ),
             if (folders.isNotEmpty)

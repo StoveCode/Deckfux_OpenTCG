@@ -135,6 +135,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Nach dem Neustart ist alles Gewählte da: voller Balken statt eines leeren', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // Ein Set war gewählt; nach dem Neustart sind „done“ und „total“ 0.
+    db.setMeta(CardImageDownload.wantedKey, '["magic|neo"]');
+    final store = CardImageStore.forTest(
+      Directory('${tmp.path}/kartenbilder'),
+      MockClient((_) async => http.Response('', 500)),
+      pause: HostPause(),
+    );
+    final images = CardImageDownload(db, store: store, pause: HostPause(), onWifi: () async => true);
+    addTearDown(images.dispose);
+    final cards = CardData(db, ApiClient(client: MockClient((_) async => http.Response('', 500))));
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light, home: CardImagesScreen(images: images, cards: cards)));
+    await tester.pump();
+    expect(images.active, isTrue);
+    expect((images.phase, images.total, images.failed), (ImagePhase.idle, 0, 0));
+    expect(find.text('Alles Gewählte liegt auf dem Gerät. Kommen neue Karten dazu, lädt die App ihre Bilder nach.'),
+        findsOneWidget);
+    final bar = tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
+    expect(bar.value, 1.0, reason: 'ein leerer Balken widerspräche dem Satz darunter');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump();
+  });
+
   testWidgets('Ohne Kartendaten führt „Alle Bilder vorab laden“ zu den Kartendaten statt gesperrt zu sein',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);

@@ -65,15 +65,22 @@ Future<String?> showImportSheet(BuildContext context) => showModalBottomSheet<St
       ),
     );
 
+/// „, ohne 33 Proxys“: Proxys gehen nicht mit hinaus. Das Blatt sagt es,
+/// statt ohne Erklärung weniger Karten zu nennen als die Liste.
+String _withoutProxies(int n) =>
+    n == 0 ? '' : tr(', ohne $n ${n == 1 ? 'Proxy' : 'Proxys'}', ', without $n ${n == 1 ? 'proxy' : 'proxies'}');
+
 /// Blatt „Exportieren“: als Text in die Zwischenablage oder als CSV-Datei
 /// für eine andere App. Liefert 'name', 'code', 'cardmarket', 'manabox'
 /// oder 'dragonshield'. Exportiert wird, was gerade zu sehen ist ([count]
-/// Karten); ManaBox steht nur zur Wahl, wenn Magic-Karten dabei sind.
+/// Karten, ohne die [proxies] Proxys darin); ManaBox steht nur zur Wahl,
+/// wenn Magic-Karten dabei sind.
 Future<String?> showExportSheet(
   BuildContext context, {
   required int count,
   required bool hasMagic,
   bool selection = false,
+  int proxies = 0,
 }) =>
     showModalBottomSheet<String>(
       context: context,
@@ -120,12 +127,13 @@ Future<String?> showExportSheet(
             // Gezählt wird wie im Kopf der Bibliothek: Karten, nicht Zeilen.
             footer: selection
                 ? tr(
-                    'Exportiert wird die Auswahl: $count ${count == 1 ? 'Karte' : 'Karten'}.',
-                    'Exports the selection: ${count == 1 ? '1 card' : '$count cards'}.',
+                    'Exportiert wird die Auswahl: $count ${count == 1 ? 'Karte' : 'Karten'}${_withoutProxies(proxies)}.',
+                    'Exports the selection: ${count == 1 ? '1 card' : '$count cards'}${_withoutProxies(proxies)}.',
                   )
                 : tr(
-                    'Exportiert wird, was gerade angezeigt wird: $count ${count == 1 ? 'Karte' : 'Karten'}.',
-                    'Exports what is shown right now: ${count == 1 ? '1 card' : '$count cards'}.',
+                    'Exportiert wird, was gerade angezeigt wird: $count ${count == 1 ? 'Karte' : 'Karten'}'
+                        '${_withoutProxies(proxies)}.',
+                    'Exports what is shown right now: ${count == 1 ? '1 card' : '$count cards'}${_withoutProxies(proxies)}.',
                   ),
             children: [
               if (hasMagic)

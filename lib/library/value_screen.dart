@@ -70,6 +70,9 @@ class _ValueScreenState extends State<ValueScreen> {
 
   List<Game> _games = const [];
   List<SessionEntry> _entries = const [];
+
+  /// Proxys des gewählten Spiels: Sie zählen nicht mit, der Kopf sagt es.
+  int _proxies = 0;
   List<ValuePoint> _points = const [];
   List<Mover> _movers = const [];
   List<Holding> _holdings = const [];
@@ -105,6 +108,9 @@ class _ValueScreenState extends State<ValueScreen> {
       for (final e in lib.entries)
         if ((_game == null || e.card.game == _game) && !e.proxy) e,
     ];
+    _proxies = lib.entries
+        .where((e) => (_game == null || e.card.game == _game) && e.proxy)
+        .fold(0, (n, e) => n + e.quantity);
     final now = DateTime.now();
     final days = _range.days;
     final from = days == null ? null : DateTime(now.year, now.month, now.day - days);
@@ -237,7 +243,13 @@ class _ValueScreenState extends State<ValueScreen> {
                     line: picked != null
                         ? _Line(_cards(picked.cards), s.onSurfaceVariant)
                         : _changeLine(context),
-                    cards: picked == null ? _cards(cards) : null,
+                    // Die Bibliothek nennt die Proxys mit: Hier steht, dass
+                    // sie fehlen, statt ohne Erklärung weniger Karten.
+                    cards: picked == null
+                        ? (_proxies > 0
+                            ? tr('${_cards(cards)} ohne Proxys', '${_cards(cards)} without proxies')
+                            : _cards(cards))
+                        : null,
                   ),
                 ),
                 const SizedBox(height: Space.m),
