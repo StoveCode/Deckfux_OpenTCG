@@ -37,6 +37,7 @@ import 'deck_stats.dart';
 import 'edh_brackets.dart';
 import 'new_deck_screen.dart';
 import 'sample_hand.dart';
+import '../play/life_counter_screen.dart';
 import 'trade_store.dart';
 import '../core/text_fields.dart';
 
@@ -498,6 +499,13 @@ class _DecksScreenState extends State<DecksScreen> {
                   icon: const Icon(Icons.close),
                   onPressed: _closeSearch,
                 ),
+              // Gespielt wird mit den Decks: Hier wohnt der Zähler.
+              IconButton(
+                key: const ValueKey('lebenspunkte'),
+                tooltip: tr('Lebenspunkte', 'Life counter'),
+                icon: const Icon(Icons.scoreboard_outlined),
+                onPressed: () => openLifeCounter(context, store.db),
+              ),
               IconButton(
                 tooltip: tr('Neues Deck', 'New deck'),
                 icon: const Icon(Icons.add),
@@ -1967,6 +1975,7 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
               ),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
+                  'life' => openLifeCounter(context, _store.db, game: _deck.game, deckFormat: _deck.format),
                   'paste' => _paste(),
                   'buy' => _planPurchase(lines),
                   'rename' => _rename(),
@@ -1974,6 +1983,9 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                   _ => _delete(),
                 },
                 itemBuilder: (context) => [
+                  // Zählt gleich im Format dieses Decks.
+                  menuEntry('life', Icons.scoreboard_outlined, tr('Lebenspunkte zählen', 'Count life')),
+                  const PopupMenuDivider(),
                   menuEntry('paste', Icons.playlist_add, tr('Liste einfügen', 'Paste list')),
                   // Gesperrt, wenn es nichts mehr vorzumerken gibt: Alles ist
                   // da, als Proxy gespielt oder steht schon im Einkauf.

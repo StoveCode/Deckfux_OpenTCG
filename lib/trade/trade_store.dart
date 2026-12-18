@@ -237,6 +237,10 @@ class TradeStore extends ChangeNotifier {
   final CardmarketData _cm;
   final ScanSession _library;
 
+  /// Für das, was bei den Decks wohnt und sich nur etwas merken muss, etwa
+  /// der Zähler für Lebenspunkte.
+  AppDb get db => _db;
+
   /// Die Bibliothek hat sich geändert: Was sie jetzt deckt, braucht keinen
   /// Proxy mehr ([_clearStaleProxies]), danach zeichnen die Seiten neu.
   void _onLibrary() {
