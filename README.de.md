@@ -287,8 +287,13 @@ wie sich ihr Preis seitdem bewegt hat.
 
 Formate für Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper, EDH,
 Brawl, Limited) und Yu-Gi-Oh (Advanced, Traditional, Speed Duel, GOAT,
-Edison) mit Hinweisen zu den Regeln. EDH mit Commander, Farbidentität und den
-Commander Brackets: Game Changer, Massen-Landzerstörung, Extrazüge und
+Edison) mit Hinweisen zu den Regeln. Die Bannlisten von Magic und die Liste
+der verbotenen und limitierten Karten von Yu-Gi-Oh gleicht die App einmal am
+Tag ab (und auf Knopfdruck unter Einstellungen, Kartendaten), je Karte und je
+Format: in Modern verboten, in Vintage eingeschränkt, in GOAT limitiert. GOAT,
+Edison und Speed Duel prüfen auch den Kartenpool. Die Bibliothek filtert nach
+Format und nach dem Stand auf der Bannliste. EDH mit Commander, Farbidentität
+und den Commander Brackets: Game Changer, Massen-Landzerstörung, Extrazüge und
 Zwei-Karten-Combos. Zu jeder Karte steht, wie viele du hast, Proxys lassen
 sich markieren, Fehlendes geht als Wants-Liste zu Cardmarket.
 
@@ -935,11 +940,14 @@ gibt keine fest eingebauten Listen.
 | Magic, deutsche Namen und Bilder der deutschen Drucke | Scryfall, Gesamtabzug `all_cards`, danach je Set | mit jedem neuen oder gewachsenen Set |
 | Yu-Gi-Oh, englisch, mit Bildern | YGOPRODeck | bei neuer Datenfassung |
 | Yu-Gi-Oh, deutsche Namen und deutsche Drucke mit Seltenheit | DawnbrandBots/yaml-yugi (`cards.json`, dazu `skill.json` für Skill-Karten) | bei neuen Karten, sonst wöchentlich, auf Knopfdruck jederzeit |
+| Magic, Bannlisten der acht Formate | Scryfall, Suche nach verbotenen und eingeschränkten Karten | täglich, auf Knopfdruck jederzeit |
+| Yu-Gi-Oh, Liste der verbotenen und limitierten Karten (TCG, Edison) | DawnbrandBots/yaml-yugi-limit-regulation | täglich (nur bei geänderter Datei), auf Knopfdruck jederzeit |
+| Yu-Gi-Oh, Kartenpools (TCG, GOAT, Edison, Speed Duel) und Liste für GOAT | YGOPRODeck, mit den Kartendaten | bei neuer Datenfassung |
 
 Für Decks fragt die App online nach, was die Kartendaten nicht enthalten:
-Farben, Typen und erlaubte Formate je Karte (Scryfall, auf dem Gerät gemerkt),
-die Game Changer (Scryfall, täglich), die TCG-Liste der verbotenen und
-limitierten Yu-Gi-Oh-Karten (YGOPRODeck, täglich) und Combos,
+Farben, Typen und erlaubte Formate je Karte (Scryfall, auf dem Gerät gemerkt
+und nach einem neuen Set neu gefragt), die Game Changer (Scryfall, täglich)
+und Combos,
 Landzerstörung und Extrazüge eines EDH-Decks (Commander Spellbook, erneut nur
 bei geänderter Liste). Ohne Netz bleibt der letzte Stand.
 
