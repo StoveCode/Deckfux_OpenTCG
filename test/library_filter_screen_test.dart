@@ -70,11 +70,16 @@ void main() {
     activeGames = Game.values;
   });
 
-  /// Die Eigenschaften der Karte liegen auf dem Gerät, mit dieser Farbe.
-  void color(String name, String colors) => db.db.execute(
-        'INSERT OR REPLACE INTO mtg_props VALUES (?,?,?,?,?,?,?,?,?)',
-        [normName(name), 'Creature — Beast', colors, colors, 2.0, '', '2', '2', null],
-      );
+  /// Die Eigenschaften der Karte liegen auf dem Gerät, mit dieser Farbe, und
+  /// ihre Formate auch (Kartendaten ab 1.31.0 bringen beides mit).
+  void color(String name, String colors) {
+    db.db.execute(
+      'INSERT OR REPLACE INTO mtg_props VALUES (?,?,?,?,?,?,?,?,?)',
+      [normName(name), 'Creature — Beast', colors, colors, 2.0, '', '2', '2', null],
+    );
+    db.db.execute('INSERT OR REPLACE INTO mtg_legal (name_norm, legal_json, at) VALUES (?,?,?)',
+        [normName(name), '{"modern":"legal"}', DateTime.now().toIso8601String()]);
+  }
 
   Future<void> open(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);

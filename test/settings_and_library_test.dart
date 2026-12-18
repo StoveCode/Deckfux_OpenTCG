@@ -367,7 +367,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Alle Kartendaten aktualisieren'), findsOneWidget);
     // Das Aktualisieren holt auch die Preise; die Zeile sagt es.
-    expect(find.text('Karten, deutsche Namen und Preise'), findsOneWidget);
+    expect(find.text('Karten, deutsche Namen, Bannlisten und Preise'), findsOneWidget);
     expect(find.text('Beide Spiele sind in Englisch und Deutsch geladen.'), findsOneWidget);
     expect(find.text('Alle Kartendaten laden'), findsNothing);
     expect(tester.takeException(), isNull);

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqlite3/sqlite3.dart';
 
 import '../core/text_norm.dart';
@@ -216,10 +218,27 @@ class YgoProps {
 class MagicPropsWriter {
   MagicPropsWriter(Database db)
       : _put = db.prepare('INSERT OR REPLACE INTO mtg_props VALUES (?,?,?,?,?,?,?,?,?)'),
-        _keep = db.prepare('INSERT OR IGNORE INTO mtg_props VALUES (?,?,?,?,?,?,?,?,?)');
+        _keep = db.prepare('INSERT OR IGNORE INTO mtg_props VALUES (?,?,?,?,?,?,?,?,?)'),
+        _legal = db.prepare('INSERT OR REPLACE INTO mtg_legal (name_norm, legal_json, at) VALUES (?,?,?)');
 
-  final PreparedStatement _put, _keep;
+  final PreparedStatement _put, _keep, _legal;
   final Set<String> _seen = {};
+  final String _now = DateTime.now().toIso8601String();
+
+  /// Die Formate der Karte für die Prüfung der Decks und den Filter „Format“
+  /// (seit 1.31.0): nur die, die die App führt, das hält die Datenbank klein.
+  void _writeLegal(Map<String, dynamic> c, String name) {
+    final all = c['legalities'];
+    if (all is! Map) return;
+    final legal = jsonEncode({
+      for (final f in MagicColors.formats)
+        if (all[f] case final String status) f: status,
+    });
+    for (final n in {name, ...name.split(' // ')}) {
+      final k = normName(n);
+      if (k.isNotEmpty) _legal.execute([k, legal, _now]);
+    }
+  }
 
   static bool isToken(Map<String, dynamic> c) {
     final layout = c['layout'];
@@ -246,6 +265,7 @@ class MagicPropsWriter {
       _keep.execute(props._row(key));
     } else if (_seen.add(key)) {
       _put.execute(props._row(key));
+      _writeLegal(c, name);
     }
     for (final face in name.split(' // ')) {
       final k = normName(face);
@@ -256,6 +276,7 @@ class MagicPropsWriter {
   void close() {
     _put.close();
     _keep.close();
+    _legal.close();
   }
 }
 

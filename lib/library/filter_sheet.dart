@@ -29,7 +29,8 @@ import 'property_sheets.dart';
 /// Zur Wahl steht nur, was es in der Bibliothek gibt: die Sets, Seltenheiten,
 /// Zustände, Sprachen und Eigenschaften der Karten des gewählten Spiels.
 /// [factsOf] nennt die Eigenschaften einer Karte; was auf dem Gerät fehlt,
-/// holt das Blatt beim Öffnen ([props]).
+/// holt das Blatt beim Öffnen ([props], und über [loadFormats] die Formate
+/// der Magic-Karten).
 Future<void> showLibraryFilter(
   BuildContext context, {
   required LibraryFilter filter,
@@ -38,6 +39,7 @@ Future<void> showLibraryFilter(
   required CardProps props,
   required CardFacts? Function(SessionEntry entry) factsOf,
   required List<SessionEntry> Function() shown,
+  Future<bool> Function()? loadFormats,
 }) =>
     showModalBottomSheet<void>(
       context: context,
@@ -45,8 +47,15 @@ Future<void> showLibraryFilter(
       isScrollControlled: true,
       showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
-      builder: (context) =>
-          _FilterSheet(filter: filter, library: library, games: games, props: props, factsOf: factsOf, shown: shown),
+      builder: (context) => _FilterSheet(
+        filter: filter,
+        library: library,
+        games: games,
+        props: props,
+        factsOf: factsOf,
+        shown: shown,
+        loadFormats: loadFormats,
+      ),
     );
 
 class _FilterSheet extends StatefulWidget {
@@ -57,6 +66,7 @@ class _FilterSheet extends StatefulWidget {
     required this.props,
     required this.factsOf,
     required this.shown,
+    this.loadFormats,
   });
 
   final LibraryFilter filter;
@@ -65,6 +75,7 @@ class _FilterSheet extends StatefulWidget {
   final CardProps props;
   final CardFacts? Function(SessionEntry entry) factsOf;
   final List<SessionEntry> Function() shown;
+  final Future<bool> Function()? loadFormats;
 
   @override
   State<_FilterSheet> createState() => _FilterSheetState();
@@ -121,14 +132,17 @@ class _FilterSheetState extends State<_FilterSheet> {
   /// Netz bleibt es offen.
   Future<void> _loadProps() async {
     final cards = [for (final e in widget.library.entries) e.card];
-    if (cards.every(widget.props.knows)) return;
-    _loading = true;
-    final added = await widget.props.load(cards);
-    // Auch wenn das Blatt inzwischen zu ist: Die Bibliothek zeichnet nur
-    // auf diese Meldung neu, sonst fehlten ihr die eben passenden Karten.
-    if (added) _f.changed();
-    if (!mounted) return;
-    setState(() => _loading = false);
+    if (!cards.every(widget.props.knows)) {
+      _loading = true;
+      final added = await widget.props.load(cards);
+      // Auch wenn das Blatt inzwischen zu ist: Die Bibliothek zeichnet nur
+      // auf diese Meldung neu, sonst fehlten ihr die eben passenden Karten.
+      if (added) _f.changed();
+      if (mounted) setState(() => _loading = false);
+    }
+    // Die Formate der Magic-Karten (für „Format“), wo sie fehlen oder
+    // überholt sind. Still: Das Blatt ist auch ohne sie vollständig.
+    if (await widget.loadFormats?.call() ?? false) _f.changed();
   }
 
   void _toggle(Set<String> set, String key) {

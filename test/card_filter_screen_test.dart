@@ -1,5 +1,6 @@
 // Filterblatt der Bibliothek: Spiel wählen, dann nach den Eigenschaften der
 // Karten dieses Spiels filtern.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -45,8 +46,17 @@ void main() {
     activeGames = Game.values;
   });
 
-  /// Eine Magic-Karte in der Bibliothek, mit ihren Eigenschaften auf dem Gerät.
-  void magic(String name, String type, {String colors = '', double cmc = 2, String keywords = '', String? power, String? toughness}) {
+  /// Eine Magic-Karte in der Bibliothek, mit ihren Eigenschaften auf dem Gerät
+  /// und, wie in Kartendaten ab 1.31.0, ihren Formaten ([legal]).
+  void magic(String name, String type,
+      {String colors = '',
+      double cmc = 2,
+      String keywords = '',
+      String? power,
+      String? toughness,
+      Map<String, String> legal = const {'modern': 'legal', 'legacy': 'legal'}}) {
+    db.db.execute('INSERT OR REPLACE INTO mtg_legal (name_norm, legal_json, at) VALUES (?,?,?)',
+        [normName(name), jsonEncode(legal), DateTime.now().toIso8601String()]);
     lib.add(CardCandidate(
       game: Game.magic,
       name: name,
@@ -287,6 +297,85 @@ void main() {
     await tester.pumpAndSettle();
     await tapKey(tester, 'filter-zuruecksetzen');
     expect(summary(tester), '13 Karten · ${formatEuro(26)}');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Format: nur Karten, die in dem Format gespielt werden dürfen', (tester) async {
+    magic('Lightning Bolt', 'Instant', colors: 'R', cmc: 1, legal: {'standard': 'not_legal', 'modern': 'legal', 'legacy': 'legal'});
+    // Dieselbe Karte: in Modern und Legacy verboten, in Vintage eingeschränkt.
+    magic('Mental Misstep', 'Instant', colors: 'U', cmc: 1, legal: {'modern': 'banned', 'legacy': 'banned', 'vintage': 'restricted'});
+    magic('Brainstorm', 'Instant', colors: 'U', cmc: 1, legal: {'modern': 'not_legal', 'legacy': 'legal', 'vintage': 'restricted'});
+    activeGames = [Game.magic];
+    await open(tester);
+    expect(requests, 0, reason: 'die Formate liegen auf dem Gerät');
+
+    await tapKey(tester, 'mehr-mtg.format');
+    for (final shown in ['Modern', 'Legacy', 'Vintage']) {
+      expect(find.text(shown), findsOneWidget, reason: shown);
+    }
+    expect(find.text('Standard'), findsNothing, reason: 'keine Karte der Bibliothek ist dort erlaubt');
+    await tester.tap(find.text('Modern'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('auswahl-ergebnis'))).data, '1 Karte · ${formatEuro(1)}');
+    await tester.tap(find.text('Modern'));
+    await tester.tap(find.text('Vintage'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('auswahl-ergebnis'))).data, '2 Karten · ${formatEuro(2)}');
+    await closeSheet(tester);
+    expect(find.descendant(of: find.byKey(const ValueKey('mehr-mtg.format')), matching: find.text('Format Vintage')), findsOneWidget);
+    await closeSheet(tester);
+    expect(find.text('Mental Misstep'), findsOneWidget);
+    expect(find.text('Brainstorm'), findsOneWidget);
+    expect(find.text('Lightning Bolt'), findsNothing);
+    expect(requests, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Yu-Gi-Oh: Format nach Kartenbestand und Liste, Bannliste nach Stand', (tester) async {
+    void legal(String name, int konami, String pools, {int? tcg, int? goat}) => db.db
+        .execute('INSERT OR REPLACE INTO ygo_legal VALUES (?,?,?,?,?)', [normYgoName(name), konami, pools, tcg, goat]);
+    ygo('Pot of Greed', 'spell', race: 'Normal');
+    ygo('Called by the Grave', 'spell', race: 'Quick-Play');
+    ygo('Ash Blossom & Joyous Spring', 'effect', types: 'Zombie|Tuner|Effect', race: 'Zombie', attribute: 'FIRE', level: 3, atk: 0, def: 1800);
+    legal('Pot of Greed', 4001, 'TGE', tcg: 0, goat: 1);
+    legal('Called by the Grave', 13587, 'T');
+    legal('Ash Blossom & Joyous Spring', 13000, 'T');
+    // Die Liste von yaml-yugi: Sie zählt vor dem Stand aus den Kartendaten.
+    db.db.execute("INSERT INTO ygo_limits VALUES ('tcg', 4001, 0), ('tcg', 13587, 1)");
+    db.setMeta('ygo_list_tcg_date', '2026-10-19');
+    activeGames = [Game.yugioh];
+    await open(tester);
+
+    await tapKey(tester, 'mehr-ygo.format');
+    for (final shown in ['Advanced (TCG)', 'GOAT', 'Edison']) {
+      expect(find.text(shown), findsOneWidget, reason: shown);
+    }
+    expect(find.text('Speed Duel'), findsNothing, reason: 'keine Speed-Duel-Karte in der Bibliothek');
+    await tester.tap(find.text('Advanced (TCG)'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('auswahl-ergebnis'))).data, '2 Karten · ${formatEuro(4)}',
+        reason: 'der verbotene Topf fehlt');
+    await tester.tap(find.text('Advanced (TCG)'));
+    await tester.tap(find.text('GOAT'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('auswahl-ergebnis'))).data, '1 Karte · ${formatEuro(2)}',
+        reason: 'im GOAT-Format ist der Topf limitiert, nicht verboten');
+    await tester.tap(find.byKey(const ValueKey('auswahl-zuruecksetzen')));
+    await tester.pumpAndSettle();
+    await closeSheet(tester);
+
+    await tapKey(tester, 'mehr-ygo.liste');
+    expect(find.text('Verboten'), findsOneWidget);
+    expect(find.text('Limitiert'), findsOneWidget);
+    expect(find.text('Semi-limitiert'), findsNothing);
+    await tester.tap(find.text('Limitiert'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('auswahl-ergebnis'))).data, '1 Karte · ${formatEuro(2)}');
+    await closeSheet(tester);
+    expect(find.descendant(of: find.byKey(const ValueKey('mehr-ygo.liste')), matching: find.text('Bannliste (TCG) Limitiert')), findsOneWidget);
+    await closeSheet(tester);
+    expect(find.text('Called by the Grave'), findsOneWidget);
+    expect(find.text('Pot of Greed'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

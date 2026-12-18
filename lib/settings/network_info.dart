@@ -120,24 +120,29 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
       title: tr('Decks und Kartentexte', 'Decks and card texts'),
       footer: tr(
           'Wann: wenn du Decks öffnest, in der Bibliothek das Filterblatt öffnest oder einen Kartentext aufrufst '
-              'und die Angaben auf dem Gerät fehlen; danach sind sie gemerkt. Die Listen der verbotenen Karten '
-              'und der Game Changer kommen höchstens einmal am Tag.\n'
-              'Was: die Namen der betroffenen Karten.'
+              'und die Angaben auf dem Gerät fehlen; danach sind sie gemerkt. Die Formate einer Magic-Karte '
+              'fragt die App neu, wenn ein neues Set erschienen ist, spätestens nach drei Monaten. Die '
+              'Bannlisten und die Game Changer kommen höchstens einmal am Tag, die Bannlisten auch über '
+              '„Kartendaten“.\n'
+              'Was: die Namen der betroffenen Karten. Die Bannlisten sind reine Downloads.'
               '${magic ? ' An Commander Spellbook geht die Kartenliste eines Commander-Decks, wenn sie sich seit der letzten Prüfung geändert hat.' : ''}',
           'When: when you open decks, open the filter sheet in the library or open a card text and the details are '
-              'missing on the device; after that they are remembered. The lists of banned cards and game '
-              'changers arrive at most once a day.\n'
-              'What: the names of the cards concerned.'
+              'missing on the device; after that they are remembered. The app asks again for the formats of '
+              'a Magic card when a new set has been released, after three months at the latest. The banned '
+              'lists and the game changers arrive at most once a day, the banned lists also via “Card data”.\n'
+              'What: the names of the cards concerned. The banned lists are plain downloads.'
               '${magic ? ' The card list of a Commander deck goes to Commander Spellbook when it has changed since the last check.' : ''}'),
       children: [
         if (magic)
           host('api.scryfall.com',
-              tr('Scryfall · Farben, Manawert, Typ, Eigenschaften, Legalität, Kartentext',
-                  'Scryfall · colors, mana value, type, properties, legality, card text')),
+              tr('Scryfall · Farben, Manawert, Typ, Eigenschaften, Formate, Bannlisten, Kartentext',
+                  'Scryfall · colors, mana value, type, properties, formats, banned lists, card text')),
         if (yugioh)
           host('db.ygoprodeck.com',
-              tr('YGOPRODeck · Kartenart, Eigenschaften, Kartentext, verbotene Karten',
-                  'YGOPRODeck · card kind, properties, card text, banned cards')),
+              tr('YGOPRODeck · Kartenart, Eigenschaften, Kartentext', 'YGOPRODeck · card kind, properties, card text')),
+        if (yugioh)
+          host('dawnbrandbots.github.io',
+              tr('yaml-yugi · Liste der verbotenen und limitierten Karten', 'yaml-yugi · Forbidden & Limited list')),
         if (magic)
           host('backend.commanderspellbook.com',
               tr('Commander Spellbook · Bracket und Combos', 'Commander Spellbook · bracket and combos')),

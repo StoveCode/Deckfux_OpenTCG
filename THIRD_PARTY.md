@@ -17,16 +17,20 @@ Deckfux enthält keine Kartendaten. Es lädt sie beim Benutzen von diesen
 Quellen und hält sich an deren Bedingungen:
 
 - **Scryfall** (https://scryfall.com/docs/api): Magic-Karten, Bilder, Formate,
-  Game Changer. Keine Bezahlschranke, kein bloßes Weiterreichen der Daten,
+  Bannlisten, Game Changer. Keine Bezahlschranke, kein bloßes Weiterreichen der Daten,
   Künstler und Copyright auf Bildern bleiben sichtbar, kein Anschein einer
   Unterstützung durch Scryfall, Abstand zwischen Abrufen (die App wartet
   mindestens 510 ms je Abruf).
 - **YGOPRODeck** (https://ygoprodeck.com/api-guide/): Yu-Gi-Oh-Karten, Bilder,
-  Liste der verbotenen und limitierten Karten, Kartentexte. Höchstens 20
+  Kartenpools (TCG, GOAT, Edison, Speed Duel), Liste des GOAT-Formats,
+  Kartentexte. Höchstens 20
   Abrufe pro Sekunde (die App wartet 120 ms je Abruf), Daten und Bilder einmal
   laden und auf dem Gerät behalten (die App speichert jedes Bild).
 - **yaml-yugi** von DawnbrandBots (https://github.com/DawnbrandBots/yaml-yugi),
-  AGPL-3.0: deutsche Yu-Gi-Oh-Namen, Drucke und Seltenheiten.
+  AGPL-3.0: deutsche Yu-Gi-Oh-Namen, Drucke und Seltenheiten; aus
+  yaml-yugi-limit-regulation
+  (https://github.com/DawnbrandBots/yaml-yugi-limit-regulation), ebenfalls
+  AGPL-3.0, die Liste der verbotenen und limitierten Karten.
 - **Cardmarket** (https://www.cardmarket.com): öffentliche Dateien mit
   Preisen und Produktkatalog, eingebettete Webseite. Es gelten die
   Nutzungsbedingungen von Cardmarket.

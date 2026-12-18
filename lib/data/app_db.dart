@@ -83,6 +83,9 @@ class AppDb {
       // verlassen haben (Verkauf) oder in sie gekommen sind (Einkauf).
       'ALTER TABLE sales ADD COLUMN copy_json TEXT',
       'ALTER TABLE sales ADD COLUMN moved_json TEXT',
+      // Tag, an dem die Formate einer Magic-Karte zuletzt von Scryfall kamen,
+      // seit 1.31.0. Leer heißt: bei nächster Gelegenheit neu fragen.
+      'ALTER TABLE mtg_legal ADD COLUMN at TEXT',
     ]) {
       try {
         db.execute(column);
@@ -241,6 +244,11 @@ CREATE TABLE IF NOT EXISTS mtg_props (
 CREATE TABLE IF NOT EXISTS ygo_props (
   name_norm TEXT PRIMARY KEY, frame TEXT NOT NULL, types TEXT NOT NULL, race TEXT, attribute TEXT,
   level INTEGER, link INTEGER, scale INTEGER, atk INTEGER, def INTEGER, archetype TEXT) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ygo_legal (
+  name_norm TEXT PRIMARY KEY, konami_id INTEGER, pools TEXT NOT NULL, tcg INTEGER, goat INTEGER) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ygo_limits (
+  list TEXT NOT NULL, konami_id INTEGER NOT NULL, allowed INTEGER NOT NULL,
+  PRIMARY KEY (list, konami_id)) WITHOUT ROWID;
 ''';
 
   String? meta(String key) {

@@ -61,6 +61,70 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Bannliste aktualisieren: lädt die Liste, die Zeile nennt ihren Stand', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const device = MethodChannel('tcg_collector/wach');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, (call) async => null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(device, null));
+    final now = DateTime.now().toIso8601String();
+    db
+      ..setMeta('cards_yugioh_at', now)
+      ..setMeta('cards_yugioh_n', '2')
+      ..setMeta('cards_yugioh_legal', '1');
+    // Zwei Karten aus den Kartendaten, mit Konami-Nummer.
+    db.db.execute("INSERT INTO ygo_legal VALUES ('pot of greed', 4844, 'TGE', NULL, 1), ('called by the grave', 13587, 'T', NULL, NULL)");
+    final asked = <String>[];
+    final lookup = CardLookup(db,
+        api: ApiClient(
+          client: MockClient((req) async {
+            asked.add('${req.url.host}${req.url.path}');
+            if (req.url.path.endsWith('tcg/current.vector.json')) {
+              return http.Response('{"date":"2026-10-19","regulation":{"4844":0,"13587":1}}', 200, headers: {'etag': '"a"'});
+            }
+            if (req.url.path.endsWith('tcg/2010-03-01.vector.json')) {
+              return http.Response('{"date":"2010-03-01","regulation":{"4844":0}}', 200, headers: {'etag': '"b"'});
+            }
+            return http.Response('', 503);
+          }),
+          pause: HostPause(),
+        ));
+    final lib = ScanSession(db, lookup.cardmarket);
+    final trade = TradeStore(db, lookup.cardmarket, lib);
+    final settings = AppSettings(db)..games = [Game.yugioh];
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: SettingsScreen(lookup: lookup, session: lib, trade: trade, settings: settings, updates: UpdateCheck(db)),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('Kartendaten'));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('bannlisten-yugioh'));
+    expect(find.descendant(of: row, matching: find.text('Bannliste aktualisieren')), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('Noch nicht geladen')), findsOneWidget);
+    expect(lookup.legality.ygoLimit('Called by the Grave', 'tcg'), isNull);
+
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    const done = 'Die Bannliste ist auf dem neuesten Stand.';
+    for (var i = 0; i < 50 && find.text(done).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text(done), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.textContaining('Liste vom 19.10.2026 · geprüft ')), findsOneWidget);
+    expect(asked, [
+      'dawnbrandbots.github.io/yaml-yugi-limit-regulation/tcg/current.vector.json',
+      'dawnbrandbots.github.io/yaml-yugi-limit-regulation/tcg/2010-03-01.vector.json',
+    ]);
+    expect(lookup.legality.ygoLimit('Pot of Greed', 'tcg'), 0);
+    expect(lookup.legality.ygoLimit('Called by the Grave', 'tcg'), 1);
+    expect(lookup.legality.ygoLimit('Pot of Greed', 'edison'), 0);
+    expect(lookup.legality.ygoLimit('Pot of Greed', 'goat'), 1);
+    await tester.pump(const Duration(seconds: 10));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Alle Kartendaten aktualisieren: Ein Preisalarm am Ende folgt auf „fertig“, statt zu verschwinden',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -76,6 +140,7 @@ void main() {
     db
       ..setMeta('cards_yugioh_at', now)
       ..setMeta('cards_yugioh_version', '1')
+      ..setMeta('cards_yugioh_legal', '1')
       ..setMeta('names_de_yugioh_at', now)
       ..setMeta('ygo_de_checked', now)
       ..setMeta('ygo_de_yaml_etag', 'a')
@@ -87,6 +152,10 @@ void main() {
         api: ApiClient(
           client: MockClient((req) async {
             if (req.url.path.endsWith('checkDBVer.php')) return http.Response('[{"database_version":"1"}]', 200);
+            // Die Bannliste (hier ohne Kartendaten: von YGOPRODeck nach Namen).
+            if (req.url.queryParameters['banlist'] == 'tcg') {
+              return http.Response('{"data":[{"name":"Pot of Greed","banlist_info":{"ban_tcg":"Forbidden"}}]}', 200);
+            }
             // Nichts hat sich geändert. Ohne Kennung antwortet der Server
             // mit einem Fehler: Dann gelten die vorhandenen Preise weiter.
             return http.Response('', req.headers.containsKey('If-None-Match') ? 304 : 503);

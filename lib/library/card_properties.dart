@@ -1,16 +1,22 @@
 import '../core/language.dart';
 import '../data/card_props.dart';
 import '../scan/frame_reading.dart';
+import '../trade/deck_formats.dart';
 
 /// Was der Filter über die Karte eines Eintrags weiß: die Eigenschaften aus
 /// den Kartendaten ([CardProps]). [tokenPrint]: Der Druck stammt aus einem
 /// Spielstein-Set, auch wenn eine gewöhnliche Karte denselben Namen trägt.
+/// [formats]: die Formate ([DeckFormat.key]), in denen die Karte gespielt
+/// werden darf, soweit bekannt. [limit]: Yu-Gi-Oh, so viele Exemplare
+/// erlaubt die aktuelle TCG-Liste (0, 1, 2), null ohne Eintrag.
 class CardFacts {
-  const CardFacts({this.magic, this.ygo, this.tokenPrint = false});
+  const CardFacts({this.magic, this.ygo, this.tokenPrint = false, this.formats = const {}, this.limit});
 
   final MagicProps? magic;
   final YgoProps? ygo;
   final bool tokenPrint;
+  final Set<String> formats;
+  final int? limit;
 }
 
 /// Eine Eigenschaft der Karten mit Werten zur Wahl, etwa der Kartentyp von
@@ -159,6 +165,7 @@ abstract final class CardProperties {
         'World': ('Welt', 'World'),
       },
     ),
+    _formats(Game.magic),
     CardProperty(
       id: 'mtg.sub',
       game: Game.magic,
@@ -292,6 +299,22 @@ abstract final class CardProperties {
         'Gemini': ('Zwilling', 'Gemini'),
       },
     ),
+    _formats(Game.yugioh),
+    CardProperty(
+      id: 'ygo.liste',
+      game: Game.yugioh,
+      // Der Stand im TCG, auch neben einem anderen Format: GOAT und Edison
+      // haben eigene Listen, die das Deck prüft.
+      title: ('Bannliste (TCG)', 'Banlist (TCG)'),
+      valuesOf: (f) => [if (f.limit case final n?) '$n'],
+      order: const ['0', '1', '2'],
+      labels: const {
+        '0': ('Verboten', 'Forbidden'),
+        '1': ('Limitiert', 'Limited'),
+        '2': ('Semi-limitiert', 'Semi-Limited'),
+      },
+      picker: true,
+    ),
     CardProperty(
       id: 'ygo.typ',
       game: Game.yugioh,
@@ -361,6 +384,25 @@ abstract final class CardProperties {
     CardRange(id: 'ygo.atk', game: Game.yugioh, title: ('ATK', 'ATK'), valueOf: (f) => f.ygo?.atk),
     CardRange(id: 'ygo.def', game: Game.yugioh, title: ('DEF', 'DEF'), valueOf: (f) => f.ygo?.def),
   ];
+
+  /// Die Formate eines Spiels, in denen eine Karte gespielt werden darf:
+  /// die der Decks, soweit sie Karten ausschließen. Traditional fehlt, dort
+  /// ist jede Karte des TCG erlaubt.
+  static List<DeckFormat> formatsOf(Game game) => [
+        for (final f in DeckFormat.of(game))
+          if ((f.scryfall != null || f.pool != null) && !f.limitedBecomesOne) f,
+      ];
+
+  static CardProperty _formats(Game game) => CardProperty(
+        id: game == Game.magic ? 'mtg.format' : 'ygo.format',
+        game: game,
+        // Gemeint ist: in diesem Format erlaubt.
+        title: ('Format', 'Format'),
+        valuesOf: (f) => f.formats,
+        order: [for (final f in formatsOf(game)) f.key],
+        labels: {for (final f in formatsOf(game)) f.key: (f.label, f.label)},
+        picker: true,
+      );
 
   static List<CardProperty> of(Game game) => game == Game.magic ? magic : yugioh;
   static List<CardRange> rangesOf(Game game) => game == Game.magic ? magicRanges : yugiohRanges;

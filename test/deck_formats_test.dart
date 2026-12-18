@@ -41,22 +41,97 @@ void main() {
 
   test('Yu-Gi-Oh Advanced: höchstens 3, Liste der verbotenen und limitierten Karten', () {
     final f = DeckFormat.byKey('advanced')!;
-    final ban = {'Pot of Greed': 'Forbidden', 'Ash Blossom & Joyous Spring': 'Limited'};
+    final ban = {'Pot of Greed': 0, 'Ash Blossom & Joyous Spring': 1};
     final lines = [
       line('Pot of Greed', 1),
       line('Ash Blossom & Joyous Spring', 2),
       line('Effect Veiler', 4),
       for (var i = 0; i < 11; i++) line('Karte $i', 3),
     ];
-    final issues = DeckRules.check(f, lines, ban: (n) => ban[n]);
+    final issues = DeckRules.check(f, lines, limit: (n, list) => list == 'tcg' ? ban[n] : null);
     expect(issues.map((i) => i.text), [
       'Pot of Greed ist verboten.',
       'Ash Blossom & Joyous Spring: 2 Stück, erlaubt eine.',
       'Effect Veiler: 4 Stück, erlaubt 3.',
     ]);
     // Traditional: Verbotene gelten als limitiert.
-    final trad = DeckRules.check(DeckFormat.byKey('traditional')!, lines, ban: (n) => ban[n]);
+    final trad = DeckRules.check(DeckFormat.byKey('traditional')!, lines, limit: (n, list) => ban[n]);
     expect(trad.map((i) => i.text), isNot(contains('Pot of Greed ist verboten.')));
+  });
+
+  test('Yu-Gi-Oh: jedes Format hat seine Liste und seinen Kartenpool', () {
+    // Stückzahl je Liste und die Pools, in denen eine Karte liegt.
+    const limits = {
+      'tcg': {'Pot of Greed': 0, 'Heavy Storm': 0},
+      'goat': {'Pot of Greed': 1, 'Heavy Storm': 1},
+      'edison': {'Pot of Greed': 0, 'Heavy Storm': 1, 'Honest': 2},
+    };
+    const pools = {
+      'Pot of Greed': {'TCG', 'GOAT', 'Edison'},
+      'Heavy Storm': {'TCG', 'GOAT', 'Edison'},
+      'Honest': {'TCG', 'Edison'},
+      'Ash Blossom & Joyous Spring': {'TCG'},
+      'Nur im OCG': <String>{},
+    };
+    final lines = [
+      line('Pot of Greed', 1),
+      line('Heavy Storm', 2),
+      line('Honest', 3),
+      line('Ash Blossom & Joyous Spring', 1),
+      line('Nur im OCG', 1),
+      line('Ohne Angaben', 3),
+      for (var i = 0; i < 12; i++) line('Karte $i', 3),
+    ];
+    List<String> check(String key) => DeckRules.check(
+          DeckFormat.byKey(key)!,
+          lines,
+          limit: (n, list) => limits[list]?[n],
+          inPool: (n, pool) => pools[n]?.contains(pool),
+        ).map((i) => i.text).toList();
+    expect(check('goat'), [
+      'Heavy Storm: 2 Stück, erlaubt eine.',
+      'Honest ist in GOAT nicht erlaubt.',
+      'Ash Blossom & Joyous Spring ist in GOAT nicht erlaubt.',
+      'Nur im OCG ist in GOAT nicht erlaubt.',
+    ]);
+    expect(check('edison'), [
+      'Pot of Greed ist verboten.',
+      'Heavy Storm: 2 Stück, erlaubt eine.',
+      'Honest: 3 Stück, erlaubt 2.',
+      'Ash Blossom & Joyous Spring ist in Edison nicht erlaubt.',
+      'Nur im OCG ist in Edison nicht erlaubt.',
+    ]);
+    expect(check('advanced'), [
+      'Pot of Greed ist verboten.',
+      'Heavy Storm ist verboten.',
+      'Nur im OCG ist in Advanced (TCG) nicht erlaubt.',
+    ]);
+    // Speed Duel: nur der Kartenpool, keine Liste. Das Deck ist dafür zu groß.
+    expect(check('speed').where((t) => t.contains('nicht erlaubt')), hasLength(5));
+    expect(check('speed'), isNot(contains(contains('Ohne Angaben'))), reason: 'unbekannte Karten bleiben ungeprüft');
+  });
+
+  test('In welchem Format eine Karte gespielt werden darf', () {
+    bool? magic(String key, String? status) =>
+        DeckFormat.byKey(key)!.allows('Karte', legal: (_) => status == null ? null : {key: status});
+    expect(magic('modern', 'legal'), isTrue);
+    expect(magic('vintage', 'restricted'), isTrue);
+    expect(magic('modern', 'banned'), isFalse);
+    expect(magic('standard', 'not_legal'), isFalse);
+    expect(magic('modern', null), isNull, reason: 'Formate der Karte unbekannt');
+    expect(DeckFormat.byKey('limited')!.allows('Karte', legal: (_) => {'modern': 'legal'}), isNull);
+    bool? ygo(String key, {required bool? inPool, int? limit}) => DeckFormat.byKey(key)!.allows(
+          'Karte',
+          limit: (_, _) => limit,
+          inPool: (_, _) => inPool,
+        );
+    expect(ygo('advanced', inPool: true), isTrue);
+    expect(ygo('advanced', inPool: true, limit: 1), isTrue);
+    expect(ygo('advanced', inPool: true, limit: 0), isFalse);
+    expect(ygo('traditional', inPool: true, limit: 0), isTrue, reason: 'verbotene Karten zählen dort als limitiert');
+    expect(ygo('goat', inPool: false), isFalse);
+    expect(ygo('speed', inPool: true, limit: 0), isTrue, reason: 'Speed Duel hat hier keine Liste');
+    expect(ygo('edison', inPool: null), isNull);
   });
 
   test('Formate je Spiel', () {

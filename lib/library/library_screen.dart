@@ -310,10 +310,39 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
   CardFacts? _factsOf(SessionEntry e) {
     if (e.card.game == Game.magic) {
       final p = _props.magic(e.card);
-      return p == null ? null : CardFacts(magic: p, tokenPrint: CardProps.isTokenPrint(e.card));
+      if (p == null) return null;
+      final token = CardProps.isTokenPrint(e.card);
+      // Ein Spielstein gehört in kein Format, auch wenn eine Karte so heißt.
+      return CardFacts(magic: p, tokenPrint: token, formats: token ? const {} : _formatsOf(e.card));
     }
     final p = _props.ygo(e.card);
-    return p == null ? null : CardFacts(ygo: p);
+    return p == null
+        ? null
+        : CardFacts(ygo: p, formats: _formatsOf(e.card), limit: widget.lookup.legality.ygoLimit(e.card.name, 'tcg'));
+  }
+
+  /// Die Formate, in denen eine Karte gespielt werden darf, je Karte einmal
+  /// ermittelt. Mit einer neuen Bannliste gilt das Gemerkte nicht mehr.
+  final Map<String, Set<String>> _formats = {};
+  int _formatsVersion = MagicColors.legalVersion;
+
+  Set<String> _formatsOf(CardCandidate c) {
+    if (_formatsVersion != MagicColors.legalVersion) {
+      _formatsVersion = MagicColors.legalVersion;
+      _formats.clear();
+    }
+    final legality = widget.lookup.legality;
+    return _formats.putIfAbsent('${c.game.name}|${c.name}', () => {
+          for (final f in CardProperties.formatsOf(c.game))
+            if (f.allows(c.name, legal: _colors.legalities, limit: legality.ygoLimit, inPool: legality.ygoInPool) ?? false)
+              f.key,
+        });
+  }
+
+  /// Neue Listen von Yu-Gi-Oh oder neue Kartendaten: Filter neu rechnen.
+  void _listsChanged() {
+    _formats.clear();
+    if (_filter.any) _filter.changed();
   }
 
   /// Die Spiele zur Wahl: die gewählten und jedes, von dem Karten da sind.
@@ -343,14 +372,28 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
       for (final e in _lib.entries)
         if (!_props.knows(e.card) && !_props.asked(e.card)) e.card,
     ];
-    if (cards.isEmpty) return;
+    // Ebenso die Formate, solange nach einem Format gefiltert wird.
+    final formats = _filter.chosen('mtg.format').isNotEmpty;
+    if (cards.isEmpty && !formats) return;
     _propsBusy = true;
     try {
-      if (await _props.load(cards) && mounted) _filter.changed();
+      var added = cards.isNotEmpty && await _props.load(cards);
+      if (formats && await _loadFormats()) added = true;
+      if (added && mounted) _filter.changed();
     } finally {
       _propsBusy = false;
     }
   }
+
+  /// Holt die Formate der Magic-Karten der Bibliothek von Scryfall, wo sie
+  /// fehlen (Kartendaten aus Fassungen vor 1.31.0) oder veraltet sind
+  /// ([MagicColors.legalDue]). Nur für Karten mit bekannten Eigenschaften:
+  /// Die übrigen kommen mit ihren Eigenschaften, in derselben Antwort.
+  /// Rückgabe: ob welche kamen.
+  Future<bool> _loadFormats() => _colors.loadLegalities([
+        for (final e in _lib.entries)
+          if (e.card.game == Game.magic && !CardProps.isTokenPrint(e.card) && _props.knows(e.card)) e.card.name,
+      ]);
 
   /// Gilt gerade ein Filter (Spiel, Suche, Ordner oder Filterblatt)?
   bool get _anyFilter => _game != null || _query.isNotEmpty || _filter.any;
@@ -544,6 +587,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
     super.initState();
     _filter.addListener(_showHeader);
     _lib.addListener(_ensureProps);
+    widget.lookup.legality.addListener(_listsChanged);
     widget.open?.addListener(_openAsked);
     // Der Wunsch kann schon dastehen, wenn der Reiter zum ersten Mal entsteht.
     if (widget.open?.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openAsked());
@@ -570,6 +614,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
   void dispose() {
     widget.open?.removeListener(_openAsked);
     _lib.removeListener(_ensureProps);
+    widget.lookup.legality.removeListener(_listsChanged);
     _filter.dispose();
     _search.dispose();
     super.dispose();
@@ -582,6 +627,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
         games: () => _games,
         props: _props,
         factsOf: _factsOf,
+        loadFormats: _loadFormats,
         shown: () => _filtered,
       );
 

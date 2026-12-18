@@ -99,6 +99,23 @@ class ApiClient {
     return jsonDecode(utf8.decode(res.bodyBytes));
   }
 
+  /// Ruft JSON nur ab, wenn sich die Datei seit [etag] geändert hat (die
+  /// Kennung, die der Server beim letzten Mal nannte). Unverändert (304) und
+  /// nicht vorhanden (404) ergeben null.
+  Future<({dynamic json, String? etag})?> getJsonIfChanged(Uri url, {String? etag}) async {
+    _checkPause(url.host);
+    await _wait(url.host);
+    requests++;
+    final res = await _client.get(url, headers: {
+      ...headers,
+      if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
+    }).timeout(const Duration(seconds: 30));
+    _notePause(url.host, res);
+    if (res.statusCode == 304 || res.statusCode == 404) return null;
+    if (res.statusCode != 200) throw ApiException(res.statusCode, url.host);
+    return (json: jsonDecode(utf8.decode(res.bodyBytes)), etag: res.headers['etag']);
+  }
+
   /// Schickt JSON und gibt die JSON-Antwort zurück (Scryfall `/cards/collection`).
   Future<dynamic> postJson(Uri url, Object body) async {
     _checkPause(url.host);

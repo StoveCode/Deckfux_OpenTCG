@@ -271,6 +271,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (cards.loaded(g)) (tr('${g.label} Karten', '${g.label} cards'), () => cards.refreshNow(g)),
       if (activeGames.contains(Game.yugioh) && cards.germanLoaded(Game.yugioh))
         (tr('Yu-Gi-Oh Deutsch', 'Yu-Gi-Oh German'), cards.refreshGerman),
+      // Nach den Karten: Mit ihnen kommen die Kartenpools von Yu-Gi-Oh.
+      for (final g in activeGames) (_listsLabel(g), () => widget.lookup.legality.refreshNow(g)),
       for (final g in activeGames) (tr('${g.label} Preise', '${g.label} prices'), () => _cm.ensure(g, force: true)),
     ], done: tr('Alles ist auf dem neuesten Stand.', 'Everything is up to date.'),
         failed: tr('Nicht aktualisiert', 'Not updated'));
@@ -311,6 +313,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // danach, verdrängte es diese Zeile sofort, und der Alarm bliebe
     // ungesehen. So stellt er sich hinten an.
     changed?.call();
+  }
+
+  /// „Magic Bannlisten“: Magic führt je Format eine Liste, Yu-Gi-Oh eine.
+  static String _listsLabel(Game g) => g == Game.magic
+      ? tr('Magic Bannlisten', 'Magic banned lists')
+      : tr('Yu-Gi-Oh Bannliste', 'Yu-Gi-Oh banlist');
+
+  /// Das Spiel, dessen Bannlisten gerade auf Knopfdruck abgeglichen werden.
+  Game? _listsBusy;
+
+  /// Gleicht die Bannlisten eines Spiels jetzt ab. Von selbst geschieht das
+  /// einmal am Tag.
+  Future<void> _refreshLists(Game g) async {
+    setState(() => _listsBusy = g);
+    await _run(() => widget.lookup.legality.refreshNow(g), tr('Aktualisieren', 'Update'));
+    if (!mounted) return;
+    setState(() => _listsBusy = null);
+    if (_dataError == null) {
+      _toast(g == Game.magic
+          ? tr('Die Bannlisten sind auf dem neuesten Stand.', 'The banned lists are up to date.')
+          : tr('Die Bannliste ist auf dem neuesten Stand.', 'The banlist is up to date.'));
+    }
   }
 
   Future<void> _loadPrices(Game game) async {
@@ -758,7 +782,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ? tr('Alle Kartendaten aktualisieren', 'Update all card data')
                 : tr('Alle Kartendaten laden', 'Download all card data'),
             // Das Aktualisieren holt auch die Preise neu ([_refreshAll]).
-            subtitle: missing.isEmpty ? tr('Karten, deutsche Namen und Preise', 'Cards, German names and prices') : null,
+            subtitle: missing.isEmpty
+                ? tr('Karten, deutsche Namen, Bannlisten und Preise', 'Cards, German names, banned lists and prices')
+                : null,
             action: true,
             value: missing.isEmpty ? null : '$total MB',
             onTap: running ? null : (missing.isEmpty ? _refreshAll : _loadAll),
@@ -796,6 +822,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: cards.busy ? null : () => _packageActions(g, german: german),
                 );
               }),
+            // Bannlisten und Limits der Formate: von selbst einmal am Tag,
+            // hier jederzeit.
+            if (activeGames.contains(g))
+              GroupRow(
+                key: ValueKey('bannlisten-${g.name}'),
+                title: g == Game.magic
+                    ? tr('Bannlisten aktualisieren', 'Update banned lists')
+                    : tr('Bannliste aktualisieren', 'Update banlist'),
+                subtitle: widget.lookup.legality.status(g, _date),
+                action: true,
+                onTap: running || _listsBusy != null ? null : () => _refreshLists(g),
+                trailing: _listsBusy == g
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : null,
+              ),
           ],
         ),
       if (_dataError != null)
@@ -1073,7 +1114,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               GroupRow(title: tr('Bracket und Combos', 'Bracket and combos'), value: 'Commander Spellbook'),
             if (gameShown(Game.yugioh)) const GroupRow(title: 'Yu-Gi-Oh', value: 'YGOPRODeck'),
             if (gameShown(Game.yugioh))
-              GroupRow(title: tr('Yu-Gi-Oh auf Deutsch', 'Yu-Gi-Oh in German'), value: 'yaml-yugi'),
+              GroupRow(title: tr('Yu-Gi-Oh auf Deutsch, Bannliste', 'Yu-Gi-Oh in German, banlist'), value: 'yaml-yugi'),
             GroupRow(title: tr('Schrift', 'Font'), value: 'Zilla Slab, SIL OFL'),
           ],
         ),

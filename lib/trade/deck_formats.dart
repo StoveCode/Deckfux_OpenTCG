@@ -1,9 +1,5 @@
-import 'dart:convert';
-
 import '../core/language.dart';
 import '../core/text_norm.dart';
-import '../data/api_client.dart';
-import '../data/app_db.dart';
 import '../scan/frame_reading.dart';
 import 'edh_brackets.dart';
 import 'trade_store.dart';
@@ -22,7 +18,8 @@ class DeckFormat {
     this.maxSide,
     this.maxExtra,
     this.scryfall,
-    this.banlist = false,
+    this.list,
+    this.pool,
     this.limitedBecomesOne = false,
   });
 
@@ -50,8 +47,16 @@ class DeckFormat {
   /// Schlüssel des Formats in den „legalities“ von Scryfall.
   final String? scryfall;
 
-  /// Yu-Gi-Oh: Die TCG-Liste der verbotenen und limitierten Karten gilt.
-  final bool banlist;
+  /// Yu-Gi-Oh: Die Liste der verbotenen und limitierten Karten, die gilt:
+  /// „tcg“ (die aktuelle), „goat“ (April 2005) oder „edison“ (März 2010).
+  /// Siehe [Legality.ygoLimit].
+  final String? list;
+
+  /// Yu-Gi-Oh: Der Kartenpool des Formats nach YGOPRODeck („TCG“, „GOAT“,
+  /// „Edison“, „Speed Duel“). Siehe [Legality.ygoInPool].
+  final String? pool;
+
+  bool get banlist => list != null;
 
   /// Traditional: Verbotene Karten zählen als limitiert (eine erlaubt).
   final bool limitedBecomesOne;
@@ -80,7 +85,8 @@ class DeckFormat {
         'limited' => tr('Mindestens 40 Karten, beliebig viele Exemplare', 'At least 40 cards, any number of copies'),
         'advanced' => tr('40 bis 60 Karten, je höchstens 3, aktuelle Liste', '40 to 60 cards, up to 3 of each, current list'),
         'traditional' => tr('Wie Advanced, verbotene Karten einmal erlaubt', 'Like Advanced, forbidden cards allowed once'),
-        'speed' => tr('20 bis 30 Karten, je höchstens 3', '20 to 30 cards, up to 3 of each'),
+        'speed' => tr('20 bis 30 Karten, je höchstens 3, nur Speed-Duel-Karten',
+            '20 to 30 cards, up to 3 of each, Speed Duel cards only'),
         'goat' => tr('Karten und Liste von 2005, je höchstens 3', 'Cards and list from 2005, up to 3 of each'),
         'edison' => tr('Karten und Liste von 2010, je höchstens 3', 'Cards and list from 2010, up to 3 of each'),
         _ => null,
@@ -102,19 +108,43 @@ class DeckFormat {
     DeckFormat('brawl', 'Brawl', Game.magic, singleton: true, exactSize: 100, scryfall: 'brawl'),
     DeckFormat('limited', 'Limited (Draft, Sealed)', Game.magic, minSize: 40),
     DeckFormat('advanced', 'Advanced (TCG)', Game.yugioh,
-        maxCopies: 3, minSize: 40, maxSize: 60, maxExtra: 15, maxSide: 15, banlist: true),
+        maxCopies: 3, minSize: 40, maxSize: 60, maxExtra: 15, maxSide: 15, list: 'tcg', pool: 'TCG'),
     DeckFormat('traditional', 'Traditional', Game.yugioh,
-        maxCopies: 3, minSize: 40, maxSize: 60, maxExtra: 15, maxSide: 15, banlist: true, limitedBecomesOne: true),
+        maxCopies: 3, minSize: 40, maxSize: 60, maxExtra: 15, maxSide: 15,
+        list: 'tcg', pool: 'TCG', limitedBecomesOne: true),
     // Speed Duel nach dem Turnierzusatz von Konami: Extra und Side Deck je bis 6.
-    DeckFormat('speed', 'Speed Duel', Game.yugioh, maxCopies: 3, minSize: 20, maxSize: 30, maxExtra: 6, maxSide: 6),
+    // Seine eigene Liste führt keine der Datenquellen, nur den Kartenpool.
+    DeckFormat('speed', 'Speed Duel', Game.yugioh,
+        maxCopies: 3, minSize: 20, maxSize: 30, maxExtra: 6, maxSide: 6, pool: 'Speed Duel'),
     // 2005 gab es keine Obergrenze für Main und Fusion Deck, nur das Side Deck fasste 15.
-    DeckFormat('goat', 'GOAT', Game.yugioh, maxCopies: 3, minSize: 40, maxSide: 15),
-    DeckFormat('edison', 'Edison', Game.yugioh, maxCopies: 3, minSize: 40, maxSize: 60, maxExtra: 15, maxSide: 15),
+    DeckFormat('goat', 'GOAT', Game.yugioh, maxCopies: 3, minSize: 40, maxSide: 15, list: 'goat', pool: 'GOAT'),
+    DeckFormat('edison', 'Edison', Game.yugioh,
+        maxCopies: 3, minSize: 40, maxSize: 60, maxExtra: 15, maxSide: 15, list: 'edison', pool: 'Edison'),
   ];
 
   static List<DeckFormat> of(Game game) => [for (final f in all) if (f.game == game) f];
 
   static DeckFormat? byKey(String? key) => key == null ? null : all.where((f) => f.key == key).firstOrNull;
+
+  /// Darf die Karte in diesem Format gespielt werden? Null, wenn das Format
+  /// keine Karten ausschließt (Limited) oder die Angaben zur Karte fehlen.
+  /// [legal], [limit] und [inPool] wie bei [DeckRules.check].
+  bool? allows(
+    String name, {
+    Map<String, String>? Function(String name)? legal,
+    int? Function(String name, String list)? limit,
+    bool? Function(String name, String pool)? inPool,
+  }) {
+    if (game == Game.magic) {
+      if (scryfall == null) return null;
+      final status = legal?.call(name)?[scryfall];
+      return status == null ? null : status == 'legal' || status == 'restricted';
+    }
+    if (pool == null) return null;
+    final inside = inPool?.call(name, pool!);
+    if (inside != true) return inside;
+    return list == null || limitedBecomesOne || limit?.call(name, list!) != 0;
+  }
 }
 
 /// Ein Verstoß gegen die Regeln des Formats. Mit [card] betrifft er eine
@@ -156,15 +186,18 @@ class DeckRules {
   static bool isBasic(String name) => _basics.contains(normName(name));
 
   /// [legal]: Erlaubnis je Scryfall-Format für eine Magic-Karte, null wenn
-  /// unbekannt. [ban]: Status in der Yu-Gi-Oh-Liste („Forbidden“,
-  /// „Limited“, „Semi-Limited“), null wenn frei oder unbekannt.
+  /// unbekannt. [limit]: so viele Exemplare erlaubt die genannte
+  /// Yu-Gi-Oh-Liste (0 verboten, 1 limitiert, 2 semi-limitiert), null wenn
+  /// frei oder unbekannt. [inPool]: ob die Karte im Kartenpool des Formats
+  /// liegt, null wenn unbekannt.
   /// [bracket] und [edh]: Bei EDH die gewählte Stufe und was das Deck für die
   /// Brackets mitbringt.
   static List<DeckIssue> check(
     DeckFormat f,
     List<DeckLine> lines, {
     Map<String, String>? Function(String name)? legal,
-    String? Function(String name)? ban,
+    int? Function(String name, String list)? limit,
+    bool? Function(String name, String pool)? inPool,
     CommanderBracket? bracket,
     EdhReport? edh,
     String? Function(String name)? colors,
@@ -226,14 +259,18 @@ class DeckRules {
         }
         if (status == 'restricted') max = 1;
       }
-      if (f.banlist) {
-        final b = ban?.call(name);
-        if (b == 'Forbidden' && !f.limitedBecomesOne) {
+      if (f.pool != null && inPool?.call(name, f.pool!) == false) {
+        issues.add(DeckIssue(tr('$name ist in ${f.label} nicht erlaubt.', '$name is not legal in ${f.label}.'), card: name));
+        continue;
+      }
+      if (f.list != null) {
+        final allowed = limit?.call(name, f.list!);
+        if (allowed == 0 && !f.limitedBecomesOne) {
           issues.add(DeckIssue(tr('$name ist verboten.', '$name is forbidden.'), card: name));
           continue;
         }
-        if (b == 'Forbidden' || b == 'Limited') max = 1;
-        if (b == 'Semi-Limited') max = 2;
+        if (allowed == 0 || allowed == 1) max = 1;
+        if (allowed == 2) max = 2;
       }
       if (max != null && n > max) {
         issues.add(DeckIssue(
@@ -272,55 +309,5 @@ class DeckRules {
       }
     }
     return issues;
-  }
-}
-
-/// Die TCG-Liste der verbotenen und limitierten Yu-Gi-Oh-Karten von
-/// YGOPRODeck, auf dem Gerät gemerkt und höchstens einmal am Tag erneuert.
-class YgoBanlist {
-  YgoBanlist(this._db, this._api);
-
-  final AppDb _db;
-  final ApiClient _api;
-
-  static const String _key = 'ygo_banlist_tcg';
-  static const String _atKey = 'ygo_banlist_tcg_at';
-
-  Map<String, String>? _cache;
-
-  String? status(String name) {
-    _cache ??= _read();
-    return _cache![normYgoName(name)];
-  }
-
-  Map<String, String> _read() {
-    try {
-      return (jsonDecode(_db.meta(_key) ?? '{}') as Map).cast<String, String>();
-    } catch (_) {
-      return {};
-    }
-  }
-
-  /// Lädt die Liste, wenn sie fehlt oder älter als ein Tag ist. Ohne Netz
-  /// bleibt die alte. Rückgabe: ob sich etwas geändert hat.
-  Future<bool> ensure() async {
-    final at = DateTime.tryParse(_db.meta(_atKey) ?? '');
-    if (at != null && DateTime.now().difference(at) < const Duration(days: 1)) return false;
-    try {
-      final res = await _api.getJson(Uri.parse('https://db.ygoprodeck.com/api/v7/cardinfo.php?banlist=tcg'));
-      final data = (res as Map<String, dynamic>)['data'] as List? ?? const [];
-      final out = <String, String>{
-        for (final c in data.cast<Map<String, dynamic>>())
-          if ((c['banlist_info'] as Map?)?['ban_tcg'] case final String status)
-            normYgoName(c['name'] as String? ?? ''): status,
-      };
-      if (out.isEmpty) return false;
-      _db.setMeta(_key, jsonEncode(out));
-      _db.setMeta(_atKey, DateTime.now().toIso8601String());
-      _cache = out;
-      return true;
-    } catch (_) {
-      return false;
-    }
   }
 }

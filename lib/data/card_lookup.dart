@@ -8,6 +8,7 @@ import 'app_db.dart';
 import 'art_hash_index.dart';
 import 'card_data.dart';
 import 'cardmarket_data.dart';
+import 'legality.dart';
 import 'magic_resolver.dart';
 import 'models.dart';
 import 'ygo_resolver.dart';
@@ -29,6 +30,9 @@ class CardLookup {
   late final MagicResolver magic;
   late final YgoResolver yugioh;
 
+  /// Bannlisten und Limits der Formate (seit 1.31.0), für Decks und Filter.
+  late final Legality legality = Legality(db, api);
+
   /// Hashes der Kartenmotive, für Karten ohne lesbaren Titel (seit 1.21.5).
   late final ArtHashIndex artHashes = ArtHashIndex(p.dirname(db.path));
 
@@ -45,6 +49,12 @@ class CardLookup {
       if (activeGames.contains(Game.yugioh)) ...[() => cardmarket.ensure(Game.yugioh), yugioh.warmUp],
       for (final g in activeGames) () => artHashes.refresh(g),
       cards.refreshIfDue,
+      // Nach den Kartendaten: Mit ihnen kommen die Kartenpools, und erst mit
+      // ihnen finden die Listen ihre Karten.
+      () async {
+        legality.dataChanged();
+        await legality.refreshIfDue(activeGames);
+      },
     ]) {
       try {
         await step();
@@ -53,7 +63,10 @@ class CardLookup {
   }
 
   /// Nach neuen Daten gelten alte Treffer nicht mehr.
-  void clearCache() => _cache.clear();
+  void clearCache() {
+    _cache.clear();
+    legality.dataChanged();
+  }
 
   /// Alles, wovon das Nachschlagen abhängt: Gleicher Schlüssel, gleiches
   /// Ergebnis. Auch einmal gelesene Druckcodes gehören dazu: Mit ihnen kann

@@ -15,6 +15,7 @@ import '../core/cached_image.dart';
 import '../data/card_lookup.dart';
 import '../data/magic_colors.dart';
 import '../data/card_search.dart';
+import '../data/legality.dart';
 import '../data/models.dart';
 import '../data/ygo_kinds.dart';
 import '../alerts/alert_service.dart';
@@ -207,6 +208,7 @@ class _DecksScreenState extends State<DecksScreen> {
   @override
   void initState() {
     super.initState();
+    _legality.addListener(_listsChanged);
     widget.open?.addListener(_openAsked);
     // Der Wunsch kann schon dastehen, wenn der Reiter zum ersten Mal entsteht.
     if (widget.open?.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openAsked());
@@ -222,9 +224,15 @@ class _DecksScreenState extends State<DecksScreen> {
 
   @override
   void dispose() {
+    _legality.removeListener(_listsChanged);
     widget.open?.removeListener(_openAsked);
     _search.dispose();
     super.dispose();
+  }
+
+  /// Eine neue Bannliste: Die Hinweise an den Decks können sich ändern.
+  void _listsChanged() {
+    if (mounted) setState(() {});
   }
 
   bool _matches(Deck d, String q) {
@@ -246,11 +254,10 @@ class _DecksScreenState extends State<DecksScreen> {
   }
 
   late final MagicColors _magicColors = MagicColors(widget.lookup.db, widget.lookup.api);
-  late final YgoBanlist _ban = YgoBanlist(widget.lookup.db, widget.lookup.api);
+  Legality get _legality => widget.lookup.legality;
   late final EdhCheck _edh = EdhCheck(widget.lookup.db, widget.lookup.api);
   late final YgoKinds _kinds = YgoKinds(widget.lookup.db, widget.lookup.api);
   bool _loadingColors = false;
-  bool _banAsked = false;
   bool _kindsAsked = false;
 
   /// EDH-Decks, die in dieser Sitzung schon geprüft wurden.
@@ -278,14 +285,17 @@ class _DecksScreenState extends State<DecksScreen> {
       f,
       lines,
       legal: _magicColors.legalities,
-      ban: _ban.status,
+      limit: _legality.ygoLimit,
+      inPool: _legality.ygoInPool,
       bracket: CommanderBracket.of(d.bracket),
       edh: f.hasBrackets ? _edh.report(d, lines) : null,
       colors: _magicColors.of,
     ));
   }
 
-  /// Holt Formate (Scryfall) und die Yu-Gi-Oh-Liste, wenn Decks sie brauchen.
+  /// Holt die Formate der Magic-Karten (Scryfall), wenn Decks sie brauchen
+  /// und sie fehlen oder überholt sind ([MagicColors.legalDue]). Bannlisten und die
+  /// Listen von Yu-Gi-Oh gleicht [Legality] einmal am Tag ab.
   void _loadRules(Iterable<Deck> decks) {
     final magic = [
       for (final d in decks)
@@ -293,7 +303,7 @@ class _DecksScreenState extends State<DecksScreen> {
           for (final l in _linesOf(d)) _englishName(l),
     ];
     if (magic.isNotEmpty && !_loadingColors) {
-      final unknown = magic.where((n) => _magicColors.legalities(n) == null).toSet();
+      final unknown = magic.where(_magicColors.legalDue).toSet();
       if (unknown.isNotEmpty) {
         _loadingColors = true;
         _magicColors.loadLegalities(unknown).then((added) {
@@ -305,12 +315,6 @@ class _DecksScreenState extends State<DecksScreen> {
     for (final d in decks) {
       if (DeckFormat.byKey(d.format)?.hasBrackets != true || !_edhAsked.add(d.id)) continue;
       _edh.refresh(d, _linesOf(d)).then((changed) {
-        if (changed && mounted) setState(() {});
-      });
-    }
-    if (!_banAsked && decks.any((d) => DeckFormat.byKey(d.format)?.banlist ?? false)) {
-      _banAsked = true;
-      _ban.ensure().then((changed) {
         if (changed && mounted) setState(() {});
       });
     }
@@ -1114,7 +1118,7 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
 
   late final CardSearch _cardSearch = CardSearch(widget.lookup.db, widget.lookup);
   late final MagicColors _colors = MagicColors(widget.lookup.db, widget.lookup.api);
-  late final YgoBanlist _ban = YgoBanlist(widget.lookup.db, widget.lookup.api);
+  Legality get _legality => widget.lookup.legality;
   late final EdhCheck _edh = EdhCheck(widget.lookup.db, widget.lookup.api);
   late final YgoKinds _kinds = YgoKinds(widget.lookup.db, widget.lookup.api);
   bool _rulesAsked = false;
@@ -1156,26 +1160,23 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
     });
   }
 
-  /// Holt einmal, was die Formatprüfung braucht: Formate der Magic-Karten
-  /// von Scryfall, die Yu-Gi-Oh-Liste von YGOPRODeck.
+  /// Holt einmal, was die Formatprüfung braucht: die Formate der
+  /// Magic-Karten von Scryfall, wo sie fehlen oder überholt sind
+  /// ([MagicColors.legalDue]). Bannlisten und die Listen von Yu-Gi-Oh gleicht [Legality] einmal
+  /// am Tag ab.
   void _loadRules(DeckFormat? f, List<DeckLine> lines) {
     if (f == null || _rulesAsked) return;
     _rulesAsked = true;
     if (f.scryfall != null) {
       final names = [
         for (final l in lines)
-          if (_colors.legalities(l.card?.name ?? l.name) == null) l.card?.name ?? l.name,
+          if (_colors.legalDue(l.card?.name ?? l.name)) l.card?.name ?? l.name,
       ];
       if (names.isNotEmpty) {
         _colors.loadLegalities(names).then((added) {
           if (added && mounted) setState(() {});
         });
       }
-    }
-    if (f.banlist) {
-      _ban.ensure().then((changed) {
-        if (changed && mounted) setState(() {});
-      });
     }
   }
 
@@ -1352,6 +1353,7 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
   @override
   void initState() {
     super.initState();
+    _legality.addListener(_listsChanged);
     if (widget.askCommander) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _chooseCommander();
@@ -1361,8 +1363,14 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
 
   @override
   void dispose() {
+    _legality.removeListener(_listsChanged);
     _edhTimer?.cancel();
     super.dispose();
+  }
+
+  /// Eine neue Bannliste: Die Hinweise im Deck können sich ändern.
+  void _listsChanged() {
+    if (mounted) setState(() {});
   }
 
   /// Ob der Pfeil „Nach oben“ zu sehen ist: sobald der Deckwert oben aus dem
@@ -1905,7 +1913,8 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                 format,
                 lines,
                 legal: _colors.legalities,
-                ban: _ban.status,
+                limit: _legality.ygoLimit,
+                inPool: _legality.ygoInPool,
                 bracket: CommanderBracket.of(_deck.bracket),
                 edh: edh,
                 colors: _colors.of,

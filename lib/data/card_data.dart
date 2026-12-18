@@ -14,6 +14,8 @@ import 'api_client.dart';
 import 'app_db.dart';
 import 'card_props.dart';
 import 'json_object_stream.dart';
+import 'legality.dart';
+import 'magic_colors.dart';
 import 'models.dart';
 import 'ygo_texts.dart';
 
@@ -256,8 +258,11 @@ class CardData extends ChangeNotifier {
           final texts = YgoTexts(_db.db);
           try {
             // Ebenso nach dem Update von einer Fassung vor 1.26.0 die
-            // Eigenschaften der Karten für den Filter der Bibliothek.
-            if (texts.count('en') == 0 || _db.meta('cards_yugioh_props') == null) {
+            // Eigenschaften der Karten für den Filter der Bibliothek und
+            // von einer vor 1.31.0 die Kartenpools und Listen der Formate.
+            if (texts.count('en') == 0 ||
+                _db.meta('cards_yugioh_props') == null ||
+                _db.meta('cards_yugioh_legal') == null) {
               await _downloadYgo();
             } else if (germanLoaded(Game.yugioh) && texts.count('de') == 0) {
               await _downloadYgoGerman(force: true);
@@ -436,6 +441,11 @@ class CardData extends ChangeNotifier {
       }
       seen[code] = s['card_count'] as int;
       _db.setMeta('mtg_set_counts', jsonEncode(seen));
+      // Ein neues Set kann den Standard rotieren lassen und Karten in ein
+      // Format bringen: Davor geholte Formate fragt die App neu.
+      if (local[code] == null && const {'core', 'expansion'}.contains(s['set_type'])) {
+        MagicColors.noteNewSet(_db, s['released_at'] as String?);
+      }
     }
     if (changed) {
       _db.setMeta('cards_magic_n', '${_db.db.select('SELECT COUNT(*) AS n FROM mtg_prints').first['n']}');
@@ -483,6 +493,8 @@ class CardData extends ChangeNotifier {
     _db.setMeta('cards_yugioh_checked', DateTime.now().toIso8601String());
     // Ab 1.26.0 stehen die Eigenschaften jeder Karte in den Daten.
     _db.setMeta('cards_yugioh_props', '1');
+    // Ab 1.31.0 auch Kartenpools und Listen der Formate.
+    _db.setMeta('cards_yugioh_legal', '1');
     // Die Kartenlisten der Sets kommen jetzt aus den lokalen Daten.
     _db.db.execute('DELETE FROM ygo_set_names; DELETE FROM ygo_set_map;');
     // Wer Deutsch gewählt hat, bekommt mit neuen Karten auch neue deutsche Namen.
@@ -573,8 +585,12 @@ class CardData extends ChangeNotifier {
   Future<void> _updateYgo() async {
     _say(tr('Prüfe Yu-Gi-Oh-Daten …', 'Checking Yu-Gi-Oh data …'));
     final version = await _ygoVersion();
-    if (version == null || version != _db.meta('cards_yugioh_version')) {
-      // Neue Karten. Wer Deutsch geladen hat, bekommt dabei auch neue Namen.
+    // Neue Karten; oder die Daten stammen aus einer Fassung vor 1.31.0 und
+    // kennen Kartenpools und Listen der Formate noch nicht. Wer Deutsch
+    // geladen hat, bekommt dabei auch neue Namen.
+    if (version == null ||
+        version != _db.meta('cards_yugioh_version') ||
+        _db.meta('cards_yugioh_legal') == null) {
       await _downloadYgo();
       return;
     }
@@ -880,6 +896,9 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
   // Attribut, Typ, Stufe, ATK und DEF für den Filter der Bibliothek (seit
   // 1.26.0).
   final props = CardProps.prepareYgo(db);
+  // Kartenpools und Listen der Formate für die Prüfung der Decks (seit
+  // 1.31.0).
+  final legal = Legality.prepareYgo(db);
   // Englische Kartentexte für den Scan (seit 1.22.2).
   final texts = <(int, String)>[];
   var n = 0;
@@ -890,6 +909,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
     db.execute('DELETE FROM ygo_prints');
     // Wonach vergeblich gefragt wurde, kennen die neuen Daten vielleicht.
     db.execute("DELETE FROM ygo_props WHERE frame = '${CardProps.unknown}'");
+    db.execute('DELETE FROM ygo_legal');
     // Stückweise lesen: Die Datei ist ungepackt rund 25 MB groß.
     final stream = JsonObjectStream(onObject: (c) {
       if (c['id'] is! int || c['name'] is! String) return;
@@ -909,6 +929,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
       card.execute([id, name, normYgoName(name), jsonEncode(slim)]);
       if (c['frameType'] case final String kind when kind.isNotEmpty) kinds.execute([normYgoName(name), kind]);
       CardProps.writeYgo(props, c);
+      Legality.writeYgo(legal, c);
       if (c['desc'] case final String desc when desc.isNotEmpty) texts.add((id, desc));
       ids.execute([id, id]);
       for (final img in ((c['card_images'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
@@ -934,6 +955,7 @@ Future<int> importYgoFile(String dbPath, String filePath) async {
     prints.close();
     kinds.close();
     props.close();
+    legal.close();
     db.close();
   }
   return n;

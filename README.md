@@ -304,8 +304,12 @@ alert are recorded too, even if you do not own them.
 
 Formats for Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper, EDH,
 Brawl, Limited) and Yu-Gi-Oh (Advanced, Traditional, Speed Duel, GOAT, Edison)
-with rule hints. EDH with commander, colour identity and the Commander
-Brackets: Game Changers, mass land denial, extra turns and two-card combos.
+with rule hints. The banned and restricted lists of Magic and the Forbidden &
+Limited list of Yu-Gi-Oh are checked once a day (and on demand under Settings,
+Card data), each card per format: banned in Modern, restricted in Vintage,
+limited in GOAT. GOAT, Edison and Speed Duel also check the card pool. The
+library filters by format and by banlist status. EDH with commander, colour
+identity and the Commander Brackets: Game Changers, mass land denial, extra turns and two-card combos.
 For each card the app shows how many you own, marks proxies and copies the
 missing cards as a wants list for Cardmarket.
 
@@ -443,9 +447,9 @@ Deckfux bundles no card data. It downloads them at runtime from:
 
 | Source | Used for | Terms |
 | --- | --- | --- |
-| [Scryfall](https://scryfall.com/docs/api) | Magic cards, images, formats, Game Changers | Free API; no paywall, add value, do not imply endorsement, keep artist and copyright visible on images, respect rate limits |
-| [YGOPRODeck](https://ygoprodeck.com/api-guide/) | Yu-Gi-Oh cards, images, ban list, card text | Rate limit 20 requests/s; download data and images once and store them locally (the app caches every image on the device) |
-| [yaml-yugi](https://github.com/DawnbrandBots/yaml-yugi) (DawnbrandBots) | German Yu-Gi-Oh names, prints and rarities | AGPL-3.0 |
+| [Scryfall](https://scryfall.com/docs/api) | Magic cards, images, formats, banned lists, Game Changers | Free API; no paywall, add value, do not imply endorsement, keep artist and copyright visible on images, respect rate limits |
+| [YGOPRODeck](https://ygoprodeck.com/api-guide/) | Yu-Gi-Oh cards, images, card pools (TCG, GOAT, Edison, Speed Duel), GOAT list, card text | Rate limit 20 requests/s; download data and images once and store them locally (the app caches every image on the device) |
+| [yaml-yugi](https://github.com/DawnbrandBots/yaml-yugi) (DawnbrandBots) | German Yu-Gi-Oh names, prints and rarities; Forbidden & Limited list ([yaml-yugi-limit-regulation](https://github.com/DawnbrandBots/yaml-yugi-limit-regulation)) | AGPL-3.0 |
 | [Cardmarket](https://www.cardmarket.com) | Public price guide and product catalogue files, embedded website | Cardmarket's terms of service; Deckfux does not buy or sell on its own |
 | [Commander Spellbook](https://commanderspellbook.com) | Combos, mass land denial, extra turns for EDH brackets | Public API, MIT-licensed code |
 | [Wizards of the Coast](https://magic.wizards.com/en/formats/commander) | Commander Bracket rules (text summarised) | — |
