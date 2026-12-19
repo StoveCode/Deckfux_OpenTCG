@@ -1,4 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
+
+/// Eintrag der Datenbank (`meta`) mit den laufenden Pausen, siehe
+/// [HostPause.toJson].
+const String hostPauseKey = 'host_pause';
 
 /// Merkt, welcher Server um Ruhe gebeten hat („429 Too Many Requests“), und
 /// bis wann. Bis dahin geht von der App kein Abruf mehr an ihn: nicht für
@@ -16,6 +21,35 @@ class HostPause {
   final DateTime Function() _now;
   final Map<String, DateTime> _until = {};
   final Map<String, int> _strikes = {};
+
+  /// Bekommt jede Änderung der Pausen als JSON, damit sie einen Neustart der
+  /// App überstehen: Wer die App in der Sperrstunde von YGOPRODeck schließt
+  /// und wieder öffnet, fragt sonst gleich noch einmal an. Siehe [restore].
+  void Function(String json)? onChange;
+
+  /// Die laufenden Pausen als JSON: Server und Ende.
+  String toJson() {
+    final now = _now();
+    return jsonEncode({
+      for (final e in _until.entries)
+        if (e.value.isAfter(now)) e.key: e.value.toUtc().toIso8601String(),
+    });
+  }
+
+  /// Liest Pausen, die [toJson] geschrieben hat. Abgelaufene und solche,
+  /// die länger als [longest] dauern sollen (verstellte Uhr), zählen nicht.
+  void restore(String? json) {
+    if (json == null || json.isEmpty) return;
+    try {
+      final now = _now();
+      for (final e in (jsonDecode(json) as Map).entries) {
+        final end = DateTime.tryParse('${e.value}')?.toLocal();
+        if (end == null || !end.isAfter(now) || end.difference(now) > longest) continue;
+        final old = _until['${e.key}'];
+        if (old == null || end.isAfter(old)) _until['${e.key}'] = end;
+      }
+    } catch (_) {}
+  }
 
   /// Längste Pause, auch wenn ein Server mehr verlangt oder immer wieder
   /// abweist.
@@ -52,7 +86,9 @@ class HostPause {
     if (wait > longest) wait = longest;
     final end = _now().add(wait);
     final old = _until[host];
-    return _until[host] = old != null && old.isAfter(end) ? old : end;
+    final until = _until[host] = old != null && old.isAfter(end) ? old : end;
+    onChange?.call(toJson());
+    return until;
   }
 
   /// Ein Abruf ging durch: Die nächste Abweisung zählt wieder als erste.
@@ -62,6 +98,7 @@ class HostPause {
   void clear() {
     _until.clear();
     _strikes.clear();
+    onChange?.call(toJson());
   }
 
   /// „Retry-After“ als Dauer: eine Zahl von Sekunden oder ein Datum.

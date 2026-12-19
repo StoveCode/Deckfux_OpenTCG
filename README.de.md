@@ -720,12 +720,18 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   App aus den Kartendaten auf dem Gerät. Der Download läuft, solange die App
   offen ist, lässt sich anhalten und macht dort weiter, wo er war; mit „Nur
   im WLAN laden“ (Vorgabe) wartet er ohne WLAN. Rücksicht auf die Quellen:
-  Yu-Gi-Oh-Bilder höchstens fünf pro Sekunde, Magic-Bilder vier Abrufe
-  zugleich. Antwortet ein Server mit 429 („zu viele Abrufe“), fragt die App
-  ihn nicht mehr, bis die Pause um ist (Scryfall 30 Sekunden, YGOPRODeck
-  eine Stunde, bei Wiederholung doppelt so lang), auch nicht für einzelne
-  Bilder oder Kartendaten (`lib/data/image_download.dart`,
-  `lib/core/host_pause.dart`).
+  Yu-Gi-Oh-Bilder vorab höchstens fünf pro Sekunde, Magic-Bilder vier Abrufe
+  zugleich. Dieselbe Bremse gilt für Bilder, die erst beim Anzeigen oder
+  beim Motiv-Vergleich im Scan geladen werden: zusammen nie mehr als zehn
+  Yu-Gi-Oh-Bilder pro Sekunde und acht Magic-Bilder zugleich, was gerade zu
+  sehen ist, zuerst (`lib/core/host_gate.dart`). Kartendaten fragt die App
+  bei Scryfall höchstens zweimal pro Sekunde ab, bei YGOPRODeck höchstens
+  achtmal (`lib/data/api_client.dart`). Antwortet ein Server mit 429 („zu
+  viele Abrufe“), fragt die App ihn nicht mehr, bis die Pause um ist
+  (Scryfall 30 Sekunden, YGOPRODeck eine Stunde, bei Wiederholung doppelt
+  so lang), auch nicht für einzelne Bilder oder Kartendaten, nicht für
+  Abrufe, die schon warteten, und nicht nach einem Neustart
+  (`lib/data/image_download.dart`, `lib/core/host_pause.dart`).
 - **Über Deckfux, Datenverkehr:** jede Verbindung der App mit Ziel,
   Zeitpunkt und Inhalt, Server für Server. Ein Test vergleicht die Liste
   mit den Adressen im Code (`lib/settings/network_info.dart`,

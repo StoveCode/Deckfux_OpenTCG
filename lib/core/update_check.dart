@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/app_db.dart';
 import 'app_theme.dart';
+import 'host_pause.dart';
 import 'language.dart';
 
 /// Eine veröffentlichte Version auf GitHub.
@@ -77,8 +78,15 @@ int compareVersions(String a, String b) {
 /// nicht installieren. Dort ist die Prüfung ganz aus ([supported]): keine
 /// Anfrage an GitHub, kein Hinweis, kein Eintrag in den Einstellungen.
 class UpdateCheck extends ChangeNotifier {
-  UpdateCheck(this._db, {http.Client? client, DateTime Function()? now, this.current = appVersion, bool? supported})
-      : _client = client ?? http.Client(),
+  UpdateCheck(
+    this._db, {
+    http.Client? client,
+    DateTime Function()? now,
+    this.current = appVersion,
+    bool? supported,
+    HostPause? pause,
+  })  : _client = client ?? http.Client(),
+        _pause = pause ?? HostPause.shared,
         _now = now ?? DateTime.now,
         supported = supported ?? defaultTargetPlatform != TargetPlatform.iOS {
     final raw = _db.meta('update_latest');
@@ -95,6 +103,11 @@ class UpdateCheck extends ChangeNotifier {
 
   final AppDb _db;
   final http.Client _client;
+
+  /// GitHub lässt ohne Anmeldung 60 Abrufe pro Stunde zu. Weist es die App
+  /// ab (403 oder 429), fragt sie bis zum genannten Zeitpunkt nicht mehr,
+  /// auch nicht auf „Jetzt prüfen“.
+  final HostPause _pause;
   final DateTime Function() _now;
 
   /// Die laufende Version.
@@ -139,6 +152,16 @@ class UpdateCheck extends ChangeNotifier {
       final last = lastCheck;
       if (!enabled || (last != null && _now().difference(last) < const Duration(days: 1))) return available;
     }
+    final quiet = _pause.until(latestUrl.host);
+    if (quiet != null) {
+      if (force) {
+        final clock = '${quiet.hour.toString().padLeft(2, '0')}:${quiet.minute.toString().padLeft(2, '0')}';
+        _error = tr('GitHub bittet um eine Pause. Nächster Versuch ab $clock Uhr.',
+            'GitHub asks for a break. Next attempt from $clock.');
+        notifyListeners();
+      }
+      return available;
+    }
     _busy = true;
     _error = null;
     notifyListeners();
@@ -147,7 +170,16 @@ class UpdateCheck extends ChangeNotifier {
         'Accept': 'application/vnd.github+json',
         'User-Agent': 'Deckfux/$current',
       }).timeout(const Duration(seconds: 15));
-      if (r.statusCode == 404) {
+      if (r.statusCode == 403 || r.statusCode == 429) {
+        // „Retry-After“ oder der Zeitpunkt, zu dem GitHub wieder zählt.
+        final reset = int.tryParse(r.headers['x-ratelimit-reset'] ?? '');
+        final wait = reset == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(reset * 1000).difference(_now()).inSeconds + 1;
+        _pause.note(latestUrl.host, retryAfter: r.headers['retry-after'] ?? (wait != null && wait > 0 ? '$wait' : null));
+        _error = tr('GitHub antwortet gerade nicht (${r.statusCode}).',
+            'GitHub is not responding right now (${r.statusCode}).');
+      } else if (r.statusCode == 404) {
         // Noch kein Release (oder das Repository ist nicht öffentlich): erst
         // morgen wieder fragen.
         _error = tr('Auf GitHub ist noch keine Version veröffentlicht.', 'No version has been published on GitHub yet.');

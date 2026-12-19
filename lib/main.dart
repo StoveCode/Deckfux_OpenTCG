@@ -15,6 +15,7 @@ import 'cardmarket/rarity_probe.dart';
 import 'core/app_reset.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
+import 'core/host_pause.dart';
 import 'core/keep_awake.dart';
 import 'core/language.dart';
 import 'core/tab_switch_log.dart';
@@ -254,6 +255,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() => _tab = 4);
     };
+    // Hat ein Server um Ruhe gebeten („429“), gilt das auch nach einem
+    // Neustart der App: Die Pausen stehen in der Datenbank.
+    HostPause.shared
+      ..restore(widget.db.meta(hostPauseKey))
+      ..onChange = (json) {
+        try {
+          widget.db.setMeta(hostPauseKey, json);
+        } catch (_) {}
+      };
     // Preise und Katalog im Hintergrund vorladen, damit der erste Scan nicht wartet.
     // Danach die Werte der Bibliothek mit den neuen Preisen einlesen.
     _refresh();
@@ -458,6 +468,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    HostPause.shared.onChange = null;
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _valueTimer?.cancel();

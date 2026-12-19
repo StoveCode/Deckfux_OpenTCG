@@ -99,7 +99,10 @@ class CardmarketData {
     final req = http.Request('GET', url(file, game))..headers.addAll(ApiClient.headers);
     final etag = _db.meta('${key}_etag');
     if (etag != null && createdAt(file, game) != null) req.headers['If-None-Match'] = etag;
+    // Bittet der Server um Ruhe (429), fragt die App ihn so lange nicht.
+    _api.checkPause(req.url.host);
     final res = await _api.raw.send(req).timeout(const Duration(seconds: 60));
+    _api.notePause(req.url.host, res);
     if (res.statusCode == 304) {
       await res.stream.drain<void>();
       return;

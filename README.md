@@ -388,7 +388,9 @@ statistics show the bar for white clearly in the light theme.
 - **Card images:** downloaded only when a card is scanned or shown, then
   kept. If you like, download them in advance: all of a game or single sets
   found by search, on Wi-Fi only if you wish. The app keeps to the rate
-  limits of its sources and pauses when a server answers 429.
+  limits of its sources wherever it asks from (card data, images on
+  screen, the scan, downloads in advance) and pauses when a server answers
+  429, even across a restart.
 - **Network use:** the About page lists every connection the app makes:
   what it sends, when and where.
 - **Light and dark mode**, or as the device.

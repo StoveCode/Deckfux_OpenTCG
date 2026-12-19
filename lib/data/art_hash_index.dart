@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../core/app_theme.dart';
+import '../core/host_pause.dart';
 import '../scan/art_hash.dart';
 import '../scan/frame_reading.dart';
 
@@ -123,7 +124,12 @@ class ArtHashTable {
 /// Release „kartenhashes“ des Projekts auf GitHub (kein eigener Server) und
 /// werden von `tool/kartenhashes_test.dart` erzeugt.
 class ArtHashIndex {
-  ArtHashIndex(this.dir, {http.Client? client}) : _client = client;
+  ArtHashIndex(this.dir, {http.Client? client, HostPause? pause})
+      : _client = client,
+        _pause = pause ?? HostPause.shared;
+
+  /// Bittet GitHub um Ruhe (429), fragt die App so lange nicht nach.
+  final HostPause _pause;
 
   /// Ordner der Dateien, neben der Datenbank.
   final String dir;
@@ -165,11 +171,14 @@ class ArtHashIndex {
     final f = _file(game);
     try {
       if (f.existsSync() && DateTime.now().difference(f.lastModifiedSync()) < maxAge) return;
+      final url = Uri.parse('$baseUrl/${fileName(game)}');
+      if (_pause.until(url.host) != null) return;
       final client = _client ?? http.Client();
       try {
         final res = await client
-            .get(Uri.parse('$baseUrl/${fileName(game)}'), headers: const {'User-Agent': '$appName/$appVersion'})
+            .get(url, headers: const {'User-Agent': '$appName/$appVersion'})
             .timeout(const Duration(seconds: 60));
+        if (res.statusCode == 429) _pause.note(url.host, retryAfter: res.headers['retry-after']);
         if (res.statusCode != 200 || ArtHashTable.parse(res.bodyBytes) == null) return;
         final tmp = File('${f.path}.neu');
         await tmp.writeAsBytes(res.bodyBytes, flush: true);

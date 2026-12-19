@@ -34,12 +34,27 @@ class ApiClient {
   /// Server, die um Ruhe gebeten haben (429), siehe [HostPause].
   final HostPause _pause;
 
-  /// Mindestabstand in Millisekunden. Scryfall erlaubt für die Suche
-  /// 2 Abrufe pro Sekunde, YGOPRODeck 20 pro Sekunde.
+  /// Mindestabstand in Millisekunden. Scryfall erlaubt für die Suche und den
+  /// Sammelabruf 2 Abrufe pro Sekunde (sonst 10), YGOPRODeck 20 pro Sekunde
+  /// (nachgelesen am 19.12.2026). Die App bleibt bei jedem Abruf an Scryfall
+  /// unter 2 und bei YGOPRODeck unter 9 pro Sekunde. Commander Spellbook
+  /// nennt keine Zahl: höchstens ein Abruf pro Sekunde.
   static const Map<String, int> _spacing = {
     'api.scryfall.com': 510,
     'db.ygoprodeck.com': 120,
+    'backend.commanderspellbook.com': 1000,
   };
+
+  /// Der Mindestabstand zu [host], für die Seite „Datenverkehr“ und Tests.
+  static Duration? spacing(String host) {
+    final ms = _spacing[host];
+    return ms == null ? null : Duration(milliseconds: ms);
+  }
+
+  /// Server, bei denen auch „403 Forbidden“ als Abweisung gilt: So antworten
+  /// die Datenquellen, wenn sie eine App aussperren. Bei anderen Servern
+  /// heißt 403 nur, dass es die Datei nicht gibt.
+  static const Set<String> _refusing = {'api.scryfall.com', 'db.ygoprodeck.com'};
 
   final Map<String, Future<void>> _queue = {};
   final Map<String, DateTime> _last = {};
@@ -69,9 +84,20 @@ class ApiClient {
     if (_pause.until(host) != null) throw ApiException(429, host);
   }
 
+  /// Wartet, bis ein Abruf an [host] dran ist. Die Pause wird davor und
+  /// danach geprüft: Weist der Server einen Abruf ab, während andere schon
+  /// in der Schlange stehen, gehen auch sie nicht mehr hinaus. Sonst
+  /// schickte die App nach einem 429 noch alles hinterher, was wartet, und
+  /// genau das verbietet Scryfall.
+  Future<void> _turn(String host) async {
+    _checkPause(host);
+    await _wait(host);
+    _checkPause(host);
+  }
+
   /// Merkt eine Abweisung (429) mit der Wartezeit, die der Server nennt.
   void _notePause(String host, http.BaseResponse res) {
-    if (res.statusCode == 429) {
+    if (res.statusCode == 429 || (res.statusCode == 403 && _refusing.contains(host))) {
       _pause.note(host, retryAfter: res.headers['retry-after']);
     } else if (res.statusCode == 200) {
       _pause.ok(host);
@@ -86,8 +112,7 @@ class ApiClient {
   /// Ruft JSON ab. Gibt bei 404 null zurück. Andere Fehler werfen eine
   /// [ApiException]; bei 400 nur, wenn [nullOn400] nicht gesetzt ist.
   Future<dynamic> getJson(Uri url, {bool nullOn400 = false}) async {
-    _checkPause(url.host);
-    await _wait(url.host);
+    await _turn(url.host);
     requests++;
     final res = await _client.get(url, headers: headers).timeout(const Duration(seconds: 30));
     _notePause(url.host, res);
@@ -103,8 +128,7 @@ class ApiClient {
   /// Kennung, die der Server beim letzten Mal nannte). Unverändert (304) und
   /// nicht vorhanden (404) ergeben null.
   Future<({dynamic json, String? etag})?> getJsonIfChanged(Uri url, {String? etag}) async {
-    _checkPause(url.host);
-    await _wait(url.host);
+    await _turn(url.host);
     requests++;
     final res = await _client.get(url, headers: {
       ...headers,
@@ -118,8 +142,7 @@ class ApiClient {
 
   /// Schickt JSON und gibt die JSON-Antwort zurück (Scryfall `/cards/collection`).
   Future<dynamic> postJson(Uri url, Object body) async {
-    _checkPause(url.host);
-    await _wait(url.host);
+    await _turn(url.host);
     requests++;
     final res = await _client
         .post(url, headers: {...headers, 'Content-Type': 'application/json'}, body: jsonEncode(body))

@@ -222,12 +222,14 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
       ],
     ),
     text(tr(
-        'Rücksicht auf die Quellen: Die App hält deren Abruflimits ein (Scryfall höchstens zwei Abrufe pro '
-            'Sekunde, YGOPRODeck acht, Yu-Gi-Oh-Bilder beim Laden vorab fünf). Antwortet ein Server mit „zu '
-            'viele Abrufe“ (429), fragt die App ihn für die verlangte Zeit nicht mehr.',
-        'Respect for the sources: the app keeps to their rate limits (Scryfall at most two requests per second, '
-            'YGOPRODeck eight, Yu-Gi-Oh images when downloading in advance five). If a server answers “too '
-            'many requests” (429), the app stops asking it for the time required.')),
+        'Rücksicht auf die Quellen: Die App hält deren Abruflimits ein, gleich von wo aus sie fragt (Scryfall '
+            'höchstens zwei Abrufe pro Sekunde, YGOPRODeck acht, Yu-Gi-Oh-Bilder zehn, beim Laden vorab fünf, '
+            'Magic-Bilder acht zugleich). Antwortet ein Server mit „zu viele Abrufe“ (429), fragt die App ihn '
+            'für die verlangte Zeit nicht mehr, auch nicht nach einem Neustart.',
+        'Respect for the sources: the app keeps to their rate limits wherever it asks from (Scryfall at most '
+            'two requests per second, YGOPRODeck eight, Yu-Gi-Oh images ten, five when downloading in advance, '
+            'Magic images eight at a time). If a server answers “too many requests” (429), the app stops asking '
+            'it for the time required, even after a restart.')),
   ];
 }
 

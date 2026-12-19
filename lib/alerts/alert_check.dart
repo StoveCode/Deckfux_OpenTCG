@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 
 import '../core/app_settings.dart';
+import '../core/host_pause.dart';
 import '../core/language.dart';
 import '../data/api_client.dart';
 import '../data/app_db.dart';
@@ -32,6 +33,9 @@ Future<List<PriceAlert>> checkAlertsFromNet(AppDb db, http.Client client, {DateT
   AppSettings(db).dispose();
   final alerts = PriceAlerts(db);
   final hits = <PriceAlert>[];
+  // Der Hintergrundlauf kennt die Pausen der App nur aus der Datenbank: Hat
+  // der Server um Ruhe gebeten (429), fragt auch er so lange nicht.
+  final pause = HostPause()..restore(db.meta(hostPauseKey));
   for (final game in Game.values) {
     final wanted = {
       for (final a in alerts.waiting)
@@ -42,7 +46,12 @@ Future<List<PriceAlert>> checkAlertsFromNet(AppDb db, http.Client client, {DateT
     final req = http.Request('GET', CardmarketData.url(CmFile.prices, game))..headers.addAll(ApiClient.headers);
     final checked = db.meta(PriceAlerts.checkedKey(game));
     if (checked != null) req.headers['If-None-Match'] = checked;
+    if (pause.until(req.url.host) != null) continue;
     final res = await client.send(req).timeout(const Duration(seconds: 20));
+    if (res.statusCode == 429) {
+      pause.note(req.url.host, retryAfter: res.headers['retry-after']);
+      db.setMeta(hostPauseKey, pause.toJson());
+    }
     if (res.statusCode == 304) {
       await res.stream.drain<void>();
       continue;

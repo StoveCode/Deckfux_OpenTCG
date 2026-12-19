@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'app_theme.dart';
+import 'host_gate.dart';
 import 'host_pause.dart';
 
 /// Was ein Abruf für den Download vorab ergeben hat.
@@ -35,14 +36,47 @@ enum ImageFetch {
 /// Scan für den Vergleich des Motivs, sonst zum Anzeigen). Wer will, lädt
 /// Bilder vorab, siehe `CardImageDownload`.
 class CardImageStore {
-  CardImageStore._() : _client = null, _fixedDir = null, _pause = HostPause.shared;
+  CardImageStore._() : _client = null, _fixedDir = null, _pause = HostPause.shared, _newGate = gateFor;
 
-  /// Für Tests: eigener Ordner, eigener Abruf, eigene Pausen.
+  /// Für Tests: eigener Ordner, eigener Abruf, eigene Pausen. Ohne [gate]
+  /// bremst der Speicher nicht, damit Tests nicht auf den Takt warten.
   @visibleForTesting
-  CardImageStore.forTest(Directory dir, http.Client client, {HostPause? pause})
+  CardImageStore.forTest(Directory dir, http.Client client, {HostPause? pause, HostGate Function(String host)? gate})
       : _fixedDir = dir,
         _client = client,
-        _pause = pause ?? HostPause();
+        _pause = pause ?? HostPause(),
+        _newGate = gate ?? ((_) => HostGate.open());
+
+  /// Wie dicht die App Bilder von [host] holt, gleich wofür (Anzeige,
+  /// Motiv-Vergleich im Scan, Bilder vorab, Teilen).
+  ///
+  /// YGOPRODeck nennt für Bilder keine Zahl, sperrt aber, wer „sehr viele
+  /// Bilder pro Sekunde“ zieht; für seine Schnittstelle gilt 20 Abrufe pro
+  /// Sekunde. Die App bleibt bei höchstens 10 Bildern pro Sekunde. Scryfall
+  /// begrenzt seine Bildserver (`*.scryfall.io`) nicht; hier laufen höchstens
+  /// acht Abrufe zugleich (beides nachgelesen am 19.12.2026).
+  static HostGate gateFor(String host) {
+    if (host.endsWith('ygoprodeck.com')) return HostGate(gap: ygoGap, parallel: 4);
+    return HostGate(parallel: otherParallel);
+  }
+
+  /// So viele Bilder lädt die App von einem anderen Server zugleich.
+  static const int otherParallel = 8;
+
+  /// Für Prüfläufe: meldet jeden Abruf, erst ohne Status (er geht hinaus),
+  /// dann mit dem Status der Antwort (0: keine Antwort).
+  @visibleForTesting
+  static void Function(Uri url, int? status)? onNet;
+
+  /// Abstand zwischen zwei Bildern von YGOPRODeck.
+  static const Duration ygoGap = Duration(milliseconds: 100);
+
+  /// So lange fragt die Anzeige nach einem Bild nicht noch einmal, das es
+  /// beim Server nicht gibt (404), und so lange nach einem Fehlschlag.
+  /// Sonst ginge bei jedem Neuaufbau einer Liste derselbe Abruf wieder
+  /// hinaus.
+  static const Duration missingFor = Duration(hours: 6);
+  static const Duration failedFor = Duration(seconds: 20);
 
   static final CardImageStore instance = CardImageStore._();
 
@@ -57,6 +91,9 @@ class CardImageStore {
   final http.Client? _client;
   final Directory? _fixedDir;
   final HostPause _pause;
+  final HostGate Function(String host) _newGate;
+  final Map<String, HostGate> _gates = {};
+  final Map<String, DateTime> _notBefore = {};
   http.Client? _own;
 
   final Map<String, Future<File?>> _running = {};
@@ -104,38 +141,75 @@ class CardImageStore {
       if (await file.exists() && await file.length() > 0) return (file, ImageFetch.present);
       // Der Server hat um Ruhe gebeten: bis dahin kein Abruf.
       if (_pause.until(uri.host) != null) return (null, ImageFetch.limited);
-      final client = _client ?? (_own ??= http.Client());
-      Future<http.Response> ask() =>
-          client.get(uri, headers: const {'User-Agent': userAgent}).timeout(const Duration(seconds: 30));
-      http.Response res;
-      try {
-        res = await ask();
-      } on TimeoutException {
-        rethrow;
-      } catch (_) {
-        // Eine Verbindung, die der Server inzwischen geschlossen hat: einmal
-        // frisch versuchen.
-        res = await ask();
-      }
-      if (res.statusCode == 429 || res.statusCode == 403) {
-        _pause.note(uri.host, retryAfter: res.headers['retry-after']);
-        return (null, ImageFetch.limited);
-      }
-      if (res.statusCode == 404 || res.statusCode == 410) {
-        if (mark) {
-          final gone = File(p.join(dir.path, missingFolder, name));
-          await gone.create(recursive: true);
+      // Die Anzeige fragt nach einem Bild, das eben fehlte, nicht gleich
+      // wieder. Der Download vorab führt darüber selbst Buch.
+      if (!mark) {
+        final wait = _notBefore[url];
+        if (wait != null) {
+          if (wait.isAfter(DateTime.now())) return (null, ImageFetch.failed);
+          _notBefore.remove(url);
         }
-        return (null, ImageFetch.missing);
       }
-      if (res.statusCode != 200 || res.bodyBytes.isEmpty) return (null, ImageFetch.failed);
-      _pause.ok(uri.host);
-      // Erst unter anderem Namen schreiben: Bricht die App mittendrin ab,
-      // bleibt kein halbes Bild unter dem richtigen Namen liegen.
-      final part = File('${file.path}.teil');
-      await part.writeAsBytes(res.bodyBytes, flush: true);
-      await part.rename(file.path);
-      return (file, ImageFetch.stored);
+      // Nur so dicht, wie der Server es verträgt.
+      final gate = _gates.putIfAbsent(uri.host, () => _newGate(uri.host));
+      if (!await gate.enter(urgent: !mark)) return (null, ImageFetch.failed);
+      try {
+        // Während des Wartens kann das Bild über einen anderen Weg gekommen
+        // sein, oder der Server hat einen anderen Abruf abgewiesen. Ohne
+        // „await“: Zwischen der Bremse und dem Abruf darf nichts warten,
+        // sonst rücken zwei Abrufe wieder zusammen.
+        if (file.statSync().size > 0) return (file, ImageFetch.present);
+        if (_pause.until(uri.host) != null) return (null, ImageFetch.limited);
+        final client = _client ?? (_own ??= http.Client());
+        Future<http.Response> ask() =>
+            client.get(uri, headers: const {'User-Agent': userAgent}).timeout(const Duration(seconds: 30));
+        http.Response res;
+        onNet?.call(uri, null);
+        try {
+          try {
+            res = await ask();
+          } on TimeoutException {
+            rethrow;
+          } catch (_) {
+            // Eine Verbindung, die der Server inzwischen geschlossen hat:
+            // einmal frisch versuchen.
+            res = await ask();
+          }
+        } catch (_) {
+          onNet?.call(uri, 0);
+          rethrow;
+        }
+        onNet?.call(uri, res.statusCode);
+        if (res.statusCode == 429 || res.statusCode == 403) {
+          _pause.note(uri.host, retryAfter: res.headers['retry-after']);
+          return (null, ImageFetch.limited);
+        }
+        if (res.statusCode == 404 || res.statusCode == 410) {
+          if (mark) {
+            final gone = File(p.join(dir.path, missingFolder, name));
+            await gone.create(recursive: true);
+          } else {
+            _notBefore[url] = DateTime.now().add(missingFor);
+          }
+          return (null, ImageFetch.missing);
+        }
+        if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
+          if (!mark) _notBefore[url] = DateTime.now().add(failedFor);
+          return (null, ImageFetch.failed);
+        }
+        _pause.ok(uri.host);
+        // Erst unter anderem Namen schreiben: Bricht die App mittendrin ab,
+        // bleibt kein halbes Bild unter dem richtigen Namen liegen.
+        final part = File('${file.path}.teil');
+        await part.writeAsBytes(res.bodyBytes, flush: true);
+        await part.rename(file.path);
+        return (file, ImageFetch.stored);
+      } catch (_) {
+        if (!mark) _notBefore[url] = DateTime.now().add(failedFor);
+        return (null, ImageFetch.failed);
+      } finally {
+        gate.leave();
+      }
     } catch (_) {
       return (null, ImageFetch.failed);
     }
@@ -146,6 +220,7 @@ class CardImageStore {
   Future<int> clear({String? host}) async {
     final dir = await directory();
     _running.clear();
+    _notBefore.clear();
     var n = 0;
     Future<void> sweep(Directory d, {required bool count}) async {
       if (!await d.exists()) return;
