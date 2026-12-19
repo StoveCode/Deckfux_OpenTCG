@@ -388,7 +388,8 @@ class _SalesScreenState extends State<SalesScreen> {
                   suffix: appLanguage == AppLanguage.en ? null : '€',
                   hint: formatNumber(0),
                   subtitle: switch (_trendBeside(s)) {
-                    final trend? => tr('Trend heute ${formatEuro(trend)}', 'Trend today ${formatEuro(trend)}'),
+                    final trend? => tr('${priceBasis.label} heute ${formatEuro(trend)}',
+                        '${priceBasis.label} today ${formatEuro(trend)}'),
                     _ => null,
                   },
                   onChanged: (v) {
@@ -1245,9 +1246,10 @@ class _SalesScreenState extends State<SalesScreen> {
 /// Der Trend von heute für ein Stück eines vorgemerkten Eintrags, wenn er
 /// vom eingetragenen Preis abweicht; sonst null. Der Preis eines Eintrags
 /// stammt vom Tag des Vormerkens und ist zugleich der Wunschpreis: Die App
-/// überschreibt ihn nicht, sie stellt den Trend daneben, damit Handel und
-/// Bibliothek für dasselbe Exemplar nicht zwei Werte zeigen. Beim
-/// Foil-Exemplar zählt der Foil-Trend.
+/// überschreibt ihn nicht, sie stellt den Preis von heute daneben (Trend oder
+/// niedrigster Preis, je nach Einstellung), damit Handel und Bibliothek für
+/// dasselbe Exemplar nicht zwei Werte zeigen. Beim Foil-Exemplar zählt der
+/// Foil-Preis.
 double? _trendBeside(Sale sale) {
   final price = sale.price;
   if (sale.status != 'vorgemerkt' || price == null) return null;
@@ -1304,7 +1306,7 @@ class _TradeTile extends StatelessWidget {
         sale.price != null
             ? '${sale.quantity} × ${formatEuro(sale.price)}'
             : tr('${sale.quantity} Stück', '${sale.quantity} copies'),
-      if (_trendBeside(sale) case final trend?) 'Trend ${formatEuro(trend)}',
+      if (_trendBeside(sale) case final trend?) priceBasis.amount(trend),
       ?sale.buyer,
     ].join(' · ');
     // Gewählt wie eine Zeile der Bibliothek: eine Farbe für „ausgewählt“.

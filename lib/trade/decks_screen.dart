@@ -143,13 +143,14 @@ String deckOwnedText(DeckLine line, {int incoming = 0}) {
   ].join(' · ');
 }
 
-/// Preis einer Deckzeile: der Trend der festgelegten Version, sonst der
-/// günstigste Trend über alle Versionen.
+/// Preis einer Deckzeile: der Preis der festgelegten Version in der
+/// gewählten Preisart („Trend“ oder „ab“), sonst der günstigste über alle
+/// Versionen („ab“).
 String deckPriceText(DeckLine line) => line.unitPrice == null
     ? tr('kein Preis', 'no price')
     : line.isAnyVersion
     ? tr('ab ${formatEuro(line.unitPrice)}', 'from ${formatEuro(line.unitPrice)}')
-    : 'Trend ${formatEuro(line.unitPrice)}';
+    : priceBasis.amount(line.unitPrice);
 
 /// Decks pro Spiel: Deckwert, Besitz und was die fehlenden Karten kosten.
 class DecksScreen extends StatefulWidget {

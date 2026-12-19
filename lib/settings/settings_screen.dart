@@ -21,6 +21,7 @@ import '../data/card_data.dart';
 import '../data/card_lookup.dart';
 import '../data/cardmarket_data.dart';
 import '../data/image_download.dart';
+import '../data/models.dart';
 import '../library/value_history.dart';
 import '../scan/frame_reading.dart';
 import '../scan/full_photo.dart';
@@ -845,14 +846,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   List<Widget> _prices() => [
+        // Welcher Preis gilt, steht oben: Davon hängt jeder Wert in der App
+        // ab. Die zweite Zeile sagt, was die Wahl bedeutet.
+        Group(
+          children: [
+            GroupMenu<PriceBasis>(
+              key: const ValueKey('preisart'), // l10n-ok
+              label: tr('Preis einer Karte', 'Price of a card'),
+              subtitle: widget.settings.priceBasis.note,
+              value: widget.settings.priceBasis,
+              items: [for (final b in PriceBasis.values) (b, b.label)],
+              onChanged: (b) {
+                if (b == widget.settings.priceBasis) return;
+                setState(() => widget.settings.priceBasis = b);
+                // Wie nach neuen Preisen: Die Bibliothek rechnet neu, der
+                // Handel und die Decks folgen ihr, Alarme prüfen neu.
+                widget.onDataChanged?.call();
+              },
+            ),
+          ],
+        ),
         Group(
           footer: _priceError ??
               _cm.status.value ??
               tr(
                   'Cardmarket legt die Preise täglich neu ab. Die App holt sie von selbst, beim Öffnen und '
-                      'während sie läuft. Als Preis gilt der Trend.',
+                      'während sie läuft.',
                   'Cardmarket publishes new prices every day. The app fetches them by itself, on opening and '
-                      'while it runs. The trend counts as the price.'),
+                      'while it runs.'),
           footerColor: _priceError != null ? Theme.of(context).colorScheme.error : null,
           children: [
             for (final g in activeGames)

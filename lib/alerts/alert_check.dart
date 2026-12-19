@@ -51,11 +51,20 @@ Future<List<PriceAlert>> checkAlertsFromNet(AppDb db, http.Client client, {DateT
       await res.stream.drain<void>();
       throw ApiException(res.statusCode, 'Cardmarket');
     }
-    final found = <int, (double?, double?)>{};
+    final found = <int, PriceInfo>{};
     final stream = JsonObjectStream(onObject: (o) {
       final id = o['idProduct'];
       if (id is int && wanted.contains(id)) {
-        found[id] = ((o['trend'] as num?)?.toDouble(), (o['trend-foil'] as num?)?.toDouble());
+        double? n(String k) => (o[k] as num?)?.toDouble();
+        // Beide Preisarten: Der Alarm prüft gegen die gewählte, der Verlauf
+        // schreibt beide mit. Bei Yu-Gi-Oh haben die Foil-Felder keine Aussage.
+        final foil = game == Game.magic;
+        found[id] = PriceInfo(
+          trend: n('trend'),
+          trendFoil: foil ? n('trend-foil') : null,
+          low: n('low'),
+          lowFoil: foil ? n('low-foil') : null,
+        );
       }
     });
     final total = res.contentLength ?? 0;

@@ -5,6 +5,15 @@ import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/scan_session.dart';
 
+/// Der Wert der gewählten Karten einer geteilten Sammlung, als Zusatz hinter
+/// „3 Karten gewählt“: mit dem Wort der gewählten Preisart.
+String get sharedSumLabel => switch (priceBasis) {
+      PriceBasis.trend => tr(', Trend zusammen ', ', Trend total '),
+      PriceBasis.low => tr(', zusammen ab ', ', total from '),
+    };
+
+String sharedSumText(double value) => '$sharedSumLabel${formatEuro(value)}';
+
 /// Eine Karte einer geteilten Sammlung: Version, Stückzahl und Zustand. Was
 /// der Besitzer bezahlt hat, steht nicht darin.
 class SharedEntry {
@@ -81,11 +90,15 @@ class SharedEntry {
           ...card.toJson(),
           // Beide Namen und der Preis, damit die Webseite suchen und zeigen kann.
           if (card.germanName != null) 'germanName': card.germanName,
+          // Die Preise, wie Cardmarket sie nennt: Die Seite rechnet mit der
+          // Preisart, die beim Teilen gewählt war, Deckfux beim Öffnen mit
+          // der dort gewählten.
           if (card.price?.value != null || card.price?.trendFoil != null)
             'price': {
-              if (card.price?.normalValue != null) 'trend': card.price!.normalValue,
+              if (card.price?.trendNormal != null) 'trend': card.price!.trendNormal,
               if (card.price?.low != null) 'low': card.price!.low,
               if (card.price?.trendFoil != null) 'trendFoil': card.price!.trendFoil,
+              if (card.price?.lowFoilPrice != null) 'lowFoil': card.price!.lowFoilPrice,
             },
         },
         'quantity': quantity,
@@ -103,7 +116,9 @@ class SharedEntry {
     final c = j['card'] as Map<String, dynamic>;
     final p = c['price'];
     double? d(String k) => p is Map ? (p[k] as num?)?.toDouble() : null;
-    final price = p is Map ? PriceInfo(trend: d('trend'), low: d('low'), trendFoil: d('trendFoil')) : null;
+    final price = p is Map
+        ? PriceInfo(trend: d('trend'), low: d('low'), trendFoil: d('trendFoil'), lowFoil: d('lowFoil'))
+        : null;
     return SharedEntry(
       card: CardCandidate.fromJson(c, price: price).copyWith(germanName: c['germanName'] as String?),
       quantity: quantity,
@@ -264,7 +279,9 @@ class SharedCollection {
       'mehr': tr('Eine mehr', 'One more'),
       'eineGewaehlt': tr(' Karte gewählt', ' card selected'),
       'mehrereGewaehlt': tr(' Karten gewählt', ' cards selected'),
-      'trend': tr(', Trend zusammen ', ', Trend total '),
+      'trend': sharedSumLabel,
+      // Die Seite rechnet mit dem niedrigsten Preis, wenn er gewählt ist.
+      'ab': priceBasis == PriceBasis.low,
       'tipp': tr('Tippe auf + bei den Karten, die du brauchst.', 'Tap + on the cards you need.'),
       'kopiertAn': tr('Liste kopiert. Schick sie an {name}.', 'List copied. Send it to {name}.'),
       'kopiert': tr('Liste kopiert.', 'List copied.'),
@@ -470,7 +487,7 @@ var daten=JSON.parse(d.getElementById('deckfux-daten').textContent);
 var liste=d.getElementById('liste'),suche=d.getElementById('suche'),nichts=d.getElementById('nichts'),gross=d.getElementById('gross');
 var karten=[],wahl={};
 function euro(v){if(v==null)return'';var s=v.toFixed(2);return texte.en?'€'+s:s.replace('.',',')+' €';}
-function preis(e){var p=e.card.price||{};var v=e.foil?(p.trendFoil!=null?p.trendFoil:p.trend):p.trend;return v==null?null:v;}
+function preis(e){var p=e.card.price||{};var n=p.trend,f=p.trendFoil;if(texte.ab){if(p.low>0&&!(n==null&&f>0))n=p.low;if(p.lowFoil>0)f=p.lowFoil;}var v=e.foil?(f!=null?f:n):n;return v==null?null:v;}
 function knopf(t,l){var b=d.createElement('button');b.type='button';b.textContent=t;b.setAttribute('aria-label',l);return b;}
 function summe(){
  var stueck=0,wert=0;karten.forEach(function(k){var n=wahl[k.i]||0;if(!n)return;stueck+=n;var p=preis(k.e);if(p)wert+=p*n;});

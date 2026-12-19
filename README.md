@@ -372,6 +372,14 @@ statistics show the bar for white clearly in the light theme.
   chosen amount or more and so worth selling. Tap cards and plan them for
   sale at the bottom, or all at once. Cards one of your decks needs are
   listed separately.
+- **Price of a card:** Cardmarket's trend or its lowest price, your choice
+  under Settings, Cardmarket prices (since 1.34.0, default trend). The
+  choice applies at once wherever the app shows or adds up a price: library
+  and deck values, sorting and filtering by value, selling suggestions,
+  trade, price alerts, the scan result and a shared collection. A card
+  without a lowest price keeps the trend. The value history records both
+  prices per day from 1.34.0 on, so with "Lowest price" the line starts on
+  the first day it was recorded.
 - **Price alert:** set a target price for a card. Deckfux tells you once the
   Cardmarket price reaches it, with a notification while the app is closed
   whenever the phone allows the background check (no server involved, so

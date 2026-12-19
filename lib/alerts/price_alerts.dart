@@ -149,21 +149,38 @@ class PriceAlerts extends ChangeNotifier {
     return null;
   }
 
-  /// Der Preis, der für Alarme zählt: der Trend aus der Preisdatei von
-  /// Cardmarket, bei einem Foil-Exemplar (nur Magic) der Foil-Trend. Null
-  /// oder 0 heißt „kein Preis“. Dieselbe Regel wie der Wert in der Bibliothek.
-  static double? pick(Game game, double? trend, double? trendFoil, {required bool foil}) {
+  /// Der Preis, der für Alarme zählt: der Preis aus der Preisdatei von
+  /// Cardmarket in der gewählten Preisart (Trend oder niedrigster Preis), bei
+  /// einem Foil-Exemplar (nur Magic) der Foil-Preis. Null oder 0 heißt „kein
+  /// Preis“. Dieselbe Regel wie der Wert in der Bibliothek.
+  static double? pick(
+    Game game,
+    double? trend,
+    double? trendFoil, {
+    required bool foil,
+    double? low,
+    double? lowFoil,
+  }) {
     // Bei Yu-Gi-Oh haben die Foil-Spalten keine Aussage.
-    final price = PriceInfo(trend: trend, trendFoil: game == Game.magic ? trendFoil : null);
+    final magic = game == Game.magic;
+    final price = PriceInfo(
+      trend: trend,
+      trendFoil: magic ? trendFoil : null,
+      low: low,
+      lowFoil: magic ? lowFoil : null,
+    );
     return foil ? (price.foilValue ?? price.value) : price.value;
   }
 
+  static double? _pickFrom(Game game, PriceInfo p, {required bool foil}) =>
+      pick(game, p.trend, p.trendFoil, foil: foil, low: p.low, lowFoil: p.lowFoil);
+
   /// Der Preis von heute aus der Datenbank.
   double? priceNow(Game game, int idProduct, {bool foil = false}) {
-    final rows = _db.db.select('SELECT trend, trend_foil FROM prices WHERE id_product = ?', [idProduct]);
+    final rows = _db.db.select('SELECT trend, trend_foil, low, low_foil FROM prices WHERE id_product = ?', [idProduct]);
     if (rows.isEmpty) return null;
-    return pick(game, (rows.first['trend'] as num?)?.toDouble(), (rows.first['trend_foil'] as num?)?.toDouble(),
-        foil: foil);
+    double? d(String k) => (rows.first[k] as num?)?.toDouble();
+    return pick(game, d('trend'), d('trend_foil'), foil: foil, low: d('low'), lowFoil: d('low_foil'));
   }
 
   double? priceOf(PriceAlert a) => priceNow(a.card.game, a.idProduct, foil: a.foil);
@@ -224,12 +241,12 @@ class PriceAlerts extends ChangeNotifier {
   }
 
   /// Prüft die wartenden Alarme eines Spiels gegen frisch gelesene Preise:
-  /// je Produkt der Trend und der Foil-Trend. So prüft der Hintergrund, ohne
+  /// je Produkt die Preise aus der Preisdatei. So prüft der Hintergrund, ohne
   /// die Preisdatei erst in die Datenbank einzulesen.
-  List<PriceAlert> checkAgainst(Game game, Map<int, (double?, double?)> prices, {DateTime? now}) => _judge(
+  List<PriceAlert> checkAgainst(Game game, Map<int, PriceInfo> prices, {DateTime? now}) => _judge(
         waiting.where((a) => a.card.game == game),
         (a) => switch (prices[a.idProduct]) {
-          (final trend, final trendFoil) => pick(game, trend, trendFoil, foil: a.foil),
+          final price? => _pickFrom(game, price, foil: a.foil),
           null => null,
         },
         now ?? DateTime.now(),

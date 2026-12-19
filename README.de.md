@@ -343,6 +343,8 @@ beginnt, und ein Verlauf mit Rückgängig.
 - **Preisalarm:** Wunschpreis für eine Karte setzen. Deckfux meldet sich,
   sobald der Cardmarket-Preis ihn erreicht, wenn das Handy es zulässt auch
   als Mitteilung bei geschlossener App.
+- **Preis einer Karte:** der Trend von Cardmarket oder der niedrigste Preis,
+  wählbar in den Einstellungen.
 - **Cardmarket:** die Webseite in der App, mit deinem eigenen Konto.
 - **Kartenbilder:** lädt die App erst, wenn eine Karte gescannt oder
   angezeigt wird, und behält sie dann. Wer mag, lädt sie vorab: alle eines
@@ -612,9 +614,10 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Exemplare der Bibliothek, die einzeln mindestens den gewählten Betrag wert
   sind (1, 5, 10, 20, 50 € oder ein eigener Betrag; Vorgabe 5 €),
   die größte Summe zuerst (seit 1.29.3; vorher nach dem Wert eines
-  Exemplars, während die Zeile die Summe zeigt). Maßgeblich ist der Trendpreis von Cardmarket, bei Foil
-  der Foil-Trend. Ein Tipp auf eine Karte wählt sie aus, ein zweiter nimmt
-  sie wieder weg; der Knopf unten merkt die Auswahl mit dem Trend als Preis
+  Exemplars, während die Zeile die Summe zeigt). Maßgeblich ist der Preis von Cardmarket in der gewählten
+  Preisart (Vorgabe Trend, siehe „Einstellungen, Cardmarket-Preise“), bei Foil
+  der Foil-Preis. Ein Tipp auf eine Karte wählt sie aus, ein zweiter nimmt
+  sie wieder weg; der Knopf unten merkt die Auswahl mit diesem Preis
   zum Verkauf vor („3 Karten vormerken“), ohne Auswahl alle freien Karten
   („Alle vormerken“), beides mit „Rückgängig“ im Handel. „Liste kopieren“
   oder „Auswahl kopieren“ gibt Anzahl und Name, auf Wunsch mit Set. Karten, die eines der Decks braucht,
@@ -627,8 +630,9 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   einer Karte der Bibliothek): ein Wunschpreis je Karte, auch für Karten, die
   man nicht besitzt (über die Suche). Liegt der Wunschpreis über dem Preis
   von heute, meldet sich Deckfux, wenn der Preis so weit steigt, sonst wenn
-  er so weit fällt. Maßgeblich ist der Trendpreis von Cardmarket (bei Magic
-  in Foil der Foil-Trend), den Cardmarket einmal am Tag erneuert. Ein
+  er so weit fällt. Maßgeblich ist der Preis von Cardmarket in der gewählten
+  Preisart (Vorgabe Trend; bei Magic in Foil der Foil-Preis), den Cardmarket
+  einmal am Tag erneuert. Ein
   erreichter Alarm steht unter „Erreicht“, bis man ihn neu stellt oder
   löscht; ein Punkt am Tab Handel und an der Glocke zeigt, was noch
   ungesehen ist. Nach Mitteilungen fragt die App erst, wenn man den ersten
@@ -681,6 +685,22 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens
   bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks, Handel,
   Preisalarme und Wertverlauf).
+- **Einstellungen, Cardmarket-Preise:** oben die Wahl „Preis einer Karte“
+  (seit 1.34.0): „Trend“ (Vorgabe: was die Karte bei Cardmarket zuletzt etwa
+  kostete) oder „Niedrigster Preis“ (das günstigste Angebot dort, gleich in
+  welchem Zustand; Cardmarket nennt ihn „ab“). Die Wahl gilt sofort und
+  überall, wo die App einen Preis zeigt oder summiert: Wert der Bibliothek
+  und der Decks, Sortierung und Filter nach Wert, Verkaufsvorschlag,
+  vorgemerkte Preise im Handel, Preisalarm (auch die Prüfung im
+  Hintergrund), Scan-Ergebnis und geteilte Sammlung. Nennt Cardmarket für
+  eine Karte keinen niedrigsten Preis, gilt für sie weiter der Trend, damit
+  sie ihren Preis nicht verliert. Im Scan-Ergebnis steht der andere Preis
+  klein daneben („ab 1,50 €“ neben dem Trend, „Trend 2,00 €“ neben dem
+  niedrigsten). Der Verlauf schreibt seit 1.34.0 beide Preise je Tag mit;
+  mit „Niedrigster Preis“ beginnt die Linie auf der Seite „Wert“ und im
+  Preisverlauf einer Karte deshalb am ersten Tag, an dem er mitgeschrieben
+  wurde, statt vom Trend der Vortage abzustürzen. Darunter stehen wie
+  bisher die Preisstände je Spiel mit „Aktualisieren“.
 - **Einstellungen, Scan:** alles, was der Scan an Schaltern hat, an einem
   Ort, jeder Schalter mit einer kurzen Zeile statt langer Erklärung (seit
   1.21.0): „Nach dem Scan“ mit „Sofort übernehmen“ (sicher erkannte Karten

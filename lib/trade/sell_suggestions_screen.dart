@@ -230,8 +230,8 @@ class _SellSuggestionsScreenState extends State<SellSuggestionsScreen> {
                                 // und der Knopf unten; hier steht nur, was
                                 // nirgends sonst steht.
                                 tr(
-                                  'Der Preis ist der Trend bei Cardmarket; eingestellt wird danach im Handel unter „Verkauf“.',
-                                  'The price is the Cardmarket trend; you list them afterwards from Trade under “Sales”.',
+                                  '${priceBasis.sentence}; eingestellt wird danach im Handel unter „Verkauf“.',
+                                  '${priceBasis.sentence}; you list them afterwards from Trade under “Sales”.',
                                 ),
                                 if (all.planned > 0)
                                   tr(

@@ -86,6 +86,10 @@ class AppDb {
       // Tag, an dem die Formate einer Magic-Karte zuletzt von Scryfall kamen,
       // seit 1.31.0. Leer heißt: bei nächster Gelegenheit neu fragen.
       'ALTER TABLE mtg_legal ADD COLUMN at TEXT',
+      // Der niedrigste Preis je Tag neben dem Trend, seit 1.34.0: Wer ihn als
+      // Preis wählt, bekommt so auch seinen Verlauf. Ältere Zeilen bleiben leer.
+      'ALTER TABLE price_history ADD COLUMN low REAL',
+      'ALTER TABLE price_history ADD COLUMN low_foil REAL',
     ]) {
       try {
         db.execute(column);

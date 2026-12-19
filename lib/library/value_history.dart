@@ -86,6 +86,35 @@ class ValueHistory {
 
   String? _written;
 
+  /// Eine Zeile des Preisverlaufs: je Produkt und Tag der Trend und der
+  /// niedrigste Preis, beide auch für Foil. Bis 1.33.1 schrieb die App nur
+  /// den Trend mit; solche Zeilen haben keinen niedrigsten Preis.
+  static const _insert =
+      'INSERT OR REPLACE INTO price_history (id_product, day, trend, trend_foil, low, low_foil) VALUES (?,?,?,?,?,?)';
+
+  static List<Object?> _values(int id, String day, PriceInfo p) =>
+      [id, day, p.trendNormal, p.trendFoilPrice, p.lowNormal, p.lowFoilPrice];
+
+  /// Die Preise einer Zeile, in der die Spalten trend, trend_foil, low und
+  /// low_foil stehen.
+  static PriceInfo _row(Map<String, Object?> r) => PriceInfo(
+        trend: (r['trend'] as num?)?.toDouble(),
+        trendFoil: (r['trend_foil'] as num?)?.toDouble(),
+        low: (r['low'] as num?)?.toDouble(),
+        lowFoil: (r['low_foil'] as num?)?.toDouble(),
+      );
+
+  /// Trägt diese Zeile des Verlaufs einen Preis in der gewählten Preisart?
+  /// Mit „Niedrigster Preis“ zählen Zeilen aus der Zeit, als nur der Trend
+  /// mitgeschrieben wurde, nicht: Sonst spränge die Linie am Tag, an dem der
+  /// niedrigste Preis dazukam, als hätten die Karten an Wert verloren.
+  static bool _counts(PriceInfo p) =>
+      priceBasis == PriceBasis.trend || p.lowNormal != null || p.lowFoilPrice != null;
+
+  /// Dieselbe Bedingung für eine Abfrage.
+  static String get _countsSql =>
+      priceBasis == PriceBasis.trend ? '1' : '(low IS NOT NULL OR low_foil IS NOT NULL)';
+
   /// Schreibt den Stand von heute mit: den Wert je Spiel und den Preis jeder
   /// eigenen Karte und jeder Karte mit Preisalarm. Mehrere Aufrufe am selben
   /// Tag überschreiben einander, der letzte gilt.
@@ -93,7 +122,7 @@ class ValueHistory {
     final today = dayKey(now ?? DateTime.now());
     final entries = library.everything;
     final totals = <Game, (double, int)>{};
-    final prices = <int, (double?, double?)>{};
+    final prices = <int, PriceInfo>{};
     for (final e in entries) {
       // Proxys zählen nicht zum Wert, auch nicht bei der Zahl der Karten.
       if (!e.proxy) {
@@ -102,18 +131,18 @@ class ValueHistory {
       }
       final id = e.card.cardmarketId;
       final price = e.card.price;
-      if (id != null && price != null && price.value != null) {
-        prices[id] = (price.normalValue, price.foilValue);
-      }
+      if (id != null && price != null && price.value != null) prices[id] = price;
     }
     // Karten mit Preisalarm gehören dazu, auch wenn man sie nicht besitzt:
     // Ihr Verlauf steht am Alarm.
-    for (final r in _db.db.select(
-        'SELECT a.id_product, p.trend, p.trend_foil FROM price_alerts a JOIN prices p ON p.id_product = a.id_product')) {
+    for (final r in _db.db.select('SELECT a.id_product, a.game, p.trend, p.trend_foil, p.low, p.low_foil '
+        'FROM price_alerts a JOIN prices p ON p.id_product = a.id_product')) {
       final id = r['id_product'] as int;
       if (prices.containsKey(id)) continue;
-      final price = PriceInfo(trend: (r['trend'] as num?)?.toDouble(), trendFoil: (r['trend_foil'] as num?)?.toDouble());
-      if (price.value != null) prices[id] = (price.normalValue, price.foilValue);
+      final all = _row(r);
+      // Bei Yu-Gi-Oh haben die Foil-Spalten keine Aussage.
+      final price = r['game'] == Game.magic.name ? all : PriceInfo(trend: all.trend, low: all.low);
+      if (price.value != null) prices[id] = price;
     }
     // Ohne geladene Preisdatei stünde der Wert eines Spiels fälschlich bei null.
     final games = [
@@ -121,7 +150,10 @@ class ValueHistory {
         if (_cm?.isLoaded(g) ?? true) g,
     ];
     final signature = '$today|${[for (final g in games) '${g.name}:${totals[g]}'].join('|')}|'
-        '${Object.hashAll([for (final p in prices.entries) Object.hash(p.key, p.value.$1, p.value.$2)])}';
+        '${Object.hashAll([
+          for (final p in prices.entries)
+            Object.hash(p.key, p.value.trendNormal, p.value.trendFoilPrice, p.value.lowNormal, p.value.lowFoilPrice),
+        ])}';
     if (signature == _written) return;
     final db = _db.db;
     db.execute('BEGIN');
@@ -134,10 +166,10 @@ class ValueHistory {
         db.execute('INSERT OR REPLACE INTO value_history (day, game, value, cards) VALUES (?,?,?,?)',
             [today, g.name, total?.$1 ?? 0.0, total?.$2 ?? 0]);
       }
-      final stmt = db.prepare('INSERT OR REPLACE INTO price_history (id_product, day, trend, trend_foil) VALUES (?,?,?,?)');
+      final stmt = db.prepare(_insert);
       try {
         for (final p in prices.entries) {
-          stmt.execute([p.key, today, p.value.$1, p.value.$2]);
+          stmt.execute(_values(p.key, today, p.value));
         }
       } finally {
         stmt.close();
@@ -234,6 +266,12 @@ class ValueHistory {
           [today, ...wanted]))
         r['day'] as String,
     ];
+    // Mit „Niedrigster Preis“ beginnt die Reihe erst, seit er mitgeschrieben
+    // wird: Davor kennt der Verlauf nur den Trend.
+    if (priceBasis != PriceBasis.trend) {
+      final first = _firstCounted;
+      days.removeWhere((d) => first == null || d.compareTo(first) < 0);
+    }
     // Die Reihe beginnt an [from]; gab es davor einen Tag, steht sein Stand dort.
     var shown = days;
     if (start != null) {
@@ -247,13 +285,10 @@ class ValueHistory {
     final known = <int, List<(String, PriceInfo)>>{};
     if (ids.isNotEmpty && shown.isNotEmpty) {
       for (final r in _db.db.select(
-          'SELECT id_product, day, trend, trend_foil FROM price_history '
-          'WHERE id_product IN (${List.filled(ids.length, '?').join(',')}) AND day < ? ORDER BY day',
+          'SELECT id_product, day, trend, trend_foil, low, low_foil FROM price_history '
+          'WHERE id_product IN (${List.filled(ids.length, '?').join(',')}) AND day < ? AND $_countsSql ORDER BY day',
           [...ids, today])) {
-        known.putIfAbsent(r['id_product'] as int, () => []).add((
-          r['day'] as String,
-          PriceInfo(trend: (r['trend'] as num?)?.toDouble(), trendFoil: (r['trend_foil'] as num?)?.toDouble()),
-        ));
+        known.putIfAbsent(r['id_product'] as int, () => []).add((r['day'] as String, _row(r)));
       }
     }
     double unitOn(SessionEntry e, String day) {
@@ -280,16 +315,14 @@ class ValueHistory {
 
   /// Schreibt Preise von heute mit, die nicht aus der App kommen: Die Prüfung
   /// der Preisalarme im Hintergrund liest die neuen Preise ihrer Karten auch
-  /// an Tagen, an denen die App zu bleibt. Je Produkt der Trend und der
-  /// Foil-Trend.
-  void notePrices(Map<int, (double?, double?)> prices, {DateTime? now}) {
+  /// an Tagen, an denen die App zu bleibt. Je Produkt die Preise aus der
+  /// Preisdatei (Trend und niedrigster Preis, auch für Foil).
+  void notePrices(Map<int, PriceInfo> prices, {DateTime? now}) {
     final today = dayKey(now ?? DateTime.now());
     try {
       for (final p in prices.entries) {
-        final price = PriceInfo(trend: p.value.$1, trendFoil: p.value.$2);
-        if (price.value == null) continue;
-        _db.db.execute('INSERT OR REPLACE INTO price_history (id_product, day, trend, trend_foil) VALUES (?,?,?,?)',
-            [p.key, today, price.normalValue, price.foilValue]);
+        if (p.value.value == null) continue;
+        _db.db.execute(_insert, _values(p.key, today, p.value));
       }
     } catch (_) {
       // Beiwerk wie in [record]: Der nächste Lauf schreibt wieder.
@@ -312,13 +345,14 @@ class ValueHistory {
     final start = from == null ? null : dayKey(from);
     final out = <ValuePoint>[];
     ValuePoint? before;
-    for (final r in _db.db
-        .select('SELECT day, trend, trend_foil FROM price_history WHERE id_product = ? ORDER BY day', [idProduct])) {
+    for (final r in _db.db.select(
+        'SELECT day, trend, trend_foil, low, low_foil FROM price_history WHERE id_product = ? ORDER BY day', [idProduct])) {
       final day = r['day'] as String;
       if (today != null && day.compareTo(todayKey) >= 0) continue;
       // Wie der Wert eines Exemplars: Fehlt der gefragte Preis, gilt der andere
       // (Drucke, die es nur als Foil gibt, haben nur den Foil-Preis).
-      final stand = PriceInfo(trend: (r['trend'] as num?)?.toDouble(), trendFoil: (r['trend_foil'] as num?)?.toDouble());
+      final stand = _row(r);
+      if (!_counts(stand)) continue;
       final price = foil ? (stand.foilValue ?? stand.value) : stand.value;
       if (price == null || price <= 0) continue;
       final point = ValuePoint(_day(day), price, 0);
@@ -335,10 +369,23 @@ class ValueHistory {
     return out;
   }
 
-  /// Der erste Tag, an dem etwas mitgeschrieben wurde.
+  /// Der erste Tag, an dem ein Preis der gewählten Preisart mitgeschrieben
+  /// wurde.
+  String? get _firstCounted =>
+      _db.db.select('SELECT MIN(day) AS day FROM price_history WHERE $_countsSql').first['day'] as String?;
+
+  /// Der erste Tag, an dem etwas mitgeschrieben wurde. Mit „Niedrigster
+  /// Preis“ der erste Tag, an dem er dabei war: Davor hat der Verlauf für
+  /// diese Preisart nichts, und die Seite „Wert“ sagt „Der Verlauf beginnt
+  /// heute“ statt „kein Preis hat sich geändert“.
   DateTime? get firstDay {
     final rows = _db.db.select('SELECT MIN(day) AS day FROM value_history');
-    final day = rows.first['day'] as String?;
+    var day = rows.first['day'] as String?;
+    if (day != null && priceBasis != PriceBasis.trend) {
+      final counted = _firstCounted;
+      if (counted == null) return null;
+      if (counted.compareTo(day) > 0) day = counted;
+    }
     return day == null ? null : _day(day);
   }
 
@@ -350,21 +397,18 @@ class ValueHistory {
   List<Mover> movers(Iterable<SessionEntry> entries, {DateTime? from, DateTime? now}) {
     final today = dayKey(now ?? DateTime.now());
     final start = from == null ? '' : dayKey(from);
-    final then = <int, (String, double?, double?)>{};
+    final then = <int, (String, PriceInfo)>{};
     void take(String sql, List<Object?> args) {
       for (final r in _db.db.select(sql, args)) {
-        then.putIfAbsent(
-          r['id_product'] as int,
-          () => (r['day'] as String, (r['trend'] as num?)?.toDouble(), (r['trend_foil'] as num?)?.toDouble()),
-        );
+        then.putIfAbsent(r['id_product'] as int, () => (r['day'] as String, _row(r)));
       }
     }
 
     // SQLite gibt zu MAX(day) und MIN(day) die übrigen Spalten derselben Zeile.
-    take('SELECT id_product, MAX(day) AS day, trend, trend_foil FROM price_history WHERE day <= ? AND day < ? '
-        'GROUP BY id_product', [start, today]);
-    take('SELECT id_product, MIN(day) AS day, trend, trend_foil FROM price_history WHERE day > ? AND day < ? '
-        'GROUP BY id_product', [start, today]);
+    take('SELECT id_product, MAX(day) AS day, trend, trend_foil, low, low_foil FROM price_history '
+        'WHERE day <= ? AND day < ? AND $_countsSql GROUP BY id_product', [start, today]);
+    take('SELECT id_product, MIN(day) AS day, trend, trend_foil, low, low_foil FROM price_history '
+        'WHERE day > ? AND day < ? AND $_countsSql GROUP BY id_product', [start, today]);
     final out = <(int, bool), Mover>{};
     for (final e in entries) {
       final id = e.card.cardmarketId;
@@ -372,7 +416,7 @@ class ValueHistory {
       final old = then[id];
       if (id == null || value == null || old == null) continue;
       // Wie der Wert eines Exemplars: bei Foil der Foil-Preis, sonst der normale.
-      final stand = PriceInfo(trend: old.$2, trendFoil: old.$3);
+      final stand = old.$2;
       final before = e.isFoil ? (stand.foilValue ?? stand.value) : stand.value;
       if (before == null || before <= 0 || (value - before).abs() < 0.005) continue;
       final known = out[(id, e.isFoil)];

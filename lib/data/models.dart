@@ -2,6 +2,54 @@ import '../core/language.dart';
 import '../core/text_norm.dart';
 import '../scan/frame_reading.dart';
 
+/// Welcher Preis von Cardmarket als Preis einer Karte gilt. Stove,
+/// 19.12.2026: „bei settings was man als pres nimmt niedrigste oder trend“.
+enum PriceBasis {
+  /// Der Trend: was die Karte zuletzt etwa kostete. Die Vorgabe, und bis
+  /// 1.33.1 der einzige Preis.
+  trend,
+
+  /// Der niedrigste Preis: das günstigste Angebot, bei Cardmarket „ab“.
+  low;
+
+  static PriceBasis parse(String? name) => name == low.name ? low : trend;
+
+  String get label => switch (this) {
+        trend => 'Trend',
+        low => tr('Niedrigster Preis', 'Lowest price'),
+      };
+
+  /// Was die Wahl bedeutet, als zweite Zeile an der Einstellung.
+  String get note => switch (this) {
+        trend => tr('Was die Karte zuletzt etwa kostete', 'Roughly what the card sold for lately'),
+        low => tr('Das günstigste Angebot, gleich in welchem Zustand', 'The cheapest offer, in any condition'),
+      };
+
+  /// Ein Betrag mit dem Wort für die Preisart davor: „Trend 1,20 €“ oder
+  /// „ab 1,20 €“ (so nennt Cardmarket den niedrigsten Preis).
+  String amount(double? v) => switch (this) {
+        trend => 'Trend ${formatEuro(v)}',
+        low => tr('ab ${formatEuro(v)}', 'from ${formatEuro(v)}'),
+      };
+
+  /// Dasselbe für den Foil-Preis: „Foil-Trend 2,00 €“ oder „Foil ab 2,00 €“.
+  String foilAmount(double? v) => switch (this) {
+        trend => tr('Foil-Trend ${formatEuro(v)}', 'Foil trend ${formatEuro(v)}'),
+        low => tr('Foil ab ${formatEuro(v)}', 'Foil from ${formatEuro(v)}'),
+      };
+
+  /// Der Satz, welcher Preis gilt, für Stellen, die ihn erklären.
+  String get sentence => switch (this) {
+        trend => tr('Der Preis ist der Trend bei Cardmarket', 'The price is the Cardmarket trend'),
+        low => tr('Der Preis ist der niedrigste bei Cardmarket', 'The price is the lowest on Cardmarket'),
+      };
+}
+
+/// Die gewählte Preisart. Die Einstellungen setzen sie beim Start und bei
+/// jeder Änderung (`AppSettings.priceBasis`); alles, was einen Preis zeigt
+/// oder summiert, liest ihn über [PriceInfo.value] und rechnet so mit ihr.
+PriceBasis priceBasis = PriceBasis.trend;
+
 /// Preise eines Cardmarket-Produkts aus der täglichen Preisdatei, in Euro.
 class PriceInfo {
   const PriceInfo({
@@ -24,18 +72,49 @@ class PriceInfo {
   /// Erstelldatum der Preisdatei.
   final String? asOf;
 
-  /// Der Preis der Karte: das Feld trend. Null oder 0 bedeutet "kein Preis".
+  static double? _real(double? v) => (v ?? 0) > 0 ? v : null;
+
+  /// Die Felder der Preisdatei, wie sie sind. Null oder 0 bedeutet dort
+  /// „kein Preis“ und steht hier als null.
+  double? get trendNormal => _real(trend);
+  double? get trendFoilPrice => _real(trendFoil);
+  double? get lowNormal => _real(low);
+  double? get lowFoilPrice => _real(lowFoil);
+
+  /// Der Preis der Karte in der gewählten Preisart ([priceBasis]): der Trend
+  /// oder der niedrigste Preis. Null bedeutet „kein Preis“.
   /// Drucke, die es nur als Foil gibt (viele Secret-Lair-Karten, Promos,
   /// Karten aus Sammler-Boostern), führt Cardmarket mit trend 0 und dem Preis
   /// allein im Foil-Feld: Dann gilt der Foil-Preis.
   double? get value => normalValue ?? foilValue;
 
   /// Der Preis der normalen Ausführung, ohne Ersatz durch den Foil-Preis.
-  double? get normalValue => (trend ?? 0) > 0 ? trend : null;
-  double? get foilValue => (trendFoil ?? 0) > 0 ? trendFoil : null;
+  /// Kennt Cardmarket keinen niedrigsten Preis (oder kommt der Preis von
+  /// Scryfall, das nur einen nennt), gilt auch dann der Trend: Eine Karte
+  /// soll durch die Wahl keinen Preis verlieren.
+  double? get normalValue => switch (priceBasis) {
+        PriceBasis.trend => trendNormal,
+        PriceBasis.low => foilOnly ? null : (lowNormal ?? trendNormal),
+      };
+  double? get foilValue => switch (priceBasis) {
+        PriceBasis.trend => trendFoilPrice,
+        PriceBasis.low => lowFoilPrice ?? trendFoilPrice,
+      };
 
-  /// Cardmarket führt nur einen Foil-Preis: Den Druck gibt es nur als Foil.
-  bool get foilOnly => normalValue == null && foilValue != null;
+  /// Der Preis der anderen Preisart mit ihrem Wort davor, als Nebenangabe
+  /// neben dem Hauptpreis: beim Trend „ab 1,00 €“, beim niedrigsten Preis
+  /// „Trend 1,20 €“. Null, wenn Cardmarket ihn nicht nennt oder der
+  /// Hauptpreis selbst schon der Ersatz ist.
+  String? get besideText => switch (priceBasis) {
+        PriceBasis.trend => low != null ? PriceBasis.low.amount(low) : null,
+        PriceBasis.low =>
+          !foilOnly && lowNormal != null && trendNormal != null ? PriceBasis.trend.amount(trendNormal) : null,
+      };
+
+  /// Cardmarket führt nur einen Foil-Trend: Den Druck gibt es nur als Foil.
+  /// Das liest die App am Trend ab, gleich welche Preisart gewählt ist: Der
+  /// niedrigste Preis eines solchen Drucks ist der seiner Foil-Exemplare.
+  bool get foilOnly => trendNormal == null && trendFoilPrice != null;
 }
 
 /// Betrag in Euro: „12,50 €“ auf Deutsch, „€12.50“ auf Englisch.

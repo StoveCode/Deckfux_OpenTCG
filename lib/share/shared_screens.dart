@@ -506,7 +506,7 @@ class _SharedCollectionScreenState extends State<SharedCollectionScreen> {
                               pickedCards == 1 ? '1 card selected' : '$pickedCards cards selected',
                             ),
                             if (pickedValue > 0)
-                              tr(', Trend zusammen ${formatEuro(pickedValue)}', ', Trend total ${formatEuro(pickedValue)}'),
+                              sharedSumText(pickedValue),
                           ].join(),
                     style: theme.textTheme.titleSmall,
                   ),

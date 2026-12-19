@@ -129,20 +129,22 @@ class CandidateTile extends StatelessWidget {
                                       ? tr('beliebige Version', 'any version')
                                       : tr('noch kein Cardmarket-Produkt', 'no Cardmarket product yet'))
                                   : foilShown
-                                      ? tr('Foil-Trend ${formatEuro(price!.foilValue)}', 'Foil trend ${formatEuro(price.foilValue)}')
+                                      ? priceBasis.foilAmount(price!.foilValue)
                                       : price?.value == null
                                           ? tr('kein Preis', 'no price')
-                                          : 'Trend ${formatEuro(price!.value)}'),
+                                          : priceBasis.amount(price!.value)),
                           style: priceText != null || (card.cardmarketId != null && price?.value != null)
                               ? theme.textTheme.titleSmall
                               : theme.textTheme.bodySmall,
                         ),
                         // Foil gibt es nur bei Magic. Bei Yu-Gi-Oh ist die
                         // Seltenheit die Version, ein Foil-Preis ergibt keinen Sinn.
-                        if (priceText == null && card.cardmarketId != null && (price?.low != null || foilBeside))
+                        // Daneben der Preis der anderen Preisart: beim Trend der
+                        // niedrigste („ab“), beim niedrigsten der Trend.
+                        if (priceText == null && card.cardmarketId != null && (price?.besideText != null || foilBeside))
                           Text(
                             [
-                              if (price?.low != null) tr('ab ${formatEuro(price!.low)}', 'from ${formatEuro(price.low)}'),
+                              ?price?.besideText,
                               if (foilBeside) 'Foil ${formatEuro(price!.foilValue)}',
                             ].join(' · '),
                             style: theme.textTheme.bodySmall,
@@ -178,9 +180,8 @@ class CandidateTile extends StatelessWidget {
                                   : theme.textTheme.bodySmall)
                               ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                         ),
-                        if (priceText == null && card.cardmarketId != null && price?.low != null)
-                          Text(tr('ab ${formatEuro(price!.low)}', 'from ${formatEuro(price.low)}'),
-                              style: theme.textTheme.bodySmall),
+                        if (priceText == null && card.cardmarketId != null)
+                          if (price?.besideText case final beside?) Text(beside, style: theme.textTheme.bodySmall),
                         if (priceText == null && card.cardmarketId != null && foilBeside)
                           Text('Foil ${formatEuro(price!.foilValue)}', style: theme.textTheme.bodySmall),
                         if (endNote != null) Text(endNote!, textAlign: TextAlign.end, style: theme.textTheme.bodySmall),

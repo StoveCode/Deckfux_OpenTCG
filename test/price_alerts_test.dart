@@ -202,7 +202,7 @@ void main() {
     price(1, 3.2);
     alerts.put(magic('Sol Ring', 1), target: 5, current: 3.2);
     background.reload();
-    final hits = background.checkAgainst(Game.magic, {1: (5.5, null)});
+    final hits = background.checkAgainst(Game.magic, {1: PriceInfo(trend: 5.5)});
     expect(hits.single.reachedPrice, 5.5);
     expect(alerts.reached, isEmpty, reason: 'die App liest erst beim Zurückkommen neu');
     alerts.reload();

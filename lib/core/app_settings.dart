@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/app_db.dart';
+import '../data/models.dart' as models;
 import '../scan/frame_reading.dart';
 import 'language.dart';
 
@@ -34,6 +35,7 @@ class AppSettings extends ChangeNotifier {
     activeGames = _games ?? Game.values;
     _hideOtherGames = _db.meta('hide_other_games') != '0';
     hideOtherGames = _hideOtherGames;
+    models.priceBasis = models.PriceBasis.parse(_db.meta(priceBasisKey));
   }
 
   static List<Game>? _parseGames(String? stored) {
@@ -158,6 +160,24 @@ class AppSettings extends ChangeNotifier {
     _scanHighRes = value;
     _db.setMeta('scan_4k', value ? '1' : '0');
     notifyListeners();
+  }
+
+  static const String priceBasisKey = 'preisart';
+
+  /// Welcher Preis von Cardmarket als Preis einer Karte gilt (seit 1.34.0,
+  /// Vorgabe Trend; Stove am 19.12.2026: „bei settings was man als pres nimmt
+  /// niedrigste oder trend“). Ein Wechsel baut alle Seiten neu auf, wie bei
+  /// der Sprache: Jeder Preis und jede Summe rechnet danach mit der Wahl.
+  /// Wer die Bibliothek hält, liest sie danach neu ein (`ScanSession.reload`),
+  /// damit auch Sortierung und Verlauf folgen.
+  models.PriceBasis get priceBasis => models.priceBasis;
+
+  set priceBasis(models.PriceBasis value) {
+    if (value == models.priceBasis) return;
+    models.priceBasis = value;
+    _db.setMeta(priceBasisKey, value == models.PriceBasis.trend ? null : value.name);
+    notifyListeners();
+    rebuildAllWidgets();
   }
 
   static const String scanSaverKey = 'scan_akku_sparen';

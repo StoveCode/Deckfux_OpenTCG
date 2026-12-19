@@ -953,6 +953,8 @@ class TradeStore extends ChangeNotifier {
         _cm.createdAt(CmFile.singles, g),
       ],
       _db.meta('cards_magic_at'),
+      // Der günstigste Druck richtet sich nach der gewählten Preisart.
+      priceBasis.name,
     ].join('|');
     if (stamp == _cheapestStamp) return;
     _cheapestStamp = stamp;
@@ -966,17 +968,25 @@ class TradeStore extends ChangeNotifier {
   }
 
   double? _cheapestNow(Game game, String name) {
+    // Der Preis eines Drucks in der gewählten Preisart, wie
+    // [PriceInfo.normalValue]: der Trend, oder der niedrigste Preis mit dem
+    // Trend als Ersatz. Drucke, die es nur als Foil gibt (Trend 0, nur
+    // Foil-Trend), zählen bei Magic wie bisher nicht mit; bei Yu-Gi-Oh haben
+    // die Foil-Spalten keine Aussage.
+    final low = priceBasis == PriceBasis.low;
+    final price = low ? 'CASE WHEN g.low > 0 THEN g.low ELSE g.trend END' : 'g.trend';
     if (game == Game.yugioh) {
       final r = _db.db.select(
-        'SELECT MIN(g.trend) AS t FROM products p JOIN prices g ON g.id_product = p.id_product '
-        'WHERE p.game = 3 AND p.name_norm = ? AND g.trend > 0',
+        'SELECT MIN($price) AS t FROM products p JOIN prices g ON g.id_product = p.id_product '
+        'WHERE p.game = 3 AND p.name_norm = ? AND ${low ? '(g.trend > 0 OR g.low > 0)' : 'g.trend > 0'}',
         [normYgoName(name)],
       );
       return (r.first['t'] as num?)?.toDouble();
     }
     final r = _db.db.select(
-      'SELECT MIN(g.trend) AS t FROM mtg_prints m JOIN prices g ON g.id_product = m.cardmarket_id '
-      'WHERE m.name_norm = ? AND g.trend > 0',
+      'SELECT MIN($price) AS t FROM mtg_prints m JOIN prices g ON g.id_product = m.cardmarket_id '
+      'WHERE m.name_norm = ? AND '
+      '${low ? '(g.trend > 0 OR (g.low > 0 AND COALESCE(g.trend_foil, 0) <= 0))' : 'g.trend > 0'}',
       [normName(name)],
     );
     return (r.first['t'] as num?)?.toDouble();

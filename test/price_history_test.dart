@@ -123,17 +123,17 @@ void main() {
     test('Der Preis von heute steht als letzter Punkt, auch vor dem ersten Mitschreiben', () {
       expect(history.priceSeries(5, now: day(7)), isEmpty);
       expect(flat(history.priceSeries(5, today: 2.5, now: day(7))), [('2026-12-07', 2.5)]);
-      history.notePrices({5: (2.0, null)}, now: day(6));
-      history.notePrices({5: (2.2, null)}, now: day(7));
+      history.notePrices({5: PriceInfo(trend: 2.0)}, now: day(6));
+      history.notePrices({5: PriceInfo(trend: 2.2)}, now: day(7));
       expect(flat(history.priceSeries(5, today: 2.5, now: day(7))), [('2026-12-06', 2.0), ('2026-12-07', 2.5)],
           reason: 'der gezeigte Preis gilt, nicht der mitgeschriebene von heute früh');
     });
 
     test('Foil nimmt den Foil-Preis und sonst den normalen, und umgekehrt; Tage ohne Preis fehlen', () {
-      history.notePrices({5: (2.0, 6.0)}, now: day(1));
-      history.notePrices({5: (2.1, null)}, now: day(2));
-      history.notePrices({5: (0, 0)}, now: day(3));
-      history.notePrices({5: (null, 6.5)}, now: day(4));
+      history.notePrices({5: PriceInfo(trend: 2.0, trendFoil: 6.0)}, now: day(1));
+      history.notePrices({5: PriceInfo(trend: 2.1)}, now: day(2));
+      history.notePrices({5: PriceInfo(trend: 0, trendFoil: 0)}, now: day(3));
+      history.notePrices({5: PriceInfo(trendFoil: 6.5)}, now: day(4));
       // Tag 4 hat nur einen Foil-Preis: Er gilt auch für das normale Exemplar.
       expect(flat(history.priceSeries(5, now: day(5))),
           [('2026-12-01', 2.0), ('2026-12-02', 2.1), ('2026-12-04', 6.5)]);
@@ -142,8 +142,8 @@ void main() {
     });
 
     test('Mit Beginn: Der Stand von davor steht am ersten Tag des Zeitraums', () {
-      history.notePrices({5: (2.0, null)}, now: day(1));
-      history.notePrices({5: (3.0, null)}, now: day(5));
+      history.notePrices({5: PriceInfo(trend: 2.0)}, now: day(1));
+      history.notePrices({5: PriceInfo(trend: 3.0)}, now: day(5));
       expect(flat(history.priceSeries(5, from: day(3), today: 4.0, now: day(7))),
           [('2026-12-03', 2.0), ('2026-12-05', 3.0), ('2026-12-07', 4.0)]);
       expect(flat(history.priceSeries(5, from: day(5), today: 4.0, now: day(7))), [('2026-12-05', 3.0), ('2026-12-07', 4.0)]);

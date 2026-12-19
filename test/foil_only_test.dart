@@ -276,8 +276,14 @@ void main() {
       final shared = SharedCollection.fromLibrary('Test', [e]);
       final json = shared.entries.single.toJson();
       expect(json['foil'], isTrue);
-      expect((json['card'] as Map)['price'], {'low': 749.0, 'trendFoil': 752.08});
+      // Seit 1.34.0 steht auch der niedrigste Foil-Preis in der Datei, für
+      // die Preisart „Niedrigster Preis“.
+      expect((json['card'] as Map)['price'], {'low': 749.0, 'trendFoil': 752.08, 'lowFoil': 749.0});
       expect(SharedEntry.fromJson(json)!.unitValue, 752.08);
+      priceBasis = PriceBasis.low;
+      addTearDown(() => priceBasis = PriceBasis.trend);
+      expect(e.unitValue, 749.0);
+      expect(SharedEntry.fromJson(json)!.unitValue, 749.0);
     });
   });
 
