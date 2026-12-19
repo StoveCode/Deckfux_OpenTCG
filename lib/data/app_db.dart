@@ -263,4 +263,26 @@ CREATE TABLE IF NOT EXISTS ygo_limits (
   void setMeta(String key, String? value) {
     db.execute('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [key, value]);
   }
+
+  int _steps = 0;
+
+  /// Führt [body] ganz oder gar nicht aus: Wirft es, steht die Datenbank
+  /// danach so da wie davor. Lässt sich schachteln, und Schritte darin, die
+  /// selbst einen Sicherungspunkt setzen (das Einlesen der Sicherung), gehen
+  /// mit zurück.
+  T atomically<T>(T Function() body) {
+    final name = 'schritt_${_steps++}';
+    db.execute('SAVEPOINT $name');
+    try {
+      final result = body();
+      db.execute('RELEASE $name');
+      return result;
+    } catch (_) {
+      db.execute('ROLLBACK TO $name');
+      db.execute('RELEASE $name');
+      rethrow;
+    } finally {
+      _steps--;
+    }
+  }
 }

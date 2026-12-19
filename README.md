@@ -394,8 +394,11 @@ statistics show the bar for white clearly in the light theme.
 - **Network use:** the About page lists every connection the app makes:
   what it sends, when and where.
 - **Light and dark mode**, or as the device.
-- **Backup** of library, decks, trades, price alerts and value history as a file. “Backup and erase” can also erase all app
-  data; the app then starts as if new.
+- **Backup** as a file, for example for a new phone: library with folders, decks, trades, price alerts, value history
+  and, since 1.35.0, the settings, the version remembered per card, the price history of every card, collections
+  shared by others and what the app has learned about rarities on Cardmarket. Card data, prices and images are not
+  in it; the app downloads them again. On import the app checks the file first; if anything fails, everything stays
+  as it was. “Backup and erase” can also erase all app data; the app then starts as if new.
 - **Updates** from this repository, checked once a day (Android).
 
 <p align="center">

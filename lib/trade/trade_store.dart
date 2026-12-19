@@ -1434,7 +1434,7 @@ class TradeStore extends ChangeNotifier {
     final db = _db.db;
     final now = DateTime.now().toIso8601String();
     var read = 0;
-    db.execute('BEGIN');
+    db.execute('SAVEPOINT sicherung_handel');
     try {
       if (decks != null) {
         if (replace) {
@@ -1512,9 +1512,10 @@ class TradeStore extends ChangeNotifier {
           );
         }
       }
-      db.execute('COMMIT');
+      db.execute('RELEASE sicherung_handel');
     } catch (_) {
-      if (!db.autocommit) db.execute('ROLLBACK');
+      db.execute('ROLLBACK TO sicherung_handel');
+      db.execute('RELEASE sicherung_handel');
       rethrow;
     }
     notifyListeners();

@@ -78,8 +78,22 @@ class _TcgCollectorAppState extends State<TcgCollectorApp> {
   final _SnackBarOnPageChange _snacks = _SnackBarOnPageChange();
   final CloseKeyboardOnReturn _keyboard = CloseKeyboardOnReturn();
 
-  /// Während „Alle Daten löschen“ steht nur eine leere Fläche da.
+  /// Während „Alle Daten löschen“ und beim Neuaufbau nach einer Sicherung
+  /// steht nur eine leere Fläche da.
   bool _erasing = false;
+
+  /// Eine Sicherung hat die Einstellungen ersetzt: Die ganze Oberfläche
+  /// baut sich ab und mit den neuen Einstellungen wieder auf, wie nach
+  /// einem Neustart der App. So gilt alles sofort, auch was Seiten nur beim
+  /// Öffnen lesen (Ansicht der Bibliothek, Scan).
+  Future<void> _restart() async {
+    setState(() => _erasing = true);
+    await SchedulerBinding.instance.endOfFrame;
+    final old = _settings;
+    _settings = AppSettings(widget.db);
+    old.dispose();
+    if (mounted) setState(() => _erasing = false);
+  }
 
   /// Alle Daten löschen: Erst baut sich die ganze Oberfläche ab, damit kein
   /// Dienst mehr in die Datenbank schreibt, dann wird geleert, dann beginnt
@@ -135,6 +149,7 @@ class _TcgCollectorAppState extends State<TcgCollectorApp> {
                     settings: _settings,
                     alertDevice: widget.alertDevice,
                     onEraseAll: _eraseAll,
+                    onRestored: _restart,
                   ),
       ),
     );
@@ -168,7 +183,14 @@ class _SnackBarOnPageChange extends NavigatorObserver {
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.db, required this.settings, this.alertDevice, this.onEraseAll});
+  const HomeShell({
+    super.key,
+    required this.db,
+    required this.settings,
+    this.alertDevice,
+    this.onEraseAll,
+    this.onRestored,
+  });
 
   final AppDb db;
   final AppSettings settings;
@@ -176,6 +198,9 @@ class HomeShell extends StatefulWidget {
 
   /// „Alle Daten löschen“ in den Einstellungen.
   final Future<void> Function()? onEraseAll;
+
+  /// Nach einer Sicherung mit Einstellungen: die App neu aufbauen.
+  final Future<void> Function()? onRestored;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -505,6 +530,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               alerts: _alerts,
               images: _images,
               onEraseAll: widget.onEraseAll,
+              onRestored: widget.onRestored,
               page: page,
               // Wie nach dem Laden im Hintergrund: Die Bibliothek rechnet mit
               // den neuen Preisen, erreichte Alarme melden sich. Ein langer

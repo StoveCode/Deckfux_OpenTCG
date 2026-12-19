@@ -321,7 +321,7 @@ class PriceAlerts extends ChangeNotifier {
     if (data is! Map<String, dynamic> || data['priceAlerts'] is! List) return 0;
     final db = _db.db;
     var n = 0;
-    db.execute('BEGIN');
+    db.execute('SAVEPOINT sicherung_alarme');
     try {
       if (replace) db.execute('DELETE FROM price_alerts');
       for (final r in (data['priceAlerts'] as List).whereType<Map<String, dynamic>>()) {
@@ -356,9 +356,10 @@ class PriceAlerts extends ChangeNotifier {
         );
         n += db.updatedRows;
       }
-      db.execute('COMMIT');
+      db.execute('RELEASE sicherung_alarme');
     } catch (_) {
-      if (!db.autocommit) db.execute('ROLLBACK');
+      db.execute('ROLLBACK TO sicherung_alarme');
+      db.execute('RELEASE sicherung_alarme');
       rethrow;
     }
     _changed();

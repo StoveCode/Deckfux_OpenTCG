@@ -1136,19 +1136,49 @@ class ScanSession extends ChangeNotifier {
 
   // --- Sicherung ----------------------------------------------------------
 
+  /// Die Fassung der Sicherungsdatei, die diese App schreibt.
+  static const int backupVersion = 7;
+
   /// Vollständige Sicherung der Bibliothek als JSON-Text. [extra] nimmt
   /// weitere Teile der App mit auf, zum Beispiel Decks und Handel.
   String exportBackup({Map<String, dynamic> extra = const {}}) => const JsonEncoder.withIndent(' ').convert({
         'format': 'tcg-collector-bibliothek',
         // Ab Version 2 stammen die Namen in der Sicherung aus den Daten, ab
         // Version 3 gehören Decks und Handel dazu, ab Version 4 die Ordner,
-        // ab Version 5 der Wertverlauf, ab Version 6 die Preisalarme.
-        'version': 6,
+        // ab Version 5 der Wertverlauf, ab Version 6 die Preisalarme, ab
+        // Version 7 Einstellungen, Preisverlauf je Karte, geteilte
+        // Sammlungen und gelernte Versionen (siehe BackupExtras).
+        'version': backupVersion,
         'exportedAt': DateTime.now().toIso8601String(),
         'folders': [for (final f in _folders) f.name],
         'entries': [for (final e in _entries.reversed) e.toJson(folder: folderName(e))],
         ...extra,
       });
+
+  /// Prüft, ob [text] eine Sicherung dieser App ist, bevor etwas gelöscht
+  /// wird; sonst eine [FormatException] mit dem Grund. Gibt zurück, ob sie
+  /// Einstellungen enthält (seit Version 7).
+  static bool checkBackup(String text) {
+    final Object? data;
+    try {
+      data = jsonDecode(text);
+    } catch (_) {
+      throw FormatException(tr('Die Datei ist unvollständig oder keine Sicherung dieser App.',
+          'The file is incomplete or not a backup from this app.'));
+    }
+    if (data is! Map<String, dynamic> || data['format'] != 'tcg-collector-bibliothek' || data['entries'] is! List) {
+      throw FormatException(tr('Das ist keine Sicherungsdatei dieser App.', 'This is not a backup file from this app.'));
+    }
+    for (final e in data['entries'] as List) {
+      try {
+        CardCandidate.fromJson((e as Map<String, dynamic>)['card'] as Map<String, dynamic>);
+      } catch (_) {
+        throw FormatException(tr('Die Sicherung enthält einen Eintrag, der sich nicht lesen lässt.',
+            'The backup contains an entry that cannot be read.'));
+      }
+    }
+    return data['settings'] is Map;
+  }
 
   /// Liest eine Sicherung ein. Mit [replace] ersetzt sie die Bibliothek,
   /// sonst kommen die Einträge dazu. Gibt die Zahl der Einträge zurück.
@@ -1181,7 +1211,9 @@ class ScanSession extends ChangeNotifier {
       }
     }
     final db = _db?.db;
-    db?.execute('BEGIN');
+    // Als Sicherungspunkt, nicht als eigene Transaktion: So lässt sich das
+    // Einlesen der ganzen Sicherung von außen zu einem Schritt bündeln.
+    db?.execute('SAVEPOINT sicherung_bibliothek');
     try {
       if (replace) {
         db?.execute('DELETE FROM library');
@@ -1222,9 +1254,10 @@ class ScanSession extends ChangeNotifier {
         _entries.insert(0, e);
         _save(e);
       }
-      db?.execute('COMMIT');
+      db?.execute('RELEASE sicherung_bibliothek');
     } catch (_) {
-      db?.execute('ROLLBACK');
+      db?.execute('ROLLBACK TO sicherung_bibliothek');
+      db?.execute('RELEASE sicherung_bibliothek');
       _load();
       rethrow;
     }

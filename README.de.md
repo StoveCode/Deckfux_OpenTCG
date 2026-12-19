@@ -352,8 +352,12 @@ beginnt, und ein Verlauf mit Rückgängig.
 - **Datenverkehr:** „Über Deckfux“ nennt jede Verbindung der App: was sie
   wann wohin sendet.
 - **Hell und dunkel**, oder wie das Gerät.
-- **Sicherung** von Bibliothek, Decks, Handel, Preisalarmen und Wertverlauf als Datei. Unter „Sicherung und Löschen“ lassen
-  sich auch alle Daten der App löschen; danach beginnt sie wie beim ersten Start.
+- **Sicherung** als Datei, etwa für ein neues Handy: Bibliothek mit Ordnern, Decks, Handel, Preisalarme, Wertverlauf
+  und seit 1.35.0 auch die Einstellungen, die je Karte gemerkte Version, der Preisverlauf jeder Karte, geteilte
+  Sammlungen anderer und was die App über Seltenheiten bei Cardmarket gelernt hat. Kartendaten, Preise und Bilder
+  stehen nicht darin, die lädt die App neu. Beim Importieren prüft die App die Datei zuerst; scheitert etwas,
+  bleibt alles, wie es war. Unter „Sicherung und Löschen“ lassen sich auch alle Daten der App löschen; danach
+  beginnt sie wie beim ersten Start.
 - **Updates** aus diesem Repository, einmal am Tag geprüft (Android).
 
 <p align="center">
@@ -684,7 +688,7 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   in einem Zug („Alle Kartendaten laden“, danach „Alle Kartendaten
   aktualisieren“) oder je Spiel und Sprache einzeln. Während des Ladens
   bleibt der Bildschirm an. Sicherung als Datei (Bibliothek, Decks, Handel,
-  Preisalarme und Wertverlauf).
+  Preisalarme, Verläufe und Einstellungen).
 - **Einstellungen, Cardmarket-Preise:** oben die Wahl „Preis einer Karte“
   (seit 1.34.0): „Trend“ (Vorgabe: was die Karte bei Cardmarket zuletzt etwa
   kostete) oder „Niedrigster Preis“ (das günstigste Angebot dort, gleich in

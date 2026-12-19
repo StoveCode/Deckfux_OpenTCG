@@ -441,7 +441,8 @@ class ValueHistory {
   // --- Sicherung ----------------------------------------------------------
 
   /// Der Wertverlauf für die Sicherungsdatei. Die Preise der einzelnen
-  /// Karten gehören nicht dazu; sie entstehen in wenigen Tagen neu.
+  /// Karten je Tag, aus denen die Seite „Wert“ ihre Linie rechnet, sichert
+  /// seit 1.35.0 `BackupExtras`.
   Map<String, dynamic> exportBackup() => {
         'valueHistory': [
           for (final r in _db.db.select('SELECT day, game, value, cards FROM value_history ORDER BY day, game'))
@@ -466,16 +467,17 @@ class ValueHistory {
           r,
     ];
     final db = _db.db;
-    db.execute('BEGIN');
+    db.execute('SAVEPOINT sicherung_wert');
     try {
       db.execute('DELETE FROM value_history');
       for (final r in rows) {
         db.execute('INSERT OR REPLACE INTO value_history (day, game, value, cards) VALUES (?,?,?,?)',
             [r['day'], r['game'], (r['value'] as num).toDouble(), (r['cards'] as num?)?.toInt() ?? 0]);
       }
-      db.execute('COMMIT');
+      db.execute('RELEASE sicherung_wert');
     } catch (_) {
-      if (!db.autocommit) db.execute('ROLLBACK');
+      db.execute('ROLLBACK TO sicherung_wert');
+      db.execute('RELEASE sicherung_wert');
       rethrow;
     }
     _written = null;

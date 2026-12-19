@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../alerts/price_alerts.dart';
+import '../core/app_backup.dart';
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
@@ -22,7 +23,6 @@ import '../data/card_lookup.dart';
 import '../data/cardmarket_data.dart';
 import '../data/image_download.dart';
 import '../data/models.dart';
-import '../library/value_history.dart';
 import '../scan/frame_reading.dart';
 import '../scan/full_photo.dart';
 import '../scan/scan_log.dart';
@@ -47,6 +47,7 @@ class SettingsScreen extends StatefulWidget {
     this.alerts,
     this.images,
     this.onEraseAll,
+    this.onRestored,
     this.onDataChanged,
     this.page,
   });
@@ -64,6 +65,16 @@ class SettingsScreen extends StatefulWidget {
   /// Alle Daten löschen; danach beginnt die App wie beim ersten Start. Ohne
   /// Angabe fehlt die Zeile (Tests).
   final Future<void> Function()? onEraseAll;
+
+  /// Nimmt die geschriebene Sicherungsdatei entgegen. Tests ersetzen damit
+  /// das Teilen-Blatt des Systems.
+  @visibleForTesting
+  static Future<void> Function(String path)? deliverBackup;
+
+  /// Eine Sicherung hat die Einstellungen ersetzt: Die App baut sich mit
+  /// ihnen neu auf (Sprache, Aussehen, Spiele, Scan). Ohne Angabe bleibt die
+  /// Oberfläche stehen (Tests).
+  final Future<void> Function()? onRestored;
 
   /// Der Download der Kartenbilder vorab. Ohne ihn fehlt der Bereich
   /// „Kartenbilder“ (Tests).
@@ -115,16 +126,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final day = DateTime.now().toIso8601String().substring(0, 10);
       final file = File(p.join(dir.path, tr('deckfux-sicherung-$day.json', 'deckfux-backup-$day.json')));
       // Die Sicherung enthält die Bibliothek, die Decks, den Handel, den
-      // Wertverlauf und die Preisalarme.
+      // Wertverlauf, die Preisalarme und seit 1.35.0 auch die Einstellungen,
+      // den Preisverlauf je Karte, geteilte Sammlungen und gelernte Versionen.
       await file.writeAsString(
-        widget.session.exportBackup(extra: {
-          ...widget.trade.exportBackup(),
-          ...ValueHistory(widget.lookup.db).exportBackup(),
-          ...(widget.alerts ?? PriceAlerts(widget.lookup.db)).exportBackup(),
-        }),
+        exportAppBackup(
+          widget.lookup.db,
+          session: widget.session,
+          trade: widget.trade,
+          alerts: widget.alerts ?? PriceAlerts(widget.lookup.db),
+        ),
         flush: true,
       );
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')]));
+      final deliver = SettingsScreen.deliverBackup;
+      if (deliver != null) {
+        await deliver(file.path);
+      } else {
+        await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'application/json')]));
+      }
     } catch (e) {
       _toast(tr('Die Sicherung ließ sich nicht erstellen: $e', 'The backup could not be created: $e'));
     }
@@ -137,6 +155,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (path == null || !mounted) return;
       final text = await File(path).readAsString();
       if (!mounted) return;
+      // Erst prüfen, dann fragen: Eine fremde oder abgeschnittene Datei
+      // scheitert hier, bevor etwas gelöscht ist.
+      final withSettings = ScanSession.checkBackup(text);
       // Auf einem leeren Gerät, dem Fall „neues Handy“, gibt es nichts zu
       // ersetzen: Die Frage entfällt, und die Sicherung bringt ihren
       // Wertverlauf mit, den „Dazu“ liegen ließe. Leer heißt auch ohne
@@ -154,7 +175,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final what = [
         ..._storedParts(haveCards, haveDecks),
         if (folders > 0) tr('$folders Ordner', '$folders ${folders == 1 ? 'folder' : 'folders'}'),
-        tr('Handel und Preisalarme', 'trade and price alerts'),
+        withSettings
+            ? tr('Handel, Preisalarme und Einstellungen', 'trade, price alerts and settings')
+            : tr('Handel und Preisalarme', 'trade and price alerts'),
       ].join(', ');
       final replace = empty
           ? true
@@ -181,12 +204,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             );
       if (replace == null) return;
-      final n = widget.session.importBackup(text, replace: replace);
-      final (decks, trades) = widget.trade.importBackup(text, replace: replace);
-      // Ersetzt die Sicherung die Bibliothek, gilt auch ihr Wertverlauf.
-      ValueHistory(widget.lookup.db).importBackup(text, replace: replace);
-      // Ohne Frage bleiben Preisalarme, die auf dem neuen Gerät schon stehen.
-      (widget.alerts ?? PriceAlerts(widget.lookup.db)).importBackup(text, replace: replace && !empty);
+      // Ganz oder gar nicht: Scheitert ein Teil, steht alles wie davor. Ohne
+      // Frage bleiben Preisalarme, die auf dem neuen Gerät schon stehen.
+      final result = importAppBackup(
+        widget.lookup.db,
+        text,
+        session: widget.session,
+        trade: widget.trade,
+        alerts: widget.alerts ?? PriceAlerts(widget.lookup.db),
+        replace: replace,
+        keepAlerts: empty,
+      );
+      final n = result.entries, decks = result.decks, trades = result.trades;
+      final settingsRestored = result.settings;
       final parts = [
         tr('$n ${n == 1 ? 'Eintrag' : 'Einträge'} der Bibliothek', n == 1 ? '1 library entry' : '$n library entries'),
         if (decks > 0) tr('$decks ${decks == 1 ? 'Deck' : 'Decks'}', decks == 1 ? '1 deck' : '$decks decks'),
@@ -194,7 +224,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
           tr('$trades ${trades == 1 ? 'Eintrag' : 'Einträge'} im Handel',
               trades == 1 ? '1 trade entry' : '$trades trade entries'),
       ];
-      _toast(tr('${parts.join(', ')} importiert.', 'Imported ${parts.join(', ')}.'));
+      final done = tr('${parts.join(', ')} importiert.', 'Imported ${parts.join(', ')}.');
+      // Ein neues Handy hat noch keine Kartendaten: Ohne sie haben Deckzeilen
+      // ohne festgelegte Version keinen Preis, und das Deck wirkt zu billig.
+      final chosen = widget.lookup.db.meta('app_games')?.split(',');
+      final noData = Game.values.any((g) => (chosen?.contains(g.name) ?? true) && !widget.lookup.cards.loaded(g));
+      final hint = noData
+          ? tr('Die Kartendaten fehlen auf diesem Gerät noch. Lade sie unter Einstellungen, Kartendaten, dann stimmen auch die Werte der Decks.',
+              'Card data is still missing on this device. Download it under Settings, Card data; deck values are complete after that.')
+          : null;
+      final restart = widget.onRestored;
+      if (!settingsRestored || restart == null) {
+        _toast(hint == null ? done : '$done $hint');
+        return;
+      }
+      // Mit den Einstellungen der Sicherung beginnt die Oberfläche neu;
+      // eine Meldung am unteren Rand ginge dabei verloren.
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('Sicherung importiert', 'Backup imported')),
+          content: Text([
+            tr('$done Die Einstellungen aus der Sicherung gelten jetzt.', '$done The settings from the backup apply now.'),
+            ?hint,
+          ].join('\n\n')),
+          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+        ),
+      );
+      await restart();
     } catch (e) {
       _toast(tr('Die Datei ließ sich nicht importieren: ${e is FormatException ? e.message : e}',
           'The file could not be imported: ${e is FormatException ? e.message : e}'));
@@ -895,8 +953,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return [
       Group(
         // Wie die Frage beim Importieren: Die Preisalarme kommen mit.
-        footer: tr('Bibliothek, Decks, Handel und Preisalarme in einer Datei, etwa für ein neues Handy.',
-            'Library, decks, trade and price alerts in one file, for example for a new phone.'),
+        footer: tr(
+            'Bibliothek, Decks, Handel, Preisalarme, Verläufe und Einstellungen in einer Datei, etwa für ein neues Handy.',
+            'Library, decks, trade, price alerts, histories and settings in one file, for example for a new phone.'),
         children: [
           GroupRow(title: tr('Sicherung exportieren', 'Export backup'), action: true, onTap: _exportBackup),
           // Ein Wort für eine Richtung, wie „Importieren“ in der Bibliothek.

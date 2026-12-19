@@ -199,8 +199,12 @@ void main() {
     // Ein Wort je Richtung: exportieren und importieren.
     expect(find.text('Sicherung exportieren'), findsOneWidget);
     expect(find.text('Sicherung importieren'), findsOneWidget);
-    // Was in der Datei steht, wie die Frage beim Importieren: auch die Preisalarme.
-    expect(find.text('Bibliothek, Decks, Handel und Preisalarme in einer Datei, etwa für ein neues Handy.'), findsOneWidget);
+    // Was in der Datei steht, wie die Frage beim Importieren: auch die
+    // Preisalarme und seit 1.35.0 Verläufe und Einstellungen.
+    expect(
+        find.text('Bibliothek, Decks, Handel, Preisalarme, Verläufe und Einstellungen in einer Datei, etwa für ein '
+            'neues Handy.'),
+        findsOneWidget);
     await back();
     await open('Über $appName');
     expect(find.text(appName), findsOneWidget);

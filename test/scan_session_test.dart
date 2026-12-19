@@ -86,8 +86,9 @@ void bibliothekTests() {
     s.importBackup(backup(2), replace: true);
     final neu = {for (final e in s.entries) e.card.name: e.card.printedName};
     expect(neu['Borderland Ranger'], 'Grenzlandwaldlaufer');
-    // Version 3: Decks und Handel gehören zur Sicherung.
-    expect(jsonDecode(s.exportBackup())['version'], 6);
+    // Version 3: Decks und Handel gehören zur Sicherung; seit Version 7
+    // auch Einstellungen und Verläufe (test/backup_roundtrip_test.dart).
+    expect(jsonDecode(s.exportBackup())['version'], 7);
   });
 
   test('Yu-Gi-Oh: Seltenheit für einzelne Exemplare desselben Drucks, die übrigen bleiben', () {
