@@ -143,7 +143,7 @@ void main() {
     expect(KeepAwake.active, isFalse);
   });
 
-  testWidgets('EDH zu viert: Marken, Commander-Schaden und Name im Blatt des Spielers', (tester) async {
+  testWidgets('EDH zu viert: Marken und Commander-Schaden im Blatt des Spielers', (tester) async {
     final counter = LifeCounter(db)..start(LifeFormat.edh, players: 4);
     await open(tester, counter);
     for (var i = 0; i < 4; i++) {
@@ -154,6 +154,16 @@ void main() {
     expect(find.text('Commander-Schaden'), findsOneWidget);
     expect(find.text('Von Spieler 1'), findsNothing, reason: 'der eigene Commander steht nicht zur Wahl');
     expect(find.text('Von Spieler 3'), findsOneWidget);
+    // Jeder Mitspieler steht mit seiner Farbe da; wann man verliert, steht
+    // an der Zeile, nicht als Text unter der Gruppe.
+    expect(
+      tester.widgetList<LifeColorDot>(find.byType(LifeColorDot)).map((d) => d.color),
+      [for (var i = 1; i < 4; i++) counter.current.players[i].color],
+    );
+    expect(find.text('Ab 10 verloren'), findsOneWidget);
+    expect(find.textContaining('Giftmarken'), findsNothing);
+    // Name und Farbe ändert man am Namen auf dem Feld, nicht hier.
+    expect(find.byKey(const ValueKey('leben-name')), findsNothing);
 
     await step(tester, 'leben-commander-2', times: 3);
     expect(counter.current.players[0].commander, {2: 3});
@@ -167,13 +177,12 @@ void main() {
     expect(counter.current.players[0].mark(LifeMark.poison), 2);
     expect(counter.current.players[0].mark(LifeMark.tax), 2);
 
-    await tester.ensureVisible(find.byKey(const ValueKey('leben-name')));
-    await tester.enterText(
-      find.descendant(of: find.byKey(const ValueKey('leben-name')), matching: find.byType(EditableText)),
-      'Anna',
-    );
-    await tester.pumpAndSettle();
     await closeSheet(tester);
+    await tester.tap(find.byKey(const ValueKey('leben-name-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('leben-name-feld')), 'Anna');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
 
     expect(life(tester, 0), '38');
     expect(find.text('Anna'), findsOneWidget);
@@ -218,7 +227,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'EDH'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('21 Kampfschaden'), findsOneWidget);
+    expect(find.text('Ab 21 Schaden durch denselben Commander verloren'), findsOneWidget);
     expect(find.descendant(of: find.byType(GroupStepper), matching: find.text('4')), findsOneWidget);
     expect(find.descendant(of: find.byTooltip('Startleben'), matching: find.text('40')), findsOneWidget);
     // Bis zum Knopf bleibt das laufende Spiel, wie es ist.

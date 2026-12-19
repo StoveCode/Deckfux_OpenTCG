@@ -2163,7 +2163,7 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                       german: german == l.name ? null : german,
                       warning: issues
                           .where((x) => x.card != null && keys.contains(TradeStore.nameKey(_deck.game, x.card!)))
-                          .map((x) => x.text)
+                          .map((x) => x.inRow)
                           .firstOrNull,
                       onTap: () => _lineSheet(l),
                       onProxy: (on) => _setProxy(l, on),

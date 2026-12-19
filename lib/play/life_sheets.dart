@@ -69,10 +69,10 @@ class _NewGameSheetState extends State<_NewGameSheet> {
       children: [
         const SizedBox(height: Space.s),
         Group(
-          footer: _format.note,
           children: [
             GroupMenu<String>(
               label: 'Format',
+              subtitle: _format.note,
               value: _format.key,
               items: [for (final f in LifeFormat.of(_running.game)) (f.key, f.label)],
               onChanged: _setFormat,
@@ -188,15 +188,6 @@ class _MarksSheet extends StatefulWidget {
 }
 
 class _MarksSheetState extends State<_MarksSheet> {
-  late final TextEditingController _name =
-      TextEditingController(text: widget.counter.current.players[widget.player].name);
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final counter = widget.counter, player = widget.player;
@@ -210,31 +201,19 @@ class _MarksSheetState extends State<_MarksSheet> {
           title: game.nameOf(player),
           children: [
             const SizedBox(height: Space.s),
-            Group(
-              children: [
-                GroupField(
-                  key: const ValueKey('leben-name'),
-                  label: 'Name', // l10n-ok
-                  controller: _name,
-                  hint: game.placeName(player),
-                  onChanged: (v) => counter.apply((g) => g.players[player].name = v.trim()),
-                ),
-              ],
-            ),
             if (game.format.commanderDamage)
               Group(
                 title: tr('Commander-Schaden', 'Commander damage'),
                 footer: tr(
-                  'Kampfschaden durch den Commander eines Mitspielers. Er zieht zugleich Leben ab. '
-                      'Ab $commanderLimit durch denselben Commander ist das Spiel verloren.',
-                  'Combat damage from another player’s commander. It also reduces life. '
-                      'At $commanderLimit from the same commander the game is lost.',
+                  'Zieht zugleich Leben ab. Ab $commanderLimit durch denselben Commander verloren.',
+                  'Also reduces life. Lost at $commanderLimit from the same commander.',
                 ),
                 children: [
                   for (var from = 0; from < game.players.length; from++)
                     if (from != player)
                       GroupStepper(
                         key: ValueKey('leben-commander-$from'),
+                        leading: LifeColorDot(game.players[from].color),
                         label: tr('Von ${game.nameOf(from)}', 'From ${game.nameOf(from)}'),
                         value: p.commander[from] ?? 0,
                         min: 0,
@@ -246,16 +225,13 @@ class _MarksSheetState extends State<_MarksSheet> {
               ),
             Group(
               title: tr('Marken', 'Counters'),
-              footer: tr(
-                'Ab $poisonLimit Giftmarken ist das Spiel verloren.',
-                'With $poisonLimit poison counters the game is lost.',
-              ),
               children: [
                 for (final m in LifeMark.values)
                   if (m != LifeMark.tax || game.format.commander)
                     GroupStepper(
                       key: ValueKey('leben-marke-${m.name}'),
                       label: m.label,
+                      subtitle: m == LifeMark.poison ? tr('Ab $poisonLimit verloren', 'Lost at $poisonLimit') : null,
                       value: p.mark(m),
                       min: 0,
                       onChanged: (v) => counter.apply(

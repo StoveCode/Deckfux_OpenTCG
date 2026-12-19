@@ -1262,12 +1262,14 @@ void main() {
     expect(store.decks.single.bracket, 2);
     expect(find.descendant(of: find.byKey(const ValueKey('bracket')), matching: find.text('Bracket 2')), findsOneWidget,
         reason: 'die Zeile zeigt das Bracket');
-    // Rhystic Study passt nicht zu Bracket 2: Hinweis an der Karte und in der Übersicht.
-    expect(find.text('Rhystic Study ist ein Game Changer, in Bracket 2 nicht vorgesehen.'), findsOneWidget);
+    // Rhystic Study passt nicht zu Bracket 2: Hinweis an der Karte (ohne
+    // ihren Namen, der dort schon steht) und in der Übersicht.
+    expect(find.text('Ist ein Game Changer, in Bracket 2 nicht vorgesehen'), findsOneWidget);
+    expect(find.text('Rhystic Study ist ein Game Changer, in Bracket 2 nicht vorgesehen.'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('hinweise')));
     await tester.pumpAndSettle();
     expect(find.textContaining('EDH: '), findsOneWidget);
-    expect(find.text('Rhystic Study ist ein Game Changer, in Bracket 2 nicht vorgesehen.'), findsNWidgets(2));
+    expect(find.text('Rhystic Study ist ein Game Changer, in Bracket 2 nicht vorgesehen.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -2450,8 +2452,14 @@ void main() {
     // Über den deutschen Namen gefunden, ohne Suchtaste und ohne Wartezeit.
     await tester.enterText(find.byType(TextField), 'abendst');
     await tester.pump();
-    expect(find.descendant(of: first, matching: find.text(_dingirsuName)), findsOneWidget);
+    // Der Treffer steht unter dem Namen da, über den er gefunden wurde:
+    // Mit dem englischen sähe er zu „abendst“ wie ein falscher Treffer aus.
+    expect(find.descendant(of: first, matching: find.text(_dingirsuGerman)), findsOneWidget);
+    expect(find.descendant(of: first, matching: find.text(_dingirsuName)), findsNothing);
     expect(find.descendant(of: first, matching: find.text('MAMS-EN036 · NM · EN · 2×')), findsOneWidget);
+    // Die Eingabe engt auch die Liste ein, die Summe oben sagt das.
+    expect(find.text('Summe der gezeigten Verkäufe'), findsOneWidget);
+    expect(find.text('Summe der Verkäufe'), findsNothing);
     expect(find.descendant(of: first, matching: find.text('4,29 €')), findsOneWidget);
     expect(find.byKey(const ValueKey('handel-treffer-1')), findsNothing, reason: 'der Proxy fehlt');
     expect(inHits(find.text('„abendst“ in allen Karten suchen')), findsOneWidget);
@@ -2465,17 +2473,19 @@ void main() {
     expect(store.sales.single.quantity, 1);
     expect(store.sales.single.copy, isNotNull, reason: 'das Exemplar der Bibliothek, nicht nur der Name');
     expect(find.descendant(of: first, matching: find.text('MAMS-EN036 · NM · EN · 1 von 2 frei')), findsOneWidget);
-    // Der Eintrag steht gleich in der Liste darunter: der Name zweimal.
-    expect(find.text(_dingirsuName), findsNWidgets(2));
+    // Der Eintrag steht gleich in der Liste darunter, dort mit dem
+    // englischen Namen wie alle Einträge.
+    expect(find.text(_dingirsuName), findsOneWidget);
+    expect(find.text(_dingirsuGerman), findsOneWidget);
     // Auch die Zeile selbst merkt vor. Sind alle vorgemerkt, sagt sie es.
-    await tester.tap(find.descendant(of: first, matching: find.text(_dingirsuName)));
+    await tester.tap(find.descendant(of: first, matching: find.text(_dingirsuGerman)));
     await tester.pump();
     expect(store.sales.single.quantity, 2);
     expect(store.unplannedOf(mine), 0);
     expect(find.descendant(of: first, matching: find.text('MAMS-EN036 · NM · EN · vorgemerkt')), findsOneWidget);
     expect(plus, findsNothing);
     expect(find.descendant(of: first, matching: find.byIcon(Icons.check)), findsOneWidget);
-    await tester.tap(find.descendant(of: first, matching: find.text(_dingirsuName)), warnIfMissed: false);
+    await tester.tap(find.descendant(of: first, matching: find.text(_dingirsuGerman)), warnIfMissed: false);
     await tester.pump();
     expect(store.sales.single.quantity, 2, reason: 'mehr als da ist, lässt sich nicht vormerken');
 

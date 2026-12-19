@@ -52,22 +52,21 @@ class LifeFormat {
         _ => tr('Duell', 'Duel'),
       };
 
-  /// Was das Format bedeutet, unter der Auswahl.
+  /// Was das Format bedeutet, als zweite Zeile unter seiner Auswahl. Das
+  /// Startleben steht bei Magic in der eigenen Zeile darunter, hier also
+  /// nicht noch einmal.
   String get note => switch (key) {
         'classic' => tr(
-            'Standard, Pioneer, Modern, Legacy, Vintage, Pauper und Limited: 20 Leben.',
-            'Standard, Pioneer, Modern, Legacy, Vintage, Pauper and Limited: 20 life.',
+            'Standard, Pioneer, Modern, Legacy, Vintage, Pauper, Limited',
+            'Standard, Pioneer, Modern, Legacy, Vintage, Pauper, Limited',
           ),
         'commander' => tr(
-            '40 Leben. 21 Kampfschaden desselben Commanders heißt verloren.',
-            '40 life. 21 combat damage from the same commander means you lose.',
+            'Ab $commanderLimit Schaden durch denselben Commander verloren',
+            'Lost at $commanderLimit damage from the same commander',
           ),
-        'brawl' => tr(
-            '25 Leben zu zweit, 30 ab drei Spielern. Commander-Schaden zählt nicht.',
-            '25 life with two players, 30 with three or more. Commander damage does not count.',
-          ),
-        'speed' => tr('4000 Life Points.', '4000 Life Points.'),
-        _ => tr('8000 Life Points.', '8000 Life Points.'),
+        'brawl' => tr('Commander-Schaden zählt nicht', 'Commander damage does not count'),
+        'speed' => '4000 Life Points',
+        _ => '8000 Life Points',
       };
 
   static const classic = LifeFormat('classic', Game.magic, 20);

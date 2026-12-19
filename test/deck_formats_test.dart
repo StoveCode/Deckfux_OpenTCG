@@ -30,6 +30,18 @@ void main() {
       'Llanowar Elves: 5 Stück, erlaubt 4.',
       'Lightning Bolt ist in Standard nicht erlaubt.',
     ]);
+    // In der Zeile der Karte steht derselbe Hinweis ohne ihren Namen.
+    expect(issues.map((i) => i.inRow), ['5 Stück, erlaubt 4', 'In Standard nicht erlaubt']);
+  });
+
+  test('Hinweis in der Zeile der Karte: ohne den Namen, sonst der ganze Satz', () {
+    const banned = DeckIssue('Oko ist in Modern verboten.', card: 'Oko', row: 'In Modern verboten');
+    expect(banned.inRow, 'In Modern verboten');
+    // Ohne eigene Fassung fällt der Name am Anfang weg.
+    expect(const DeckIssue('Rhystic Study ist ein Game Changer.', card: 'Rhystic Study').inRow, 'Ist ein Game Changer');
+    // Steht der Name nicht vorn oder gilt der Hinweis dem ganzen Deck, bleibt der Satz.
+    expect(const DeckIssue('Endlose Extrazüge mit A + B.', card: 'A').inRow, 'Endlose Extrazüge mit A + B.');
+    expect(const DeckIssue('EDH braucht genau 100 Karten.').inRow, 'EDH braucht genau 100 Karten.');
   });
 
   test('Vintage: eingeschränkte Karten nur einmal; Ratten beliebig oft', () {

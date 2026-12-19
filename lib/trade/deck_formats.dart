@@ -150,10 +150,26 @@ class DeckFormat {
 /// Ein Verstoß gegen die Regeln des Formats. Mit [card] betrifft er eine
 /// Karte, sonst das ganze Deck.
 class DeckIssue {
-  const DeckIssue(this.text, {this.card});
+  const DeckIssue(this.text, {this.card, this.row});
 
   final String text;
   final String? card;
+
+  /// Derselbe Hinweis für die Zeile der Karte: ohne ihren Namen, der dort
+  /// schon steht. Ohne Angabe zeigt die Zeile [text].
+  final String? row;
+
+  /// Was in der Zeile der Karte steht. Beginnt [text] mit dem Namen der
+  /// Karte, fällt er dort weg („Ist ein Game Changer“).
+  String get inRow {
+    if (row != null) return row!;
+    final name = card;
+    if (name == null || !text.startsWith('$name ') || text.length < name.length + 2) return text;
+    final rest = text.substring(name.length + 1);
+    final short = rest.endsWith('.') ? rest.substring(0, rest.length - 1) : rest;
+    if (short.isEmpty) return text;
+    return short[0].toUpperCase() + short.substring(1);
+  }
 }
 
 /// Prüft ein Deck gegen sein Format. Blockiert nichts, sagt nur, was nicht
@@ -250,23 +266,39 @@ class DeckRules {
       if (f.game == Game.magic && f.scryfall != null) {
         final status = legal?.call(name)?[f.scryfall];
         if (status == 'banned') {
-          issues.add(DeckIssue(tr('$name ist in ${f.label} verboten.', '$name is banned in ${f.label}.'), card: name));
+          issues.add(DeckIssue(
+            tr('$name ist in ${f.label} verboten.', '$name is banned in ${f.label}.'),
+            card: name,
+            row: tr('In ${f.label} verboten', 'Banned in ${f.label}'),
+          ));
           continue;
         }
         if (status == 'not_legal') {
-          issues.add(DeckIssue(tr('$name ist in ${f.label} nicht erlaubt.', '$name is not legal in ${f.label}.'), card: name));
+          issues.add(DeckIssue(
+            tr('$name ist in ${f.label} nicht erlaubt.', '$name is not legal in ${f.label}.'),
+            card: name,
+            row: tr('In ${f.label} nicht erlaubt', 'Not legal in ${f.label}'),
+          ));
           continue;
         }
         if (status == 'restricted') max = 1;
       }
       if (f.pool != null && inPool?.call(name, f.pool!) == false) {
-        issues.add(DeckIssue(tr('$name ist in ${f.label} nicht erlaubt.', '$name is not legal in ${f.label}.'), card: name));
+        issues.add(DeckIssue(
+          tr('$name ist in ${f.label} nicht erlaubt.', '$name is not legal in ${f.label}.'),
+          card: name,
+          row: tr('In ${f.label} nicht erlaubt', 'Not legal in ${f.label}'),
+        ));
         continue;
       }
       if (f.list != null) {
         final allowed = limit?.call(name, f.list!);
         if (allowed == 0 && !f.limitedBecomesOne) {
-          issues.add(DeckIssue(tr('$name ist verboten.', '$name is forbidden.'), card: name));
+          issues.add(DeckIssue(
+            tr('$name ist verboten.', '$name is forbidden.'),
+            card: name,
+            row: tr('Verboten', 'Forbidden'),
+          ));
           continue;
         }
         if (allowed == 0 || allowed == 1) max = 1;
@@ -276,6 +308,7 @@ class DeckRules {
         issues.add(DeckIssue(
           tr('$name: $n Stück, erlaubt ${max == 1 ? 'eine' : max}.', '$name: $n copies, ${max == 1 ? 'one' : max} allowed.'),
           card: name,
+          row: tr('$n Stück, erlaubt ${max == 1 ? 'eine' : max}', '$n copies, ${max == 1 ? 'one' : max} allowed'),
         ));
       }
     }
@@ -298,6 +331,7 @@ class DeckRules {
             issues.add(DeckIssue(
               tr('$name liegt außerhalb der Farben des Commanders.', "$name is outside the commander's colors."),
               card: l.name,
+              row: tr('Außerhalb der Farben des Commanders', "Outside the commander's colors"),
             ));
           }
         }

@@ -332,9 +332,20 @@ class _GroupFieldState extends State<GroupField> {
 /// Auswahl in einer Zeile: Beschriftung links, der gewählte Wert rechts; ein
 /// Tippen öffnet die Liste.
 class GroupMenu<T> extends StatelessWidget {
-  const GroupMenu({super.key, required this.label, required this.value, required this.items, required this.onChanged});
+  const GroupMenu({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.subtitle,
+  });
 
   final String label;
+
+  /// Zweite Zeile unter der Beschriftung, etwa was die gewählte Einstellung
+  /// bedeutet.
+  final String? subtitle;
   final T value;
   final List<(T, String)> items;
   final ValueChanged<T> onChanged;
@@ -353,6 +364,7 @@ class GroupMenu<T> extends StatelessWidget {
       ],
       child: GroupRow(
         title: label,
+        subtitle: subtitle,
         chevron: false,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -376,9 +388,13 @@ class GroupStepper extends StatelessWidget {
     this.min = 1,
     this.max,
     this.subtitle,
+    this.leading,
   });
 
   final String label;
+
+  /// Steht vor der Beschriftung, etwa ein Punkt in der Farbe eines Spielers.
+  final Widget? leading;
 
   /// Zweite Zeile unter der Beschriftung, etwa wofür die Zahl gilt.
   final String? subtitle;
@@ -395,6 +411,7 @@ class GroupStepper extends StatelessWidget {
     return GroupRow(
       title: label,
       subtitle: subtitle,
+      leading: leading,
       chevron: false,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

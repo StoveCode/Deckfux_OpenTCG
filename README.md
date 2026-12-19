@@ -365,8 +365,9 @@ statistics show the bar for white clearly in the light theme.
   a single copy once and keeps condition and language in full, even next to
   a long Yu-Gi-Oh rarity. Since 1.32.0 the search field in Trade searches as
   you type: under "Sales" the matching cards of your library appear below
-  it (a tap plans one copy), under "Purchases" the matching cards from the
-  card data (a tap leads to the versions).
+  it, each under the name your input matches (a tap plans one copy), under
+  "Purchases" the matching cards from the card data (a tap leads to the
+  versions).
 - **Selling suggestions:** shows which cards of your collection are worth a
   chosen amount or more and so worth selling. Tap cards and plan them for
   sale at the bottom, or all at once. Cards one of your decks needs are

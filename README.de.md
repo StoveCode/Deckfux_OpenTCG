@@ -563,8 +563,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Tippen links oder rechts ändert das Leben um 1, Halten um 10. „Marken“
   unter der Zahl öffnet das Blatt des Spielers: Gift (ab 10 verloren),
   Energie, Erfahrung, Verstrahlung, in EDH und Brawl die Commander-Steuer und
-  in EDH der Commander-Schaden je Mitspieler (zieht zugleich Leben ab, ab 21
-  durch denselben Commander verloren). „Neues Spiel“ im Menü beginnt von
+  in EDH der Commander-Schaden je Mitspieler, jeder mit dem Punkt in seiner
+  Farbe (zieht zugleich Leben ab, ab 21 durch denselben Commander verloren). „Neues Spiel“ im Menü beginnt von
   vorn, auf Wunsch mit eigenem Startleben. Yu-Gi-Oh: Betrag eintippen, dann
   beim Spieler abziehen, dazuzählen oder die Life Points halbieren; Duell mit
   8000, Speed Duel mit 4000 Life Points. Für beide: Würfel, Münze und das
@@ -600,7 +600,8 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   Treffer beim Tippen, ab dem zweiten Zeichen und in einem Feld direkt unter
   der Suche, höchstens acht. Unter „Verkauf“ sind es die Exemplare der
   Bibliothek mit Set, Zustand, Sprache und Preis, gefunden unter dem
-  englischen und dem deutschen Namen, ohne Proxys; das Plus oder ein Tippen
+  englischen und dem deutschen Namen (die Zeile nennt den Namen, zu dem
+  die Eingabe passt), ohne Proxys; das Plus oder ein Tippen
   auf die Zeile merkt ein Exemplar vor, die Zeile sagt danach „1 von 2 frei“
   oder „vorgemerkt“. Unter „Einkauf“ sind es die Karten aus den Kartendaten
   auf dem Gerät, mit deutschem Namen, Spiel und „besitzt 2“; ein Tippen

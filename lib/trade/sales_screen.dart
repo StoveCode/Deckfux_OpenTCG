@@ -740,7 +740,7 @@ class _SalesScreenState extends State<SalesScreen> {
         _HitRow(
           key: ValueKey('handel-treffer-$i'), // l10n-ok
           image: e.card.imageUrl,
-          title: e.card.name,
+          title: _hitName(q, e.card),
           subtitle: [
             e.card.setCode ?? e.card.setName,
             e.condition,
@@ -979,7 +979,17 @@ class _SalesScreenState extends State<SalesScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              _buying ? tr('Summe der Einkäufe', 'Purchases total') : tr('Summe der Verkäufe', 'Sales total'),
+                              // Engt die Eingabe die Liste ein, sagt die
+                              // Zeile das wie in der Bibliothek: Beim
+                              // Tippen fiele die Summe sonst scheinbar
+                              // grundlos auf null.
+                              q.isNotEmpty
+                                  ? (_buying
+                                      ? tr('Summe der gezeigten Einkäufe', 'Total of purchases shown')
+                                      : tr('Summe der gezeigten Verkäufe', 'Total of sales shown'))
+                                  : (_buying
+                                      ? tr('Summe der Einkäufe', 'Purchases total')
+                                      : tr('Summe der Verkäufe', 'Sales total')),
                               style: theme.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant),
                             ),
                             FittedBox(
@@ -1396,6 +1406,20 @@ int _matchRank(String q, Iterable<String?> names) {
     if (rank < best) best = rank;
   }
   return best;
+}
+
+/// Der Name, unter dem ein Treffer aus der Bibliothek dasteht: der englische,
+/// wenn die Eingabe [q] zu ihm passt, sonst der deutsche oder aufgedruckte,
+/// über den die Karte gefunden wurde. Stünde dort immer der englische Name,
+/// sähe „Fateshaper Aspirant“ zur Eingabe „Schick“ wie ein falscher Treffer
+/// aus.
+String _hitName(String q, CardCandidate card) {
+  final n = q.toLowerCase();
+  if (_matchRank(n, [card.name]) < _noMatch) return card.name;
+  for (final other in [card.germanName, card.printedName]) {
+    if (other != null && _matchRank(n, [other]) < _noMatch) return other;
+  }
+  return card.name;
 }
 
 /// Ein Treffer unter der Suche im Handel: kleines Bild, Name, eine Zeile dazu
