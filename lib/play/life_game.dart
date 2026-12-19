@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -134,11 +135,69 @@ const int poisonLimit = 10;
 /// Ab so viel Kampfschaden desselben Commanders ebenso (Abschnitt 903).
 const int commanderLimit = 21;
 
+/// Die Farbe eines Spielers. Sein Feld trägt sie, damit jeder am Tisch seins
+/// auf einen Blick findet (Stove, 19.12.2026: zum Spielstart zufällig
+/// verteilt, beim Namen wählbar). Die Reihenfolge läuft einmal um den
+/// Farbkreis: Daran misst der Zähler, wie verschieden zwei Farben sind.
+enum LifeColor {
+  red,
+  orange,
+  yellow,
+  green,
+  teal,
+  blue,
+  violet,
+  pink;
+
+  String get label => switch (this) {
+        LifeColor.red => tr('Rot', 'Red'),
+        LifeColor.orange => 'Orange',
+        LifeColor.yellow => tr('Gelb', 'Yellow'),
+        LifeColor.green => tr('Grün', 'Green'),
+        LifeColor.teal => tr('Türkis', 'Teal'),
+        LifeColor.blue => tr('Blau', 'Blue'),
+        LifeColor.violet => tr('Violett', 'Violet'),
+        LifeColor.pink => 'Pink',
+      };
+
+  static LifeColor? parse(String? name) => values.where((c) => c.name == name).firstOrNull;
+
+  /// Schritte auf dem Farbkreis bis zur anderen Farbe, auf dem kürzeren Weg.
+  int distanceTo(LifeColor other) {
+    final d = (index - other.index).abs();
+    return d > values.length - d ? values.length - d : d;
+  }
+
+  /// Eine Farbe, die am Tisch noch frei ist: die, die von den vergebenen am
+  /// weitesten weg liegt, damit zwei Spieler nicht Orange und Gelb bekommen,
+  /// solange es anders geht. Unter gleich guten entscheidet der Zufall, ohne
+  /// vergebene Farben also ganz. Sind alle vergeben, irgendeine (bei
+  /// höchstens sechs Spielern und acht Farben kommt das nicht vor).
+  static LifeColor pick(Iterable<LifeColor> used, Random random) {
+    final taken = used.toSet();
+    final free = [for (final c in values) if (!taken.contains(c)) c];
+    if (free.isEmpty) return values[random.nextInt(values.length)];
+    if (taken.isEmpty) return free[random.nextInt(free.length)];
+    int apart(LifeColor c) => taken.map(c.distanceTo).reduce(min);
+    final best = free.map(apart).reduce(max);
+    final good = [for (final c in free) if (apart(c) == best) c];
+    return good[random.nextInt(good.length)];
+  }
+}
+
 class LifePlayer {
-  LifePlayer(this.life, {this.name = ''});
+  LifePlayer(this.life, this.color, {this.name = ''});
 
   /// Selbst vergebener Name; leer heißt „Spieler 1“ nach dem Platz.
   String name;
+
+  /// Die Farbe seines Felds.
+  LifeColor color;
+
+  /// Hat der Spieler sie sich ausgesucht? Dann bleibt sie wie der Name über
+  /// ein neues Spiel hinweg auf seinem Platz. Eine zugeloste wird mit jedem
+  /// neuen Spiel neu gelost.
+  bool colorPicked = false;
   int life;
   final Map<LifeMark, int> marks = {};
 
@@ -173,12 +232,34 @@ class LifeEvent {
 
 /// Ein laufendes Spiel: Spieler, Stände und der Verlauf.
 class LifeGame {
-  LifeGame(this.format, {int players = 2, int? startLife, List<String> names = const []})
-      : startLife = startLife ?? format.lifeFor(format.game == Game.yugioh ? 2 : players),
-        players = [] {
+  /// [colors]: Farben, die auf ihrem Platz schon feststehen; wer keine hat
+  /// (null oder eine, die ein Platz davor schon trägt), bekommt eine zugelost.
+  LifeGame(
+    this.format, {
+    int players = 2,
+    int? startLife,
+    List<String> names = const [],
+    List<LifeColor?> colors = const [],
+    Random? random,
+  })  : startLife = startLife ?? format.lifeFor(format.game == Game.yugioh ? 2 : players),
+        players = [],
+        _random = random ?? Random() {
     final count = format.game == Game.yugioh ? 2 : players.clamp(minPlayers, maxPlayers);
+    // Erst, was feststeht, dann der Rest: So weicht die geloste Farbe auch
+    // der eines späteren Platzes aus.
+    final fixed = <int, LifeColor>{};
+    for (var i = 0; i < count && i < colors.length; i++) {
+      final c = colors[i];
+      if (c != null && !fixed.containsValue(c)) fixed[i] = c;
+    }
+    final used = fixed.values.toList();
     for (var i = 0; i < count; i++) {
-      this.players.add(LifePlayer(this.startLife, name: i < names.length ? names[i] : ''));
+      var color = fixed[i];
+      if (color == null) {
+        color = LifeColor.pick(used, _random);
+        used.add(color);
+      }
+      this.players.add(LifePlayer(this.startLife, color, name: i < names.length ? names[i] : ''));
     }
   }
 
@@ -194,6 +275,9 @@ class LifeGame {
   final int startLife;
   final List<LifePlayer> players;
   final List<LifeEvent> log = [];
+
+  /// Lost die Farben aus.
+  final Random _random;
 
   /// Yu-Gi-Oh: ein freier Zähler, etwa für Zählmarken auf einer Karte.
   int counter = 0;
@@ -274,7 +358,7 @@ class LifeGame {
     if (game != Game.magic) return;
     final wanted = count.clamp(minPlayers, maxPlayers);
     while (players.length < wanted) {
-      players.add(LifePlayer(startLife));
+      players.add(LifePlayer(startLife, LifeColor.pick([for (final p in players) p.color], _random)));
     }
     while (players.length > wanted) {
       final gone = players.length - 1;
@@ -284,6 +368,19 @@ class LifeGame {
       }
       log.removeWhere((e) => e.player == gone || e.from == gone);
     }
+  }
+
+  /// Gibt einem Spieler die Farbe, die er sich ausgesucht hat. Trägt sie
+  /// schon ein anderer, tauschen die beiden: Jede Farbe gibt es am Tisch nur
+  /// einmal.
+  void setColor(int player, LifeColor color) {
+    final p = players[player];
+    for (final other in players) {
+      if (!identical(other, p) && other.color == color) other.color = p.color;
+    }
+    p
+      ..color = color
+      ..colorPicked = true;
   }
 
   void _note(int player, String kind, int delta, int after, DateTime? now, bool merge) {
@@ -354,6 +451,8 @@ class LifeGame {
           for (final p in players)
             {
               if (p.name.isNotEmpty) 'name': p.name,
+              'color': p.color.name,
+              if (p.colorPicked) 'picked': true,
               'life': p.life,
               if (p.marks.isNotEmpty) 'marks': {for (final e in p.marks.entries) e.key.name: e.value},
               if (p.commander.isNotEmpty) 'cmd': {for (final e in p.commander.entries) '${e.key}': e.value},
@@ -365,7 +464,8 @@ class LifeGame {
       };
 
   /// Liest ein gespeichertes Spiel. Passt etwas nicht, beginnt ein neues.
-  static LifeGame fromJson(Game game, Object? json) {
+  /// Ein Spiel aus einer Version ohne Farben bekommt hier welche zugelost.
+  static LifeGame fromJson(Game game, Object? json, {Random? random}) {
     try {
       final m = json as Map<String, dynamic>;
       final saved = (m['players'] as List).cast<Map<String, dynamic>>();
@@ -373,12 +473,15 @@ class LifeGame {
         LifeFormat.byKey(m['format'] as String?, game),
         players: saved.length,
         startLife: m['start'] as int?,
+        colors: [for (final s in saved) LifeColor.parse(s['color'] as String?)],
+        random: random,
       );
-      if (g.players.length != saved.length) return LifeGame(LifeFormat.first(game));
+      if (g.players.length != saved.length) return LifeGame(LifeFormat.first(game), random: random);
       g.counter = (m['counter'] as int?) ?? 0;
       for (var i = 0; i < saved.length; i++) {
         final p = g.players[i], s = saved[i];
         p.name = (s['name'] as String?) ?? '';
+        p.colorPicked = s['picked'] == true;
         p.life = s['life'] as int;
         for (final e in ((s['marks'] as Map?) ?? const {}).entries) {
           final mark = LifeMark.parse(e.key as String);
@@ -402,7 +505,7 @@ class LifeGame {
       }
       return g;
     } catch (_) {
-      return LifeGame(LifeFormat.first(game));
+      return LifeGame(LifeFormat.first(game), random: random);
     }
   }
 }
@@ -411,22 +514,30 @@ class LifeGame {
 /// vorn ist. Der Stand liegt auf dem Gerät und überlebt das Schließen der
 /// App.
 class LifeCounter extends ChangeNotifier {
-  LifeCounter(this._db) {
+  /// [random] lost die Farben der Spieler aus; Tests geben einen festen mit.
+  LifeCounter(this._db, {Random? random}) : _random = random ?? Random() {
+    final raw = _db.meta(_key);
     Map<String, dynamic> saved = const {};
     try {
-      saved = jsonDecode(_db.meta(_key) ?? '{}') as Map<String, dynamic>;
+      saved = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
     } catch (_) {
       // Unlesbar: wie beim ersten Öffnen.
     }
     for (final g in Game.values) {
-      _games[g] = LifeGame.fromJson(g, saved[g.name]);
+      _games[g] = LifeGame.fromJson(g, saved[g.name], random: _random);
     }
     _game = Game.values.where((g) => g.name == saved['game']).firstOrNull ?? Game.magic;
+    // Beim ersten Öffnen und nach dem Update von einer Version ohne Farben
+    // sind sie eben gelost worden: gleich merken, sonst trüge jedes Feld beim
+    // nächsten Öffnen eine andere, solange niemand etwas zählt.
+    final now = _encode();
+    if (now != raw) _db.setMeta(_key, now);
   }
 
   static const String _key = 'life_counter';
 
   final AppDb _db;
+  final Random _random;
   final Map<Game, LifeGame> _games = {};
   late Game _game;
 
@@ -445,15 +556,24 @@ class LifeCounter extends ChangeNotifier {
     _save();
   }
 
-  /// Beginnt ein neues Spiel. Die Namen bleiben auf ihren Plätzen.
-  void start(LifeFormat format, {int players = 2, int? startLife}) {
+  /// Beginnt ein neues Spiel. Die Namen bleiben auf ihren Plätzen, ebenso
+  /// die Farben, die sich ein Spieler ausgesucht hat; alle anderen Farben
+  /// werden neu gelost. [keepColors]: Auch die gelosten bleiben, etwa wenn
+  /// ein Spiel nur wegen der Spielerzahl neu beginnt.
+  void start(LifeFormat format, {int players = 2, int? startLife, bool keepColors = false}) {
     final old = _games[format.game]!;
-    _games[format.game] = LifeGame(
+    final game = LifeGame(
       format,
       players: players,
       startLife: startLife,
       names: [for (final p in old.players) p.name],
+      colors: [for (final p in old.players) keepColors || p.colorPicked ? p.color : null],
+      random: _random,
     );
+    for (var i = 0; i < game.players.length && i < old.players.length; i++) {
+      game.players[i].colorPicked = old.players[i].colorPicked;
+    }
+    _games[format.game] = game;
     _game = format.game;
     _save();
   }
@@ -480,7 +600,7 @@ class LifeCounter extends ChangeNotifier {
     if (g.game != Game.magic || wanted == g.players.length) return;
     if (g.untouched) {
       final own = g.startLife != g.format.lifeFor(g.players.length);
-      start(g.format, players: wanted, startLife: own ? g.startLife : null);
+      start(g.format, players: wanted, startLife: own ? g.startLife : null, keepColors: true);
     } else {
       apply((g) => g.setPlayers(wanted));
     }
@@ -495,14 +615,13 @@ class LifeCounter extends ChangeNotifier {
   /// Nimmt die letzte Änderung zurück.
   void undo() => apply((g) => g.undo());
 
-  void _save() {
-    _db.setMeta(
-      _key,
-      jsonEncode({
+  String _encode() => jsonEncode({
         'game': _game.name,
         for (final e in _games.entries) e.key.name: e.value.toJson(),
-      }),
-    );
+      });
+
+  void _save() {
+    _db.setMeta(_key, _encode());
     notifyListeners();
   }
 }

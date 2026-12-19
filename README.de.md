@@ -310,8 +310,9 @@ Zum Spielen zählt Deckfux die Lebenspunkte (Symbol oben im Reiter Decks und
 oben in jedem Deck); Spiel, Format und Spielerzahl wählt man über den Feldern: bei
 Magic ein Feld je Spieler für zwei bis sechs Spieler, mit Gift,
 Commander-Schaden und weiteren Marken, bei Yu-Gi-Oh ein Rechner für die Life
-Points beider Spieler. Dazu Würfel, Münze, das Los, wer beginnt, und ein
-Verlauf mit Rückgängig.
+Points beider Spieler. Jeder Spieler hat seine Farbe: Sie wird zum Spielstart
+gelost und lässt sich mit dem Namen ändern. Dazu Würfel, Münze, das Los, wer
+beginnt, und ein Verlauf mit Rückgängig.
 
 <p align="center">
   <img src="docs/screenshots/ios/deck.jpg" width="200" alt="Yu-Gi-Oh-Deck">
@@ -551,7 +552,13 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   der Spieler. Ein anderes Format beginnt ein neues Spiel (Klassisch 20
   Leben, EDH 40, Brawl 25 zu zweit und 30 ab drei Spielern); mehr oder
   weniger Spieler ändern das laufende Spiel nicht, es geht der Spieler auf
-  dem letzten Platz. Ein Tippen auf den Namen eines Spielers ändert ihn.
+  dem letzten Platz. Ein Tippen auf den Namen eines Spielers ändert ihn
+  und seine Farbe. Jedes Feld trägt die Farbe seines Spielers (acht stehen
+  zur Wahl). Zum Spielstart lost der Zähler sie aus, und zwar so, dass sie
+  möglichst verschieden sind: zu zweit die beiden, die sich auf dem Farbkreis
+  gegenüberliegen. Eine selbst gewählte Farbe bleibt wie der Name über ein
+  neues Spiel hinweg auf dem Platz, eine geloste wird neu gelost; wählt man
+  die Farbe eines Mitspielers, tauschen die beiden.
   Magic: zwei bis sechs Spieler, die Felder sind zu den Spielern hin gedreht.
   Tippen links oder rechts ändert das Leben um 1, Halten um 10. „Marken“
   unter der Zahl öffnet das Blatt des Spielers: Gift (ab 10 verloren),
@@ -563,7 +570,9 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   8000, Speed Duel mit 4000 Life Points. Für beide: Würfel, Münze und das
   Los, wer beginnt (bei Magic auch ein W20, bei Yu-Gi-Oh ein freier Zähler
   für Zählmarken), Verlauf und Rückgängig. Der Stand bleibt beim Schließen
-  der App erhalten, der Bildschirm bleibt an, solange der Zähler offen ist.
+  der App erhalten, der Bildschirm bleibt an, solange der Zähler offen ist
+  (seit 1.33.0 setzt die App den Schalter dafür alle acht Sekunden neu, im
+  Zähler wie im Scan).
   Der Zähler sagt nur an, wer verloren hat, und zählt weiter.
 - **Formate:** Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper,
   EDH, Brawl, Limited) und Yu-Gi-Oh (Advanced, Traditional, Speed Duel, GOAT,

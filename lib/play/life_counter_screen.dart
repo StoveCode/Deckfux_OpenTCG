@@ -9,6 +9,7 @@ import '../core/keep_awake.dart';
 import '../core/language.dart';
 import '../data/app_db.dart';
 import '../scan/frame_reading.dart';
+import 'life_colors.dart';
 import 'life_game.dart';
 import 'life_sheets.dart';
 
@@ -169,6 +170,7 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
       // Beim Spielen berührt lange niemand das Handy: Der Bildschirm bleibt
       // an, solange der Zähler offen ist.
       body: KeepAwakeWhile(
+        name: 'Zähler', // l10n-ok
         on: true,
         child: SafeArea(
           child: Column(
@@ -337,14 +339,19 @@ class _MagicTable extends StatelessWidget {
                       padding: const EdgeInsets.all(Space.xs / 2),
                       child: RotatedBox(
                         quarterTurns: turns,
-                        child: _LifePanel(
-                          key: ValueKey('leben-feld-$player'),
-                          game: game,
-                          player: player,
-                          pending: game.pending(player, now),
-                          onChange: (delta) => onChange(player, delta),
-                          onMarks: () => onMarks(player),
-                          onName: () => onName(player),
+                        // Was man im Feld antippt, steht im dunklen Ton der
+                        // Farbe des Spielers statt im Grün der App.
+                        child: LifeColorTheme(
+                          color: game.players[player].color,
+                          child: _LifePanel(
+                            key: ValueKey('leben-feld-$player'),
+                            game: game,
+                            player: player,
+                            pending: game.pending(player, now),
+                            onChange: (delta) => onChange(player, delta),
+                            onMarks: () => onMarks(player),
+                            onName: () => onName(player),
+                          ),
                         ),
                       ),
                     ),
@@ -357,9 +364,10 @@ class _MagicTable extends StatelessWidget {
   }
 }
 
-/// Das Feld eines Magic-Spielers: groß das Leben, links Minus, rechts Plus.
-/// Tippen ändert um 1, Halten um 10. Unten in der Mitte liegen die Marken,
-/// oben links steht der Name; ein Tippen darauf ändert ihn.
+/// Das Feld eines Magic-Spielers in seiner Farbe: groß das Leben, links
+/// Minus, rechts Plus. Tippen ändert um 1, Halten um 10. Unten in der Mitte
+/// liegen die Marken, oben links steht der Name; ein Tippen darauf ändert
+/// ihn und die Farbe.
 class _LifePanel extends StatelessWidget {
   const _LifePanel({
     super.key,
@@ -386,7 +394,7 @@ class _LifePanel extends StatelessWidget {
     final name = game.nameOf(player);
     final lost = game.lost(player);
     return Material(
-      color: Group.groupColor(context),
+      color: p.color.look(theme.brightness).panel,
       shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
@@ -448,7 +456,7 @@ class _LifePanel extends StatelessWidget {
                                   fontWeight: FontWeight.w700,
                                   fontSize: digits,
                                   height: 1.1,
-                                  color: lost ? s.outline : s.onSurface,
+                                  color: lost ? s.onSurfaceVariant : s.onSurface,
                                 ),
                               ),
                             ),
@@ -486,9 +494,9 @@ class _LifePanel extends StatelessWidget {
   }
 }
 
-/// Der Name eines Spielers oben links in seinem Feld. Ein Tippen ändert ihn;
-/// darum steht er in Grün wie „Marken“ und alles andere, was man antippen
-/// kann. Die Tippfläche ist 44 Punkt hoch und nur so breit wie der Name,
+/// Der Name eines Spielers oben links in seinem Feld. Ein Tippen ändert ihn
+/// und die Farbe; darum steht er im selben Ton wie „Marken“ und alles
+/// andere, was man antippen kann. Die Tippfläche ist 44 Punkt hoch und nur so breit wie der Name,
 /// damit sie dem Minus daneben nichts wegnimmt.
 class _NameButton extends StatelessWidget {
   const _NameButton({required this.tapKey, required this.name, required this.onTap});
@@ -502,7 +510,7 @@ class _NameButton extends StatelessWidget {
     final theme = Theme.of(context);
     return Semantics(
       button: true,
-      label: tr('$name, Name ändern', '$name, change name'),
+      label: tr('$name, Name und Farbe ändern', '$name, change name and color'),
       excludeSemantics: true,
       child: InkWell(
         key: tapKey,
@@ -750,15 +758,18 @@ class _DuelState extends State<_Duel> {
               for (var i = 0; i < game.players.length; i++) ...[
                 if (i > 0) const SizedBox(width: Space.s),
                 Expanded(
-                  child: _DuelPanel(
-                    game: game,
-                    player: i,
-                    pending: game.pending(i, now),
-                    canApply: _entry.isNotEmpty,
-                    onSubtract: () => _apply(i, -1),
-                    onAdd: () => _apply(i, 1),
-                    onHalve: () => widget.counter.apply((g) => g.halve(i, now: widget.clock())),
-                    onName: () => widget.onName(i),
+                  child: LifeColorTheme(
+                    color: game.players[i].color,
+                    child: _DuelPanel(
+                      game: game,
+                      player: i,
+                      pending: game.pending(i, now),
+                      canApply: _entry.isNotEmpty,
+                      onSubtract: () => _apply(i, -1),
+                      onAdd: () => _apply(i, 1),
+                      onHalve: () => widget.counter.apply((g) => g.halve(i, now: widget.clock())),
+                      onName: () => widget.onName(i),
+                    ),
                   ),
                 ),
               ],
@@ -822,7 +833,8 @@ class _DuelState extends State<_Duel> {
   }
 }
 
-/// Das Feld eines Yu-Gi-Oh-Spielers: Life Points und die drei Rechenwege.
+/// Das Feld eines Yu-Gi-Oh-Spielers in seiner Farbe: Life Points und die
+/// drei Rechenwege.
 class _DuelPanel extends StatelessWidget {
   const _DuelPanel({
     required this.game,
@@ -854,7 +866,7 @@ class _DuelPanel extends StatelessWidget {
     final name = game.nameOf(player);
     final lost = game.lost(player);
     return Material(
-      color: Group.groupColor(context),
+      color: p.color.look(theme.brightness).panel,
       shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -885,7 +897,7 @@ class _DuelPanel extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                             fontSize: 68,
                             height: 1.1,
-                            color: lost ? s.outline : s.onSurface,
+                            color: lost ? s.onSurfaceVariant : s.onSurface,
                           ),
                         ),
                       ),

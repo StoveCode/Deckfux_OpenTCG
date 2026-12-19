@@ -11,6 +11,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
@@ -41,6 +42,11 @@ void main() {
       print('WACH $where: Gerät meldet $now, erwartet $want');
       expect(now, want, reason: where);
     }
+
+    // Die Aufzeichnung des Wachhaltens, hier ohne die Uhrzeit vorn.
+    final wachLog = <String>[];
+    KeepAwake.record = (line) => wachLog.add(line.substring(20));
+    addTearDown(() => KeepAwake.record = null);
 
     await tester.pumpWidget(TcgCollectorApp(db: db));
     for (var i = 0; i < 30; i++) {
@@ -91,6 +97,21 @@ void main() {
     await expectAwake(true, 'Zähler mit Namensdialog');
     await tester.tap(find.text('Abbrechen'));
     await expectAwake(true, 'Zähler nach dem Dialog');
+    // Verliert das Gerät den Schalter, ohne dass die App es erfährt (hier
+    // setzt der Test ihn an der App vorbei zurück), steht er nach dem
+    // nächsten Blick der App wieder, und es ist notiert.
+    await tester.runAsync(() => const MethodChannel('tcg_collector/wach').invokeMethod<void>('set', false));
+    await expectAwake(false, 'Zähler, Schalter von außen zurückgesetzt');
+    await tester.runAsync(() => Future<void>.delayed(KeepAwake.watchEvery + const Duration(seconds: 1)));
+    await expectAwake(true, 'Zähler, Schalter nach dem Blick der App');
+    // ignore: avoid_print
+    print('WACH Aufzeichnung: ${wachLog.join(' | ')}');
+    expect(wachLog.where((l) => l == 'verloren'), hasLength(1));
+    expect(wachLog.where((l) => l.startsWith('an Zähler sparmodus=')), hasLength(1));
+    // Ohne Störung steht der Schalter auch nach dem nächsten Blick noch.
+    await tester.runAsync(() => Future<void>.delayed(KeepAwake.watchEvery + const Duration(seconds: 1)));
+    await expectAwake(true, 'Zähler nach weiteren Sekunden');
+    expect(wachLog.where((l) => l == 'verloren'), hasLength(1));
     // Nicht mehr vorn (Mitteilungszentrale, Wechsel der App) und wieder
     // zurück. Bis „paused“ geht der Test nicht: Dann zeichnet die App keine
     // Bilder mehr, und er bliebe stehen.

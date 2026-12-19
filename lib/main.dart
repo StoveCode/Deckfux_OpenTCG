@@ -46,6 +46,13 @@ Future<void> main() async {
   // Der Kartenrahmen ist für das Hochformat ausgelegt.
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final db = await AppDb.open();
+  // Was das Wachhalten des Bildschirms erlebt (an, aus, vom Gerät verloren),
+  // steht mit seinen letzten Zeilen in der Datenbank: So lässt sich nach
+  // einer Meldung vom Gerät nachlesen, was geschehen ist. Es bleibt dort.
+  KeepAwake.record = (line) {
+    final lines = [...(db.meta(wakeLogKey) ?? '').split('\n').where((l) => l.isNotEmpty), line];
+    db.setMeta(wakeLogKey, lines.skip(lines.length > wakeLogLines ? lines.length - wakeLogLines : 0).join('\n'));
+  };
   // Wurde die App mit einer geteilten Sammlung geöffnet, beginnt sie in der
   // Bibliothek (siehe HomeShell).
   await IncomingFiles.prime();
@@ -557,6 +564,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             // von selbst. Das gilt auch für seine Auswahl und die Suche von
             // Hand, nicht für andere Reiter und die Einstellungen.
             () => KeepAwakeWhile(
+              name: 'Scan', // l10n-ok
               // Ruht die Kamera („Akku sparen“), darf sich das Handy wieder
               // von selbst sperren.
               on: _tab == 0 && _settingsOpen == 0 && !_scanResting,

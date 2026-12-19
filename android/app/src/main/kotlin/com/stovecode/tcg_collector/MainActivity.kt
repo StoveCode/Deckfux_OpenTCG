@@ -211,6 +211,10 @@ class MainActivity : FlutterActivity() {
                     "wach" -> result.success(
                         (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
                     )
+                    // Läuft der Energiesparmodus? Für die Aufzeichnung des Wachhaltens.
+                    "sparmodus" -> result.success(
+                        (getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+                    )
                     // Wie warm das Gerät ist, auf die Stufen des iPhones
                     // gebracht: 0 normal, 1 erhöht, 2 das System bremst, 3 kritisch.
                     "thermal" -> {

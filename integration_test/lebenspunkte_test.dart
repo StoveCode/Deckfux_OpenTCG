@@ -143,6 +143,9 @@ void main() {
     await tester.enterText(key('leben-name-feld'), 'Stove');
     await ruhe();
     await station('name-getippt', seconds: 3);
+    // Die Farbe wählt man im selben Dialog.
+    await tap(key('leben-farbe-blue'));
+    await station('farbe-gewaehlt', seconds: 3);
     await tap(find.text(tr('Speichern', 'Save')));
     await station('name-gesetzt', seconds: 3);
 

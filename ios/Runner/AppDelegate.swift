@@ -238,11 +238,21 @@ final class IncomingFiles: NSObject, FlutterSceneLifeCycleDelegate {
     awake.setMethodCallHandler { call, result in
       switch call.method {
       case "set":
-        UIApplication.shared.isIdleTimerDisabled = (call.arguments as? Bool) ?? false
+        let on = (call.arguments as? Bool) ?? false
+        // Die App setzt „an“ regelmäßig neu, solange sie den Bildschirm
+        // anhält. Steht der Schalter dann schon, nimmt UIKit denselben Wert
+        // womöglich nicht noch einmal entgegen: erst zurück, dann wieder an.
+        if on && UIApplication.shared.isIdleTimerDisabled {
+          UIApplication.shared.isIdleTimerDisabled = false
+        }
+        UIApplication.shared.isIdleTimerDisabled = on
         result(nil)
       case "wach":
         // Hält die App den Bildschirm gerade an? Für die Prüfung am Gerät.
         result(UIApplication.shared.isIdleTimerDisabled)
+      case "sparmodus":
+        // Läuft der Stromsparmodus? Für die Aufzeichnung des Wachhaltens.
+        result(ProcessInfo.processInfo.isLowPowerModeEnabled)
       case "thermal":
         // 0 normal, 1 erhöht, 2 das System bremst, 3 kritisch.
         result(ProcessInfo.processInfo.thermalState.rawValue)

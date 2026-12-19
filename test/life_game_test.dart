@@ -1,6 +1,7 @@
 // Die Regeln des Zählers für Lebenspunkte: Startleben je Format, Verlauf,
 // Rückgängig, Marken, Commander-Schaden und was gespeichert bleibt.
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tcg_collector/data/app_db.dart';
@@ -169,6 +170,76 @@ void main() {
     expect(g.nameOf(1), 'Gegner');
   });
 
+  group('Farben der Spieler', () {
+    List<LifeColor> colors(LifeGame g) => [for (final p in g.players) p.color];
+
+    test('Jeder Spieler bekommt zum Spielstart eine eigene, zu zweit die gegenüber auf dem Farbkreis', () {
+      for (var seed = 0; seed < 40; seed++) {
+        for (var n = LifeGame.minPlayers; n <= LifeGame.maxPlayers; n++) {
+          final g = LifeGame(LifeFormat.edh, players: n, random: Random(seed));
+          expect(colors(g).toSet(), hasLength(n), reason: '$n Spieler, Lauf $seed');
+          expect(g.players.any((p) => p.colorPicked), isFalse);
+        }
+        final two = colors(LifeGame(LifeFormat.classic, random: Random(seed)));
+        expect(two[0].distanceTo(two[1]), 4, reason: '$two');
+        // Zu viert liegt zwischen zwei Farben immer eine freie.
+        final four = colors(LifeGame(LifeFormat.edh, players: 4, random: Random(seed)));
+        for (final a in four) {
+          for (final b in four) {
+            if (a != b) expect(a.distanceTo(b), greaterThanOrEqualTo(2), reason: '$four');
+          }
+        }
+        expect(colors(LifeGame(LifeFormat.duel, random: Random(seed))).toSet(), hasLength(2));
+      }
+    });
+
+    test('Gelost wird wirklich: Über viele Spiele kommt jede Farbe auf den ersten Platz', () {
+      final random = Random(7);
+      final first = {for (var i = 0; i < 200; i++) LifeGame(LifeFormat.classic, random: random).players[0].color};
+      expect(first, LifeColor.values.toSet());
+    });
+
+    test('Die freie Farbe liegt möglichst weit weg von den vergebenen', () {
+      final random = Random(1);
+      expect(LifeColor.red.distanceTo(LifeColor.pink), 1, reason: 'der Kreis schließt sich');
+      expect(LifeColor.red.distanceTo(LifeColor.teal), 4);
+      expect(LifeColor.pick([LifeColor.red], random), LifeColor.teal);
+      expect(LifeColor.pick([LifeColor.red, LifeColor.teal], random), isIn([LifeColor.yellow, LifeColor.violet]));
+      // Nur eine ist noch frei.
+      expect(LifeColor.pick(LifeColor.values.where((c) => c != LifeColor.blue), random), LifeColor.blue);
+      // Alle vergeben: irgendeine, kein Absturz.
+      expect(LifeColor.pick(LifeColor.values, random), isA<LifeColor>());
+    });
+
+    test('Wählen: Die Farbe gilt als ausgesucht, und wer sie hatte, bekommt die alte', () {
+      final g = LifeGame(
+        LifeFormat.edh,
+        players: 3,
+        colors: [LifeColor.red, LifeColor.blue, LifeColor.green],
+        random: Random(1),
+      );
+      expect(colors(g), [LifeColor.red, LifeColor.blue, LifeColor.green]);
+      g.setColor(0, LifeColor.blue);
+      expect(colors(g), [LifeColor.blue, LifeColor.red, LifeColor.green]);
+      expect(g.players.map((p) => p.colorPicked), [true, false, false]);
+      g.setColor(2, LifeColor.pink);
+      expect(colors(g), [LifeColor.blue, LifeColor.red, LifeColor.pink]);
+      // Die eigene Farbe noch einmal zu wählen, merkt sie sich nur.
+      g.setColor(1, LifeColor.red);
+      expect(colors(g), [LifeColor.blue, LifeColor.red, LifeColor.pink]);
+      expect(g.players[1].colorPicked, isTrue);
+    });
+
+    test('Wer dazukommt, bekommt eine freie Farbe; doppelt Vorgegebenes wird neu gelost', () {
+      final g = LifeGame(LifeFormat.classic, colors: [LifeColor.red, LifeColor.red], random: Random(3));
+      expect(g.players[0].color, LifeColor.red);
+      expect(g.players[1].color, LifeColor.teal);
+      g.setPlayers(6);
+      expect(colors(g).toSet(), hasLength(6));
+      expect(colors(g).take(2), [LifeColor.red, LifeColor.teal], reason: 'wer schon saß, behält seine');
+    });
+  });
+
   group('gespeichert', () {
     late AppDb db;
 
@@ -268,6 +339,56 @@ void main() {
       counter.show(Game.yugioh);
       counter.changeFormat(LifeFormat.speed);
       expect(counter.current.players.map((p) => p.life), [4000, 4000]);
+    });
+
+    test('Farben: Ausgesuchte bleiben über ein neues Spiel auf dem Platz, geloste werden neu gelost', () {
+      final c = LifeCounter(db, random: Random(5))..start(LifeFormat.edh, players: 4);
+      List<LifeColor> colors() => [for (final p in c.current.players) p.color];
+      c.apply((g) => g.setColor(1, LifeColor.yellow));
+      final others = <List<LifeColor>>{};
+      for (var i = 0; i < 30; i++) {
+        c.start(LifeFormat.edh, players: 4);
+        expect(colors()[1], LifeColor.yellow);
+        expect(c.current.players.map((p) => p.colorPicked), [false, true, false, false]);
+        expect(colors().toSet(), hasLength(4));
+        others.add([colors()[0], colors()[2], colors()[3]]);
+      }
+      expect(others.length, greaterThan(3), reason: 'die anderen wechseln von Spiel zu Spiel');
+
+      // Ändert sich in einem unberührten Spiel nur die Spielerzahl, bleiben
+      // auch die gelosten Farben, wo sie sind.
+      final before = colors();
+      c.setPlayers(5);
+      expect(colors().take(4), before);
+      expect(colors().toSet(), hasLength(5));
+      c.setPlayers(3);
+      expect(colors(), before.take(3));
+    });
+
+    test('Farben überleben das Schließen; ein Stand ohne Farben bekommt welche, die dann bleiben', () {
+      final a = LifeCounter(db, random: Random(2))..start(LifeFormat.edh, players: 3);
+      a.apply((g) => g.setColor(2, LifeColor.pink));
+      final saved = [for (final p in a.current.players) p.color];
+      final b = LifeCounter(db, random: Random(99));
+      expect([for (final p in b.current.players) p.color], saved);
+      expect(b.current.players.map((p) => p.colorPicked), [false, false, true]);
+
+      // Ein Stand aus 1.31.1 kennt keine Farben.
+      db.setMeta(
+        'life_counter',
+        '{"game":"magic","magic":{"format":"classic","start":20,"players":[{"name":"Mara","life":12},{"life":20}],"log":[]}}',
+      );
+      final old = LifeCounter(db, random: Random(4));
+      final given = [for (final p in old.current.players) p.color];
+      expect(given.toSet(), hasLength(2));
+      expect(old.current.players.map((p) => p.life), [12, 20]);
+      expect(old.current.nameOf(0), 'Mara');
+      // Ohne dass jemand etwas zählt, stehen beim nächsten Öffnen dieselben da.
+      expect([for (final p in LifeCounter(db, random: Random(77)).current.players) p.color], given);
+      // Auch beim allerersten Öffnen.
+      db.setMeta('life_counter', '');
+      final first = [for (final p in LifeCounter(db, random: Random(8)).of(Game.yugioh).players) p.color];
+      expect([for (final p in LifeCounter(db, random: Random(9)).of(Game.yugioh).players) p.color], first);
     });
 
     test('Unlesbares beginnt von vorn, und ein abgewähltes Spiel steht nicht vorn', () {

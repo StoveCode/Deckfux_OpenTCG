@@ -7,6 +7,7 @@ import '../core/grouped.dart';
 import '../core/language.dart';
 import '../core/text_fields.dart';
 import '../scan/frame_reading.dart';
+import 'life_colors.dart';
 import 'life_game.dart';
 
 Future<void> _sheet(BuildContext context, WidgetBuilder builder) => showModalBottomSheet<void>(
@@ -116,34 +117,57 @@ class _NewGameSheetState extends State<_NewGameSheet> {
   }
 }
 
-/// Name eines Spielers ändern, über ein Tippen auf den Namen in seinem Feld.
-/// Ein leerer Name heißt wieder wie der Platz („Spieler 1“, „Du“).
+/// Name und Farbe eines Spielers ändern, über ein Tippen auf den Namen in
+/// seinem Feld. Ein leerer Name heißt wieder wie der Platz („Spieler 1“,
+/// „Du“). Die Farbe gilt wie der Name erst mit „Speichern“; trägt sie schon
+/// ein Mitspieler, tauschen die beiden ([LifeGame.setColor]).
 Future<void> showLifeName(BuildContext context, LifeCounter counter, int player) async {
   final game = counter.current;
   final name = TextEditingController(text: game.players[player].name);
+  // Erst ein Tippen auf eine Farbe wählt sie aus. Ohne das bleibt eine
+  // zugeloste Farbe zugelost und wird mit dem nächsten Spiel neu gelost.
+  LifeColor? picked;
   final ok = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(tr('Name des Spielers', 'Player name')),
-      content: TextField(
-        key: const ValueKey('leben-name-feld'),
-        cursorHeight: Caret.height(context),
-        selectionHeightStyle: Caret.selection,
-        controller: name,
-        autofocus: true,
-        textCapitalization: TextCapitalization.words,
-        decoration: InputDecoration(hintText: game.placeName(player)),
-        onSubmitted: (_) => Navigator.pop(context, true),
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text(tr('Name und Farbe', 'Name and color')),
+        // Auf kleinen Handys bleibt über der Tastatur wenig Höhe.
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const ValueKey('leben-name-feld'),
+              cursorHeight: Caret.height(context),
+              selectionHeightStyle: Caret.selection,
+              controller: name,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(hintText: game.placeName(player)),
+              onSubmitted: (_) => Navigator.pop(context, true),
+            ),
+            const SizedBox(height: Space.m),
+            LifeColorChoice(
+              selected: picked ?? game.players[player].color,
+              onPick: (c) => setState(() => picked = c),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Speichern', 'Save'))),
+        ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Speichern', 'Save'))),
-      ],
     ),
   );
   if (ok != true) return;
   counter.apply((g) {
-    if (g.game == game.game && player < g.players.length) g.players[player].name = name.text.trim();
+    if (g.game != game.game || player >= g.players.length) return;
+    g.players[player].name = name.text.trim();
+    final color = picked;
+    if (color != null) g.setColor(player, color);
   });
 }
 
@@ -281,6 +305,7 @@ Future<void> showLifeLog(BuildContext context, LifeCounter counter) => _sheet(co
               children: [
                 for (final e in game.log.reversed.take(100))
                   GroupRow(
+                    leading: LifeColorDot(game.players[e.player].color),
                     title: game.nameOf(e.player),
                     subtitle: '${formatClock(e.at)} · ${what(e)}',
                     value: '${e.after}',

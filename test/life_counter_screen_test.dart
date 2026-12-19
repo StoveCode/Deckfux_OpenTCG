@@ -13,6 +13,7 @@ import 'package:tcg_collector/core/language.dart';
 import 'package:tcg_collector/data/api_client.dart';
 import 'package:tcg_collector/data/app_db.dart';
 import 'package:tcg_collector/data/card_lookup.dart';
+import 'package:tcg_collector/play/life_colors.dart';
 import 'package:tcg_collector/play/life_counter_screen.dart';
 import 'package:tcg_collector/play/life_game.dart';
 import 'package:tcg_collector/scan/frame_reading.dart';
@@ -474,7 +475,7 @@ void main() {
     expect(tester.getSize(find.byKey(const ValueKey('leben-name-0'))).height, greaterThanOrEqualTo(44));
     await tester.tap(find.byKey(const ValueKey('leben-name-1')));
     await tester.pumpAndSettle();
-    expect(find.text('Name des Spielers'), findsOneWidget);
+    expect(find.text('Name und Farbe'), findsOneWidget);
     expect(find.text('Spieler 2'), findsNWidgets(2), reason: 'im Feld und als Hinweis im leeren Eingabefeld');
     await tester.enterText(find.byKey(const ValueKey('leben-name-feld')), ' Mara ');
     await tester.tap(find.text('Speichern'));
@@ -514,6 +515,123 @@ void main() {
     expect(find.text('Stove'), findsOneWidget);
     expect(find.text('Du'), findsNothing);
     expect(LifeCounter(db).of(Game.yugioh).players[0].name, 'Stove');
+  });
+
+  testWidgets('Farbe: Jedes Feld trägt die Farbe seines Spielers, im Dialog des Namens wählt man sie',
+      (tester) async {
+    final counter = LifeCounter(db, random: Random(3));
+    await open(tester, counter);
+    Color panel(int player) => tester
+        .widget<Material>(
+          find.descendant(of: find.byKey(ValueKey('leben-feld-$player')), matching: find.byType(Material)).first,
+        )
+        .color!;
+    Color nameColor(String name) => tester.widget<Text>(find.text(name)).style!.color!;
+    LifeColor of(int player) => counter.current.players[player].color;
+    final first = of(0), second = of(1);
+    expect(first, isNot(second));
+    expect(panel(0), first.look(Brightness.light).panel);
+    expect(panel(1), second.look(Brightness.light).panel);
+    // Was man antippt, steht im dunklen Ton der Farbe, nicht im Grün der App.
+    expect(nameColor('Spieler 1'), first.look(Brightness.light).ink);
+    expect(tester.widget<Icon>(inPanel(1, Icons.add)).color, second.look(Brightness.light).ink);
+
+    // Der Dialog zeigt acht Farben, die eigene mit Haken, jede 44 Punkt groß.
+    await tester.tap(find.byKey(const ValueKey('leben-name-0')));
+    await tester.pumpAndSettle();
+    Finder dot(LifeColor c) => find.byKey(ValueKey('leben-farbe-${c.name}'));
+    for (final c in LifeColor.values) {
+      expect(tester.getSize(dot(c)), const Size(44, 44), reason: c.name);
+      expect(
+        tester.widget<LifeColorDot>(find.descendant(of: dot(c), matching: find.byType(LifeColorDot))).checked,
+        c == first,
+        reason: c.name,
+      );
+    }
+    expect(find.bySemanticsLabel('Violett'), findsOneWidget);
+    // Eine freie Farbe wählen: Sie gilt erst mit „Speichern“.
+    final free = LifeColor.values.firstWhere((c) => c != first && c != second);
+    await tester.tap(dot(free));
+    await tester.pumpAndSettle();
+    expect(tester.widget<LifeColorDot>(find.descendant(of: dot(free), matching: find.byType(LifeColorDot))).checked,
+        isTrue);
+    expect(of(0), first);
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(of(0), free);
+    expect(panel(0), free.look(Brightness.light).panel);
+    expect(counter.current.players[0].colorPicked, isTrue);
+    expect(counter.current.untouched, isTrue, reason: 'die Farbe ist kein Zug im Spiel');
+
+    // Abbrechen lässt die Farbe. Die Farbe des Mitspielers zu wählen, tauscht.
+    await tester.tap(find.byKey(const ValueKey('leben-name-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(dot(second));
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(of(0), free);
+    await tester.tap(find.byKey(const ValueKey('leben-name-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(dot(second));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect([of(0), of(1)], [second, free]);
+    expect(panel(1), free.look(Brightness.light).panel);
+    // Nur den Namen zu ändern, lässt eine geloste Farbe gelost.
+    await tester.tap(find.byKey(const ValueKey('leben-name-1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('leben-name-feld')), 'Ben');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(counter.current.players[1].colorPicked, isFalse);
+    expect(LifeCounter(db).current.players.map((p) => p.color), [second, free], reason: 'gespeichert');
+
+    // Bei Yu-Gi-Oh ebenso, und im Verlauf steht der Punkt in der Farbe.
+    await chip(tester, 'leben-spiel', 'Yu-Gi-Oh');
+    final duel = counter.current.players;
+    expect(
+      tester.widget<Material>(find.ancestor(of: find.text('Du'), matching: find.byType(Material)).first).color,
+      duel[0].color.look(Brightness.light).panel,
+    );
+    await tester.tap(find.byKey(const ValueKey('leben-name-1')));
+    await tester.pumpAndSettle();
+    final other = LifeColor.values.firstWhere((c) => c != duel[0].color && c != duel[1].color);
+    await tester.tap(dot(other));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(counter.current.players[1].color, other);
+    await tester.tap(find.byKey(const ValueKey('leben-taste-5')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('leben-minus-1')));
+    await tester.pumpAndSettle();
+    expect(life(tester, 1), '7995');
+    await menu(tester, 'Verlauf');
+    expect(find.text('Verlauf'), findsOneWidget);
+    expect(tester.widget<LifeColorDot>(find.byType(LifeColorDot)).color, other);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Farbe: Schrift und Zeichen sind auf jeder Fläche gut lesbar, hell wie dunkel', () {
+    double contrast(Color a, Color b) {
+      final la = a.computeLuminance(), lb = b.computeLuminance();
+      return (max(la, lb) + 0.05) / (min(la, lb) + 0.05);
+    }
+
+    for (final theme in [AppTheme.light, AppTheme.dark]) {
+      final s = theme.colorScheme;
+      final panels = <Color>{};
+      for (final c in LifeColor.values) {
+        final look = c.look(theme.brightness);
+        panels.add(look.panel);
+        final where = '${c.name}, ${theme.brightness.name}';
+        // Name, Plus, Minus, Marken.
+        expect(contrast(look.ink, look.panel), greaterThanOrEqualTo(4.5), reason: where);
+        // Die Zahl, und grau, wenn der Spieler verloren hat.
+        expect(contrast(s.onSurface, look.panel), greaterThanOrEqualTo(7), reason: where);
+        expect(contrast(s.onSurfaceVariant, look.panel), greaterThanOrEqualTo(4.5), reason: where);
+      }
+      expect(panels, hasLength(LifeColor.values.length));
+    }
   });
 
   testWidgets('Englisch: Die Seite spricht Englisch', (tester) async {

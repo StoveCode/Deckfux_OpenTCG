@@ -203,6 +203,7 @@ class _CardImagesScreenState extends State<CardImagesScreen> {
           final files = stock?.values.fold<int>(0, (s, x) => s + x.files);
           final bytes = stock?.values.fold<int>(0, (s, x) => s + x.bytes);
           return KeepAwakeWhile(
+            name: 'Bilder', // l10n-ok
             on: busy,
             child: ListView(
               padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xl),

@@ -326,7 +326,9 @@ For playing, Deckfux counts life (icon at the top of the Decks tab, or the
 same icon at the top of a deck, which starts in that deck's format). Game,
 format and, for Magic, the number of players sit above the panels and can be
 changed there; adding or removing players keeps the running game, and a tap
-on a player's name renames them. Magic: one panel per player for two to six
+on a player's name changes the name and the color. Every player has a color
+of their own: it is drawn at the start of a game (as different from the
+others as possible), and one you pick yourself stays with your seat. Magic: one panel per player for two to six
 players, turned towards the players; tap to change life by 1, hold for 10;
 poison, commander damage, commander tax and other counters per player.
 Yu-Gi-Oh: a calculator for both players' Life Points (type an amount, then
