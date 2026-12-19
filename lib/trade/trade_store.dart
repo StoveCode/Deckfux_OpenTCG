@@ -1783,15 +1783,33 @@ class TradeStore extends ChangeNotifier {
   /// schon unter genau seinen Angaben vorgemerkt ist. Sonst böte das
   /// Kartenblatt das Exemplar eines anderen Eintrags derselben Karte (anderer
   /// Zustand, anderer Ordner) unter diesem an.
-  int unplannedOf(SessionEntry entry) {
-    final copy = jsonEncode(_copyOf(entry));
-    final own = _plannedCopies(entry.card)
-        .where((s) => jsonEncode(s.copy) == copy)
-        .fold<int>(0, (a, s) => a + s.quantity);
-    final free = entry.quantity - own;
-    final card = unplanned(entry);
-    final n = free < card ? free : card;
-    return n > 0 ? n : 0;
+  int unplannedOf(SessionEntry entry) => unplannedOfEach([entry]).single;
+
+  /// [unplannedOf] für mehrere Einträge mit nur einem Blick in die Liste der
+  /// Verkäufe: für die Treffer aus der Bibliothek, die der Handel beim Tippen
+  /// zeigt.
+  List<int> unplannedOfEach(List<SessionEntry> entries) {
+    if (entries.isEmpty) return const [];
+    final planned = [
+      for (final s in _trades('verkauf'))
+        if (s.status == 'vorgemerkt') s,
+    ];
+    return [
+      for (final entry in entries)
+        () {
+          final same = [for (final s in planned) if (ScanSession.sameCard(s.card, entry.card)) s];
+          final have = _library.copiesOf(entry.card).fold<int>(0, (sum, e) => sum + e.quantity);
+          final taken = same.fold<int>(0, (a, s) => a + s.quantity);
+          final copy = jsonEncode(_copyOf(entry));
+          final own = same
+              .where((s) => s.copy != null && jsonEncode(s.copy) == copy)
+              .fold<int>(0, (a, s) => a + s.quantity);
+          final free = entry.quantity - own;
+          final card = have > taken ? have - taken : 0;
+          final n = free < card ? free : card;
+          return n > 0 ? n : 0;
+        }(),
+    ];
   }
 
   /// Wie viele Karten ein Verkauf höchstens führen kann, der aus der

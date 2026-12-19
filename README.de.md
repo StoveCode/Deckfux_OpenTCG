@@ -330,7 +330,11 @@ Verlauf mit Rückgängig.
   „vorgemerkt“ legt es wieder hin, und ein angekommener Einkauf bringt
   seinen Preis als Einkaufspreis mit. Seit 1.29.7 nennt eine Zeile den Preis
   eines einzelnen Exemplars nur einmal und zeigt Zustand und Sprache auch
-  neben einer langen Yu-Gi-Oh-Seltenheit vollständig.
+  neben einer langen Yu-Gi-Oh-Seltenheit vollständig. Seit 1.32.0 sucht das
+  Feld im Handel schon beim Tippen: Unter „Verkauf“ stehen die passenden
+  Karten der Bibliothek darunter (ein Tippen merkt ein Exemplar vor), unter
+  „Einkauf“ die passenden Karten aus den Kartendaten (ein Tippen führt zu
+  den Versionen).
 - **Verkaufsvorschlag:** zeigt, welche Karten der Sammlung ab einem Betrag
   wert sind und sich zu verkaufen lohnen. Karten antippen und unten zum
   Verkauf vormerken, oder alle auf einmal. Was ein Deck braucht, steht
@@ -583,7 +587,17 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   eingetragenen Preis, wenn beide abweichen; „Löschen“ im Blatt fragt nach;
   eine Vormerkung aus der Bibliothek führt nie mehr Karten, als dort liegen,
   und geht mit, wenn die Karte die Bibliothek verlässt; für die Wants zählt
-  nur, was noch vorgemerkt ist.
+  nur, was noch vorgemerkt ist. Seit 1.32.0 zeigt die Suche im Handel ihre
+  Treffer beim Tippen, ab dem zweiten Zeichen und in einem Feld direkt unter
+  der Suche, höchstens acht. Unter „Verkauf“ sind es die Exemplare der
+  Bibliothek mit Set, Zustand, Sprache und Preis, gefunden unter dem
+  englischen und dem deutschen Namen, ohne Proxys; das Plus oder ein Tippen
+  auf die Zeile merkt ein Exemplar vor, die Zeile sagt danach „1 von 2 frei“
+  oder „vorgemerkt“. Unter „Einkauf“ sind es die Karten aus den Kartendaten
+  auf dem Gerät, mit deutschem Namen, Spiel und „besitzt 2“; ein Tippen
+  führt zu den Versionen mit Bild und Preis. Passt nichts, steht das da. Die
+  letzte Zeile öffnet wie bisher die Suche in allen Karten. Solange getippt
+  wird, weicht die Leiste am unteren Rand den Treffern.
 - **Verkaufsvorschlag** (Knopf unten im Handel unter „Verkauf“): alle
   Exemplare der Bibliothek, die einzeln mindestens den gewählten Betrag wert
   sind (1, 5, 10, 20, 50 € oder ein eigener Betrag; Vorgabe 5 €),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -11,6 +13,7 @@ import '../core/empty_state.dart';
 import '../cardmarket/cardmarket_tab.dart';
 import '../data/card_lookup.dart';
 import '../data/card_search.dart';
+import '../data/local_names.dart';
 import '../data/models.dart';
 import '../scan/frame_reading.dart';
 import '../scan/result_sheet.dart';
@@ -171,12 +174,8 @@ class _SalesScreenState extends State<SalesScreen> {
     final search = _search;
     if (search == null) return;
     final buying = _buying;
-    int planned() => (buying ? widget.store.purchases : widget.store.sales)
-        .where((x) => x.status == 'vorgemerkt')
-        .fold(0, (a, x) => a + x.quantity);
-    final before = planned();
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => TradeSearchScreen(
+    await _planOn(
+      (_) => TradeSearchScreen(
         store: widget.store,
         search: search,
         cardmarket: widget.cardmarket,
@@ -184,7 +183,35 @@ class _SalesScreenState extends State<SalesScreen> {
         session: widget.session,
         initialQuery: initial,
       ),
-    ));
+    );
+  }
+
+  /// Ein Treffer aus den Kartendaten im Einkauf: weiter zu seinen Versionen.
+  Future<void> _pickVersion(Game game, CardSuggestion card) async {
+    final search = _search;
+    if (search == null) return;
+    await _planOn(
+      (_) => TradeVersionPicker(
+        store: widget.store,
+        search: search,
+        cardmarket: widget.cardmarket,
+        purchase: true,
+        session: widget.session,
+        game: game,
+        name: card.name,
+        imageUrl: card.imageUrl,
+      ),
+    );
+  }
+
+  /// Öffnet eine Seite, auf der man vormerkt, und zeigt danach, was dazukam.
+  Future<void> _planOn(WidgetBuilder page) async {
+    final buying = _buying;
+    int planned() => (buying ? widget.store.purchases : widget.store.sales)
+        .where((x) => x.status == 'vorgemerkt')
+        .fold(0, (a, x) => a + x.quantity);
+    final before = planned();
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: page));
     // Wer zurückkommt, ohne etwas vorgemerkt zu haben, findet die Liste, wie
     // er sie verlassen hat: mit seiner Eingabe und seinem Filter.
     if (!mounted || planned() <= before) return;
@@ -196,6 +223,18 @@ class _SalesScreenState extends State<SalesScreen> {
     // zeigt die Liste alles, auch wenn vorher eine inzwischen leere Station
     // gewählt war.
     if (_buying == buying) setState(() => _filter = _severalStatuses ? 'vorgemerkt' : null);
+  }
+
+  /// Ein Treffer aus der Bibliothek im Verkauf: Das Exemplar wird vorgemerkt,
+  /// mit jedem Tippen eines mehr. Die Zeile zeigt danach, was noch frei ist,
+  /// und der Eintrag steht in der Liste darunter.
+  void _offerCopy(SessionEntry entry) {
+    if (widget.store.unplannedOf(entry) == 0) return;
+    widget.store.offer(entry);
+    // Mit einem anderen Status als Filter stünde der neue Eintrag nicht da.
+    if (_filter != null && _filter != 'vorgemerkt') {
+      setState(() => _filter = _severalStatuses ? 'vorgemerkt' : null);
+    }
   }
 
   /// Mehr als eine Station belegt: Erst dann gibt es bei den Chips etwas zu
@@ -430,6 +469,111 @@ class _SalesScreenState extends State<SalesScreen> {
   /// die man noch vormerken möchte.
   final TextEditingController _query = TextEditingController();
 
+  /// Solange in der Suche getippt wird, weicht die Leiste am unteren Rand:
+  /// Über der Tastatur gehört der Platz den Treffern.
+  final FocusNode _queryFocus = FocusNode();
+
+  /// So viele Treffer stehen höchstens unter der Suche. Wer mehr braucht,
+  /// tippt weiter oder öffnet die Suche in allen Karten.
+  static const _maxHits = 8;
+
+  /// Einkauf: die Karten aus den Kartendaten, die zur Eingabe passen, je mit
+  /// ihrem Spiel und der Zahl der eigenen Exemplare, und ob es mehr gibt,
+  /// als hier stehen (Stove am 19.12.2026: Ohne Treffer beim Tippen wirkte
+  /// es, als fände die App die Karte nicht). Im Verkauf kommen die Treffer
+  /// aus der Bibliothek und stehen sofort da, siehe [_ownHits].
+  List<(Game, CardSuggestion, int)> _found = const [];
+  bool _foundMore = false;
+  Timer? _debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    _query.addListener(_queryChanged);
+    _queryFocus.addListener(_focusChanged);
+  }
+
+  void _focusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Die Kartendaten fragt die Suche erst kurz nach dem letzten Zeichen: Die
+  /// Abfrage geht über alle Namen beider Sprachen.
+  void _queryChanged() {
+    _debounce?.cancel();
+    if (!_buying || _search == null || _query.text.trim().length < 2) {
+      if (_found.isNotEmpty || _foundMore) {
+        setState(() {
+          _found = const [];
+          _foundMore = false;
+        });
+      }
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 250), _findCards);
+  }
+
+  void _findCards() {
+    final search = _search;
+    final q = _query.text.trim();
+    if (!mounted || search == null || !_buying || q.length < 2) return;
+    final n = q.toLowerCase();
+    // Je Spiel in der Reihenfolge der Suche, zwischen den Spielen nach der
+    // Güte des Treffers: Der Name, der mit der Eingabe beginnt, steht vor
+    // dem, der sie nur enthält, gleich in welchem Spiel.
+    final hits = <(int, int, Game, CardSuggestion)>[];
+    for (final game in activeGames) {
+      if (!search.hasLocal(game)) continue;
+      final list = search.suggest(game, q, limit: _maxHits + 1);
+      for (var i = 0; i < list.length; i++) {
+        hits.add((_matchRank(n, [list[i].name, list[i].german]), i, game, list[i]));
+      }
+    }
+    hits.sort((a, b) {
+      final rank = a.$1.compareTo(b.$1);
+      if (rank != 0) return rank;
+      final place = a.$2.compareTo(b.$2);
+      return place != 0 ? place : a.$3.index.compareTo(b.$3.index);
+    });
+    final shown = hits.take(_maxHits).toList();
+    // „besitzt n“ in einem Gang durch die Bibliothek.
+    final wanted = {for (final h in shown) (h.$3, TradeStore.nameKey(h.$3, h.$4.name))};
+    final owned = <(Game, String), int>{};
+    for (final e in widget.session?.entries ?? const <SessionEntry>[]) {
+      final key = (e.card.game, TradeStore.nameKey(e.card.game, e.card.name));
+      if (wanted.contains(key)) owned[key] = (owned[key] ?? 0) + e.quantity;
+    }
+    setState(() {
+      _foundMore = hits.length > _maxHits;
+      _found = [
+        for (final h in shown) (h.$3, h.$4, owned[(h.$3, TradeStore.nameKey(h.$3, h.$4.name))] ?? 0),
+      ];
+    });
+  }
+
+  /// Verkauf: die Karten der Bibliothek, die zur Eingabe passen, und ob es
+  /// mehr gibt, als die Liste zeigt. Proxys fehlen, sie sind für den Verkauf
+  /// gesperrt. Schon vorgemerkte Exemplare bleiben stehen: Die Zeile sagt es,
+  /// statt dass die Karte unauffindbar wirkt.
+  (List<SessionEntry>, bool) _ownHits(String q) {
+    final library = widget.session;
+    if (library == null || q.length < 2) return (const [], false);
+    final n = q.toLowerCase();
+    final hits = <(int, SessionEntry)>[];
+    for (final e in library.entries) {
+      if (e.proxy) continue;
+      final rank = _matchRank(n, [e.card.name, e.card.germanName, e.card.printedName]);
+      if (rank < _noMatch) hits.add((rank, e));
+    }
+    hits.sort((a, b) {
+      final rank = a.$1.compareTo(b.$1);
+      if (rank != 0) return rank;
+      final name = a.$2.card.name.toLowerCase().compareTo(b.$2.card.name.toLowerCase());
+      return name != 0 ? name : (a.$2.card.setCode ?? '').compareTo(b.$2.card.setCode ?? '');
+    });
+    return ([for (final h in hits.take(_maxHits)) h.$2], hits.length > _maxHits);
+  }
+
   /// Mehrfachauswahl: „Auswählen“ im Menü oder langes Drücken beginnt sie,
   /// wie in der Bibliothek; Tippen nimmt dazu oder weg.
   final Set<int> _selected = {};
@@ -447,7 +591,9 @@ class _SalesScreenState extends State<SalesScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _query.dispose();
+    _queryFocus.dispose();
     super.dispose();
   }
 
@@ -578,10 +724,146 @@ class _SalesScreenState extends State<SalesScreen> {
     ));
   }
 
-  static bool _matches(Sale s, String q) {
+  /// Die Treffer zur Eingabe, in einem Feld unter der Suche: im Verkauf die
+  /// Exemplare der Bibliothek (ein Tippen merkt eines vor), im Einkauf die
+  /// Karten aus den Kartendaten (ein Tippen führt zu den Versionen). Die
+  /// letzte Zeile öffnet die Suche in allen Karten, mit Spielwahl und Netz.
+  Widget _hits(BuildContext context, String q, List<SessionEntry> own, List<int> free, bool ownMore) {
+    final theme = Theme.of(context);
+    final s = theme.colorScheme;
+    final on = s.onSecondaryContainer;
+    final search = _search;
+    final severalGames = activeGames.length > 1;
+    final waiting = _debounce?.isActive ?? false;
+    final rows = <Widget>[
+      for (final (i, e) in own.indexed)
+        _HitRow(
+          key: ValueKey('handel-treffer-$i'), // l10n-ok
+          image: e.card.imageUrl,
+          title: e.card.name,
+          subtitle: [
+            e.card.setCode ?? e.card.setName,
+            e.condition,
+            e.language,
+            if (e.foil) 'Foil',
+            if (free[i] == 0)
+              tr('vorgemerkt', 'planned')
+            else if (free[i] < e.quantity)
+              tr('${free[i]} von ${e.quantity} frei', '${free[i]} of ${e.quantity} free')
+            else if (e.quantity > 1)
+              '${e.quantity}×',
+          ].where((t) => t.isNotEmpty).join(' · '),
+          price: e.unitValue == null ? null : formatEuro(e.unitValue),
+          onTap: free[i] == 0 ? null : () => _offerCopy(e),
+          trailing: free[i] == 0
+              ? Padding(padding: const EdgeInsets.all(Space.s), child: Icon(Icons.check, color: on))
+              : IconButton(
+                  tooltip: tr('Zum Verkauf vormerken', 'Plan to sell'),
+                  visualDensity: VisualDensity.compact,
+                  color: s.primary,
+                  icon: const Icon(Icons.add_circle),
+                  onPressed: () => _offerCopy(e),
+                ),
+        ),
+      if (_buying)
+        for (final (i, (game, card, owned)) in _found.indexed)
+          _HitRow(
+            key: ValueKey('handel-treffer-$i'), // l10n-ok
+            image: card.imageUrl,
+            title: card.name,
+            subtitle: [
+              if (card.german != null && card.german != card.name) card.german!,
+              if (severalGames) game.label,
+              if (owned > 0) tr('besitzt $owned', '$owned owned'),
+            ].join(' · '),
+            onTap: () => _pickVersion(game, card),
+            trailing: Padding(padding: const EdgeInsets.all(Space.s), child: Icon(Icons.chevron_right, color: on)),
+          ),
+    ];
+    // Was die Suche nicht gefunden hat, steht da: Sonst wirkt ein leeres
+    // Feld, als sei gar nicht gesucht worden.
+    final note = q.length < 2
+        ? null
+        : !_buying
+            ? (own.isEmpty
+                ? tr('Keine Karte deiner Bibliothek passt zu „$q“.', 'No card in your library matches “$q”.')
+                : ownMore
+                    ? tr('Weitere Karten passen. Tippe weiter, um einzugrenzen.',
+                        'More cards match. Keep typing to narrow it down.')
+                    : null)
+            : _found.isEmpty && !waiting && search != null && activeGames.any(search.hasLocal)
+                ? tr('Kein Vorschlag zu „$q“ in den Kartendaten.', 'No suggestion for “$q” in the card data.')
+                : null;
+    final line = Divider(height: 1, thickness: 1, color: on.withValues(alpha: 0.12));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.s),
+      child: Material(
+        key: const ValueKey('handel-treffer'), // l10n-ok
+        color: s.secondaryContainer,
+        shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final row in rows) ...[row, line],
+            if (note != null) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.m, Space.s + 2, Space.m, Space.s + 2),
+                child: Text(note, style: theme.textTheme.bodySmall?.copyWith(color: on)),
+              ),
+              if (search != null) line,
+            ],
+            if (search != null)
+              InkWell(
+                key: const ValueKey('handel-alle-karten'), // l10n-ok
+                onTap: () => _searchCard(initial: q),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.m, 0, Space.xs, 0),
+                  child: SizedBox(
+                    height: 48,
+                    child: Row(
+                      children: [
+                        SizedBox(width: _HitRow.imageWidth, child: Icon(Icons.search, size: 20, color: on)),
+                        const SizedBox(width: Space.m),
+                        Expanded(
+                          child: Text(
+                            _buying && _foundMore
+                                ? tr('Alle Treffer zu „$q“ zeigen', 'Show all results for “$q”')
+                                : tr('„$q“ in allen Karten suchen', 'Search all cards for “$q”'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(color: on),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(Space.s),
+                          child: Icon(Icons.chevron_right, color: on),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Der deutsche Name aus den Kartendaten: Einträge des Handels tragen ihn
+  /// nicht selbst. Mit ihm findet die Liste eine Karte unter beiden Namen,
+  /// wie die Treffer aus der Bibliothek über ihr.
+  final Map<String, String?> _german = {};
+  String? _germanOf(CardCandidate card) {
+    final db = widget.lookup?.db;
+    if (card.germanName != null || db == null) return card.germanName;
+    return _german.putIfAbsent('${card.game.name}|${card.name}', () => LocalNames(db).german(card.game, card.name));
+  }
+
+  bool _matches(Sale s, String q) {
     if (q.isEmpty) return true;
     final n = q.toLowerCase();
-    return [s.card.name, s.card.germanName, s.card.printedName, s.card.setName, s.card.setCode, s.buyer, s.note]
+    return [s.card.name, _germanOf(s.card), s.card.printedName, s.card.setName, s.card.setCode, s.buyer, s.note]
         .any((t) => t != null && t.toLowerCase().contains(n));
   }
 
@@ -600,6 +882,11 @@ class _SalesScreenState extends State<SalesScreen> {
         final byStatus = [for (final x in all) if (_filter == null || x.status == _filter) x];
         final list = [for (final x in byStatus) if (_matches(x, q)) x];
         final picked = [for (final x in all) if (_selected.contains(x.id)) x];
+        // Verkauf: Treffer aus der Bibliothek zur Eingabe, mit dem, was je
+        // Exemplar noch nicht vorgemerkt ist.
+        final (own, ownMore) = _buying ? (const <SessionEntry>[], false) : _ownHits(q);
+        final free = widget.store.unplannedOfEach(own);
+        final hitsShown = q.isNotEmpty && (_search != null || own.isNotEmpty);
         // Karten, nicht Einträge: dieselbe Einheit wie die Kartenzahl oben
         // rechts, unter der die Zeile „n zu verschicken“ steht.
         int n(String st) => all.where((x) => x.status == st).fold(0, (a, x) => a + x.quantity);
@@ -728,24 +1015,30 @@ class _SalesScreenState extends State<SalesScreen> {
                       ButtonSegment(value: true, label: SegmentLabel(tr('Einkauf', 'Purchases'))),
                     ],
                     selected: {_buying},
-                    onSelectionChanged: (v) => setState(() {
-                      _buying = v.first;
-                      _filter = null;
-                      _selectMode = false;
-                      _selected.clear();
-                    }),
+                    onSelectionChanged: (v) {
+                      setState(() {
+                        _buying = v.first;
+                        _filter = null;
+                        _selectMode = false;
+                        _selected.clear();
+                      });
+                      // Die Treffer zur Eingabe kommen je Seite woanders her.
+                      _queryChanged();
+                    },
                   ),
                 ),
-                // Suche: filtert die Liste; darunter der Weg, eine neue Karte vorzumerken.
+                // Suche: filtert die Liste; darunter beim Tippen die Karten,
+                // die sich vormerken lassen.
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
                   child: TextField(
                     cursorHeight: Caret.height(context),
                     selectionHeightStyle: Caret.selection,
                     controller: _query,
+                    focusNode: _queryFocus,
                     decoration: InputDecoration(
                       // Kurz, damit nichts abgeschnitten wird. Was „vormerken“
-                      // heißt, zeigt die Zeile unter dem Feld beim Tippen.
+                      // heißt, zeigen die Treffer unter dem Feld beim Tippen.
                       hintText: tr('Suchen oder Karte vormerken', 'Search or plan a card'),
                       prefixIcon: const Icon(Icons.search),
                       suffixIcon: q.isEmpty
@@ -790,30 +1083,11 @@ class _SalesScreenState extends State<SalesScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(Space.l, Space.xs, Space.l, Space.l),
                     children: [
-                      if (q.isNotEmpty && _search != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: Space.s),
-                          child: Material(
-                            color: s.secondaryContainer,
-                            shape: RoundedRectangleBorder(borderRadius: Corner.smallAll),
-                            clipBehavior: Clip.antiAlias,
-                            child: ListTile(
-                              leading: Icon(_buying ? Icons.add_shopping_cart : Icons.sell_outlined, color: s.onSecondaryContainer),
-                              title: Text(
-                                  tr('„$q“ ${_buying ? 'zum Kauf' : 'zum Verkauf'} vormerken',
-                                      _buying ? 'Plan to buy “$q”' : 'Plan to sell “$q”'),
-                                  style: TextStyle(color: s.onSecondaryContainer)),
-                              subtitle: Text(tr('Versionen mit Bild und Preis', 'Versions with image and price'),
-                                  style: TextStyle(color: s.onSecondaryContainer)),
-                              trailing: Icon(Icons.chevron_right, color: s.onSecondaryContainer),
-                              onTap: () => _searchCard(initial: q),
-                            ),
-                          ),
-                        ),
-                      // Mit der Zeile „„q“ vormerken“ darüber bleibt der Fuchs
-                      // weg: Die Zeile sagt schon, wie es weitergeht, und mit
-                      // offener Tastatur ragte er abgeschnitten über die Leiste.
-                      if (list.isEmpty && !(q.isNotEmpty && _search != null))
+                      if (hitsShown) _hits(context, q, own, free, ownMore),
+                      // Mit den Treffern darüber bleibt der Fuchs weg: Sie
+                      // sagen schon, wie es weitergeht, und mit offener
+                      // Tastatur ragte er abgeschnitten über die Leiste.
+                      if (list.isEmpty && !hitsShown)
                         SizedBox(
                           height: 320,
                           child: EmptyState(
@@ -909,6 +1183,10 @@ class _SalesScreenState extends State<SalesScreen> {
                       ),
                     ),
                   )
+                // Beim Tippen in der Suche gehört der Platz über der Tastatur
+                // den Treffern.
+                : _queryFocus.hasFocus
+                ? null
                 : !_buying
                     ? Material(
                         color: s.surfaceContainer,
@@ -1089,6 +1367,96 @@ class _TradeTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Kein Treffer in [_matchRank].
+const _noMatch = 4;
+
+/// Wie gut einer der Namen zur klein geschriebenen Eingabe [q] passt: 0 ist
+/// der ganze Name, 1 sein Anfang, 2 der Anfang eines Worts, 3 mittendrin,
+/// [_noMatch] gar nicht (etwa ein Treffer der fehlertoleranten Suche).
+int _matchRank(String q, Iterable<String?> names) {
+  var best = _noMatch;
+  for (final name in names) {
+    if (name == null) continue;
+    final n = name.toLowerCase();
+    final rank = n == q
+        ? 0
+        : n.startsWith(q)
+            ? 1
+            : n.split(RegExp(r'[\s,\-]+')).any((w) => w.startsWith(q))
+                ? 2
+                : n.contains(q)
+                    ? 3
+                    : _noMatch;
+    if (rank < best) best = rank;
+  }
+  return best;
+}
+
+/// Ein Treffer unter der Suche im Handel: kleines Bild, Name, eine Zeile dazu
+/// und rechts, was ein Tippen tut. Niedrig gehalten, damit über der Tastatur
+/// drei Treffer Platz haben.
+class _HitRow extends StatelessWidget {
+  const _HitRow({
+    super.key,
+    required this.image,
+    required this.title,
+    required this.subtitle,
+    required this.trailing,
+    this.price,
+    this.onTap,
+  });
+
+  static const double imageWidth = 32;
+
+  final String? image;
+  final String title;
+  final String subtitle;
+  final String? price;
+  final Widget trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final on = theme.colorScheme.onSecondaryContainer;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.m, 5, Space.xs, 5),
+        child: Row(
+          children: [
+            CardImage(url: image, width: imageWidth),
+            const SizedBox(width: Space.m),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(color: on)),
+                  if (subtitle.isNotEmpty)
+                    Text(subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: on)),
+                ],
+              ),
+            ),
+            if (price != null)
+              Padding(
+                padding: const EdgeInsets.only(left: Space.s),
+                child: Text(price!, style: theme.textTheme.bodyMedium?.copyWith(color: on)),
+              ),
+            trailing,
+          ],
         ),
       ),
     );

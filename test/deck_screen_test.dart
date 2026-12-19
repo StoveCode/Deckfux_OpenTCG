@@ -23,6 +23,7 @@ import 'package:tcg_collector/trade/decks_screen.dart';
 import 'package:tcg_collector/trade/sample_hand.dart';
 import 'package:tcg_collector/trade/new_deck_screen.dart';
 import 'package:tcg_collector/trade/sales_screen.dart';
+import 'package:tcg_collector/trade/trade_search_screen.dart';
 import 'package:tcg_collector/trade/trade_store.dart';
 
 /// Liefert feste Versionen statt im Netz zu suchen.
@@ -2265,10 +2266,10 @@ void main() {
     // Verkauf: in der Suchleiste tippen, vormerken, Version wählen.
     await tester.enterText(find.byType(TextField), 'abendst');
     await tester.pump();
-    // Die Zeile „vormerken“ sagt, wie es weitergeht: kein Fuchs darunter,
-    // der mit offener Tastatur abgeschnitten über die Leiste ragte.
+    // Die Treffer sagen, wie es weitergeht: kein Fuchs darunter, der mit
+    // offener Tastatur abgeschnitten über die Leiste ragte.
     expect(find.byType(EmptyState), findsNothing);
-    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.tap(find.text('„abendst“ in allen Karten suchen'));
     await tester.pumpAndSettle();
     // Nur Yu-Gi-Oh liegt auf dem Gerät: Die Suche beginnt dort, mit dem getippten Text.
     expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Yu-Gi-Oh')).selected, isTrue);
@@ -2301,7 +2302,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'ding');
     await tester.pump();
-    await tester.tap(find.text('„ding“ zum Kauf vormerken'));
+    await tester.tap(find.text('„ding“ in allen Karten suchen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
@@ -2331,7 +2332,7 @@ void main() {
     ));
     await tester.enterText(find.byType(TextField), 'abendst');
     await tester.pump();
-    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.tap(find.text('„abendst“ in allen Karten suchen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
@@ -2358,7 +2359,7 @@ void main() {
     ));
     await tester.enterText(find.byType(TextField), 'abendst');
     await tester.pump();
-    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.tap(find.text('„abendst“ in allen Karten suchen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
@@ -2404,7 +2405,7 @@ void main() {
     // In die Suche und zurück, ohne etwas vorzumerken.
     await tester.enterText(find.byType(TextField), 'abendst');
     await tester.pump();
-    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.tap(find.text('„abendst“ in allen Karten suchen'));
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -2412,7 +2413,7 @@ void main() {
     expect(chosen('Verkauft 1'), isTrue);
 
     // Mit einer Vormerkung zeigt die Liste danach das Vorgemerkte.
-    await tester.tap(find.text('„abendst“ zum Verkauf vormerken'));
+    await tester.tap(find.text('„abendst“ in allen Karten suchen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(_dingirsuName));
     await tester.pumpAndSettle();
@@ -2424,6 +2425,162 @@ void main() {
     await tester.pumpAndSettle();
     expect(typed(), isEmpty);
     expect(chosen('Vorgemerkt 3'), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Handel: Beim Tippen stehen im Verkauf die Karten der Bibliothek da, ein Tippen merkt eine vor',
+      (tester) async {
+    final mine = library.add(_dingirsu(1), quantity: 2);
+    // Ein Proxy ist für den Verkauf gesperrt und fehlt unter den Treffern.
+    library.add(_dingirsu(2)).proxy = true;
+    library.add(_bone);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
+    ));
+    final hits = find.byKey(const ValueKey('handel-treffer'));
+    Finder inHits(Finder f) => find.descendant(of: hits, matching: f);
+    final first = find.byKey(const ValueKey('handel-treffer-0'));
+    final plus = find.byTooltip('Zum Verkauf vormerken');
+    expect(hits, findsNothing);
+    expect(find.byKey(const ValueKey('vorschlag-oeffnen')), findsOneWidget);
+
+    // Über den deutschen Namen gefunden, ohne Suchtaste und ohne Wartezeit.
+    await tester.enterText(find.byType(TextField), 'abendst');
+    await tester.pump();
+    expect(find.descendant(of: first, matching: find.text(_dingirsuName)), findsOneWidget);
+    expect(find.descendant(of: first, matching: find.text('MAMS-EN036 · NM · EN · 2×')), findsOneWidget);
+    expect(find.descendant(of: first, matching: find.text('4,29 €')), findsOneWidget);
+    expect(find.byKey(const ValueKey('handel-treffer-1')), findsNothing, reason: 'der Proxy fehlt');
+    expect(inHits(find.text('„abendst“ in allen Karten suchen')), findsOneWidget);
+    // Solange getippt wird, gehört der Platz über der Tastatur den Treffern.
+    expect(find.byKey(const ValueKey('vorschlag-oeffnen')), findsNothing);
+    expect(find.byType(EmptyState), findsNothing);
+
+    // Das Plus merkt ein Exemplar vor, die Zeile sagt, was noch frei ist.
+    await tester.tap(plus);
+    await tester.pump();
+    expect(store.sales.single.quantity, 1);
+    expect(store.sales.single.copy, isNotNull, reason: 'das Exemplar der Bibliothek, nicht nur der Name');
+    expect(find.descendant(of: first, matching: find.text('MAMS-EN036 · NM · EN · 1 von 2 frei')), findsOneWidget);
+    // Der Eintrag steht gleich in der Liste darunter: der Name zweimal.
+    expect(find.text(_dingirsuName), findsNWidgets(2));
+    // Auch die Zeile selbst merkt vor. Sind alle vorgemerkt, sagt sie es.
+    await tester.tap(find.descendant(of: first, matching: find.text(_dingirsuName)));
+    await tester.pump();
+    expect(store.sales.single.quantity, 2);
+    expect(store.unplannedOf(mine), 0);
+    expect(find.descendant(of: first, matching: find.text('MAMS-EN036 · NM · EN · vorgemerkt')), findsOneWidget);
+    expect(plus, findsNothing);
+    expect(find.descendant(of: first, matching: find.byIcon(Icons.check)), findsOneWidget);
+    await tester.tap(find.descendant(of: first, matching: find.text(_dingirsuName)), warnIfMissed: false);
+    await tester.pump();
+    expect(store.sales.single.quantity, 2, reason: 'mehr als da ist, lässt sich nicht vormerken');
+
+    // Der Anfang des Namens steht vor dem Treffer mittendrin.
+    await tester.enterText(find.byType(TextField), 'arch');
+    await tester.pump();
+    expect(find.descendant(of: first, matching: find.text('Bone Archfiend')), findsOneWidget);
+
+    // Nichts gefunden: Das steht da, mit dem Weg zu allen Karten.
+    await tester.enterText(find.byType(TextField), 'qqqq');
+    await tester.pump();
+    expect(first, findsNothing);
+    expect(inHits(find.text('Keine Karte deiner Bibliothek passt zu „qqqq“.')), findsOneWidget);
+    expect(inHits(find.text('„qqqq“ in allen Karten suchen')), findsOneWidget);
+
+    // Ohne Fokus in der Suche steht die Leiste am unteren Rand wieder da.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('vorschlag-oeffnen')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Handel: Mit einem anderen Status als Filter zeigt die Liste nach dem Vormerken das Vorgemerkte',
+      (tester) async {
+    library.add(_dingirsu(1));
+    store.offer(library.add(_bone, quantity: 2));
+    store.addFromSearch(_dingirsu(2), purchase: false);
+    store.setStatus(store.sales.firstWhere((s) => s.card.cardmarketId == 2), 'verkauft');
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
+    ));
+    await tester.ensureVisible(find.text('Verkauft 1'));
+    await tester.tap(find.text('Verkauft 1'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'ding');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Zum Verkauf vormerken'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Vorgemerkt 2')).selected, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Handel: Beim Tippen stehen im Einkauf die Karten aus den Kartendaten da, ein Tippen führt zu den Versionen',
+      (tester) async {
+    library.add(_dingirsu(1));
+    lookup.candidates = [_dingirsu(1), _dingirsu(2)];
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: SalesScreen(store: store, cardmarket: cardmarket, lookup: lookup, session: library),
+    ));
+    final hits = find.byKey(const ValueKey('handel-treffer'));
+    Finder inHits(Finder f) => find.descendant(of: hits, matching: f);
+    final first = find.byKey(const ValueKey('handel-treffer-0'));
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+
+    // Die Kartendaten fragt die Suche kurz nach dem letzten Zeichen. Bis
+    // dahin behauptet sie nicht, es gebe nichts.
+    await tester.enterText(find.byType(TextField), 'abendst');
+    await tester.pump();
+    expect(first, findsNothing);
+    expect(inHits(find.textContaining('Kein Vorschlag')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.descendant(of: first, matching: find.text(_dingirsuName)), findsOneWidget);
+    // Der deutsche Name, das Spiel (mehrere sind gewählt) und was man hat.
+    expect(find.descendant(of: first, matching: find.text('$_dingirsuGerman · Yu-Gi-Oh · besitzt 1')), findsOneWidget);
+    expect(find.byTooltip('Zum Verkauf vormerken'), findsNothing);
+    expect(inHits(find.text('„abendst“ in allen Karten suchen')), findsOneWidget);
+
+    // Ein Tippen führt zu den Versionen der Karte, dort merkt das Plus vor.
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    expect(find.byType(TradeVersionPicker), findsOneWidget);
+    expect(find.text('beliebige Version'), findsOneWidget);
+    await tester.tap(find.byTooltip('Zum Kauf vormerken').first);
+    await tester.pump();
+    expect(store.purchases.single.card.name, _dingirsuName);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    // Zurück im Handel ist die Suche leer, und die Liste zeigt den Einkauf.
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    expect(hits, findsNothing);
+    expect(find.text(_dingirsuName), findsOneWidget);
+
+    // Nichts gefunden: Das steht da. Der Wechsel zum Verkauf sucht in der
+    // Bibliothek weiter, ohne dass Treffer des Einkaufs stehen bleiben.
+    await tester.enterText(find.byType(TextField), 'bone');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.descendant(of: first, matching: find.text('Bone Archfiend')), findsOneWidget);
+    await tester.tap(find.text('Verkauf'));
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    expect(inHits(find.text('Keine Karte deiner Bibliothek passt zu „bone“.')), findsOneWidget);
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: first, matching: find.text('Bone Archfiend')), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'qqqq');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(first, findsNothing);
+    expect(inHits(find.text('Kein Vorschlag zu „qqqq“ in den Kartendaten.')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
