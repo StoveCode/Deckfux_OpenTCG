@@ -265,6 +265,27 @@ class LifeGame {
     _note(player, 'cmd:$from', applied, next, now, true);
   }
 
+  /// Setzt mehr oder weniger Spieler an den Tisch, ohne neu zu beginnen
+  /// (Magic). Wer dazukommt, beginnt mit dem Startleben. Wer geht, ist der
+  /// Spieler auf dem letzten Platz; mit ihm geht, was an ihm hing: sein
+  /// Verlauf und der Commander-Schaden, den er ausgeteilt hat. Das Leben, das
+  /// dieser Schaden gekostet hat, bleibt abgezogen.
+  void setPlayers(int count) {
+    if (game != Game.magic) return;
+    final wanted = count.clamp(minPlayers, maxPlayers);
+    while (players.length < wanted) {
+      players.add(LifePlayer(startLife));
+    }
+    while (players.length > wanted) {
+      final gone = players.length - 1;
+      players.removeLast();
+      for (final p in players) {
+        p.commander.remove(gone);
+      }
+      log.removeWhere((e) => e.player == gone || e.from == gone);
+    }
+  }
+
   void _note(int player, String kind, int delta, int after, DateTime? now, bool merge) {
     final at = now ?? DateTime.now();
     final last = log.lastOrNull;
@@ -435,6 +456,34 @@ class LifeCounter extends ChangeNotifier {
     );
     _game = format.game;
     _save();
+  }
+
+  /// Wechselt das Format: ein neues Spiel mit dessen Startleben. Saßen so
+  /// viele Spieler am Tisch, wie im alten Format üblich, sind es danach so
+  /// viele, wie im neuen üblich (EDH zu viert, sonst zu zweit); eine selbst
+  /// gewählte Zahl bleibt.
+  void changeFormat(LifeFormat format) {
+    final old = _games[format.game]!;
+    if (old.format.key == format.key) return;
+    final usual = old.players.length == old.format.usualPlayers;
+    start(format, players: usual ? format.usualPlayers : old.players.length);
+  }
+
+  /// Mehr oder weniger Spieler am Tisch (Magic). Ist im Spiel noch nichts
+  /// geschehen, beginnt es mit der neuen Zahl neu, damit das Startleben zum
+  /// Format passt (Brawl: 25 zu zweit, 30 ab drei Spielern); ein von Hand
+  /// gewähltes Startleben bleibt. Ein laufendes Spiel behält seine Stände
+  /// ([LifeGame.setPlayers]).
+  void setPlayers(int count) {
+    final g = current;
+    final wanted = count.clamp(LifeGame.minPlayers, LifeGame.maxPlayers);
+    if (g.game != Game.magic || wanted == g.players.length) return;
+    if (g.untouched) {
+      final own = g.startLife != g.format.lifeFor(g.players.length);
+      start(g.format, players: wanted, startLife: own ? g.startLife : null);
+    } else {
+      apply((g) => g.setPlayers(wanted));
+    }
   }
 
   /// Ändert etwas am laufenden Spiel und merkt es sich.

@@ -206,6 +206,37 @@ class _DecksScreenState extends State<DecksScreen> {
   String? _query;
   final TextEditingController _search = TextEditingController();
 
+  /// Ob der Pfeil „Nach oben“ zu sehen ist: sobald die Liste der Decks ein
+  /// Stück gescrollt ist. Er erscheint unter dem Plus und schiebt es hoch.
+  bool _toTop = false;
+
+  /// Von wo aus sich die Liste beim Scrollen meldet. Sie hängt am Regler der
+  /// Seite (auf dem iPhone führt ein Tipp auf die Statusleiste nach oben),
+  /// und an dem hängt auch die Bibliothek im Reiter daneben: Der Pfeil soll
+  /// nur diese Liste bewegen.
+  BuildContext? _list;
+
+  /// So viel Platz lässt die Liste an ihrem Ende, damit das letzte Deck
+  /// nicht unter Plus und Pfeil liegen bleibt.
+  static const double _buttonsClearance = 56 + Space.m + ToTopButton.clearance;
+
+  bool _trackScroll(Notification notification) {
+    final metrics = ToTopButton.vertical(notification);
+    if (metrics == null) return false;
+    _list = switch (notification) {
+      ScrollNotification(:final context) => context,
+      ScrollMetricsNotification(:final context) => context,
+      _ => _list,
+    };
+    final show = metrics.pixels > 120;
+    if (show != _toTop) {
+      ToTopButton.apply(() {
+        if (mounted && show != _toTop) setState(() => _toTop = show);
+      });
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -506,11 +537,6 @@ class _DecksScreenState extends State<DecksScreen> {
                 icon: const Icon(Icons.scoreboard_outlined),
                 onPressed: () => openLifeCounter(context, store.db),
               ),
-              IconButton(
-                tooltip: tr('Neues Deck', 'New deck'),
-                icon: const Icon(Icons.add),
-                onPressed: () => _create(context),
-              ),
               if (widget.onOpenSettings != null)
                 IconButton(
                   tooltip: tr('Einstellungen', 'Settings'),
@@ -522,8 +548,8 @@ class _DecksScreenState extends State<DecksScreen> {
           body: decks.isEmpty
               ? EmptyState(
                   tr(
-                    'Noch kein Deck.\nOben mit Plus anlegen, leer oder aus einer Deckliste.',
-                    'No decks yet.\nUse the plus button at the top to create one, empty or from a deck list.',
+                    'Noch kein Deck.\nUnten rechts mit Plus anlegen, leer oder aus einer Deckliste.',
+                    'No decks yet.\nUse the plus button at the bottom right to create one, empty or from a deck list.',
                   ),
                 )
               : Column(
@@ -632,8 +658,10 @@ class _DecksScreenState extends State<DecksScreen> {
                                 });
                               },
                             )
-                          : ListView(
-                              padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.xl),
+                          : NotificationListener<Notification>(
+                              onNotification: _trackScroll,
+                              child: ListView(
+                              padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, _buttonsClearance),
                               children: [
                                 // Je Spiel ein Abschnitt; unter „Alle“ mit Überschrift,
                                 // damit Magic und Yu-Gi-Oh getrennt bleiben. Bei nur
@@ -669,10 +697,44 @@ class _DecksScreenState extends State<DecksScreen> {
                                     const SizedBox(height: Space.s),
                                   ],
                               ],
-                            ),
+                            )),
                     ),
                   ],
                 ),
+          // Neues Deck als grüner Knopf unten rechts, wo der Daumen liegt:
+          // Oben in der Leiste zwischen den anderen Symbolen sah man das
+          // Plus schlecht (Stove am 19.12.2026). Ist die Liste gescrollt,
+          // erscheint darunter der Pfeil „Nach oben“ und schiebt das Plus
+          // hoch; am Anfang der Liste geht der Pfeil, und das Plus rückt
+          // wieder nach unten. Mit offener Suche gehört der Platz über der
+          // Tastatur den Treffern.
+          floatingActionButton: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_query == null)
+                FloatingActionButton(
+                  key: const ValueKey('neues-deck'),
+                  // Mehrere Seiten mit schwebendem Knopf liegen in einer Route.
+                  heroTag: null,
+                  tooltip: tr('Neues Deck', 'New deck'),
+                  onPressed: () => _create(context),
+                  child: const Icon(Icons.add),
+                ),
+              AnimatedSize(
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 150),
+                curve: Curves.easeOut,
+                alignment: Alignment.topCenter,
+                child: Padding(
+                  padding: EdgeInsets.only(top: _toTop && shown.isNotEmpty && _query == null ? Space.m : 0),
+                  child: ToTopButton(
+                    // Ohne Decks in der Liste gibt es nichts über ihr.
+                    shown: _toTop && shown.isNotEmpty,
+                    onPressed: () => ToTopButton.scrollListToStart(context, _list),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -1953,7 +2015,7 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
         ];
         return Scaffold(
           appBar: AppBar(
-            // Neben Statistik, Probehand und Menü wäre ein langer Name
+            // Neben Statistik, Probehand, Zähler und Menü wäre ein langer Name
             // abgeschnitten, und nur hier steht er: lieber kleiner, aber ganz.
             title: FittedBox(
               fit: BoxFit.scaleDown,
@@ -1973,9 +2035,17 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                 icon: const Icon(Icons.back_hand_outlined),
                 onPressed: lines.isEmpty ? null : () => _showHand(lines),
               ),
+              // Zählt gleich im Format dieses Decks. Als eigenes Symbol neben
+              // der Probehand: Im Menü fand Stove den Zähler versteckt
+              // (18.12.2026).
+              IconButton(
+                key: const ValueKey('deck-lebenspunkte'),
+                tooltip: tr('Lebenspunkte zählen', 'Count life'),
+                icon: const Icon(Icons.scoreboard_outlined),
+                onPressed: () => openLifeCounter(context, _store.db, game: _deck.game, deckFormat: _deck.format),
+              ),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
-                  'life' => openLifeCounter(context, _store.db, game: _deck.game, deckFormat: _deck.format),
                   'paste' => _paste(),
                   'buy' => _planPurchase(lines),
                   'rename' => _rename(),
@@ -1983,9 +2053,6 @@ class _DeckScreenState extends State<DeckScreen> with LibraryCardSheet<DeckScree
                   _ => _delete(),
                 },
                 itemBuilder: (context) => [
-                  // Zählt gleich im Format dieses Decks.
-                  menuEntry('life', Icons.scoreboard_outlined, tr('Lebenspunkte zählen', 'Count life')),
-                  const PopupMenuDivider(),
                   menuEntry('paste', Icons.playlist_add, tr('Liste einfügen', 'Paste list')),
                   // Gesperrt, wenn es nichts mehr vorzumerken gibt: Alles ist
                   // da, als Proxy gespielt oder steht schon im Einkauf.

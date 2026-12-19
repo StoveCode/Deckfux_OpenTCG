@@ -322,14 +322,16 @@ hand shuffles the deck and draws the opening hand, with mulligans for Magic.
 Folders group decks, for example for a tournament or for ideas; the deck list
 can show a single folder.
 
-For playing, Deckfux counts life (icon at the top of the Decks tab, or *Count
-life* in a deck's menu, which starts in that deck's format). Magic: one panel
-per player for two to six players, turned towards the players; tap to change
-life by 1, hold for 10; poison, commander damage, commander tax and other
-counters per player. Yu-Gi-Oh: a calculator for both players' Life Points
-(type an amount, then subtract, add or halve). Both come with dice, coin, a
-draw for who goes first, a history and undo. The state survives closing the
-app.
+For playing, Deckfux counts life (icon at the top of the Decks tab, or the
+same icon at the top of a deck, which starts in that deck's format). Game,
+format and, for Magic, the number of players sit above the panels and can be
+changed there; adding or removing players keeps the running game, and a tap
+on a player's name renames them. Magic: one panel per player for two to six
+players, turned towards the players; tap to change life by 1, hold for 10;
+poison, commander damage, commander tax and other counters per player.
+Yu-Gi-Oh: a calculator for both players' Life Points (type an amount, then
+subtract, add or halve). Both come with dice, coin, a draw for who goes
+first, a history and undo. The state survives closing the app.
 
 Since 1.27.0 the version picker of a deck card names first what you own
 (*From your library*, with quantity, rarity, condition, language and folder),

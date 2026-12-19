@@ -1341,6 +1341,64 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Neues Deck: grüner Knopf unten rechts, der über den Pfeil „Nach oben“ rückt', (tester) async {
+    for (var i = 1; i <= 12; i++) {
+      store.createDeck(Game.magic, 'Deck $i', const [(1, 'Sol Ring')]);
+    }
+    await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
+        size: const Size(390, 844));
+    final plus = find.byKey(const ValueKey('neues-deck'));
+    final arrow = find.byTooltip('Nach oben');
+    // Das neueste Deck steht oben.
+    expect(find.text('Deck 12'), findsOneWidget);
+    // Nicht mehr in der Leiste oben, sondern schwebend in der Ecke.
+    expect(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.add)), findsNothing);
+    // In der Akzentfarbe der App: Das Aussehen (Grün, ohne Schatten) kommt
+    // aus dem Theme, der Knopf setzt keine eigene Farbe.
+    expect(tester.widget<FloatingActionButton>(plus).backgroundColor, isNull);
+    expect(AppTheme.light.floatingActionButtonTheme.backgroundColor, AppTheme.light.colorScheme.primary);
+    final home = tester.getRect(plus);
+    expect(home.right, greaterThan(390 - 24));
+    expect(home.bottom, greaterThan(844 - 24));
+    expect(arrow, findsNothing);
+
+    // Gescrollt: Der Pfeil erscheint unter dem Plus und schiebt es hoch.
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(arrow, findsOneWidget);
+    final up = tester.getRect(plus);
+    expect(up.bottom, lessThan(home.bottom - 40));
+    expect(tester.getRect(arrow).top, greaterThanOrEqualTo(up.bottom));
+    expect(tester.getRect(arrow).bottom, lessThanOrEqualTo(home.bottom + 0.5));
+    expect(tester.getRect(arrow).center.dx, closeTo(up.center.dx, 0.5));
+
+    // Der Pfeil führt an den Anfang: Er geht, und das Plus rückt zurück.
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(arrow, findsNothing);
+    expect(tester.getRect(plus), home);
+    expect(find.text('Deck 12'), findsOneWidget);
+
+    // Am Ende der Liste liegt das letzte Deck nicht unter den Knöpfen.
+    await tester.dragUntilVisible(find.text('Deck 1'), find.byType(ListView), const Offset(0, -300));
+    await tester.drag(find.byType(ListView), const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Deck 1')).bottom, lessThan(tester.getRect(plus).top));
+
+    // Mit offener Suche gehört der Platz den Treffern; der Pfeil bleibt.
+    await tester.tap(find.byTooltip('Decks durchsuchen'));
+    await tester.pumpAndSettle();
+    expect(plus, findsNothing);
+    expect(arrow, findsOneWidget);
+    await tester.tap(find.byTooltip('Suche schließen'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(plus);
+    await tester.pumpAndSettle();
+    expect(find.byType(NewDeckScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Neues Deck: eigene Seite mit Format, Bracket und Liste; Commander aus der Liste erkannt', (tester) async {
     await open(tester, DecksScreen(store: store, lookup: lookup, session: library, cardmarket: cardmarket),
         size: const Size(390, 844));

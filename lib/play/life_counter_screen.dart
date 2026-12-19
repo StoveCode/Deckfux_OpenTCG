@@ -105,29 +105,45 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
     });
   }
 
+  /// Ein anderes Format ist ein neues Spiel. Ist im laufenden schon etwas
+  /// geschehen, fragt die App vorher.
+  Future<void> _setFormat(LifeFormat format) async {
+    final game = _counter.current;
+    if (format.key == game.format.key) return;
+    if (!game.untouched) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('Neues Spiel beginnen?', 'Start a new game?')),
+          content: Text(tr(
+            'Mit ${format.label} beginnt ein neues Spiel. Der Stand des laufenden Spiels wird verworfen.',
+            '${format.label} starts a new game. The running game will be discarded.',
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Weiterspielen', 'Keep playing'))),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Neues Spiel', 'New game'))),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    _counter.changeFormat(format);
+  }
+
   @override
   Widget build(BuildContext context) {
     final game = _counter.current;
     return Scaffold(
+      // Die Tastatur gehört dem Dialog für den Namen oder dem Blatt eines
+      // Spielers, nicht der Seite: Die Felder darunter bleiben, wie sie sind,
+      // statt sich in den Rest über der Tastatur zu zwängen.
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        // Mit beiden Spielen steht der Umschalter an Stelle des Titels: Jedes
-        // Spiel behält seinen Stand, ein Wechsel verliert nichts.
-        title: onlyGame == null
-            ? Semantics(
-                container: true,
-                label: tr('Lebenspunkte', 'Life counter'),
-                child: SegmentedButton<Game>(
-                  showSelectedIcon: false,
-                  segments: [for (final g in activeGames) ButtonSegment(value: g, label: SegmentLabel(g.label))],
-                  selected: {_counter.game},
-                  onSelectionChanged: (sel) => _counter.show(sel.first),
-                ),
-              )
-            : FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(tr('Lebenspunkte', 'Life counter'), maxLines: 1, softWrap: false),
-              ),
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(tr('Lebenspunkte', 'Life counter'), maxLines: 1, softWrap: false),
+        ),
         actions: [
           IconButton(
             key: const ValueKey('leben-zurueck'),
@@ -155,18 +171,103 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
       body: KeepAwakeWhile(
         on: true,
         child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
-            child: game.game == Game.magic
-                ? _MagicTable(
-                    game: game,
-                    now: widget.clock(),
-                    onChange: (player, delta) => _counter.apply((g) => g.change(player, delta, now: widget.clock())),
-                    onMarks: (player) => showLifeMarks(context, _counter, player, clock: widget.clock),
-                  )
-                : _Duel(counter: _counter, clock: widget.clock),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Setup(counter: _counter, onFormat: _setFormat),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
+                  child: game.game == Game.magic
+                      ? _MagicTable(
+                          game: game,
+                          now: widget.clock(),
+                          onChange: (player, delta) =>
+                              _counter.apply((g) => g.change(player, delta, now: widget.clock())),
+                          onMarks: (player) => showLifeMarks(context, _counter, player, clock: widget.clock),
+                          onName: (player) => showLifeName(context, _counter, player),
+                        )
+                      : _Duel(
+                          counter: _counter,
+                          clock: widget.clock,
+                          onName: (player) => showLifeName(context, _counter, player),
+                        ),
+                ),
+              ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Was gezählt wird, steht über den Feldern und lässt sich dort ändern: das
+/// Spiel (nur wenn beide gewählt sind), das Format und bei Magic die Zahl der
+/// Spieler, jedes als Chip mit Liste. In 1.31.0 lag das hinter „Neues Spiel“
+/// im Menü, und das Spiel stand als Umschalter an Stelle des Titels: Stove
+/// fand beides nicht (18.12.2026). Drei Chips mit Liste statt zweier Chips
+/// für die Spiele, weil die Zeile nur so auch auf ein iPhone mit 393 Punkt
+/// Breite passt, ohne dass der letzte Chip am Rand abgeschnitten ist.
+class _Setup extends StatelessWidget {
+  const _Setup({required this.counter, required this.onFormat});
+
+  final LifeCounter counter;
+  final ValueChanged<LifeFormat> onFormat;
+
+  @override
+  Widget build(BuildContext context) {
+    final game = counter.current;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      // Bündig mit den Feldern darunter.
+      padding: const EdgeInsets.symmetric(horizontal: Space.s + Space.xs / 2),
+      child: Row(
+        children: [
+          // Bei nur einem Spiel gibt es nichts zu wählen.
+          if (onlyGame == null)
+            Padding(
+              padding: const EdgeInsets.only(right: Space.s),
+              child: MenuChip<Game>(
+                key: const ValueKey('leben-spiel'),
+                label: tr('Spiel', 'Game'),
+                plain: true,
+                value: counter.game,
+                items: [for (final g in activeGames) (g, g.label)],
+                // Jedes Spiel behält seinen Stand, ein Wechsel verliert nichts.
+                onChanged: (g) {
+                  if (g != null) counter.show(g);
+                },
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(right: Space.s),
+            child: MenuChip<String>(
+              key: const ValueKey('leben-format'),
+              label: 'Format',
+              plain: true,
+              value: game.format.key,
+              items: [for (final f in LifeFormat.of(game.game)) (f.key, f.label)],
+              onChanged: (key) {
+                if (key != null) onFormat(LifeFormat.byKey(key, game.game));
+              },
+            ),
+          ),
+          // Yu-Gi-Oh spielt man zu zweit.
+          if (game.game == Game.magic)
+            MenuChip<int>(
+              key: const ValueKey('leben-spieler'),
+              label: tr('Spieler', 'Players'),
+              plain: true,
+              value: game.players.length,
+              items: [
+                for (var n = LifeGame.minPlayers; n <= LifeGame.maxPlayers; n++) (n, tr('$n Spieler', '$n players')),
+              ],
+              onChanged: (n) {
+                if (n != null) counter.setPlayers(n);
+              },
+            ),
+        ],
       ),
     );
   }
@@ -176,12 +277,19 @@ class _LifeCounterScreenState extends State<LifeCounterScreen> {
 /// unten, die anderen im Uhrzeigersinn. Wer an der Seite sitzt, liest sein
 /// Feld von der Seite, wer gegenübersitzt, von oben.
 class _MagicTable extends StatelessWidget {
-  const _MagicTable({required this.game, required this.now, required this.onChange, required this.onMarks});
+  const _MagicTable({
+    required this.game,
+    required this.now,
+    required this.onChange,
+    required this.onMarks,
+    required this.onName,
+  });
 
   final LifeGame game;
   final DateTime now;
   final void Function(int player, int delta) onChange;
   final void Function(int player) onMarks;
+  final void Function(int player) onName;
 
   /// Reihen von oben nach unten, je Platz der Spieler und um wie viele
   /// Vierteldrehungen sein Feld gedreht ist.
@@ -236,6 +344,7 @@ class _MagicTable extends StatelessWidget {
                           pending: game.pending(player, now),
                           onChange: (delta) => onChange(player, delta),
                           onMarks: () => onMarks(player),
+                          onName: () => onName(player),
                         ),
                       ),
                     ),
@@ -249,7 +358,8 @@ class _MagicTable extends StatelessWidget {
 }
 
 /// Das Feld eines Magic-Spielers: groß das Leben, links Minus, rechts Plus.
-/// Tippen ändert um 1, Halten um 10. Unten in der Mitte liegen die Marken.
+/// Tippen ändert um 1, Halten um 10. Unten in der Mitte liegen die Marken,
+/// oben links steht der Name; ein Tippen darauf ändert ihn.
 class _LifePanel extends StatelessWidget {
   const _LifePanel({
     super.key,
@@ -258,6 +368,7 @@ class _LifePanel extends StatelessWidget {
     required this.pending,
     required this.onChange,
     required this.onMarks,
+    required this.onName,
   });
 
   final LifeGame game;
@@ -265,6 +376,7 @@ class _LifePanel extends StatelessWidget {
   final int? pending;
   final ValueChanged<int> onChange;
   final VoidCallback onMarks;
+  final VoidCallback onName;
 
   @override
   Widget build(BuildContext context) {
@@ -348,16 +460,11 @@ class _LifePanel extends StatelessWidget {
                 ),
               ),
               Positioned(
-                top: Space.s,
-                left: Space.m,
-                right: Space.m,
-                child: IgnorePointer(
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant),
-                  ),
+                top: 0,
+                left: 0,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth),
+                  child: _NameButton(tapKey: ValueKey('leben-name-$player'), name: name, onTap: onName),
                 ),
               ),
               // Unten in der Mitte die Marken: Was der Spieler hat, steht da;
@@ -374,6 +481,50 @@ class _LifePanel extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Der Name eines Spielers oben links in seinem Feld. Ein Tippen ändert ihn;
+/// darum steht er in Grün wie „Marken“ und alles andere, was man antippen
+/// kann. Die Tippfläche ist 44 Punkt hoch und nur so breit wie der Name,
+/// damit sie dem Minus daneben nichts wegnimmt.
+class _NameButton extends StatelessWidget {
+  const _NameButton({required this.tapKey, required this.name, required this.onTap});
+
+  final Key tapKey;
+  final String name;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      label: tr('$name, Name ändern', '$name, change name'),
+      excludeSemantics: true,
+      child: InkWell(
+        key: tapKey,
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 64, minHeight: 44),
+          child: Align(
+            alignment: Alignment.topLeft,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, 0),
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -554,10 +705,11 @@ class _Pill extends StatelessWidget {
 /// Yu-Gi-Oh: oben die Life Points beider Spieler, unten der Rechner. Betrag
 /// eintippen, dann beim Spieler abziehen oder dazuzählen.
 class _Duel extends StatefulWidget {
-  const _Duel({required this.counter, required this.clock});
+  const _Duel({required this.counter, required this.clock, required this.onName});
 
   final LifeCounter counter;
   final DateTime Function() clock;
+  final void Function(int player) onName;
 
   @override
   State<_Duel> createState() => _DuelState();
@@ -606,6 +758,7 @@ class _DuelState extends State<_Duel> {
                     onSubtract: () => _apply(i, -1),
                     onAdd: () => _apply(i, 1),
                     onHalve: () => widget.counter.apply((g) => g.halve(i, now: widget.clock())),
+                    onName: () => widget.onName(i),
                   ),
                 ),
               ],
@@ -679,6 +832,7 @@ class _DuelPanel extends StatelessWidget {
     required this.onSubtract,
     required this.onAdd,
     required this.onHalve,
+    required this.onName,
   });
 
   final LifeGame game;
@@ -690,6 +844,7 @@ class _DuelPanel extends StatelessWidget {
   final VoidCallback onSubtract;
   final VoidCallback onAdd;
   final VoidCallback onHalve;
+  final VoidCallback onName;
 
   @override
   Widget build(BuildContext context) {
@@ -705,14 +860,9 @@ class _DuelPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.m, Space.m, Space.m, 0),
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelLarge?.copyWith(color: s.onSurfaceVariant),
-            ),
+          Align(
+            alignment: Alignment.topLeft,
+            child: _NameButton(tapKey: ValueKey('leben-name-$player'), name: name, onTap: onName),
           ),
           Expanded(
             child: Padding(

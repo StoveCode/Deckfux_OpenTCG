@@ -1,6 +1,8 @@
-// Sichttest für den Zähler der Lebenspunkte: Magic zu zweit, EDH zu viert und
-// zu sechst mit Marken und Commander-Schaden, Würfel und Münze, Verlauf, der
-// Rechner für Yu-Gi-Oh und der Einstieg aus einem Deck. An jeder Station
+// Sichttest für den Zähler der Lebenspunkte: Magic zu zweit, Name ändern,
+// Format und Spielerzahl über den Feldern, EDH zu viert und zu sechst mit
+// Marken und Commander-Schaden, Würfel und Münze, Verlauf, der Rechner für
+// Yu-Gi-Oh und der Einstieg aus einem Deck. Vorweg der Reiter Decks: „Neues
+// Deck“ als Knopf unten rechts, der über den Pfeil „Nach oben“ rückt. An jeder Station
 // wartet der Test, damit von außen ein Bildschirmfoto gemacht werden kann
 // (iOS-Simulator: `xcrun simctl io <gerät> screenshot`, Android-Emulator:
 // `adb exec-out screencap -p`). Braucht kein Netz.
@@ -47,6 +49,11 @@ void main() {
     }
     final lib = ScanSession(db);
     final trade = TradeStore(db, CardmarketData(db, ApiClient()), lib);
+    // Genug Decks, dass die Liste scrollt; die beiden, um die es geht, zuletzt
+    // (das neueste steht oben).
+    for (var i = 1; i <= 10; i++) {
+      trade.createDeck(Game.yugioh, 'Probe $i', const [], format: 'advanced');
+    }
     final edh = trade.createDeck(Game.magic, 'Niv-Mizzet', const [], format: 'commander');
     trade.addCard(edh, 'Niv-Mizzet, Parun', quantity: 1);
     final speed = trade.createDeck(Game.yugioh, 'Speed', const [], format: 'speed');
@@ -91,16 +98,30 @@ void main() {
       await tap(find.text(tr(de, en)));
     }
 
-    Future<void> spiel(String name) => tap(find.descendant(of: find.byType(SegmentedButton<Game>), matching: find.text(name)));
+    /// Wählt in einem der Chips über den Feldern einen Eintrag.
+    Future<void> chip(String k, String entry, {String? stop}) async {
+      await tap(key(k));
+      if (stop != null) await station(stop, seconds: 3);
+      await tap(find.widgetWithText(CheckedPopupMenuItem<Object>, entry));
+    }
+
+    Future<void> spiel(Game g, {String? stop}) => chip('leben-spiel', g.label, stop: stop);
 
     await tester.pumpWidget(TcgCollectorApp(db: db));
     await tester.pump(const Duration(seconds: 1));
     await tap(find.byIcon(Icons.layers_outlined));
     await station('decks', seconds: 3);
+    // Gescrollt rückt das Plus hoch, der Pfeil erscheint darunter.
+    await tester.drag(find.byType(ListView).hitTestable().first, const Offset(0, -420));
+    await ruhe(8);
+    await station('decks-gescrollt');
+    await tap(find.byTooltip(tr('Nach oben', 'Back to top')));
+    await ruhe(8);
+    await station('decks-wieder-oben', seconds: 3);
 
     // Magic zu zweit.
     await tap(key('lebenspunkte'));
-    await spiel('Magic');
+    await spiel(Game.magic);
     await station('magic-zwei');
     for (var i = 0; i < 3; i++) {
       await tester.tap(imFeld(0, Icons.remove).hitTestable().first);
@@ -116,14 +137,23 @@ void main() {
     await station('magic-marken');
     await schliessen();
 
-    // EDH zu viert: Marken und Commander-Schaden.
-    await menue('Neues Spiel', 'New game');
-    await station('neues-spiel');
-    await tap(find.byTooltip('Format'));
-    await tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'EDH'));
-    await station('neues-spiel-edh');
-    await tap(key('leben-beginnen'));
+    // Der Name: ein Tippen darauf ändert ihn.
+    await tap(key('leben-name-0'));
+    await station('name-dialog', seconds: 3);
+    await tester.enterText(key('leben-name-feld'), 'Stove');
+    await ruhe();
+    await station('name-getippt', seconds: 3);
+    await tap(find.text(tr('Speichern', 'Save')));
+    await station('name-gesetzt', seconds: 3);
+
+    // Format über den Feldern: Im laufenden Spiel fragt die App.
+    await chip('leben-format', 'EDH', stop: 'format-liste');
+    await station('format-fragt');
+    await tap(find.widgetWithText(FilledButton, tr('Neues Spiel', 'New game')));
     await station('edh-vier');
+    await menue('Neues Spiel', 'New game');
+    await station('neues-spiel', seconds: 3);
+    await schliessen();
     await tap(key('leben-marken-0'));
     await station('edh-marken');
     await tap(find.descendant(of: key('leben-commander-2'), matching: find.byTooltip(tr('Eine mehr', 'One more'))));
@@ -134,13 +164,13 @@ void main() {
     await schliessen();
     await station('edh-vier-mit-marken', seconds: 3);
 
-    // Zu sechst.
-    await menue('Neues Spiel', 'New game');
-    await tap(find.byTooltip(tr('Eine mehr', 'One more')));
-    await tap(find.byTooltip(tr('Eine mehr', 'One more')));
-    await station('neues-spiel-sechs', seconds: 3);
-    await tap(key('leben-beginnen'));
+    // Mehr und weniger Spieler, ohne neu zu beginnen: Die Stände bleiben.
+    await chip('leben-spieler', tr('6 Spieler', '6 players'), stop: 'spieler-liste');
     await station('edh-sechs');
+    await chip('leben-spieler', tr('3 Spieler', '3 players'));
+    await station('edh-drei', seconds: 3);
+    await chip('leben-spieler', tr('5 Spieler', '5 players'));
+    await station('edh-fuenf', seconds: 3);
 
     // Würfel, Münze, Los.
     await tap(key('leben-wuerfel'));
@@ -157,7 +187,7 @@ void main() {
     await schliessen();
 
     // Yu-Gi-Oh: der Rechner.
-    await spiel('Yu-Gi-Oh');
+    await spiel(Game.yugioh, stop: 'spiel-liste');
     await station('ygo');
     for (final k in ['2', '5', '00']) {
       await tap(key('leben-taste-$k'));
@@ -170,18 +200,25 @@ void main() {
     await tap(key('leben-wuerfel'));
     await station('ygo-werkzeug', seconds: 3);
     await schliessen();
+    await tap(key('leben-name-1'));
+    await tester.enterText(key('leben-name-feld'), 'Mara');
+    await ruhe();
+    await tap(find.text(tr('Speichern', 'Save')));
+    await station('ygo-name', seconds: 3);
     await zurueck();
 
-    // Aus einem Deck: zählt im Format des Decks. Das laufende Duell fragt.
+    // Aus einem Deck: das Symbol neben der Probehand zählt im Format des
+    // Decks. Das laufende Duell fragt.
     await tap(find.text('Speed'));
-    await menue('Lebenspunkte zählen', 'Count life');
+    await station('deck-kopf', seconds: 3);
+    await tap(key('deck-lebenspunkte'));
     await station('deck-fragt');
     await tap(find.widgetWithText(FilledButton, tr('Neues Spiel', 'New game')));
     await station('deck-speed-duel');
     await zurueck();
     await zurueck();
     await tap(find.text('Niv-Mizzet'));
-    await menue('Lebenspunkte zählen', 'Count life');
+    await tap(key('deck-lebenspunkte'));
     await station('deck-edh', seconds: 3);
 
     expect(tester.takeException(), isNull);

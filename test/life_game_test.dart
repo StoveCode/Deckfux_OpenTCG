@@ -117,6 +117,35 @@ void main() {
     expect(classic.log, hasLength(1));
   });
 
+  test('Mehr und weniger Spieler: Die Stände bleiben, mit dem letzten Platz geht, was an ihm hing', () {
+    final g = LifeGame(LifeFormat.edh, players: 4);
+    g.change(0, -3, now: at(0));
+    g.commanderHit(1, 3, 5, now: at(10));
+    g.commanderHit(3, 0, 7, now: at(20));
+    g.mark(3, LifeMark.poison, 2, now: at(30));
+
+    g.setPlayers(6);
+    expect(g.players.map((p) => p.life), [37, 35, 40, 33, 40, 40]);
+    expect(g.log, hasLength(4));
+
+    g.setPlayers(3);
+    expect(g.players.map((p) => p.life), [37, 35, 40], reason: 'das Leben bleibt abgezogen');
+    // Der Commander von Platz 4 ist fort: Sein Schaden zählt nicht mehr auf
+    // die 21, und im Verlauf steht nur noch, was die Verbliebenen betrifft.
+    expect(g.players[1].commander, isEmpty);
+    expect(g.log.map((e) => (e.player, e.kind)), [(0, 'life')]);
+    expect(g.undo(), isTrue);
+    expect(g.players[0].life, 40);
+
+    // Zwei bis sechs, und Yu-Gi-Oh bleibt zu zweit.
+    g.setPlayers(1);
+    expect(g.players, hasLength(2));
+    g.setPlayers(9);
+    expect(g.players, hasLength(6));
+    final duel = LifeGame(LifeFormat.duel)..setPlayers(4);
+    expect(duel.players, hasLength(2));
+  });
+
   test('Yu-Gi-Oh: Life Points enden bei null, Halbieren rundet auf', () {
     final g = LifeGame(LifeFormat.duel);
     g.change(1, -1500, now: at(0), merge: false);
@@ -198,6 +227,47 @@ void main() {
       expect(c.current.players.map((p) => p.name), ['Stove', '']);
       expect(c.current.players.map((p) => p.life), [20, 20]);
       expect(c.current.untouched, isTrue);
+    });
+
+    test('Spielerzahl: Ein unberührtes Spiel beginnt passend neu, ein laufendes behält die Stände', () {
+      final counter = LifeCounter(db)..start(LifeFormat.brawl);
+      expect(counter.current.players.map((p) => p.life), [25, 25]);
+      // Brawl: ab drei Spielern 30 Leben.
+      counter.setPlayers(3);
+      expect(counter.current.players.map((p) => p.life), [30, 30, 30]);
+      counter.setPlayers(2);
+      expect(counter.current.players.map((p) => p.life), [25, 25]);
+
+      // Von Hand gewähltes Startleben bleibt.
+      counter.start(LifeFormat.classic, startLife: 30);
+      counter.setPlayers(4);
+      expect(counter.current.players.map((p) => p.life), [30, 30, 30, 30]);
+
+      // Im laufenden Spiel kommt der Neue mit dem Startleben dazu.
+      counter.apply((g) => g.change(1, -6, now: at(0)));
+      counter.setPlayers(5);
+      expect(counter.current.players.map((p) => p.life), [30, 24, 30, 30, 30]);
+      expect(counter.current.log, hasLength(1));
+    });
+
+    test('Formatwechsel: die übliche Spielerzahl folgt dem Format, eine eigene bleibt', () {
+      final counter = LifeCounter(db);
+      counter.apply((g) => g.players[0].name = 'Mara');
+      counter.changeFormat(LifeFormat.edh);
+      expect(counter.current.players.map((p) => p.life), [40, 40, 40, 40]);
+      expect(counter.current.players[0].name, 'Mara', reason: 'Namen bleiben auf ihren Plätzen');
+      counter.changeFormat(LifeFormat.classic);
+      expect(counter.current.players.map((p) => p.life), [20, 20]);
+
+      counter.setPlayers(3);
+      counter.changeFormat(LifeFormat.brawl);
+      expect(counter.current.players.map((p) => p.life), [30, 30, 30]);
+      counter.changeFormat(LifeFormat.edh);
+      expect(counter.current.players, hasLength(3));
+
+      counter.show(Game.yugioh);
+      counter.changeFormat(LifeFormat.speed);
+      expect(counter.current.players.map((p) => p.life), [4000, 4000]);
     });
 
     test('Unlesbares beginnt von vorn, und ein abgewähltes Spiel steht nicht vorn', () {

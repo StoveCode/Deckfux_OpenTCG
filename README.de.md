@@ -306,7 +306,8 @@ Die Probehand mischt das Deck und zieht die Starthand, bei Magic mit Mulligan.
 Ordner fassen Decks zusammen, etwa für ein Turnier oder für Ideen; die
 Deckliste zeigt auf Wunsch nur einen Ordner.
 
-Zum Spielen zählt Deckfux die Lebenspunkte (Symbol oben im Reiter Decks): bei
+Zum Spielen zählt Deckfux die Lebenspunkte (Symbol oben im Reiter Decks und
+oben in jedem Deck); Spiel, Format und Spielerzahl wählt man über den Feldern: bei
 Magic ein Feld je Spieler für zwei bis sechs Spieler, mit Gift,
 Commander-Schaden und weiteren Marken, bei Yu-Gi-Oh ein Rechner für die Life
 Points beider Spieler. Dazu Würfel, Münze, das Los, wer beginnt, und ein
@@ -539,23 +540,27 @@ Fehler und Ideen gern als [Issue](https://github.com/StoveCode/Deckfux_OpenTCG/i
   lässt sich mit „Rückgängig“ zurücknehmen; liegt die festgelegte Version in
   einer anderen Sprache in der Bibliothek (MP24-EN025 statt MP24-DE025),
   nennt die Zeile den Code dieses Exemplars.
-- **Lebenspunkte** (Symbol oben im Reiter Decks, oder „Lebenspunkte zählen“
-  im Menü eines Decks, dann gleich im Format des Decks): Mit beiden Spielen
-  wählt man oben zwischen Magic und Yu-Gi-Oh, jedes behält seinen Stand.
+- **Lebenspunkte** (Symbol oben im Reiter Decks, oder dasselbe Symbol oben
+  in einem Deck, dann gleich im Format des Decks): Über den Feldern steht,
+  was gezählt wird, und lässt sich dort ändern: das Spiel (Magic oder
+  Yu-Gi-Oh, jedes behält seinen Stand), das Format und bei Magic die Zahl
+  der Spieler. Ein anderes Format beginnt ein neues Spiel (Klassisch 20
+  Leben, EDH 40, Brawl 25 zu zweit und 30 ab drei Spielern); mehr oder
+  weniger Spieler ändern das laufende Spiel nicht, es geht der Spieler auf
+  dem letzten Platz. Ein Tippen auf den Namen eines Spielers ändert ihn.
   Magic: zwei bis sechs Spieler, die Felder sind zu den Spielern hin gedreht.
   Tippen links oder rechts ändert das Leben um 1, Halten um 10. „Marken“
-  unter der Zahl öffnet das Blatt des Spielers: Name, Gift (ab 10 verloren),
+  unter der Zahl öffnet das Blatt des Spielers: Gift (ab 10 verloren),
   Energie, Erfahrung, Verstrahlung, in EDH und Brawl die Commander-Steuer und
   in EDH der Commander-Schaden je Mitspieler (zieht zugleich Leben ab, ab 21
-  durch denselben Commander verloren). „Neues Spiel“ im Menü wählt Format
-  (Klassisch 20 Leben, EDH 40, Brawl 25 zu zweit und 30 ab drei Spielern),
-  Spielerzahl und Startleben. Yu-Gi-Oh: Betrag eintippen, dann beim Spieler
-  abziehen, dazuzählen oder die Life Points halbieren; Duell mit 8000, Speed
-  Duel mit 4000 Life Points. Für beide: Würfel, Münze und das Los, wer
-  beginnt (bei Magic auch ein W20, bei Yu-Gi-Oh ein freier Zähler für
-  Zählmarken), Verlauf und Rückgängig. Der Stand bleibt beim Schließen der
-  App erhalten, der Bildschirm bleibt an, solange der Zähler offen ist. Der
-  Zähler sagt nur an, wer verloren hat, und zählt weiter.
+  durch denselben Commander verloren). „Neues Spiel“ im Menü beginnt von
+  vorn, auf Wunsch mit eigenem Startleben. Yu-Gi-Oh: Betrag eintippen, dann
+  beim Spieler abziehen, dazuzählen oder die Life Points halbieren; Duell mit
+  8000, Speed Duel mit 4000 Life Points. Für beide: Würfel, Münze und das
+  Los, wer beginnt (bei Magic auch ein W20, bei Yu-Gi-Oh ein freier Zähler
+  für Zählmarken), Verlauf und Rückgängig. Der Stand bleibt beim Schließen
+  der App erhalten, der Bildschirm bleibt an, solange der Zähler offen ist.
+  Der Zähler sagt nur an, wer verloren hat, und zählt weiter.
 - **Formate:** Magic (Standard, Pioneer, Modern, Legacy, Vintage, Pauper,
   EDH, Brawl, Limited) und Yu-Gi-Oh (Advanced, Traditional, Speed Duel, GOAT,
   Edison). Die App warnt bei Größe, Anzahl je Karte und nicht erlaubten

@@ -566,6 +566,16 @@ class ToTopButton extends StatelessWidget {
     await controller.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
   }
 
+  /// Dasselbe für eine einzelne Liste, wo mehrere am selben Regler hängen
+  /// (die Reiter liegen nebeneinander in einer Route): [list] ist der Ort,
+  /// von dem aus sie sich beim Scrollen meldet (`ScrollNotification.context`).
+  static Future<void> scrollListToStart(BuildContext context, BuildContext? list) async {
+    final position = list != null && list.mounted ? Scrollable.maybeOf(list)?.position : null;
+    if (position == null) return;
+    if (MediaQuery.disableAnimationsOf(context)) return position.jumpTo(0);
+    await position.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
@@ -613,6 +623,7 @@ class MenuChip<T> extends StatelessWidget {
     required this.items,
     required this.onChanged,
     this.allLabel,
+    this.plain = false,
   });
 
   /// Aufschrift, solange nichts gewählt ist.
@@ -623,6 +634,12 @@ class MenuChip<T> extends StatelessWidget {
 
   /// Eintrag für „alle“ ganz oben; ohne Angabe fehlt er.
   final String? allLabel;
+
+  /// Der Chip filtert nicht, er zeigt eine Einstellung, die immer einen Wert
+  /// hat (etwa das Format eines Spiels): mit Rahmen statt hervorgehoben, denn
+  /// hervorgehoben heißt „hier ist gefiltert“. Die Tippfläche ist dann wie
+  /// bei [SheetChip] 44 Punkt hoch.
+  final bool plain;
 
   @override
   Widget build(BuildContext context) {
@@ -636,7 +653,9 @@ class MenuChip<T> extends StatelessWidget {
         for (final (v, l) in items)
           CheckedPopupMenuItem<Object>(value: v as Object, checked: v == value, child: Text(l)),
       ],
-      child: _ChipFace(label: shown, selected: selected),
+      child: plain
+          ? SizedBox(height: 44, child: Center(widthFactor: 1, child: _ChipFace(label: shown, selected: false)))
+          : _ChipFace(label: shown, selected: selected),
     );
   }
 }

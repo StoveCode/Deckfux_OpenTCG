@@ -86,6 +86,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Wählt in einem der Chips über den Feldern (Format, Spieler) einen Eintrag.
+  Future<void> chip(WidgetTester tester, String key, String entry) async {
+    // Mit der breiten Testschrift reicht die Zeile über den Rand hinaus.
+    await tester.ensureVisible(find.byKey(ValueKey(key)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey(key)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, entry));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('Magic: Tippen ändert um 1, Halten um 10, Rückgängig nimmt es zurück', (tester) async {
     final counter = LifeCounter(db);
     await open(tester, counter);
@@ -202,7 +213,7 @@ void main() {
 
     await menu(tester, 'Neues Spiel');
     expect(find.text('Der Stand des laufenden Spiels wird verworfen.'), findsOneWidget);
-    await tester.tap(find.byTooltip('Format'));
+    await tester.tap(find.byTooltip('Format').last);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'EDH'));
     await tester.pumpAndSettle();
@@ -223,7 +234,7 @@ void main() {
     // Brawl: zu viert 30, zu zweit 25; von Hand gewählt bleibt gewählt.
     await menu(tester, 'Neues Spiel');
     expect(find.text('Der Stand des laufenden Spiels wird verworfen.'), findsNothing);
-    await tester.tap(find.byTooltip('Format'));
+    await tester.tap(find.byTooltip('Format').last);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'Brawl'));
     await tester.pumpAndSettle();
@@ -326,7 +337,7 @@ void main() {
     await menu(tester, 'Neues Spiel');
     expect(find.text('Spieler'), findsNothing, reason: 'Yu-Gi-Oh spielt zu zweit');
     expect(find.text('Startleben'), findsNothing);
-    await tester.tap(find.byTooltip('Format'));
+    await tester.tap(find.byTooltip('Format').last);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'Speed Duel'));
     await tester.pumpAndSettle();
@@ -362,8 +373,7 @@ void main() {
     expect(find.text('Es beginnt'), findsOneWidget);
     await closeSheet(tester);
 
-    await tester.tap(find.text('Yu-Gi-Oh'));
-    await tester.pumpAndSettle();
+    await chip(tester, 'leben-spiel', 'Yu-Gi-Oh');
     await tester.tap(find.byKey(const ValueKey('leben-wuerfel')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('leben-w20')), findsNothing);
@@ -372,34 +382,138 @@ void main() {
     expect(LifeCounter(db).of(Game.yugioh).counter, 2);
   });
 
-  testWidgets('Beide Spiele: Der Umschalter oben wechselt, jedes behält seinen Stand', (tester) async {
+  testWidgets('Beide Spiele: Der Chip über den Feldern wechselt, jedes behält seinen Stand', (tester) async {
     final counter = LifeCounter(db);
     await open(tester, counter);
-    expect(find.byType(SegmentedButton<Game>), findsOneWidget);
-    expect(find.text('Lebenspunkte'), findsNothing);
+    expect(find.text('Lebenspunkte'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('leben-spiel')), matching: find.text('Magic')), findsOneWidget);
     await tester.tap(inPanel(0, Icons.remove));
     await tester.pump(const Duration(seconds: 3));
 
-    await tester.tap(find.text('Yu-Gi-Oh'));
-    await tester.pumpAndSettle();
+    await chip(tester, 'leben-spiel', 'Yu-Gi-Oh');
     expect(find.byKey(const ValueKey('leben-taste-7')), findsOneWidget);
     expect(life(tester, 0), '8000');
+    expect(find.byKey(const ValueKey('leben-spieler')), findsNothing, reason: 'Yu-Gi-Oh spielt zu zweit');
+    expect(find.descendant(of: find.byKey(const ValueKey('leben-format')), matching: find.text('Duell')), findsOneWidget);
     // Rückgängig gilt dem Spiel, das vorn ist.
     expect(tester.widget<IconButton>(find.byKey(const ValueKey('leben-zurueck'))).onPressed, isNull);
 
-    await tester.tap(find.text('Magic'));
-    await tester.pumpAndSettle();
+    await chip(tester, 'leben-spiel', 'Magic');
     expect(life(tester, 0), '19');
     expect(LifeCounter(db).game, Game.magic);
   });
 
-  testWidgets('Nur ein Spiel gewählt: kein Umschalter, der Titel steht da', (tester) async {
+  testWidgets('Nur ein Spiel gewählt: keine Wahl des Spiels, das Format bleibt wählbar', (tester) async {
     activeGames = const [Game.yugioh];
     final counter = LifeCounter(db);
     await open(tester, counter);
-    expect(find.byType(SegmentedButton<Game>), findsNothing);
+    expect(find.byKey(const ValueKey('leben-spiel')), findsNothing);
     expect(find.text('Lebenspunkte'), findsOneWidget);
     expect(find.byKey(const ValueKey('leben-taste-7')), findsOneWidget);
+    await chip(tester, 'leben-format', 'Speed Duel');
+    expect(life(tester, 0), '4000');
+  });
+
+  testWidgets('Format über den Feldern: sofort, solange nichts geschehen ist, sonst mit Rückfrage', (tester) async {
+    final counter = LifeCounter(db);
+    await open(tester, counter);
+    expect(find.descendant(of: find.byKey(const ValueKey('leben-format')), matching: find.text('Klassisch')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('leben-spieler')), matching: find.text('2 Spieler')), findsOneWidget);
+
+    // Nichts geschehen: EDH beginnt gleich, zu viert mit 40 Leben.
+    await chip(tester, 'leben-format', 'EDH');
+    expect(find.text('Neues Spiel beginnen?'), findsNothing);
+    expect(counter.current.format, LifeFormat.edh);
+    expect(find.byKey(const ValueKey('leben-feld-3')), findsOneWidget);
+    expect(life(tester, 0), '40');
+    expect(find.descendant(of: find.byKey(const ValueKey('leben-spieler')), matching: find.text('4 Spieler')), findsOneWidget);
+
+    // Im laufenden Spiel fragt die App.
+    await tester.tap(inPanel(0, Icons.remove));
+    await tester.pump(const Duration(seconds: 3));
+    await chip(tester, 'leben-format', 'Brawl');
+    expect(find.text('Neues Spiel beginnen?'), findsOneWidget);
+    expect(find.textContaining('Mit Brawl beginnt ein neues Spiel.'), findsOneWidget);
+    await tester.tap(find.text('Weiterspielen'));
+    await tester.pumpAndSettle();
+    expect(counter.current.format, LifeFormat.edh);
+    expect(life(tester, 0), '39');
+
+    await chip(tester, 'leben-format', 'Klassisch');
+    await tester.tap(find.widgetWithText(FilledButton, 'Neues Spiel'));
+    await tester.pumpAndSettle();
+    expect(counter.current.format, LifeFormat.classic);
+    // EDH saß zu viert wie üblich: Klassisch beginnt wieder zu zweit.
+    expect(counter.current.players.map((p) => p.life), [20, 20]);
+  });
+
+  testWidgets('Spieler über den Feldern: mehr und weniger, ohne neu zu beginnen', (tester) async {
+    final counter = LifeCounter(db)..start(LifeFormat.edh, players: 4);
+    await open(tester, counter);
+    await tester.tap(inPanel(0, Icons.remove));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.tap(inPanel(3, Icons.add));
+    await tester.pump(const Duration(seconds: 3));
+
+    await chip(tester, 'leben-spieler', '5 Spieler');
+    expect(find.byKey(const ValueKey('leben-feld-4')), findsOneWidget);
+    expect([for (var i = 0; i < 5; i++) life(tester, i)], ['39', '40', '40', '41', '40']);
+    expect(counter.current.log, hasLength(2), reason: 'der Verlauf bleibt');
+
+    // Weniger: Der letzte Platz geht, die anderen behalten ihren Stand.
+    await chip(tester, 'leben-spieler', '3 Spieler');
+    expect(find.byKey(const ValueKey('leben-feld-3')), findsNothing);
+    expect([for (var i = 0; i < 3; i++) life(tester, i)], ['39', '40', '40']);
+    expect(counter.current.log, hasLength(1), reason: 'was am gegangenen Spieler hing, geht mit');
+    expect(LifeCounter(db).current.players, hasLength(3), reason: 'gespeichert');
+  });
+
+  testWidgets('Name: Ein Tippen auf den Namen ändert ihn, bei Magic und bei Yu-Gi-Oh', (tester) async {
+    final counter = LifeCounter(db);
+    await open(tester, counter);
+    expect(tester.getSize(find.byKey(const ValueKey('leben-name-0'))).height, greaterThanOrEqualTo(44));
+    await tester.tap(find.byKey(const ValueKey('leben-name-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Name des Spielers'), findsOneWidget);
+    expect(find.text('Spieler 2'), findsNWidgets(2), reason: 'im Feld und als Hinweis im leeren Eingabefeld');
+    await tester.enterText(find.byKey(const ValueKey('leben-name-feld')), ' Mara ');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mara'), findsOneWidget);
+    expect(counter.current.players[1].name, 'Mara');
+    expect(life(tester, 1), '20', reason: 'der Name tippt nicht aufs Leben');
+    expect(counter.current.untouched, isTrue);
+
+    // Abbrechen lässt den Namen, ein leerer Name heißt wieder wie der Platz.
+    await tester.tap(find.byKey(const ValueKey('leben-name-1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('leben-name-feld')), 'Falsch');
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(counter.current.players[1].name, 'Mara');
+    await tester.tap(find.byKey(const ValueKey('leben-name-1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('leben-name-feld')), '');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('Spieler 2'), findsOneWidget);
+
+    await chip(tester, 'leben-spiel', 'Yu-Gi-Oh');
+    await tester.tap(find.byKey(const ValueKey('leben-name-0')));
+    await tester.pumpAndSettle();
+    // Die Tastatur nimmt die untere Hälfte: Die Felder dahinter bleiben, wie
+    // sie sind (in 1.31.1 vor der Veröffentlichung liefen sie über).
+    final before = tester.getSize(find.byKey(const ValueKey('leben-0')));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 400);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byKey(const ValueKey('leben-0'))), before);
+    await tester.enterText(find.byKey(const ValueKey('leben-name-feld')), 'Stove');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stove'), findsOneWidget);
+    expect(find.text('Du'), findsNothing);
+    expect(LifeCounter(db).of(Game.yugioh).players[0].name, 'Stove');
   });
 
   testWidgets('Englisch: Die Seite spricht Englisch', (tester) async {
@@ -422,8 +536,7 @@ void main() {
     expect(find.text('History'), findsOneWidget);
     await tester.tapAt(const Offset(10, 400));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Yu-Gi-Oh'));
-    await tester.pumpAndSettle();
+    await chip(tester, 'leben-spiel', 'Yu-Gi-Oh');
     expect(find.text('You'), findsOneWidget);
     expect(find.text('Opponent'), findsOneWidget);
     expect(find.text('Type an amount'), findsOneWidget);
@@ -446,6 +559,11 @@ void main() {
     for (var i = 0; i < 6; i++) {
       final marks = tester.getSize(find.byKey(ValueKey('leben-marken-$i')));
       expect(marks.shortestSide, greaterThanOrEqualTo(44), reason: 'Marken von Spieler ${i + 1}');
+      final name = tester.getSize(find.byKey(ValueKey('leben-name-$i')));
+      expect(name.shortestSide, greaterThanOrEqualTo(44), reason: 'Name von Spieler ${i + 1}');
+    }
+    for (final key in ['leben-spiel', 'leben-format', 'leben-spieler']) {
+      expect(tester.getSize(find.byKey(ValueKey(key))).height, greaterThanOrEqualTo(44), reason: key);
     }
     for (final count in [5, 4, 3, 2]) {
       counter.start(LifeFormat.edh, players: count);
@@ -454,11 +572,10 @@ void main() {
       expect(find.byKey(ValueKey('leben-feld-$count')), findsNothing);
     }
 
-    await tester.tap(find.text('Yu-Gi-Oh'));
-    await tester.pumpAndSettle();
+    await chip(tester, 'leben-spiel', 'Yu-Gi-Oh');
     for (final key in [
       'leben-minus-0', 'leben-plus-0', 'leben-halb-0', 'leben-taste-7', 'leben-taste-000', 'leben-ziffer-weg', //
-      'leben-zurueck', 'leben-wuerfel',
+      'leben-zurueck', 'leben-wuerfel', 'leben-name-0', 'leben-name-1', 'leben-format',
     ]) {
       expect(tester.getSize(find.byKey(ValueKey(key))).shortestSide, greaterThanOrEqualTo(44), reason: key);
     }
@@ -499,8 +616,7 @@ void main() {
     expect(find.text('Es beginnt'), findsOneWidget);
     await closeSheet(tester);
 
-    await tester.tap(find.text('Yu-Gi-Oh'));
-    await tester.pumpAndSettle();
+    await chip(tester, 'leben-spiel', 'Yu-Gi-Oh');
     for (final k in ['9', '9', '9', '000']) {
       await tester.tap(find.byKey(ValueKey('leben-taste-$k')));
     }
@@ -536,7 +652,8 @@ void main() {
     Future<void> countFromDeck(WidgetTester tester, String deck) async {
       await tester.tap(find.text(deck));
       await tester.pumpAndSettle();
-      await menu(tester, 'Lebenspunkte zählen');
+      await tester.tap(find.byKey(const ValueKey('deck-lebenspunkte')));
+      await tester.pumpAndSettle();
     }
 
     testWidgets('Das Symbol oben im Reiter Decks öffnet den Zähler', (tester) async {
@@ -566,6 +683,15 @@ void main() {
       await countFromDeck(tester, 'Blitz');
       expect(find.byKey(const ValueKey('leben-taste-7')), findsOneWidget);
       expect(life(tester, 0), '4000');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Der Zähler steht als Symbol neben der Probehand, nicht im Menü.
+      expect(tester.getSize(find.byKey(const ValueKey('deck-lebenspunkte'))).shortestSide, greaterThanOrEqualTo(44));
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      expect(find.text('Liste einfügen'), findsOneWidget);
+      expect(find.text('Lebenspunkte zählen'), findsNothing);
     });
 
     testWidgets('Läuft noch ein Spiel in einem anderen Format, fragt die App', (tester) async {
@@ -582,7 +708,8 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      await menu(tester, 'Lebenspunkte zählen');
+      await tester.tap(find.byTooltip('Lebenspunkte zählen'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Neues Spiel'));
       await tester.pumpAndSettle();
       expect(life(tester, 0), '40');
@@ -592,7 +719,8 @@ void main() {
 
       // Dasselbe Format: Das laufende Spiel geht ohne Frage weiter.
       LifeCounter(db).apply((g) => g.change(0, -5, now: now));
-      await menu(tester, 'Lebenspunkte zählen');
+      await tester.tap(find.byTooltip('Lebenspunkte zählen'));
+      await tester.pumpAndSettle();
       expect(find.text('Neues Spiel beginnen?'), findsNothing);
       expect(life(tester, 0), '35');
     });

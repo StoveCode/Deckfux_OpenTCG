@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
 import '../core/grouped.dart';
 import '../core/language.dart';
+import '../core/text_fields.dart';
 import '../scan/frame_reading.dart';
 import 'life_game.dart';
 
@@ -113,6 +114,37 @@ class _NewGameSheetState extends State<_NewGameSheet> {
       ],
     );
   }
+}
+
+/// Name eines Spielers ändern, über ein Tippen auf den Namen in seinem Feld.
+/// Ein leerer Name heißt wieder wie der Platz („Spieler 1“, „Du“).
+Future<void> showLifeName(BuildContext context, LifeCounter counter, int player) async {
+  final game = counter.current;
+  final name = TextEditingController(text: game.players[player].name);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(tr('Name des Spielers', 'Player name')),
+      content: TextField(
+        key: const ValueKey('leben-name-feld'),
+        cursorHeight: Caret.height(context),
+        selectionHeightStyle: Caret.selection,
+        controller: name,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: InputDecoration(hintText: game.placeName(player)),
+        onSubmitted: (_) => Navigator.pop(context, true),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Abbrechen', 'Cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Speichern', 'Save'))),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  counter.apply((g) {
+    if (g.game == game.game && player < g.players.length) g.players[player].name = name.text.trim();
+  });
 }
 
 /// Das Blatt eines Magic-Spielers: Name, Commander-Schaden je Mitspieler
