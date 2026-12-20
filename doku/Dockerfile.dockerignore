@@ -1,0 +1,17 @@
+# Bau-Kontext der Dokumentation (Wurzelordner des Repositorys).
+# Alles bleibt draußen, außer dem, was der Bau wirklich liest.
+*
+
+!doku/
+!lib/
+!pubspec.yaml
+!RELEASING.md
+
+# Erzeugtes und Zwischenspeicher: entsteht im Container neu.
+doku/site/
+doku/.cache/
+doku/**/__pycache__/
+doku/docs/referenz/code/
+doku/docs/referenz/datenbankschema.md
+doku/docs/referenz/pakete.md
+doku/docs/assets/javascripts/mermaid.min.js

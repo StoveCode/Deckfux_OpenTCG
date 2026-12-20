@@ -1,0 +1,50 @@
+# Dokumentation von Deckfux als Container.
+#
+#   docker compose -f doku/docker-compose.yml up -d --build
+#
+# Danach steht sie unter http://localhost:8080.
+# Anderer Port:  DOKU_PORT=9000 docker compose -f doku/docker-compose.yml up -d --build
+# Anhalten:      docker compose -f doku/docker-compose.yml down
+
+name: deckfux-doku
+
+services:
+  # Die fertige Dokumentation: nginx mit den gebauten Seiten, sonst nichts.
+  doku:
+    build:
+      context: ..
+      dockerfile: doku/Dockerfile
+    image: deckfux-doku:latest
+    ports:
+      - "${DOKU_PORT:-8080}:8080"
+    restart: unless-stopped
+    # Der Container schreibt nichts außer nach /tmp (Laufzeitdateien von nginx).
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # Vorschau beim Schreiben: baut bei jeder Änderung neu. Startet nur mit
+  #   docker compose -f doku/docker-compose.yml --profile vorschau up vorschau
+  # und ist nur vom eigenen Rechner aus erreichbar (http://localhost:8000).
+  vorschau:
+    profiles:
+      - vorschau
+    build:
+      context: ..
+      dockerfile: doku/Dockerfile
+      target: bau
+    working_dir: /repo
+    command: >
+      sh -c "python doku/scripts/erzeugen.py
+      && mkdocs serve -f doku/mkdocs.yml -a 0.0.0.0:8000"
+    ports:
+      - "127.0.0.1:${DOKU_VORSCHAU_PORT:-8000}:8000"
+    volumes:
+      - ../doku:/repo/doku
+      - ../lib:/repo/lib:ro
+      - ../pubspec.yaml:/repo/pubspec.yaml:ro
+      - ../RELEASING.md:/repo/RELEASING.md:ro
