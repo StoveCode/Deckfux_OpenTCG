@@ -1116,6 +1116,15 @@ Projektdateien, lokal unter `fototest/fotos/`):
 Mit `android/key.properties` (nicht im Git) signiert der eigene Schlüssel,
 sonst der Debug-Schlüssel des Rechners. Ablauf eines Release: [RELEASING.md](RELEASING.md).
 
+## Technische Dokumentation
+
+Architektur, Daten, Scan-Logik, Funktionen und Entwicklung stehen als eigene
+Dokumentation unter [doku/](doku/README.md). Sie startet mit Docker:
+
+    docker compose -f doku/docker-compose.yml up -d --build
+
+Danach steht sie unter http://localhost:8080.
+
 ## Datenquellen, Marken, Datenschutz, Lizenz
 
 - Bedingungen der Datenquellen und Marken: [THIRD_PARTY.md](THIRD_PARTY.md)

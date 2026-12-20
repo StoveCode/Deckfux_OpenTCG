@@ -1,0 +1,72 @@
+/* Farben der App (lib/core/app_theme.dart): warmes Papier, Filzgrün für
+   alles, was man antippen kann, Bernstein für das, was Aufmerksamkeit braucht. */
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0e5a49;
+  --md-primary-fg-color--light: #2f7a68;
+  --md-primary-fg-color--dark: #0a4437;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: #ffffffb3;
+  --md-accent-fg-color: #7a5b12;
+  --md-accent-fg-color--transparent: #7a5b121a;
+  --md-default-bg-color: #fbf9f2;
+  --md-default-fg-color: #17201d;
+  --md-default-fg-color--light: #4e5a55;
+  --md-typeset-a-color: #0e5a49;
+  --md-code-bg-color: #efebe0;
+  --md-footer-bg-color: #17201d;
+  --md-footer-bg-color--dark: #0f1614;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #14493d;
+  --md-primary-fg-color--light: #1d5c4e;
+  --md-primary-fg-color--dark: #0f3a30;
+  --md-primary-bg-color: #edeadf;
+  --md-primary-bg-color--light: #edeadfb3;
+  --md-accent-fg-color: #e8c77a;
+  --md-accent-fg-color--transparent: #e8c77a1a;
+  --md-default-bg-color: #0f1614;
+  --md-default-fg-color: #ede9df;
+  --md-default-fg-color--light: #a9b5af;
+  --md-typeset-a-color: #6fe3c1;
+  --md-code-bg-color: #18211e;
+  --md-footer-bg-color: #0a100e;
+  --md-footer-bg-color--dark: #0a100e;
+}
+
+/* Das Symbol der App ist rund gedacht und soll in der Kopfzeile nicht kleben. */
+.md-header__button.md-logo img {
+  border-radius: 22%;
+  height: 1.6rem;
+  width: 1.6rem;
+}
+
+/* Tabellen über die ganze Breite: Die meisten Seiten sind Nachschlagewerk. */
+.md-typeset__table {
+  min-width: 100%;
+}
+
+.md-typeset table:not([class]) {
+  display: table;
+}
+
+.md-typeset table:not([class]) th {
+  white-space: nowrap;
+}
+
+/* Diagramme mittig und mit Luft. */
+.md-typeset .mermaid {
+  margin: 1.2em 0;
+  text-align: center;
+}
+
+/* Die Definitionslisten der Code-Referenz dichter setzen. */
+.md-typeset dl dt code {
+  font-weight: 700;
+}
+
+.md-typeset dd {
+  margin-top: 0.2em;
+  margin-bottom: 1em;
+}

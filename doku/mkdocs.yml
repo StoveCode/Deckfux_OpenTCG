@@ -1,0 +1,180 @@
+# Technische Dokumentation von Deckfux.
+#
+# Bauen und ansehen: siehe doku/README.md. Kurz:
+#   docker compose -f doku/docker-compose.yml up -d --build   -> http://localhost:8080
+#
+# Die Seiten unter "Referenz" (Code nach Ordnern, Datenbankschema, Pakete)
+# und die Datei für die Diagramme entstehen vor dem Bau aus dem Quelltext:
+#   python3 doku/scripts/erzeugen.py
+# Alles andere steht als Markdown unter docs/.
+
+site_name: Deckfux · Technische Dokumentation
+site_description: Architektur, Daten, Scan-Logik, Funktionen und Entwicklung der App Deckfux
+site_author: StoveCode
+copyright: Deckfux · PolyForm Noncommercial License 1.0.0
+
+# Bewusst ohne repo_url: Mit ihr fragt das Theme beim Öffnen jeder Seite bei
+# api.github.com nach Sternen und der neuesten Version. Die Seite soll nichts
+# von fremden Servern laden. Der Verweis zum Repository steht in der Fußzeile
+# (extra.social), der Stift an jeder Seite führt über edit_uri zur Datei.
+edit_uri: https://github.com/StoveCode/Deckfux_OpenTCG/edit/main/doku/docs/
+
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  language: de
+  # Keine Schrift von Google: Die Seite lädt nichts von fremden Servern.
+  font: false
+  logo: assets/icon.png
+  favicon: assets/icon.png
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dunkel anzeigen
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Hell anzeigen
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+
+extra_css:
+  - assets/stylesheets/deckfux.css
+
+# Mermaid zeichnet die Diagramme im Browser. Die Datei legt scripts/erzeugen.py
+# vor dem Bau ab; ohne sie lüde das Theme sie von unpkg.com.
+extra_javascript:
+  - assets/javascripts/mermaid.min.js
+
+plugins:
+  # Suche, im Theme enthalten. Deutsch und Englisch: Der Code nennt vieles englisch.
+  - search:
+      lang:
+        - de
+        - en
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.tabbed:
+      alternate_style: true
+  # Bindet Dateien aus dem Repository ein (etwa RELEASING.md), statt sie zu kopieren.
+  - pymdownx.snippets:
+      base_path:
+        - !relative $config_dir/..
+      check_paths: true
+  # Mermaid-Diagramme als Codeblock ```mermaid.
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/StoveCode/Deckfux_OpenTCG
+      name: Repository auf GitHub
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+# Ohne eigenen Titel steht eine Seite unter ihrer Überschrift in der Navigation.
+nav:
+  - Start: index.md
+  - Architektur:
+      - architektur/index.md
+      - architektur/aufbau.md
+      - architektur/lebenszyklus.md
+      - architektur/zustand.md
+      - architektur/plattform.md
+      - architektur/entscheidungen.md
+  - Daten:
+      - daten/index.md
+      - daten/datenbank.md
+      - daten/quellen.md
+      - daten/kartendaten.md
+      - daten/preise.md
+      - daten/netz.md
+      - daten/bilder.md
+      - daten/sicherung.md
+  - Scan:
+      - scan/index.md
+      - scan/lesen.md
+      - scan/abstimmen.md
+      - scan/nachschlagen.md
+      - scan/motiv.md
+      - scan/sicher.md
+      - scan/uebernehmen.md
+      - scan/mehrere.md
+      - scan/kamera.md
+  - Funktionen:
+      - funktionen/index.md
+      - funktionen/bibliothek.md
+      - funktionen/decks.md
+      - funktionen/handel.md
+      - funktionen/preisalarme.md
+      - funktionen/wert.md
+      - funktionen/teilen.md
+      - funktionen/cardmarket.md
+      - funktionen/lebenspunkte.md
+      - funktionen/einstellungen.md
+  - Entwicklung:
+      - entwicklung/index.md
+      - entwicklung/bauen.md
+      - entwicklung/tests.md
+      - entwicklung/sprache.md
+      - entwicklung/konventionen.md
+      - entwicklung/release.md
+      - entwicklung/doku.md
+  - Referenz:
+      - referenz/index.md
+      - Code nach Ordnern:
+          - referenz/code/index.md
+          - lib/ (main.dart): referenz/code/lib.md
+          - lib/alerts/: referenz/code/alerts.md
+          - lib/cardmarket/: referenz/code/cardmarket.md
+          - lib/core/: referenz/code/core.md
+          - lib/data/: referenz/code/data.md
+          - lib/library/: referenz/code/library.md
+          - lib/play/: referenz/code/play.md
+          - lib/scan/: referenz/code/scan.md
+          - lib/settings/: referenz/code/settings.md
+          - lib/share/: referenz/code/share.md
+          - lib/trade/: referenz/code/trade.md
+      - Datenbankschema: referenz/datenbankschema.md
+      - Pakete: referenz/pakete.md
+      - Glossar: referenz/glossar.md

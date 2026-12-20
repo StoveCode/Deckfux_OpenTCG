@@ -1,0 +1,8 @@
+# Vor dem Bau erzeugt (scripts/erzeugen.py), nicht im Repository
+.cache/
+site/
+docs/referenz/code/
+docs/referenz/datenbankschema.md
+docs/referenz/pakete.md
+docs/assets/javascripts/mermaid.min.js
+__pycache__/
