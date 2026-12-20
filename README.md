@@ -497,6 +497,15 @@ Every text the app shows goes through `tr('Deutsch', 'English')` from
 `lib/core/language.dart`, German first. `python3 tool/l10n_check.py` lists
 strings in `lib/` that look German and are not wrapped yet.
 
+## Technical documentation
+
+Architecture, data, scan logic, features and development are documented in
+[doku/](doku/README.md) (German). It runs with Docker:
+
+    docker compose -f doku/docker-compose.yml up -d --build
+
+Then open http://localhost:8080.
+
 ## Data sources and terms
 
 Deckfux bundles no card data. It downloads them at runtime from:
