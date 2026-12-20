@@ -71,8 +71,8 @@ Kopien und Forks dürfen nicht „Deckfux“ heißen und das Fuchs-Logo nicht nu
 
 Die Version steht an zwei Stellen und muss an beiden gleich sein:
 
-- `version: 1.35.0+145` in `pubspec.yaml`. Die Zahl nach dem `+` steigt mit jedem Bau um eins.
-- `appVersion = '1.35.0'` in `lib/core/app_theme.dart`.
+- `version: 1.35.1+146` in `pubspec.yaml`. Die Zahl nach dem `+` steigt mit jedem Bau um eins.
+- `appVersion = '1.35.1'` in `lib/core/app_theme.dart`.
 
 `test/app_info_test.dart` vergleicht beide. Mit `appVersion` meldet sich die App auch bei den Servern (Kennung `Deckfux/<Version>`).
 

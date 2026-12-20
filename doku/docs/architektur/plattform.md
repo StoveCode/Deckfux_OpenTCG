@@ -9,13 +9,13 @@ Dart und der native Code sprechen über vier `MethodChannel`. Die Namen der Kan�
 | Kanal | Dart-Seite | Methoden | Wozu |
 | --- | --- | --- | --- |
 | `tcg_collector/lesen` | [`text_recognition_service.dart`](../referenz/code/scan.md#text-recognition-service-dart) | `lesen`, `schliessen` | Texterkennung mit ML Kit ohne den Umweg über das Plugin. |
-| `tcg_collector/wach` | [`keep_awake.dart`](../referenz/code/core.md#keep-awake-dart) | `set`, `wach`, `sparmodus`, `thermal`, `kamera`, `nahfokus`, `linse` | Bildschirm wachhalten, Zustand des Geräts, Kennwerte und Fokus der Kamera. |
+| `tcg_collector/wach` | [`keep_awake.dart`](../referenz/code/core.md#keep-awake-dart) | `set`, `wach`, `sparmodus`, `thermal`, `kamera`, `nahfokus`, `linse`, `einstellungen` | Bildschirm wachhalten, Zustand des Geräts, Kennwerte und Fokus der Kamera. |
 | `tcg_collector/datei` | [`incoming_file.dart`](../referenz/code/share.md#incoming-file-dart) | Pfade eingehender Dateien | Geteilte Sammlungen, die jemand von außen mit Deckfux öffnet. |
 | `deckfux/camera_photo` | [`full_photo.dart`](../referenz/code/scan.md#full-photo-dart) | `setFullResolution`, `largestPhotoSize` | Fotos in voller Sensorauflösung, nur iOS. |
 
 ### Texterkennung direkt
 
-Der Scan ruft ML Kit über den eigenen Kanal auf statt über das Plugin `google_mlkit_text_recognition`. Der Kommentar in `text_recognition_service.dart` nennt die Gründe: Das Plugin schickt unter Android jedes einzelne Zeichen mit und führt alle Aufrufe auf einem Thread aus. Unter iOS rechnet es jedes Bild vor dem Lesen auf dem Haupt-Thread der App um. Der eigene Weg arbeitet mit zwei Erkennern gleichzeitig (einer für das ganze Bild, einer für den vergrößerten Ausschnitt) und gibt nur Zeilen zurück.
+Der Scan ruft ML Kit über den eigenen Kanal auf statt über das Plugin `google_mlkit_text_recognition`. Der Kommentar in `text_recognition_service.dart` nennt die Gründe: Das Plugin schickt unter Android jedes einzelne Zeichen mit und führt alle Aufrufe auf einem Thread aus. Unter iOS rechnet es jedes Bild vor dem Lesen auf dem Haupt-Thread der App um. Der eigene Weg arbeitet mit zwei Erkennern gleichzeitig (einer für das ganze Bild, einer für den vergrößerten Ausschnitt) und gibt nur Zeilen zurück. Auch das Foto der Seite „Druckcode nah fotografieren“ geht am iPhone seit 1.35.1 direkt über den Kanal (Format `rgba`), statt als neu gespeicherte PNG-Datei über das Plugin.
 
 Fehlt der Kanal oder scheitert ein Aufruf, gilt für den Rest der Sitzung wieder das Plugin. Es bleibt deshalb als Abhängigkeit im Projekt. Unter Android ist ML Kit zusätzlich direkt eingebunden (`com.google.mlkit:text-recognition:16.0.1` in `android/app/build.gradle.kts`, in derselben Version wie im Plugin).
 
@@ -23,7 +23,7 @@ Fehlt der Kanal oder scheitert ein Aufruf, gilt für den Rest der Sitzung wieder
 
 `KeepAwake` zählt, wie viele Stellen den Bildschirm gerade anhalten, und setzt den Schalter des Geräts alle acht Sekunden neu, solange mindestens eine hält (`watchEvery`). Der Abstand ist bewusst kürzer als die kürzeste Sperrzeit eines iPhones, damit ein verlorener Schalter wieder steht, bevor der Bildschirm dunkel wird. `DeviceState` liefert über denselben Kanal die Wärmestufe des Geräts (0 normal bis 3 kritisch), den Stromsparmodus und die Kennwerte der Kamera, aus denen der Scan seinen Zoom plant ([Kamera, Tempo und Akku](../scan/kamera.md)).
 
-Zwei Methoden wirken nur auf dem iPhone: `nahfokus` beschränkt den Autofokus auf den Nahbereich, `linse` stellt von Hand scharf. Android antwortet darauf fest mit „nicht unterstützt“.
+Zwei Methoden wirken nur auf dem iPhone: `nahfokus` beschränkt den Autofokus auf den Nahbereich, `linse` stellt von Hand scharf. Android antwortet darauf fest mit „nicht unterstützt“. Eine Methode gibt es nur unter Android: `einstellungen` öffnet die Seite der App in den Einstellungen des Geräts (`DeviceState.openAppSettings`). Der Scan bietet sie an, wenn die Kamera verweigert ist; am iPhone führt derselbe Knopf über `url_launcher` dorthin.
 
 ### Eingehende Dateien
 
@@ -72,6 +72,8 @@ Die Erlaubnis für Mitteilungen erfragt die App erst, wenn der erste Preisalarm 
 | Foto mit 48 MP | nein | ja |
 | Fokus von Hand, Nahfokus | nein | ja |
 | Bildformat aus dem Kamerastrom | NV21 mit Drehung | BGRA, aufrecht |
-| Zurück-Taste | blättert im Cardmarket-Reiter im Browser zurück | entfällt |
+| Zurück im Cardmarket-Reiter | die Zurück-Taste blättert im Browser zurück | Wischen vom linken Rand blättert zurück (`cardmarketPlatformExtras`) |
+| Dateifeld einer Cardmarket-Seite | öffnet die Dateiauswahl über `file_picker` (`cardmarketPlatformExtras`) | zeigt die Webansicht von selbst |
+| Scharfstellen auf der Seite „Druckcode nah fotografieren“ | durchgehender Autofokus (ein Fokuspunkt hielte die Schärfe nach einer Messung fest) | Fokuspunkt in der Bildmitte |
 
 Die Unterschiede im Bildformat sind in `text_recognition_service.dart` gekapselt. Der Rest des Scans arbeitet mit aufrechten Bildpunkten und merkt davon nichts.

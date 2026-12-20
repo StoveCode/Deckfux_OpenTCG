@@ -44,7 +44,7 @@ Damit ein Wechsel des Reiters nicht alle fünf neu aufbaut, hält `_screen()` da
 
 Unter den Reitern liegt unsichtbar, ein Pixel groß, die `RarityProbe`: eine zweite Webansicht, die bei Cardmarket die Seltenheit von Yu-Gi-Oh-Versionen nachschlägt ([Cardmarket-Reiter](../funktionen/cardmarket.md#seltenheit-lernen)). Sie ruht, solange der Scan oder der Cardmarket-Reiter vorn ist.
 
-Die Zurück-Taste von Android blättert im Cardmarket-Reiter erst im Browser zurück und führt sonst zum Scan (`PopScope` in `build`).
+Die Zurück-Taste von Android blättert im Cardmarket-Reiter erst im Browser zurück und führt sonst zum Scan (`PopScope` in `build`). Läuft in Bibliothek oder Handel gerade eine Auswahl, beendet die Taste nur die Auswahl: Flutter ruft bei einem Zurück jedes `PopScope` der Seite auf, deshalb melden beide Bildschirme der Shell über `_librarySelecting` und `_salesSelecting`, dass sie die Taste selbst verbrauchen (seit 1.35.1).
 
 ## Was von selbst läuft
 

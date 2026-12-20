@@ -33,7 +33,7 @@ sequenceDiagram
 
 `showOnCardmarket` in [`deck_search_screen.dart`](../referenz/code/trade.md#deck-search-screen-dart) ist der gemeinsame Einstieg: Reiter wechseln und alle Seiten schließen, die über der Startseite liegen. Die Adressen baut `CardmarketUrls`.
 
-Die Zurück-Taste von Android blättert im Reiter erst im Browser zurück ([Start und Lebenszyklus](../architektur/lebenszyklus.md)).
+Die Zurück-Taste von Android blättert im Reiter erst im Browser zurück ([Start und Lebenszyklus](../architektur/lebenszyklus.md)). Am iPhone tut das Wischen vom linken Rand dasselbe. Ein Dateifeld einer Seite öffnet unter Android die Dateiauswahl; am iPhone zeigt die Webansicht sie von selbst (`cardmarketPlatformExtras` in `cardmarket_tab.dart`, seit 1.35.1).
 
 ## Seltenheit lernen
 

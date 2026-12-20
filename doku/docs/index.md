@@ -3,7 +3,7 @@
 Deckfux ist eine Flutter-App für Android und iPhone, mit der man Magic- und Yu-Gi-Oh-Karten scannt, sammelt, in Decks einplant und ihren Handel protokolliert. Diese Dokumentation beschreibt, wie die App gebaut ist: Aufbau, Daten, die Logik des Scans, die einzelnen Funktionen und der Weg von der Änderung bis zur Veröffentlichung.
 
 !!! info "Stand und Belege"
-    Die von Hand geschriebenen Seiten beschreiben den Stand von Version **1.35.0**. Jede Aussage nennt die Datei, aus der sie stammt. Die Seiten unter [Referenz](referenz/index.md) entstehen bei jedem Bau der Dokumentation neu aus dem Quelltext und gelten deshalb immer für den Stand, aus dem gebaut wurde.
+    Die von Hand geschriebenen Seiten beschreiben den Stand von Version **1.35.1**. Jede Aussage nennt die Datei, aus der sie stammt. Die Seiten unter [Referenz](referenz/index.md) entstehen bei jedem Bau der Dokumentation neu aus dem Quelltext und gelten deshalb immer für den Stand, aus dem gebaut wurde.
 
 ## Die App in einem Bild
 
