@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -179,7 +180,16 @@ class _PrintCodeScreenState extends State<PrintCodeScreen> with WidgetsBindingOb
         if (zoom > 1) await controller.setZoomLevel(zoom);
       } catch (_) {}
       try {
-        await controller.setFocusPoint(const Offset(0.5, 0.5));
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          // Wie im Scan: Android stellt von sich aus durchgehend scharf. Ein
+          // Schärfepunkt löste dort eine einzelne Messung aus, bevor das
+          // Bild zu sehen ist, und hielte die Schärfe dann fest; war der
+          // Autofokus im Scan aus, für die ganze Seite. Das Plugin merkt
+          // sich den Modus über den Neustart der Kamera hinweg.
+          await controller.setFocusMode(FocusMode.auto);
+        } else {
+          await controller.setFocusPoint(const Offset(0.5, 0.5));
+        }
       } catch (_) {}
       if (!mounted) {
         await controller.dispose();

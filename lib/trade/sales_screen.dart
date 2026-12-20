@@ -40,12 +40,17 @@ class SalesScreen extends StatefulWidget {
     this.session,
     this.alerts,
     this.onOpenAlerts,
+    this.selecting,
   });
 
   /// Die Preisalarme: Die Glocke oben führt zu ihrer Seite und zeigt, wie
   /// viele erreicht und noch ungesehen sind.
   final PriceAlerts? alerts;
   final VoidCallback? onOpenAlerts;
+
+  /// Sagt der Hülle, ob gerade eine Mehrfachauswahl läuft: Zurück beendet
+  /// dann nur sie und wechselt nicht zum Scan.
+  final ValueNotifier<bool>? selecting;
 
   final TradeStore store;
   final CardmarketNavigator cardmarket;
@@ -893,6 +898,7 @@ class _SalesScreenState extends State<SalesScreen> {
         int n(String st) => all.where((x) => x.status == st).fold(0, (a, x) => a + x.quantity);
         final cards = list.fold<int>(0, (a, x) => a + x.quantity);
         final sum = list.fold<double>(0, (a, x) => a + x.sum);
+        widget.selecting?.value = _selecting;
         return PopScope(
           // Zurück beendet zuerst die Auswahl.
           canPop: !_selecting,

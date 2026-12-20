@@ -1,6 +1,9 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../core/app_theme.dart';
 import '../core/language.dart';
@@ -99,6 +102,36 @@ class CardmarketTab extends StatefulWidget {
   State<CardmarketTab> createState() => _CardmarketTabState();
 }
 
+/// Was die eingebettete Seite je Plattform zusätzlich braucht, damit sie sich
+/// auf beiden gleich bedienen lässt (seit 1.35.1).
+///
+/// iPhone: Wischen vom linken Rand blättert in der Seite zurück. Unter
+/// Android tut das die Zurück-Geste des Systems (siehe `HomeShell`).
+///
+/// Android: Ein Dateifeld der Seite öffnet die Dateiauswahl. Am iPhone
+/// zeigt die Webansicht sie von sich aus, unter Android geschah ohne diese
+/// Zeilen beim Antippen nichts.
+void cardmarketPlatformExtras(WebViewController web) {
+  final platform = web.platform;
+  if (platform is WebKitWebViewController) {
+    platform.setAllowsBackForwardNavigationGestures(true);
+  } else if (platform is AndroidWebViewController) {
+    platform.setOnShowFileSelector((_) async {
+      // Ein Fehler darf nicht durchgehen: Die Seite bekäme sonst nie eine
+      // Antwort und öffnete keine weitere Auswahl.
+      try {
+        final picked = await FilePicker.pickFiles(type: FileType.any);
+        return [
+          for (final file in picked)
+            if (file.path != null) Uri.file(file.path!).toString(),
+        ];
+      } catch (_) {
+        return <String>[];
+      }
+    });
+  }
+}
+
 class _CardmarketTabState extends State<CardmarketTab> {
   late final WebViewController _web;
   int _progress = 0;
@@ -168,6 +201,7 @@ class _CardmarketTabState extends State<CardmarketTab> {
           },
         ),
       );
+    cardmarketPlatformExtras(_web);
     widget.navigator.addListener(_onRequest);
     widget.navigator.goBack = () async {
       if (!_loadedOnce || !await _web.canGoBack()) return false;

@@ -32,6 +32,17 @@ class DeviceState {
     }
   }
 
+  /// Öffnet die Seite der App in den Einstellungen von Android (dort wird
+  /// die Kamera erlaubt, wenn Android nicht mehr fragt). False, wenn es
+  /// nicht ging. Am iPhone führt die Adresse `app-settings:` dorthin.
+  static Future<bool> openAppSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('einstellungen') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Beschränkt den Autofokus der Rückkamera auf den Nahbereich (iPhone).
   /// Für Karten in 15 bis 40 cm Abstand findet er die Schärfe dann schneller
   /// und pendelt nicht in die Ferne.

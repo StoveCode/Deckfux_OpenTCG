@@ -378,6 +378,32 @@ beginnt, und ein Verlauf mit Rückgängig.
 
 <sub>Bildschirmfotos mit Beispielkarten, Preise von Cardmarket vom 3. Dezember 2026.</sub>
 
+**Android und iPhone im Vergleich** (Stand 1.35.1, 20.12.2026): Beide Apps
+kommen aus demselben Code und haben dieselben Funktionen. Nur am iPhone gibt
+es vier Dinge, die an dessen Kamera hängen: den Schärferegler bei
+ausgeschaltetem Autofokus (unter Android stellt einmal Antippen scharf), den
+auf den Nahbereich beschränkten Autofokus, Fotos mit 48 Megapixeln auf der
+Seite „Mehrere Karten“ und den Fokus je Karte beim Schwenk. Nur unter Android
+gibt es die Prüfung auf Updates in der App. Den Preisalarm prüft Android im
+Hintergrund etwa alle vier Stunden, das iPhone dann, wenn iOS es zulässt.
+Ein Kamerabild liest der Scan im Android-Emulator in 57 bis 80 ms, im
+iPhone-Simulator in 38 bis 50 ms (`integration_test/tempo_test.dart`, 16
+Testfotos): Die Texterkennung von Google arbeitet unter Android alle
+Lesedurchgänge einer App nacheinander ab, am iPhone laufen beide zugleich.
+Auf echten Geräten ist dieser Vergleich nicht gemessen.
+
+Angeglichen in 1.35.1. Unter Android: Die Zurück-Taste beendet in Bibliothek
+und Handel nur noch die Auswahl (vorher wechselte sie zugleich zum Scan);
+„Druckcode nah fotografieren“ stellt durchgehend scharf wie der Scan; ist die
+Kamera verweigert, führt ein Knopf in die Einstellungen; das Mikrofon steht
+nicht mehr unter den Berechtigungen; ein Dateifeld auf einer Cardmarket-Seite
+öffnet die Dateiauswahl; mit „Kamera in 4K“ liest der Scan nur noch den
+Bereich der Karte. Am iPhone: Wischen vom linken Rand blättert im
+Cardmarket-Reiter zurück; das Foto des Druckcodes geht direkt an die
+Texterkennung statt über eine neu gespeicherte Datei (im Simulator 0,3 statt
+2,6 s bei 12 Megapixeln, gleich gelesen;
+`integration_test/fotodatei_test.dart`).
+
 ## Installieren und Updates
 
 **Android:** `Deckfux-x.y.z-android.apk` aus dem
@@ -929,8 +955,14 @@ Bildpunkte Schrifthöhe, im Full-HD-Bild kommen nur 9 bis 11 an. Darum:
   dann erst aus rund 10 cm. Das Scan-Protokoll nennt die Werte des Geräts.
 - Unter Android ruft der Scan die Texterkennung direkt auf (`MainActivity`,
   Kanal `tcg_collector/lesen`) statt über das Plugin: mit zwei Erkennern,
-  die beide Lesedurchgänge gleichzeitig lesen, und nur den Zeilen als
-  Antwort. Bei Magic liest der erste Durchgang dann nur den oberen Teil der
+  die beide Lesedurchgänge gleichzeitig annehmen, und nur den Zeilen als
+  Antwort. ML Kit reiht unter Android alle Lesedurchgänge einer App in eine
+  gemeinsame Warteschlange; gewonnen wird so nur die Zeit, in der der zweite
+  Durchgang sein Bild vorbereitet. Ein zweiter Leser in einem eigenen
+  Prozess war langsamer (131 statt 83 ms für beide Durchgänge) und ist nicht
+  eingebaut. Seit 1.35.1 schneidet Android ein 4K-Bild wie das iPhone erst
+  auf den Bereich der Karte zu und halbiert dann (`cropNv21` im
+  Viererraster): bei Magic 60 statt 80 ms je Bild. Bei Magic liest der erste Durchgang dann nur den oberen Teil der
   Karte, den Kartentext läse er sonst doppelt. Der Bildstrom der Kamera ruht
   im Leerlauf und solange eine Rückfrage offen ist, weil das Kamera-Plugin
   dort jedes Bild über den Haupt-Thread der App reicht. Gemessen wird mit

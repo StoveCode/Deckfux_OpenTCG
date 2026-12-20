@@ -238,6 +238,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Scans führt in das Deck, in das gescannt wird.
   final ValueNotifier<int?> _deckToOpen = ValueNotifier<int?>(null);
 
+  /// Ob in Bibliothek oder Handel gerade eine Mehrfachauswahl läuft: Die
+  /// Reiter schreiben es beim Bauen, gelesen wird es beim Zurück.
+  final ValueNotifier<bool> _librarySelecting = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _salesSelecting = ValueNotifier<bool>(false);
+
   /// Ebenso der Ordner, den die Bibliothek gleich zeigen soll.
   final ValueNotifier<int?> _folderToOpen = ValueNotifier<int?>(null);
 
@@ -508,6 +513,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _images.dispose();
     _deckToOpen.dispose();
     _folderToOpen.dispose();
+    _librarySelecting.dispose();
+    _salesSelecting.dispose();
     super.dispose();
   }
 
@@ -568,6 +575,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       canPop: _tab == 0,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
+        // Läuft im sichtbaren Reiter eine Auswahl, beendet Zurück nur sie
+        // (das macht der Reiter selbst); der Reiter bleibt offen. Flutter
+        // ruft bei einem Zurück jeden PopScope der Seite, also auch diesen.
+        if ((_tab == 1 && _librarySelecting.value) || (_tab == 3 && _salesSelecting.value)) return;
         if (_tab == 4 && await (_cardmarket.goBack?.call() ?? Future.value(false))) return;
         if (mounted) setState(() => _tab = 0);
       },
@@ -647,6 +658,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               alertDevice: _device,
               shared: _shared,
               open: _folderToOpen,
+              selecting: _librarySelecting,
             ),
           ),
           _screen(
@@ -674,6 +686,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               session: _session,
               alerts: _alerts,
               onOpenAlerts: _openAlerts,
+              selecting: _salesSelecting,
             ),
           ),
           _screen(4, depends: _tab == 4, () => CardmarketTab(navigator: _cardmarket, active: _tab == 4)),

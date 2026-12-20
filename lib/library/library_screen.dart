@@ -186,12 +186,17 @@ class LibraryScreen extends StatefulWidget {
     this.alertDevice,
     this.shared,
     this.open,
+    this.selecting,
   });
 
   /// Ein Ordner (seine Nummer), den die Bibliothek zeigen soll: Die Fußzeile
   /// des Scans führt in den Ordner, in den gescannt wird. Die Seite zeigt
   /// ihn und setzt den Wert zurück.
   final ValueNotifier<int?>? open;
+
+  /// Sagt der Hülle, ob gerade eine Mehrfachauswahl läuft: Zurück beendet
+  /// dann nur sie und wechselt nicht zum Scan.
+  final ValueNotifier<bool>? selecting;
 
   /// Die Preisalarme. Mit ihnen hat jede Karte die Zeile „Preisalarm“.
   final PriceAlerts? alerts;
@@ -1191,6 +1196,7 @@ class _LibraryScreenState extends State<LibraryScreen> with LibraryCardSheet<Lib
           final id? when id != LibraryFilter.noFolder && !_lib.entries.any((e) => e.folderId == id) => _lib.folder(id)?.name,
           _ => null,
         };
+        widget.selecting?.value = _selecting;
         return PopScope(
           // Zurück beendet zuerst die Auswahl.
           canPop: !_selecting,

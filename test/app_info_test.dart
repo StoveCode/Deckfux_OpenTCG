@@ -10,6 +10,23 @@ void main() {
     expect(line.split(':')[1].trim().split('+').first, appVersion);
   });
 
+  test('Kamera ohne Ton: Android zeigt kein Mikrofon unter den Berechtigungen, und jede Kamera öffnet ohne Ton', () {
+    // Das Kamera-Plugin bringt RECORD_AUDIO mit; die App nimmt es wieder
+    // heraus (am iPhone steht nur die Kamera in der Info.plist). Eine Kamera
+    // mit Ton scheiterte danach, darum muss jede ohne Ton geöffnet werden.
+    final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('android:name="android.permission.RECORD_AUDIO" tools:node="remove"'));
+    expect(File('ios/Runner/Info.plist').readAsStringSync(), isNot(contains('NSMicrophoneUsageDescription')));
+    var cameras = 0;
+    for (final file in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      for (final call in RegExp(r'CameraController\((.*?)\);', dotAll: true).allMatches(file.readAsStringSync())) {
+        cameras++;
+        expect(call.group(1), contains('enableAudio: false'), reason: file.path);
+      }
+    }
+    expect(cameras, greaterThanOrEqualTo(6));
+  });
+
   test('Helles und dunkles Aussehen haben lesbare Schrift auf ihrem Grund', () {
     // Verhältnis der Helligkeiten nach WCAG, mindestens 4,5 für Fließtext.
     double contrast(Color a, Color b) {

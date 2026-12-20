@@ -419,6 +419,32 @@ statistics show the bar for white clearly in the light theme.
 
 <sub>Screenshots with sample cards, prices from Cardmarket as of 3 December 2026.</sub>
 
+**Android and iPhone side by side** (as of 1.35.1, 20 December 2026): both
+apps are built from the same code and have the same features. Four things
+exist on the iPhone only, because they depend on its camera: the focus slider
+while autofocus is off (on Android a tap focuses once), autofocus limited to
+the near range, 48-megapixel photos on the *Several cards per photo* page and focusing
+card by card while panning. Only Android checks for updates inside the app.
+Price alerts are checked in the background about every four hours on Android
+and whenever iOS allows it on the iPhone. The scan reads one camera frame in
+57 to 80 ms in the Android emulator and in 38 to 50 ms in the iPhone
+simulator (`integration_test/tempo_test.dart`, 16 test photos): Google's
+text recognition works through all reads of an app one after another on
+Android, while both passes run at once on the iPhone. This comparison has
+not been measured on real devices.
+
+Brought in line in 1.35.1. On Android: the Back button now only ends a
+selection in the library and in trade (it used to switch to the scan as
+well); *Photograph the set code up close* keeps focusing continuously like
+the scan; when the camera is denied, a button leads to the system settings;
+the microphone is no longer listed among the permissions; a file field on a
+Cardmarket page opens the file chooser; with *Camera in 4K* the scan reads
+only the area of the card. On the iPhone: swiping from the left edge goes
+back inside the Cardmarket tab; the photo of the set code goes straight to
+text recognition instead of through a re-saved file (0.3 instead of 2.6 s
+at 12 megapixels in the simulator, read identically;
+`integration_test/fotodatei_test.dart`).
+
 ## Installing and updates
 
 **Android:** download `Deckfux-x.y.z-android.apk` from the

@@ -488,6 +488,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Zurück-Taste von Android: beendet im Handel nur die Auswahl, der Reiter bleibt offen', (tester) async {
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = AppDb.at('${Directory.systemTemp.createTempSync('tcg').path}/t.sqlite');
+    final cm = CardmarketData(db, ApiClient());
+    final library = ScanSession(db, cm);
+    final store = TradeStore(db, cm, library);
+    store.offer(library.add(const CardCandidate(
+      game: Game.magic,
+      name: 'Ragavan',
+      setName: 'Testset',
+      cardmarketId: 1,
+      price: PriceInfo(trend: 10),
+    )));
+    // Wie die Hülle der App (HomeShell), siehe den Test der Bibliothek.
+    final selecting = ValueNotifier<bool>(false);
+    var toScan = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop || selecting.value) return;
+          toScan++;
+        },
+        child: SalesScreen(store: store, cardmarket: CardmarketNavigator(), selecting: selecting),
+      ),
+    ));
+    await tester.pump();
+    expect(selecting.value, isFalse);
+    await tester.longPress(find.text('Ragavan'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 ausgewählt'), findsOneWidget);
+    expect(selecting.value, isTrue);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('1 ausgewählt'), findsNothing);
+    expect(toScan, 0, reason: 'das erste Zurück beendet nur die Auswahl');
+    expect(selecting.value, isFalse);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(toScan, 1, reason: 'das zweite Zurück führt zum Scan');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Auswahl: „Auswählen“ im Menü beginnt sie wie in der Bibliothek, die Knöpfe warten auf einen Eintrag',
       (tester) async {
     tester.view.physicalSize = const Size(320, 900);

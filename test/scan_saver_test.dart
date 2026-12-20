@@ -412,11 +412,25 @@ void main() {
       expect(tester.takeException(), isNull);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    testWidgets('Android ohne Erlaubnis: Dort fragt ein neuer Versuch wieder, der Knopf bleibt', (tester) async {
+    testWidgets('Android ohne Erlaubnis: Ein neuer Versuch fragt wieder; darunter führt ein Knopf in die Einstellungen',
+        (tester) async {
+      // Lehnt man unter Android zweimal ab, fragt das System nicht mehr:
+      // Dann hilft nur die Seite der App in den Einstellungen (seit 1.35.1,
+      // wie am iPhone).
       CameraPlatform.instance = _DeniedCamera();
+      const channel = MethodChannel('tcg_collector/wach');
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return call.method == 'einstellungen' ? true : null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
       await open(tester, AppSettings(db));
-      expect(find.text('Noch einmal versuchen'), findsOneWidget);
-      expect(find.text('Einstellungen öffnen'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Noch einmal versuchen'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Einstellungen öffnen'), findsOneWidget);
+      await tester.tap(find.text('Einstellungen öffnen'));
+      await tester.pump();
+      expect(calls, contains('einstellungen'));
       expect(tester.takeException(), isNull);
     });
 

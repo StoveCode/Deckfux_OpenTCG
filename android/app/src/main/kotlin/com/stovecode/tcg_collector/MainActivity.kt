@@ -8,6 +8,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -237,6 +238,18 @@ class MainActivity : FlutterActivity() {
                     // Schärfe von Hand: Das Kamera-Plugin unter Android gibt
                     // die Linse nicht frei. Dort gibt es nur das Antippen.
                     "linse" -> result.success(false)
+                    // Die Seite der App in den Einstellungen des Handys: Hat Android die
+                    // Kamera verweigert und fragt nicht mehr, wird sie nur dort erlaubt.
+                    "einstellungen" -> {
+                        try {
+                            startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                            )
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
                     // Kennwerte der Kamera mit dieser Kennung. Bei einer
                     // Kamera aus mehreren Linsen zusätzlich die der einzelnen.
                     "kamera" -> {

@@ -36,7 +36,14 @@ class TextRecognitionService {
   static const MethodChannel _direct = MethodChannel('tcg_collector/lesen');
   bool _useDirect;
 
-  /// Können beide Lesedurchgänge eines Bildes gleichzeitig laufen?
+  /// Können beide Lesedurchgänge eines Bildes gleichzeitig laufen? Unter
+  /// Android stößt die App sie zwar zusammen an, ML Kit führt dort aber alle
+  /// Texterkennungen eines Prozesses nacheinander aus (eine gemeinsame
+  /// Warteschlange in TextRecognizerTaskWithResource): Gewonnen ist nur die
+  /// Zeit der Aufbereitung dazwischen. Ein zweiter Erkenner in einem eigenen
+  /// Prozess las wirklich gleichzeitig, war im Emulator aber langsamer
+  /// (zwei Bilder zusammen 131 ms statt 83 ms, gemessen am 20.12.2026) und
+  /// wurde verworfen.
   bool get concurrent => _useDirect;
 
   /// Bereitet ein Bild aus dem Kamerastrom für das Lesen vor. Gibt null
@@ -107,10 +114,19 @@ class TextRecognitionService {
     // Die volle Auflösung nutzt der zweite Durchgang für die kleine Schrift.
     if (Platform.isAndroid && _useDirect) {
       final dense = plane.bytesPerRow == image.width;
-      final half = big && dense ? halveNv21(plane.bytes, image.width, image.height) : null;
-      final cut = half == null && within != null && dense
-          ? cropNv21(plane.bytes, image.width, image.height, frame._rotation.rawValue, within)
+      // Mit [within] nur dieser Teil. In 4K wird er danach halbiert, wie am
+      // iPhone: Über den Kanal geht so ein Bruchteil der Bytes, und die
+      // Erkennung hat weniger Fläche abzusuchen. Dafür liegt der Ausschnitt
+      // auf Vielfachen von vier.
+      final cut = within != null && dense
+          ? cropNv21(plane.bytes, image.width, image.height, frame._rotation.rawValue, within, grid: big ? 4 : 2)
           : null;
+      final half = !big || !dense
+          ? null
+          : cut != null
+              ? halveNv21(cut.bytes, cut.width, cut.height)
+              : halveNv21(plane.bytes, image.width, image.height);
+      final origin = cut?.origin ?? ui.Offset.zero;
       final lines = await _readDirect(
         half?.bytes ?? cut?.bytes ?? plane.bytes,
         half?.width ?? cut?.width ?? image.width,
@@ -119,12 +135,9 @@ class TextRecognitionService {
         rotation: frame._rotation.rawValue,
       );
       if (lines != null) {
+        final full = half != null ? _scaled(lines, 2) : lines;
         return OcrFrame(
-          half != null
-              ? _scaled(lines, 2)
-              : cut != null
-                  ? [for (final l in lines) RawLine(l.text, l.box.shift(cut.origin))]
-                  : lines,
+          cut != null ? [for (final l in full) RawLine(l.text, l.box.shift(origin))] : full,
           frame.imageSize,
           luma: frame.luma,
         );
@@ -222,6 +235,7 @@ class TextRecognitionService {
     int rotation = 0,
     int? stride,
     bool gray = false,
+    bool rgba = false,
   }) async {
     try {
       final flat = await _direct.invokeListMethod<Object?>('lesen', {
@@ -230,7 +244,7 @@ class TextRecognitionService {
         'hoehe': height,
         'kanal': slot,
         if (Platform.isAndroid) 'drehung': rotation,
-        if (Platform.isIOS) 'format': gray ? 'grau' : 'bgra',
+        if (Platform.isIOS) 'format': gray ? 'grau' : (rgba ? 'rgba' : 'bgra'),
         if (Platform.isIOS && stride != null) 'zeilenbreite': stride,
       });
       if (flat == null) return const [];
@@ -247,7 +261,9 @@ class TextRecognitionService {
           ),
       ];
     } catch (_) {
-      _useDirect = false;
+      // Ein Foto aus einer Datei (rgba) fällt auf den Weg über die Datei
+      // zurück; der Scan behält dabei seinen direkten Weg.
+      if (!rgba) _useDirect = false;
       return null;
     }
   }
@@ -255,19 +271,21 @@ class TextRecognitionService {
   /// Schneidet aus einem NV21-Bild den Teil, der im aufrechten Bild das
   /// Rechteck [within] ist. [rotation] sagt, um wie viel Grad der Puffer im
   /// Uhrzeigersinn zu drehen ist, damit das Bild aufrecht steht. Der
-  /// Ausschnitt wird auf gerade Bildpunkte gelegt und auf das Bild begrenzt;
-  /// [origin] ist seine linke obere Ecke im aufrechten Bild. Null, wenn der
-  /// Ausschnitt leer wäre oder fast das ganze Bild umfasst.
+  /// Ausschnitt wird auf gerade Bildpunkte gelegt (mit [grid] 4 auf
+  /// Vielfache von vier, damit er sich danach halbieren lässt) und auf das
+  /// Bild begrenzt; [origin] ist seine linke obere Ecke im aufrechten Bild.
+  /// Null, wenn der Ausschnitt leer wäre oder fast das ganze Bild umfasst.
   static ({Uint8List bytes, int width, int height, ui.Offset origin})? cropNv21(
     Uint8List bytes,
     int width,
     int height,
     int rotation,
-    ui.Rect within,
-  ) {
-    if (width.isOdd || height.isOdd || bytes.length < width * height * 3 ~/ 2) return null;
+    ui.Rect within, {
+    int grid = 2,
+  }) {
+    if (width % grid != 0 || height % grid != 0 || bytes.length < width * height * 3 ~/ 2) return null;
     final uw = rotation % 180 == 0 ? width : height, uh = rotation % 180 == 0 ? height : width;
-    int even(double v, int max) => (v < 0 ? 0 : (v > max ? max : v.round())) & ~1;
+    int even(double v, int max) => (v < 0 ? 0 : (v > max ? max : v.round())) & ~(grid - 1);
     final l = even(within.left, uw), t = even(within.top, uh);
     final r = even(within.right, uw), b = even(within.bottom, uh);
     if (r - l < 32 || b - t < 32) return null;
@@ -395,6 +413,20 @@ class TextRecognitionService {
             rowStride: frame.image.width * 4,
             layout: PixelLayout.rgba,
           );
+    if (Platform.isIOS && _useDirect && rgba != null) {
+      // iPhone: Die Bildpunkte liegen aufrecht und entpackt vor (aus ihnen
+      // stammt die Helligkeit). Sie gehen direkt an die Texterkennung. Bis
+      // 1.35.0 wurde das Foto hier erst als PNG neu gespeichert und von dort
+      // gelesen (unten, noch der Rückfall); Android liest die Datei der
+      // Kamera, wie sie ist. Gemessen im Simulator am 20.12.2026 mit 12
+      // Megapixeln: 0,4 statt 2,6 s, siehe integration_test/fotodatei_test.
+      final lines = await _readDirect(rgba.buffer.asUint8List(), frame.image.width, frame.image.height, 1, rgba: true);
+      if (lines != null) {
+        frame.image.dispose();
+        codec.dispose();
+        return OcrFrame(lines, size, luma: luma);
+      }
+    }
     var source = path;
     File? upright;
     if (Platform.isIOS) {

@@ -1,5 +1,7 @@
 // Den Druckcode einer Karte mit offener Version nah fotografieren: Gelesen
 // wird mit den Drucken der Karte als Vorgabe (Stove am 08.12.2026).
+import 'dart:math' as math;
+
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +22,17 @@ class _BusyOnce extends QuietCamera {
     if (asked++ == 0) throw CameraException('CameraInUse', null);
     return super.availableCameras();
   }
+}
+
+/// Merkt sich, wie die Schärfe gestellt wurde.
+class _FocusCamera extends QuietCamera {
+  final List<String> focus = [];
+
+  @override
+  Future<void> setFocusPoint(int cameraId, math.Point<double>? point) async => focus.add('Punkt');
+
+  @override
+  Future<void> setFocusMode(int cameraId, FocusMode mode) async => focus.add(mode.name);
 }
 
 void main() {
@@ -98,4 +111,24 @@ void main() {
         findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  // Unter Android löste ein Schärfepunkt eine einzelne Messung aus und hielt
+  // die Schärfe dann fest (war der Autofokus im Scan aus: für die ganze
+  // Seite). Dort stellt die Kamera darum wie im Scan durchgehend scharf; am
+  // iPhone bleibt der Punkt in der Mitte.
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('Schärfe beim Start (${platform.name})', (tester) async {
+      final camera = _FocusCamera();
+      CameraPlatform.instance = camera;
+      await tester.pumpWidget(MaterialApp(
+        home: PrintCodeScreen(candidates: cands, ocr: TextRecognitionService(), title: 'Call of the Haunted'),
+      ));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byKey(const ValueKey('druckcode-ausloeser')), findsOneWidget);
+      expect(camera.focus, platform == TargetPlatform.android ? ['auto'] : ['Punkt']);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 }

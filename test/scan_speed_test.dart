@@ -152,4 +152,82 @@ void main() {
     expect(half.bytes.sublist(8), [132, 133, 136, 137]);
     expect(TextRecognitionService.halveNv21(Uint8List(10 * 6 * 3 ~/ 2), 10, 6), isNull);
   });
+
+  test('NV21 in 4K: erst ausschneiden, dann halbieren, trifft dieselben Bildpunkte', () {
+    // Jeder Bildpunkt trägt einen Wert, der von Spalte und Zeile abhängt
+    // (ein Muster nur aus der Stelle im Puffer wiederholte sich bei 128
+    // Spalten jede zweite Zeile).
+    const w = 128, h = 96;
+    final nv21 = Uint8List(w * h * 3 ~/ 2);
+    for (var i = 0; i < nv21.length; i++) {
+      nv21[i] = (i * 7 + (i ~/ w) * 13) & 0xff;
+    }
+    int luma(int x, int y) => nv21[y * w + x];
+    int chroma(int x, int y) => nv21[w * h + (y ~/ 2) * w + x];
+
+    /// Der Ausschnitt liegt in Pufferlage vor: Zeile für Zeile gegen das
+    /// Ausgangsbild ab ([x0], [y0]), Helligkeit und Farbe.
+    void same(({Uint8List bytes, int width, int height, Offset origin}) cut, int x0, int y0) {
+      for (var y = 0; y < cut.height; y++) {
+        for (var x = 0; x < cut.width; x++) {
+          expect(cut.bytes[y * cut.width + x], luma(x0 + x, y0 + y), reason: 'Helligkeit $x/$y');
+        }
+      }
+      for (var y = 0; y < cut.height ~/ 2; y++) {
+        for (var x = 0; x < cut.width; x++) {
+          expect(cut.bytes[cut.width * cut.height + y * cut.width + x], chroma(x0 + x, y0 + y * 2), reason: 'Farbe $x/$y');
+        }
+      }
+    }
+
+    // Aufrecht (keine Drehung): Das Rechteck rückt auf Vielfache von vier.
+    final cut = TextRecognitionService.cropNv21(nv21, w, h, 0, const Rect.fromLTRB(33.2, 17.1, 98.9, 81.0), grid: 4)!;
+    expect(cut.origin, const Offset(32, 16));
+    expect((cut.width, cut.height), (64, 64));
+    same(cut, 32, 16);
+    final half = TextRecognitionService.halveNv21(cut.bytes, cut.width, cut.height)!;
+    expect((half.width, half.height), (32, 32));
+    for (var y = 0; y < 32; y++) {
+      for (var x = 0; x < 32; x++) {
+        expect(half.bytes[y * 32 + x], luma(32 + x * 2, 16 + y * 2), reason: 'Bildpunkt $x/$y');
+      }
+    }
+    // Farbe: je Viererblock das Paar (V, U) seines Blocks links oben.
+    for (var y = 0; y < 16; y++) {
+      for (var x = 0; x < 32; x += 2) {
+        expect(half.bytes[32 * 32 + y * 32 + x], chroma(32 + x * 2, 16 + y * 4), reason: 'V $x/$y');
+        expect(half.bytes[32 * 32 + y * 32 + x + 1], chroma(32 + x * 2 + 1, 16 + y * 4), reason: 'U $x/$y');
+      }
+    }
+
+    // Sensorlage, um 90 Grad zu drehen: Das aufrechte Bild ist 96 breit und
+    // 128 hoch; aufrecht (ux, uy) liegt im Puffer bei (uy, h - 1 - ux). Das
+    // Rechteck liegt weder mittig noch ist es quadratisch, eine Verwechslung
+    // mit 270 Grad (dort x0 = 28, y0 = 8) fiele auf.
+    final turned = TextRecognitionService.cropNv21(nv21, w, h, 90, const Rect.fromLTRB(8, 20, 72, 100), grid: 4)!;
+    expect(turned.origin, const Offset(8, 20));
+    expect((turned.width, turned.height), (80, 64));
+    same(turned, 20, 24);
+    expect(TextRecognitionService.halveNv21(turned.bytes, turned.width, turned.height), isNotNull);
+    // Um 270 Grad: aufrecht (ux, uy) liegt im Puffer bei (w - 1 - uy, ux).
+    final back = TextRecognitionService.cropNv21(nv21, w, h, 270, const Rect.fromLTRB(8, 20, 72, 100), grid: 4)!;
+    expect(back.origin, const Offset(8, 20));
+    expect((back.width, back.height), (80, 64));
+    same(back, 28, 8);
+    // Auf dem Kopf (180 Grad): aufrecht (ux, uy) liegt bei (w - 1 - ux, h - 1 - uy).
+    final flipped = TextRecognitionService.cropNv21(nv21, w, h, 180, const Rect.fromLTRB(8, 20, 72, 60), grid: 4)!;
+    expect(flipped.origin, const Offset(8, 20));
+    expect((flipped.width, flipped.height), (64, 40));
+    same(flipped, 56, 36);
+
+    // Ohne die Vorgabe bleibt es beim geraden Raster wie bisher.
+    final even = TextRecognitionService.cropNv21(nv21, w, h, 0, const Rect.fromLTRB(2.2, 2.2, 100.7, 60.9))!;
+    expect(even.origin, const Offset(2, 2));
+    expect((even.width, even.height), (98, 58));
+    same(even, 2, 2);
+    // Ein Bild, dessen Seiten nicht durch vier teilbar sind: kein Ausschnitt
+    // im Viererraster, das Bild wird dann als Ganzes gelesen.
+    expect(TextRecognitionService.cropNv21(Uint8List(126 * 96 * 3 ~/ 2), 126, 96, 0, const Rect.fromLTRB(32, 16, 96, 80), grid: 4),
+        isNull);
+  });
 }

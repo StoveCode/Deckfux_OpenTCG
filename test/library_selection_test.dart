@@ -277,6 +277,53 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Zurück-Taste von Android: beendet nur die Auswahl, der Reiter bleibt offen', (tester) async {
+      lib.add(magic('Adler', 1, 2), quantity: 2);
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // Wie die Hülle der App (HomeShell): Zurück führt aus einem Reiter zum
+      // Scan. Flutter ruft bei einem Zurück jeden PopScope der Seite; ohne
+      // den Blick auf [selecting] endete die Auswahl und der Reiter wechselte.
+      final selecting = ValueNotifier<bool>(false);
+      var toScan = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop || selecting.value) return;
+            toScan++;
+          },
+          child: LibraryScreen(
+            session: lib,
+            cardmarket: CardmarketNavigator(),
+            lookup: lookup,
+            trade: trade,
+            selecting: selecting,
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(selecting.value, isFalse);
+      await tester.longPress(find.text('Adler'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 Karten ausgewählt'), findsOneWidget);
+      expect(selecting.value, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('2 Karten ausgewählt'), findsNothing);
+      expect(find.text('Bibliothek'), findsOneWidget);
+      expect(toScan, 0, reason: 'das erste Zurück beendet nur die Auswahl');
+      expect(selecting.value, isFalse);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(toScan, 1, reason: 'das zweite Zurück führt zum Scan');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Bearbeiten: Zustand, Proxy und Einkaufspreis gelten für alle gewählten', (tester) async {
       lib.add(magic('Zebra', 2, 5), quantity: 3);
       lib.add(magic('Adler', 1, 2), quantity: 2);

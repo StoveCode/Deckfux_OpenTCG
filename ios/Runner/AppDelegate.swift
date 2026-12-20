@@ -43,10 +43,13 @@ final class ScanReader {
         return
       }
       let grayscale = (args["format"] as? String) == "grau"
+      // Ein entpacktes Foto kommt als RGBA, das Bild der Kamera als BGRA.
+      let rgba = (args["format"] as? String) == "rgba"
       let stride = (args["zeilenbreite"] as? Int) ?? width * (grayscale ? 1 : 4)
       let slot = slots[min(max((args["kanal"] as? Int) ?? 0, 0), slots.count - 1)]
       slot.queue.async {
-        guard let image = self.image(bytes, width: width, height: height, stride: stride, grayscale: grayscale)
+        guard
+          let image = self.image(bytes, width: width, height: height, stride: stride, grayscale: grayscale, rgba: rgba)
         else {
           result(FlutterError(code: "lesen", message: "Bild passt nicht", details: nil))
           return
@@ -81,17 +84,22 @@ final class ScanReader {
     }
   }
 
-  private func image(_ bytes: Data, width: Int, height: Int, stride: Int, grayscale: Bool) -> VisionImage? {
+  private func image(_ bytes: Data, width: Int, height: Int, stride: Int, grayscale: Bool, rgba: Bool = false)
+    -> VisionImage?
+  {
     let pixel = grayscale ? 1 : 4
     guard width > 0, height > 0, stride >= width * pixel,
       bytes.count >= stride * (height - 1) + width * pixel,
       let provider = CGDataProvider(data: bytes as CFData)
     else { return nil }
-    // BGRA ohne Deckkraft: vier Bytes je Bildpunkt, das vierte zählt nicht.
+    // BGRA oder RGBA ohne Deckkraft: vier Bytes je Bildpunkt, das vierte
+    // zählt nicht.
     let info =
       grayscale
       ? CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue)
-      : CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue).union(.byteOrder32Little)
+      : rgba
+        ? CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue).union(.byteOrder32Big)
+        : CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue).union(.byteOrder32Little)
     guard
       let picture = CGImage(
         width: width, height: height, bitsPerComponent: 8, bitsPerPixel: pixel * 8, bytesPerRow: stride,

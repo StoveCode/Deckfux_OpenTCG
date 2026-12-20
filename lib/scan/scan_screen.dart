@@ -2960,7 +2960,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     if (_cameraError != null) {
       // iPhone ohne Erlaubnis für die Kamera: Ein neuer Versuch scheitert, bis
       // sie in den Einstellungen erteilt ist. Der Knopf führt darum dorthin.
-      final denied = defaultTargetPlatform == TargetPlatform.iOS && _cameraError!.contains('AccessDenied');
+      // Android fragt beim neuen Versuch noch einmal; lehnt man wieder ab,
+      // fragt es nicht mehr. Dort stehen darum beide Knöpfe.
+      final noAccess = _cameraError!.contains('AccessDenied');
+      final denied = defaultTargetPlatform == TargetPlatform.iOS && noAccess;
+      final android = defaultTargetPlatform == TargetPlatform.android && noAccess;
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -2976,6 +2980,14 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       child: Text(tr('Einstellungen öffnen', 'Open Settings')),
                     )
                   : FilledButton(onPressed: _start, child: Text(tr('Noch einmal versuchen', 'Try again'))),
+              if (android) ...[
+                const SizedBox(height: 4),
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  onPressed: DeviceState.openAppSettings,
+                  child: Text(tr('Einstellungen öffnen', 'Open Settings')),
+                ),
+              ],
             ],
           ),
         ),
