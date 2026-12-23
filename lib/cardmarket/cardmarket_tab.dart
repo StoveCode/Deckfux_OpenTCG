@@ -6,6 +6,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../core/app_theme.dart';
+import '../core/edition.dart';
 import '../core/language.dart';
 import '../scan/frame_reading.dart';
 
@@ -53,6 +54,32 @@ class CardmarketUrls {
     final t = RegExp(r'\(V\.\s?(\d{1,2})\s?-\s?([A-Za-z0-9][^()]*?)\s*\)').allMatches(title).toList();
     if (t.length != 1) return null;
     return (int.parse(t.single[1]!), t.single[2]!.replaceAll(RegExp(r'[-\s]+'), ' ').trim());
+  }
+
+  /// Seiten, die der Reiter in den Fassungen für die Stores im Hauptfenster
+  /// zeigt: Cardmarket selbst und PayPal. PayPal steht hier, weil Cardmarket
+  /// es als Zahlungsweg nennt (help.cardmarket.com, gelesen am 23.12.2026)
+  /// und der Rückweg nach dem Bezahlen nur im selben Fenster zur Anmeldung
+  /// passt. Andere Zahlungswege sind ungeprüft.
+  static const tabDomains = ['cardmarket.com', 'paypal.com'];
+
+  /// Gehört die Adresse zu einer der [tabDomains] oder einer Unterseite davon?
+  static bool staysInTab(Uri url) {
+    final host = url.host.toLowerCase();
+    return tabDomains.any((d) => host == d || host.endsWith('.$d'));
+  }
+
+  /// Öffnet der Browser des Geräts diese Adresse statt des Reiters?
+  ///
+  /// Immer bei Mail-, Telefon- und App-Links: Die kann eine eingebettete
+  /// Seite nicht öffnen. In den Fassungen für die Stores außerdem, wenn das
+  /// Hauptfenster Cardmarket verlassen würde ([AppEdition.tabStaysOnSite],
+  /// seit 1.36.1). Eingebettete Rahmen bleiben, etwa die Browserprüfung von
+  /// Cardmarket oder die Freigabe einer Kartenzahlung.
+  static bool opensOutside(Uri url, {required bool mainFrame}) {
+    final web = url.scheme == 'http' || url.scheme == 'https';
+    if (!web) return !const {'about', 'data', 'blob'}.contains(url.scheme);
+    return appEdition.tabStaysOnSite && mainFrame && !staysInTab(url);
   }
 
   static Uri wants(Game game) => Uri.parse('$_base/${game.cardmarketPath}/Wants');
@@ -175,9 +202,8 @@ class _CardmarketTabState extends State<CardmarketTab> {
             _noteProduct(_current);
           },
           onNavigationRequest: (r) {
-            // Mail-, Telefon- und App-Links kann die eingebettete Seite nicht öffnen.
             final u = Uri.tryParse(r.url);
-            if (u != null && !const {'http', 'https', 'about', 'data', 'blob'}.contains(u.scheme)) {
+            if (u != null && CardmarketUrls.opensOutside(u, mainFrame: r.isMainFrame)) {
               launchUrl(u, mode: LaunchMode.externalApplication);
               return NavigationDecision.prevent;
             }

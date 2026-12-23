@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:tcg_collector/cardmarket/cardmarket_tab.dart';
 import 'package:tcg_collector/core/app_settings.dart';
 import 'package:tcg_collector/core/app_theme.dart';
 import 'package:tcg_collector/core/edition.dart';
@@ -116,6 +117,91 @@ void main() {
     // liegt sie nur im Ordner und kommt nicht in die App.
     final project = File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync();
     expect(project, contains('PrivacyInfo.xcprivacy in Resources */,'));
+    // Was Googles Texterkennung erhebt, steht in der Datei der App: Googles
+    // eigene Dateien kommen nicht ins Paket. Nichts davon ist mit der Person
+    // verknüpft, nichts dient dem Tracking.
+    for (final type in [
+      'DeviceID',
+      'ProductInteraction',
+      'PerformanceData',
+      'OtherDiagnosticData',
+      'OtherUserContent',
+      'OtherDataTypes',
+    ]) {
+      expect(privacy, contains('<string>NSPrivacyCollectedDataType$type</string>'), reason: type);
+    }
+    expect('<true/>'.allMatches(privacy), isEmpty);
+    // Stimmt mit Googles Dateien überein, solange die Pakete auf diesem
+    // Rechner liegen (der Ordner ist nicht im Git).
+    final google = File('ios/Pods/MLKitCommon/Frameworks/MLKitCommon.framework/PrivacyInfo.xcprivacy');
+    if (google.existsSync()) {
+      Set<String> types(String xml) =>
+          {for (final m in RegExp(r'<string>NSPrivacyCollectedDataType([A-Za-z]+)</string>').allMatches(xml)) m[1]!}
+            ..removeWhere((t) => t.startsWith('Purpose'));
+      expect(types(privacy), types(google.readAsStringSync()));
+    }
+    // Nur für das iPhone: Das iPad lässt sich später ergänzen, aber nicht
+    // wieder zurücknehmen, sobald eine Version im Store war.
+    expect(project, contains('TARGETED_DEVICE_FAMILY = 1;'));
+    expect(project, isNot(contains('TARGETED_DEVICE_FAMILY = "1,2"')));
+  });
+
+  test('Nur die Fassung von GitHub öffnet Cardmarket-Seiten von sich aus', () {
+    expect(AppEdition.github.backgroundLookup, isTrue);
+    expect(AppEdition.appStore.backgroundLookup, isFalse);
+    expect(AppEdition.playStore.backgroundLookup, isFalse);
+    // Die Abfrage hängt an genau einer Stelle der App, und die fragt die Fassung.
+    final shell = File('lib/main.dart').readAsStringSync();
+    expect('RarityProbe('.allMatches(shell).length, 1);
+    expect(
+      shell,
+      matches(RegExp(r'if \(appEdition\.backgroundLookup\)\s+Positioned\([^;]*?child: RarityProbe\(', dotAll: true)),
+    );
+  });
+
+  test('Cardmarket-Reiter: In den Stores bleibt das Hauptfenster bei Cardmarket', () {
+    bool outside(String url, {bool mainFrame = true}) =>
+        CardmarketUrls.opensOutside(Uri.parse(url), mainFrame: mainFrame);
+    const cardmarket = [
+      'https://www.cardmarket.com/de/Magic',
+      'https://www.cardmarket.com/en/YuGiOh/Products?idProduct=1',
+      'http://cardmarket.com/',
+      'https://help.cardmarket.com/de',
+      'https://WWW.CARDMARKET.COM/de/Magic/Orders/Purchases',
+    ];
+    const elsewhere = [
+      'https://example.com/',
+      'https://www.google.com/search?q=cardmarket.com',
+      'https://cardmarket.com.example.org/',
+      'https://notcardmarket.com/',
+      'https://www.facebook.com/cardmarket',
+    ];
+    for (final edition in [AppEdition.appStore, AppEdition.playStore]) {
+      appEdition = edition;
+      expect(edition.tabStaysOnSite, isTrue);
+      for (final url in cardmarket) {
+        expect(outside(url), isFalse, reason: '${edition.name} $url');
+      }
+      // Bezahlen mit PayPal: hin und zurück im selben Fenster.
+      expect(outside('https://www.paypal.com/checkoutnow?token=x'), isFalse);
+      for (final url in elsewhere) {
+        expect(outside(url), isTrue, reason: '${edition.name} $url');
+        // Eingebettete Rahmen bleiben: Browserprüfung, Freigabe einer Zahlung.
+        expect(outside(url, mainFrame: false), isFalse, reason: '${edition.name} Rahmen $url');
+      }
+      expect(outside('https://challenges.cloudflare.com/turnstile', mainFrame: false), isFalse);
+      expect(outside('about:blank'), isFalse);
+      expect(outside('mailto:hilfe@example.com'), isTrue);
+      expect(outside('tel:+4930000000', mainFrame: false), isTrue);
+    }
+    // Fassung von GitHub: wie bisher, nur Mail-, Telefon- und App-Links gehen hinaus.
+    appEdition = AppEdition.github;
+    expect(AppEdition.github.tabStaysOnSite, isFalse);
+    for (final url in [...cardmarket, ...elsewhere]) {
+      expect(outside(url), isFalse, reason: 'github $url');
+    }
+    expect(outside('mailto:hilfe@example.com'), isTrue);
+    expect(outside('about:blank'), isFalse);
   });
 
   for (final edition in AppEdition.values) {

@@ -16,7 +16,7 @@ Die vollständige Liste steht als `networkHosts` in [`network_info.dart`](../ref
 | `dawnbrandbots.github.io` | Yu-Gi-Oh: deutsche Namen und Drucke, Liste der verbotenen und limitierten Karten |
 | `downloads.s3.cardmarket.com` | Preise und Katalog |
 | `backend.commanderspellbook.com` | EDH: Combos und Bracket-Schätzung |
-| `www.cardmarket.com` | Die Webseite im Cardmarket-Reiter |
+| `www.cardmarket.com` | Die Webseite im Cardmarket-Reiter. In den Fassungen für die Stores zeigt der Reiter nur Cardmarket und beim Bezahlen PayPal, andere Links öffnet der Browser des Geräts; die unsichtbare Abfrage der Yu-Gi-Oh-Seltenheiten gibt es nur in der Fassung von GitHub |
 | `api.github.com` | Neueste Version der App (nur Android) |
 | `github.com`, `release-assets.githubusercontent.com` | Dateien mit den Bild-Hashes, Download einer neuen Version |
 | `ko-fi.com` | Link „Deckfux unterstützen“, öffnet den Browser (nur in der Fassung von GitHub) |

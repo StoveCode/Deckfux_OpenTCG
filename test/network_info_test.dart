@@ -79,6 +79,9 @@ void main() {
       expect(android, contains(tr('Download der APK', 'APK download')));
       expect(android, contains(tr('etwa alle vier Stunden', 'about every four hours')));
       expect(android, isNot(contains('iPhone')), reason: 'nur, was dieses Gerät betrifft');
+      // Nur die Fassung von GitHub öffnet Cardmarket-Seiten von sich aus.
+      expect(android, contains(tr('unsichtbar', 'invisibly')));
+      expect(android, isNot(contains('PayPal')));
       // iPhone: keine Frage nach Updates, also auch kein Server dafür. Eine
       // APK gibt es dort nicht: GitHub nennt nur die Datenschutzerklärung.
       final iphone = await page(updates: false, platform: TargetPlatform.iOS);
@@ -105,6 +108,13 @@ void main() {
         expect(play, isNot(contains(word)), reason: word);
       }
       expect(play, contains('Play Store'));
+      // In den Stores öffnet die App bei Cardmarket nichts von sich aus, und
+      // der Reiter bleibt bei Cardmarket (und PayPal beim Bezahlen).
+      for (final store in [appStore, play]) {
+        expect(store, isNot(contains(tr('unsichtbar', 'invisibly'))));
+        expect(store, contains(tr('Von sich aus öffnet $appName dort nichts.', '$appName opens nothing there on its own.')));
+        expect(store, contains('PayPal'));
+      }
       // Was in jeder Fassung bleibt: alle übrigen Server.
       for (final host in networkHosts.where((h) => h != 'api.github.com' && h != 'ko-fi.com')) {
         expect(appStore, contains(host), reason: host);

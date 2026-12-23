@@ -157,16 +157,24 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
     ),
     Group(
       title: 'Cardmarket',
+      // Die Abfrage im Hintergrund gibt es nur in der Fassung von GitHub; in
+      // den Stores bleibt der Reiter dafür bei Cardmarket.
       footer: tr(
-          'Wann: wenn du den Reiter Cardmarket öffnest oder von einer Karte dorthin springst. Außerdem '
-              'einmal im Hintergrund, wenn eine Yu-Gi-Oh-Karte eine Seltenheit bekommt und Cardmarket sie in '
-              'mehreren Versionen führt: Dann öffnet $appName unsichtbar die Seiten dieser Versionen, um zu '
-              'erfahren, welche Version welche Seltenheit ist.\n'
+          'Wann: wenn du den Reiter Cardmarket öffnest oder von einer Karte dorthin springst. '
+              '${appEdition.backgroundLookup ? 'Außerdem '
+                  'einmal im Hintergrund, wenn eine Yu-Gi-Oh-Karte eine Seltenheit bekommt und Cardmarket sie in '
+                  'mehreren Versionen führt: Dann öffnet $appName unsichtbar die Seiten dieser Versionen, um zu '
+                  'erfahren, welche Version welche Seltenheit ist.' : 'Von sich aus öffnet $appName dort nichts. '
+                  'Der Reiter zeigt nur Cardmarket und beim Bezahlen PayPal; andere Links öffnet der Browser '
+                  'deines Geräts.'}\n'
               'Was: alles, was ein Browser auf dieser Seite auch sendet, samt deiner Anmeldung und den Cookies '
               'der Seite. Das geht direkt an Cardmarket; $appName liest davon nur Adresse und Titel der Seite.',
-          'When: when you open the Cardmarket tab or jump there from a card. Also once in the background when '
-              'a Yu-Gi-Oh card gets a rarity and Cardmarket lists it in several versions: $appName then opens '
-              'the pages of these versions invisibly to learn which version is which rarity.\n'
+          'When: when you open the Cardmarket tab or jump there from a card. '
+              '${appEdition.backgroundLookup ? 'Also once in the background when '
+                  'a Yu-Gi-Oh card gets a rarity and Cardmarket lists it in several versions: $appName then opens '
+                  'the pages of these versions invisibly to learn which version is which rarity.' : '$appName '
+                  'opens nothing there on its own. The tab shows only Cardmarket and, when paying, PayPal; your '
+                  'device\'s browser opens other links.'}\n'
               'What: everything a browser would send on this site too, including your login and the cookies '
               'of the site. This goes straight to Cardmarket; $appName only reads the address and title of the '
               'page.'),

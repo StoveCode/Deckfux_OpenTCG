@@ -65,6 +65,21 @@ enum AppEdition {
   /// Zeigt die App den Link zu Ko-fi? In beiden Stores nicht: Geld darf dort
   /// nur über deren eigene Käufe fließen (Stoves Entscheidung vom 23.12.2026).
   bool get donations => this == github;
+
+  /// Öffnet die App von sich aus, unsichtbar, Seiten von Cardmarket, um die
+  /// Seltenheit von Yu-Gi-Oh-Versionen zu lernen (`RarityProbe`)? In beiden
+  /// Stores nicht: Apple (Regel 5.2.2) und Google verlangen, dass eine App
+  /// einen fremden Dienst nur so nutzt, wie dessen Bedingungen es erlauben,
+  /// und eine Erlaubnis von Cardmarket liegt nicht vor. Dort lernt die App
+  /// die Seltenheit nur, wenn man die Version im Reiter Cardmarket selbst
+  /// öffnet.
+  bool get backgroundLookup => this == github;
+
+  /// Bleibt der Reiter Cardmarket bei Cardmarket? In beiden Stores ja: Führt
+  /// ein Link aus der Seite heraus, öffnet ihn der Browser des Geräts. Sonst
+  /// wäre die App ein freier Browser, und Apples Altersfreigabe verlangte
+  /// die Angabe „Unrestricted Web Access“.
+  bool get tabStaysOnSite => this != github;
 }
 
 /// Die Fassung, in der die App läuft: die des Baus. `main` prüft sie beim

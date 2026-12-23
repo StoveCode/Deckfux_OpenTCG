@@ -592,20 +592,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       body: Stack(
         children: [
           // Unter den Seiten, ein Pixel groß: fragt Cardmarket nach der
-          // Seltenheit von Yu-Gi-Oh-Versionen (seit 1.21.4).
-          Positioned(
-            left: 0,
-            top: 0,
-            width: 1,
-            height: 1,
-            child: RarityProbe(
-              db: widget.db,
-              session: _session,
-              paused: _tab == 0 || _tab == 4,
-              cardmarketVisits: _cardmarketVisits,
-              onLanded: (id, url, title) => RarityProbe.learn(widget.db, _session, id, url, title),
+          // Seltenheit von Yu-Gi-Oh-Versionen (seit 1.21.4). Nicht in den
+          // Fassungen für die Stores (seit 1.36.1).
+          if (appEdition.backgroundLookup)
+            Positioned(
+              left: 0,
+              top: 0,
+              width: 1,
+              height: 1,
+              child: RarityProbe(
+                db: widget.db,
+                session: _session,
+                paused: _tab == 0 || _tab == 4,
+                cardmarketVisits: _cardmarketVisits,
+                onLanded: (id, url, title) => RarityProbe.learn(widget.db, _session, id, url, title),
+              ),
             ),
-          ),
           Positioned.fill(
             child: IndexedStack(
         index: _tab,

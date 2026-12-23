@@ -6,8 +6,23 @@ Deckfux gibt es in drei Fassungen. Welche entsteht, legt der Bau fest
 | Fassung | Bau | Unterschied |
 | --- | --- | --- |
 | GitHub (APK) | ohne Angabe | wie bisher: fragt einmal am Tag bei GitHub nach einer neuen Version, zeigt den Link zu Ko-fi |
-| Play Store | `--dart-define=FASSUNG=play` | keine eigene Update-Frage, kein Ko-fi |
-| App Store | `--dart-define=FASSUNG=appstore` | keine eigene Update-Frage, kein Ko-fi, nennt keine andere Plattform |
+| Play Store | `--dart-define=FASSUNG=play` | keine eigene Update-Frage, kein Ko-fi, Cardmarket nur im Reiter |
+| App Store | `--dart-define=FASSUNG=appstore` | keine eigene Update-Frage, kein Ko-fi, Cardmarket nur im Reiter, nennt keine andere Plattform |
+
+„Cardmarket nur im Reiter“ heißt zweierlei (seit 1.36.1). Die App öffnet in
+den Stores keine Seiten von Cardmarket von sich aus: Die unsichtbare Abfrage
+der Yu-Gi-Oh-Seltenheiten (`RarityProbe`) gibt es nur in der Fassung von
+GitHub, weil keine Erlaubnis von Cardmarket vorliegt (Apple, Regel 5.2.2). Die
+Seltenheit einer Version lernt die App dort, wenn man sie im Reiter selbst
+öffnet oder im Kartenblatt unter „Cardmarket-Version“ zuordnet. Und der Reiter
+bleibt bei Cardmarket: Führt ein Link im Hauptfenster woandershin, öffnet ihn
+der Browser des Geräts (`CardmarketUrls.opensOutside`). Erlaubt sind
+`cardmarket.com` und `paypal.com` samt Unterseiten; eingebettete Rahmen
+bleiben. So trifft bei Apples Altersfreigabe „Unrestricted Web Access“ nicht
+zu. Ungeprüft, weil dafür ein Kauf nötig wäre: das Bezahlen im Reiter. Leitet
+Cardmarket für einen anderen Zahlungsweg auf eine fremde Seite weiter, landet
+sie im Browser des Geräts; dann die Domain in `CardmarketUrls.tabDomains`
+ergänzen.
 
 Ein Tippfehler bei `FASSUNG` oder eine Store-Fassung auf dem falschen System
 startet nicht, damit so ein Bau nicht versehentlich in einen Store geht. Welche Fassung läuft, zeigt die App unter Einstellungen, Über
@@ -105,6 +120,20 @@ Für die Formulare der Play Console: Datenschutz-Adresse siehe oben; im
 Formular zur Datensicherheit steht, was Googles Texterkennung (ML Kit) sendet
 (siehe `PRIVACY.md`).
 
+Speicherseiten von 16 KB (Pflicht ab Android 15 als Ziel): Am Bundle von
+1.36.1 geprüft mit Googles `bundletool` 1.18.1, das Gradle schon mitbringt
+(`~/.gradle/caches/modules-2/files-2.1/com.android.tools.build/bundletool`):
+`dump config` nennt `"alignment": "PAGE_ALIGNMENT_16K"`, und alle
+64-Bit-Bibliotheken sind auf mindestens 16 KB ausgerichtet. Nach einem Wechsel
+des Android-Gradle-Plugins oder eines Pakets mit eigener Bibliothek neu prüfen.
+
+Berechtigungen im fertigen Bundle (1.36.1): Internet, Netzstatus, Kamera,
+Mitteilungen, Vibration, Start nach dem Hochfahren, Wachhalten und
+Vordergrunddienst der Art `shortService` (alles drei aus dem Paket für den
+Preisalarm im Hintergrund), Speicher lesen und bis Android 9 schreiben (aus
+dem Kamera-Paket). Keine davon verlangt in der Play Console ein eigenes
+Formular.
+
 ## Fassung für den App Store
 
     flutter build ipa --release --dart-define=FASSUNG=appstore
@@ -112,10 +141,22 @@ Formular zur Datensicherheit steht, was Googles Texterkennung (ML Kit) sendet
 Braucht das Entwicklerkonto bei Apple und dessen Signatur in Xcode. Das Paket
 liegt unter `build/ios/ipa/` und geht über Xcode oder Transporter zu App Store
 Connect. Im Projekt schon eingetragen: `ITSAppUsesNonExemptEncryption` (die
-App verschlüsselt nur über das System) und `ios/Runner/PrivacyInfo.xcprivacy`
-(Deckfux selbst erhebt nichts; ML Kit bringt seine eigene Datei mit). In App
-Store Connect gehören die Datenschutz-Adresse und bei den Angaben zum
-Datenschutz die Messwerte von ML Kit dazu.
+App verschlüsselt nur über das System) und `ios/Runner/PrivacyInfo.xcprivacy`.
+Deckfux selbst erhebt nichts. Die Datei nennt trotzdem sechs Datenarten: Es
+sind die von Googles Texterkennung, übernommen aus Googles eigenen Dateien in
+`ios/Pods/MLKitCommon` und `ios/Pods/MLKitTextRecognitionCommon` (Kennung je
+Installation, Nutzung, Leistungswerte, andere Diagnosedaten, „Other User
+Content“, „Other Data Types“; nicht mit der Person verknüpft, kein Tracking).
+Googles Dateien selbst kommen nicht ins Paket der App, weil ML Kit fest
+eingebunden wird (am Release-Bau von 1.36.0 geprüft). Nach einem Wechsel der
+ML-Kit-Version neu abgleichen; `test/edition_test.dart` vergleicht, solange
+`ios/Pods` da ist. In App Store Connect gehören die Datenschutz-Adresse und
+bei „App Privacy“ dieselben sechs Arten dazu.
+
+Die App ist nur für das iPhone gebaut (`TARGETED_DEVICE_FAMILY = 1`). Das
+iPad lässt sich später ergänzen; zurücknehmen lässt es sich nicht mehr, sobald
+eine Version mit iPad im Store war. Auf einem iPad läuft die App in der
+iPhone-Ansicht.
 
 Noch nie hochgeladen, deshalb ungeprüft: Apple sucht nach dem Upload im Paket
 nach Systemfunktionen, für die ein Berechtigungstext in `Info.plist` fehlt
