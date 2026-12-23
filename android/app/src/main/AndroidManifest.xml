@@ -6,6 +6,14 @@
          nimmt keinen Ton auf (jede Kamera wird mit enableAudio: false
          geöffnet); in der Liste der Berechtigungen stünde es sonst trotzdem. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <!-- Das Paket für den Preisalarm (workmanager) trägt beide Berechtigungen
+         immer ein, für Arbeit als Vordergrunddienst. Die App startet keinen:
+         Der Preisalarm ist eine gewöhnliche wiederkehrende Aufgabe, ohne
+         `expedited` und ohne `foregroundServiceConfig`. Google Play fragt zu
+         jedem Vordergrunddienst nach, darum stehen sie nicht im Paket. Wer
+         eines der beiden je nutzt, nimmt die drei Einträge wieder heraus. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SHORT_SERVICE" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="Deckfux"
@@ -49,6 +57,13 @@
                 <data android:mimeType="text/html"/>
             </intent-filter>
         </activity>
+        <!-- Der Dienst von WorkManager bleibt, wie WorkManager ihn selbst
+             einträgt; nur die Art „shortService“ aus dem Paket für den
+             Preisalarm entfällt (siehe oben bei den Berechtigungen). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            tools:node="merge"
+            tools:remove="android:foregroundServiceType"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

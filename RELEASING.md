@@ -127,12 +127,22 @@ Speicherseiten von 16 KB (Pflicht ab Android 15 als Ziel): Am Bundle von
 64-Bit-Bibliotheken sind auf mindestens 16 KB ausgerichtet. Nach einem Wechsel
 des Android-Gradle-Plugins oder eines Pakets mit eigener Bibliothek neu prüfen.
 
-Berechtigungen im fertigen Bundle (1.36.1): Internet, Netzstatus, Kamera,
-Mitteilungen, Vibration, Start nach dem Hochfahren, Wachhalten und
-Vordergrunddienst der Art `shortService` (alles drei aus dem Paket für den
-Preisalarm im Hintergrund), Speicher lesen und bis Android 9 schreiben (aus
-dem Kamera-Paket). Keine davon verlangt in der Play Console ein eigenes
-Formular.
+Berechtigungen im fertigen Bundle (1.36.2, gelesen mit `bundletool dump
+manifest`): Internet, Netzstatus, Kamera, Mitteilungen, Vibration, Start nach
+dem Hochfahren und Wachhalten (beide aus WorkManager für den Preisalarm im
+Hintergrund), Speicher lesen und bis Android 9 schreiben (aus dem
+Kamera-Paket).
+
+Kein Vordergrunddienst (seit 1.36.2): Das Paket `workmanager` trägt
+`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SHORT_SERVICE` und die Dienstart
+`shortService` immer ein, WorkManager selbst `FOREGROUND_SERVICE`. Die App
+startet keinen Vordergrunddienst: Der Preisalarm ist eine gewöhnliche
+wiederkehrende Aufgabe ohne `expedited` und ohne `foregroundServiceConfig`.
+Weil die Play Console zu jeder Art von Vordergrunddienst eine Erklärung
+verlangt (Play Console Help, „Understanding foreground service and full-screen
+intent requirements“), nimmt `android/app/src/main/AndroidManifest.xml` die
+drei Einträge heraus; `test/app_info_test.dart` wacht darüber, dass keine
+Aufgabe einen Vordergrunddienst verlangt.
 
 ## Fassung für den App Store
 

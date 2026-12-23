@@ -27,6 +27,26 @@ void main() {
     expect(cameras, greaterThanOrEqualTo(6));
   });
 
+  test('Kein Vordergrunddienst: Android nennt die Berechtigung nicht, und der Preisalarm verlangt keinen', () {
+    // Das Paket workmanager trägt FOREGROUND_SERVICE und die Art
+    // „shortService“ immer ein. Die App nimmt beides heraus, weil sie keinen
+    // Vordergrunddienst startet. Mit `expedited` oder einem
+    // `foregroundServiceConfig` bräche die Aufgabe danach ab.
+    final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"'));
+    expect(manifest, contains('android:name="android.permission.FOREGROUND_SERVICE_SHORT_SERVICE" tools:node="remove"'));
+    expect(manifest, contains('tools:remove="android:foregroundServiceType"'));
+    var tasks = 0;
+    for (final file in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      final code = file.readAsStringSync();
+      tasks += RegExp(r'\.register(PeriodicTask|OneOffTask)\(').allMatches(code).length;
+      expect(code, isNot(contains('foregroundServiceConfig')), reason: file.path);
+      expect(code, isNot(contains('ForegroundServiceConfig')), reason: file.path);
+      expect(code, isNot(matches(RegExp(r'expedited\s*:'))), reason: file.path);
+    }
+    expect(tasks, 1);
+  });
+
   test('Helles und dunkles Aussehen haben lesbare Schrift auf ihrem Grund', () {
     // Verhältnis der Helligkeiten nach WCAG, mindestens 4,5 für Fließtext.
     double contrast(Color a, Color b) {
