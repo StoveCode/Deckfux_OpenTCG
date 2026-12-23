@@ -1,6 +1,6 @@
 # Release
 
-Eine Version erscheint als Release auf GitHub mit der APK für Android als Anhang. Die App prüft auf Android höchstens einmal am Tag, ob es eine neuere gibt (`UpdateCheck`, [Einstellungen](../funktionen/einstellungen.md)). Einen Bau-Server gibt es nicht: Gebaut, geprüft und veröffentlicht wird von Hand.
+Deckfux gibt es in drei Fassungen: für den App Store, für den Play Store und als APK über GitHub. Welche entsteht, legt der Bau mit `--dart-define=FASSUNG=…` fest (`lib/core/edition.dart`); ohne Angabe ist es die Fassung von GitHub. Sie erscheint als Release im öffentlichen Repository `StoveCode/DeckFux` mit der APK als Anhang und prüft auf Android höchstens einmal am Tag, ob es eine neuere gibt (`UpdateCheck`, [Einstellungen](../funktionen/einstellungen.md)). Die Fassungen für die Stores fragen nicht nach Updates und zeigen keinen Link zu Ko-fi. Einen Bau-Server gibt es nicht: Gebaut, geprüft und veröffentlicht wird von Hand.
 
 ## Ablauf im Überblick
 
@@ -26,7 +26,7 @@ zsh tool/release_check.sh <Deckfux.apk> <Runner.app>
 
 Hintergrund ist die Version 1.29.7, die nicht startete. SQLite und `objective_c` kommen über Bau-Skripte der Pakete ins Paket der App. Fehlt der Ordner `build/`, hält Flutter sie anhand von `.dart_tool/flutter_build` für fertig und packt sie nicht neu ein. `flutter test` bemerkt das nicht, weil die Tests nicht das fertige Paket starten.
 
-Das Skript ist in `RELEASING.md` nicht erwähnt. Es gehört zwischen das Prüfen der Signatur und den Push. Aus demselben Grund empfiehlt diese Dokumentation, die fertige APK vor dem Veröffentlichen einmal auf einem Gerät oder im Emulator zu starten. Das ist eine Empfehlung dieser Seite, keine Regel aus dem Repository.
+Es gehört zwischen das Prüfen der Signatur und den Push. Aus demselben Grund empfiehlt diese Dokumentation, die fertige APK vor dem Veröffentlichen einmal auf einem Gerät oder im Emulator zu starten. Das ist eine Empfehlung dieser Seite, keine Regel aus dem Repository.
 
 ## Worauf es ankommt
 
@@ -47,8 +47,8 @@ Der folgende Abschnitt ist die Datei `RELEASING.md` aus dem Repository, unverän
 
 ## iOS
 
-Die Anleitung oben beschreibt Android. Für das iPhone gibt es im Repository keinen beschriebenen Weg zur Veröffentlichung. Die Update-Prüfung ist dort ganz aus (`UpdateCheck.supported`).
+Den Bau für den App Store beschreibt die Anleitung oben. Die Update-Prüfung ist auf dem iPhone ganz aus (`UpdateCheck.supported`).
 
 ## Bild-Hashes
 
-Die Bild-Hashes der Kartenmotive liegen als eigenes Release mit dem Tag `kartenhashes` im Repository und werden unabhängig von App-Versionen erneuert ([Bauen](bauen.md#bild-hashes-erzeugen)).
+Die Bild-Hashes der Kartenmotive liegen als eigenes Release mit dem Tag `kartenhashes` im öffentlichen Repository `StoveCode/DeckFux` und werden unabhängig von App-Versionen erneuert ([Bauen](bauen.md#bild-hashes-erzeugen)).

@@ -2,7 +2,7 @@
 # Prüft einen Release-Bau, bevor er veröffentlicht wird: Liegen die
 # Bibliotheken im Paket, ohne die die App nicht startet?
 #
-#   zsh tool/release_check.sh <Deckfux.apk> <Runner.app>
+#   zsh tool/release_check.sh <Deckfux.apk oder app-release.aab> <Runner.app>
 #
 # Hintergrund (1.29.7): SQLite und objective_c kommen über Bau-Skripte der
 # Pakete (native assets) ins Paket. Fehlt der Ordner build/, hält Flutter sie
@@ -14,8 +14,10 @@ fehler=0
 apk=$1
 app=$2
 if [ -n "$apk" ]; then
+  # Im App-Bundle für den Play Store liegen die Bibliotheken unter base/.
+  case "$apk" in *.aab) vor=base/; art=AAB ;; *) vor=; art=APK ;; esac
   for so in lib/arm64-v8a/libsqlite3.so lib/arm64-v8a/libapp.so lib/arm64-v8a/libflutter.so; do
-    if unzip -l "$apk" | grep -q " $so\$"; then echo "APK: $so da"; else echo "APK: $so FEHLT"; fehler=1; fi
+    if unzip -l "$apk" | grep -q " $vor$so\$"; then echo "$art: $so da"; else echo "$art: $so FEHLT"; fehler=1; fi
   done
 fi
 if [ -n "$app" ]; then

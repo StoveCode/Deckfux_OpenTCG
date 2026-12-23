@@ -12,7 +12,8 @@
 // „small“. Bilder bleiben im CACHE-Ordner; ein neuer Lauf lädt nur neue.
 // YGOPRODeck bittet, Bilder einmal zu holen und zu speichern; darum der
 // Ordner. Erst die Dateien im ZIEL-Ordner hochladen:
-//   Release „kartenhashes“, Anhänge kartenhashes_yugioh.bin und kartenhashes_magic.bin.
+//   Release „kartenhashes“ im Download-Repository StoveCode/DeckFux, Anhänge
+//   kartenhashes_yugioh.bin und kartenhashes_magic.bin (siehe RELEASING.md).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

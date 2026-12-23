@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
 import '../core/cached_image.dart';
+import '../core/edition.dart';
 import '../core/grouped.dart';
 import '../core/language.dart';
 import '../scan/frame_reading.dart';
@@ -11,10 +12,16 @@ import '../scan/frame_reading.dart';
 /// dazu, gehört er hierher (der Test `network_info_test` vergleicht die
 /// Server hier mit denen im Code).
 ///
-/// [updates]: Die App fragt bei GitHub nach neuen Versionen (nicht auf dem
-/// iPhone).
+/// [updates]: Die App fragt bei GitHub nach neuen Versionen (nur die Fassung
+/// von GitHub auf Android). Was nur ein anderes System oder eine andere
+/// Fassung betrifft, nennt die Seite nicht: Apple untersagt in der App jeden
+/// Hinweis auf andere Plattformen, und Ko-fi gibt es in den Stores nicht.
 List<Widget> networkInfo(BuildContext context, {required bool updates}) {
   final theme = Theme.of(context);
+  final iphone = theme.platform == TargetPlatform.iOS;
+  // Ohne eigene Update-Frage kommt die App aus einem Store. Die Fassung von
+  // GitHub fragt nur auf dem iPhone nicht, wo die App aus dem App Store kommt.
+  final store = appEdition.store ?? 'App Store';
   final magic = gameShown(Game.magic), yugioh = gameShown(Game.yugioh);
   Widget text(String s) => Padding(
         padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.xl),
@@ -104,12 +111,12 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
       footer: tr(
           'Wann: beim Öffnen der App und während sie läuft, höchstens alle drei Stunden. Die App fragt, ob '
               'sich die Datei geändert hat, und lädt sie nur dann. Wartet ein Preisalarm, prüft sie das auch '
-              'im Hintergrund (Android etwa alle vier Stunden, iPhone wann iOS es erlaubt).\n'
+              'im Hintergrund, ${iphone ? 'wann iOS es erlaubt' : 'etwa alle vier Stunden'}.\n'
               'Was: reine Downloads ohne Anmeldung. Die Datei enthält alle Preise; welche Karten du hast '
               'oder beobachtest, erfährt Cardmarket dabei nicht.',
           'When: on opening the app and while it runs, at most every three hours. The app asks whether the '
               'file has changed and downloads it only then. If a price alert is waiting, it also checks in '
-              'the background (Android about every four hours, iPhone whenever iOS allows).\n'
+              'the background, ${iphone ? 'whenever iOS allows' : 'about every four hours'}.\n'
               'What: plain downloads without login. The file holds all prices; Cardmarket does not learn '
               'which cards you own or watch.'),
       children: [
@@ -192,12 +199,13 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
                   'Was: nur die Frage nach der neuesten Version.',
               'When: once a day on opening the app. Switch off: About $appName, “Check automatically”.\n'
                   'What: only the question for the latest version.')
-          : tr('Auf dem iPhone fragt die App nicht nach Updates.', 'On iPhone the app does not ask for updates.'),
+          : tr('Updates kommen aus dem $store. Die App fragt selbst nicht danach.',
+              'Updates come from the $store. The app does not ask for them itself.'),
       children: [
         if (updates)
           host('api.github.com', tr('GitHub · neueste Version von $appName', 'GitHub · latest version of $appName'))
         else
-          host(tr('Keine Verbindung', 'No connection'), 'App Store'),
+          host(tr('Keine Verbindung', 'No connection'), store),
       ],
     ),
     Group(
@@ -210,15 +218,15 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
               'export are created as a file and handed to the share dialog of the device: you decide where '
               'they go.'),
       children: [
-        // Neuigkeiten und APK kommen nur über die Update-Frage (Android);
-        // auf dem iPhone führt einzig „Code auf GitHub“ dorthin.
+        // Die Datenschutzerklärung liegt bei GitHub. Neuigkeiten und APK
+        // kommen nur über die Update-Frage dazu.
         host(
           'github.com',
           updates
-              ? tr('Code, Neuigkeiten, Download der APK', 'Code, news, APK download')
-              : tr('Code von $appName', '$appName source code'),
+              ? tr('Datenschutzerklärung, Neuigkeiten, Download der APK', 'Privacy policy, news, APK download')
+              : tr('Datenschutzerklärung', 'Privacy policy'),
         ),
-        host('ko-fi.com', tr('$appName unterstützen', 'Support $appName')),
+        if (appEdition.donations) host('ko-fi.com', tr('$appName unterstützen', 'Support $appName')),
       ],
     ),
     text(tr(
@@ -233,7 +241,8 @@ List<Widget> networkInfo(BuildContext context, {required bool updates}) {
   ];
 }
 
-/// Die Server, die [networkInfo] nennt: für den Abgleich mit dem Code.
+/// Die Server, die [networkInfo] nennt: für den Abgleich mit dem Code. In
+/// den Fassungen für die Stores fehlen davon `api.github.com` und `ko-fi.com`.
 const List<String> networkHosts = [
   'api.scryfall.com',
   'data.scryfall.io',

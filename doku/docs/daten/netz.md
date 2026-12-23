@@ -19,7 +19,7 @@ Die vollständige Liste steht als `networkHosts` in [`network_info.dart`](../ref
 | `www.cardmarket.com` | Die Webseite im Cardmarket-Reiter |
 | `api.github.com` | Neueste Version der App (nur Android) |
 | `github.com`, `release-assets.githubusercontent.com` | Dateien mit den Bild-Hashes, Download einer neuen Version |
-| `ko-fi.com` | Link „Deckfux unterstützen“, öffnet den Browser |
+| `ko-fi.com` | Link „Deckfux unterstützen“, öffnet den Browser (nur in der Fassung von GitHub) |
 
 Jeder Abruf der App selbst nennt die Kennung `Deckfux/<Version>` als `User-Agent` (`ApiClient.headers`). Mehr als Name und Version nennt die App nicht.
 

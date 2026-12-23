@@ -1,4 +1,5 @@
-// Neue Versionen kommen als Release aus dem Repository auf GitHub.
+// Neue Versionen kommen als Release aus dem öffentlichen Download-Repository
+// auf GitHub (nur die Fassung von GitHub, siehe edition_test.dart).
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,7 +20,7 @@ import 'package:tcg_collector/trade/trade_store.dart';
 
 Map<String, dynamic> release(String tag, {List<String> files = const ['Deckfux-1.0.11-android.apk']}) => {
       'tag_name': tag,
-      'html_url': 'https://github.com/StoveCode/Deckfux_OpenTCG/releases/tag/$tag',
+      'html_url': 'https://github.com/StoveCode/DeckFux/releases/tag/$tag',
       'draft': false,
       'prerelease': false,
       'assets': [
@@ -52,7 +53,7 @@ void main() {
     var now = DateTime(2026, 12, 3, 10);
     final client = MockClient((req) async {
       calls++;
-      expect(req.url.toString(), 'https://api.github.com/repos/StoveCode/Deckfux_OpenTCG/releases/latest');
+      expect(req.url.toString(), 'https://api.github.com/repos/StoveCode/DeckFux/releases/latest');
       expect(req.headers['User-Agent'], startsWith('Deckfux/'));
       return http.Response.bytes(utf8.encode(jsonEncode(release('v1.0.11'))), 200);
     });
@@ -142,7 +143,7 @@ void main() {
     await tester.tap(find.text('Über $appName'));
     await tester.pumpAndSettle();
     expect(find.text(appVersion), findsOneWidget, reason: 'Die Version bleibt sichtbar');
-    expect(find.text('Code auf GitHub'), findsOneWidget);
+    expect(find.text('Code auf GitHub'), findsNothing, reason: 'Der Code ist nicht mehr öffentlich');
     expect(find.text('Updates'), findsNothing);
     expect(find.byKey(const ValueKey('update-pruefen')), findsNothing);
     expect(find.byKey(const ValueKey('update-laden')), findsNothing);
@@ -171,9 +172,8 @@ void main() {
     expect(find.byKey(const ValueKey('update-hinweis')), findsNothing);
     await tester.tap(find.text('Über $appName'));
     await tester.pumpAndSettle();
-    expect(find.text('Automatisch nachsehen'), findsOneWidget);
-    expect(find.text('Code auf GitHub'), findsOneWidget);
-    expect(find.text('github.com/StoveCode/Deckfux_OpenTCG'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Automatisch nachsehen'), 200);
+    expect(find.text('Code auf GitHub'), findsNothing, reason: 'Der Code ist nicht mehr öffentlich');
     expect(find.byKey(const ValueKey('update-laden')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('update-pruefen')));
     await tester.pumpAndSettle();

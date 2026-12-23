@@ -9,6 +9,11 @@
 		<string>de</string>
 		<string>en</string>
 	</array>
+	<!-- Für den App Store: Die App verschlüsselt nur über das System (HTTPS),
+	     eigene Verschlüsselung enthält sie nicht. Erspart die Frage bei jedem
+	     Upload. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Die Kamera liest Kartennamen und Kartennummern, um Karten zu erkennen.</string>
 	<!-- Preisalarme: Das iPhone darf die App kurz im Hintergrund starten,

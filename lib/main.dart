@@ -15,9 +15,11 @@ import 'cardmarket/rarity_probe.dart';
 import 'core/app_reset.dart';
 import 'core/app_settings.dart';
 import 'core/app_theme.dart';
+import 'core/edition.dart';
 import 'core/host_pause.dart';
 import 'core/keep_awake.dart';
 import 'core/language.dart';
+import 'core/licenses.dart';
 import 'core/tab_switch_log.dart';
 import 'core/text_fields.dart';
 import 'core/update_check.dart';
@@ -44,6 +46,10 @@ import 'share/shared_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // App Store, Play Store oder GitHub: legt der Bau fest (FASSUNG). Ein
+  // Tippfehler oder das falsche System bricht hier ab.
+  appEdition = AppEdition.fromBuild();
+  registerExtraLicenses();
   // Der Kartenrahmen ist für das Hochformat ausgelegt.
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final db = await AppDb.open();

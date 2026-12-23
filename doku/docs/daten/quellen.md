@@ -17,8 +17,8 @@ Die App enthält keine fest eingebauten Listen. Alle Kartendaten, Preise und Lis
 | Yu-Gi-Oh, verbotene und limitierte Karten | yaml-yugi-limit-regulation, `dawnbrandbots.github.io/yaml-yugi-limit-regulation` | höchstens alle 24 Stunden, nur bei geänderter Datei | `Legality` |
 | Magic, Game Changer | Scryfall, Suche `is:gamechanger` | höchstens einmal täglich | `edh_brackets.dart` |
 | EDH, Combos und Bracket-Schätzung | Commander Spellbook, `backend.commanderspellbook.com/estimate-bracket` | nur wenn sich die Deckliste geändert hat | `edh_brackets.dart` |
-| Bild-Hashes der Kartenmotive | GitHub-Release `kartenhashes` im eigenen Repository | alle 14 Tage | `ArtHashIndex` |
-| Neueste Version der App | GitHub, `api.github.com/repos/StoveCode/Deckfux_OpenTCG/releases/latest` | höchstens einmal täglich, nur Android | `UpdateCheck` |
+| Bild-Hashes der Kartenmotive | GitHub-Release `kartenhashes` im öffentlichen Download-Repository `StoveCode/DeckFux` | alle 14 Tage | `ArtHashIndex` |
+| Neueste Version der App | GitHub, `api.github.com/repos/StoveCode/DeckFux/releases/latest` | höchstens einmal täglich, nur die Fassung von GitHub auf Android | `UpdateCheck` |
 | Kartenbilder | `cards.scryfall.io`, `images.ygoprodeck.com` | bei Bedarf oder vorab | [Kartenbilder](bilder.md) |
 
 Die Zahl im Dateinamen von Cardmarket ist die Nummer des Spiels dort: 1 für Magic, 3 für Yu-Gi-Oh (`Game.cardmarketId`). Magic braucht von Cardmarket nur die Preise, weil Scryfall zu jedem Druck die Cardmarket-Produktnummer liefert. Yu-Gi-Oh braucht zusätzlich den Katalog, um Karten den Produkten zuzuordnen ([Kartendaten](kartendaten.md#zuordnung-zu-cardmarket)).

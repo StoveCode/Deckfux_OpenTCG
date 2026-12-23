@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/app_db.dart';
 import 'app_theme.dart';
+import 'edition.dart';
 import 'host_pause.dart';
 import 'language.dart';
 
@@ -75,8 +76,9 @@ int compareVersions(String a, String b) {
 /// im Repository, mit der APK für Android als Anhang.
 ///
 /// Auf dem iPhone kommt die App aus dem App Store und lässt sich von GitHub
-/// nicht installieren. Dort ist die Prüfung ganz aus ([supported]): keine
-/// Anfrage an GitHub, kein Hinweis, kein Eintrag in den Einstellungen.
+/// nicht installieren, und eine App aus dem Play Store darf sich nur über
+/// den Store aktualisieren. Dort ist die Prüfung ganz aus ([supported]):
+/// keine Anfrage an GitHub, kein Hinweis, kein Eintrag in den Einstellungen.
 class UpdateCheck extends ChangeNotifier {
   UpdateCheck(
     this._db, {
@@ -88,7 +90,7 @@ class UpdateCheck extends ChangeNotifier {
   })  : _client = client ?? http.Client(),
         _pause = pause ?? HostPause.shared,
         _now = now ?? DateTime.now,
-        supported = supported ?? defaultTargetPlatform != TargetPlatform.iOS {
+        supported = supported ?? (appEdition.selfUpdate && defaultTargetPlatform != TargetPlatform.iOS) {
     final raw = _db.meta('update_latest');
     if (raw != null) {
       try {
@@ -97,7 +99,8 @@ class UpdateCheck extends ChangeNotifier {
     }
   }
 
-  static const repository = 'StoveCode/Deckfux_OpenTCG';
+  /// Die Versionen liegen im öffentlichen Download-Repository.
+  static const repository = downloadRepository;
   static const releasesPage = 'https://github.com/$repository/releases';
   static final latestUrl = Uri.https('api.github.com', '/repos/$repository/releases/latest');
 
@@ -113,7 +116,8 @@ class UpdateCheck extends ChangeNotifier {
   /// Die laufende Version.
   final String current;
 
-  /// Falsch auf dem iPhone: Updates kommen dort aus dem App Store.
+  /// Falsch auf dem iPhone und in der Fassung für den Play Store: Updates
+  /// kommen dort aus dem Store.
   final bool supported;
 
   AppRelease? _latest;

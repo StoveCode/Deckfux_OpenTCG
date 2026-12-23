@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../core/app_theme.dart';
+import '../core/edition.dart';
 import '../core/host_pause.dart';
 import '../scan/art_hash.dart';
 import '../scan/frame_reading.dart';
@@ -121,8 +122,10 @@ class ArtHashTable {
 }
 
 /// Die Hash-Dateien auf dem Gerät und ihr Abruf. Sie liegen als Anhang am
-/// Release „kartenhashes“ des Projekts auf GitHub (kein eigener Server) und
-/// werden von `tool/kartenhashes_test.dart` erzeugt.
+/// Release „kartenhashes“ des öffentlichen Download-Repositorys auf GitHub
+/// (kein eigener Server) und werden von `tool/kartenhashes_test.dart`
+/// erzeugt. Bis 1.35.1 lagen sie am gleichnamigen Release des Code-
+/// Repositorys; dort bleiben sie, solange ältere Versionen danach fragen.
 class ArtHashIndex {
   ArtHashIndex(this.dir, {http.Client? client, HostPause? pause})
       : _client = client,
@@ -138,7 +141,7 @@ class ArtHashIndex {
   /// Woher die Dateien kommen; Tests setzen einen Server auf dem Mac.
   static const baseUrl = String.fromEnvironment(
     'HASH_URL',
-    defaultValue: 'https://github.com/StoveCode/Deckfux_OpenTCG/releases/download/kartenhashes',
+    defaultValue: 'https://github.com/$downloadRepository/releases/download/kartenhashes',
   );
 
   /// So lange gilt eine Datei, dann wird sie neu geholt (neue Karten).

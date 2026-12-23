@@ -13,6 +13,7 @@ import '../alerts/price_alerts.dart';
 import '../core/app_backup.dart';
 import '../core/app_settings.dart';
 import '../core/app_theme.dart';
+import '../core/edition.dart';
 import '../core/grouped.dart';
 import '../core/keep_awake.dart';
 import '../core/language.dart';
@@ -1088,8 +1089,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         Group(
-          footer: tr('Kein eigener Server, kein Konto, keine Werbung. Die Liste nennt jede Verbindung der App.',
-              'No server of its own, no account, no ads. The list names every connection the app makes.'),
+          footer: tr('Kein eigener Server, kein Konto, keine Werbung. „Datenverkehr“ nennt jede Verbindung der App.',
+              'No server of its own, no account, no ads. “Network use” names every connection the app makes.'),
           children: [
             GroupRow(
               key: const ValueKey('datenverkehr'), // l10n-ok
@@ -1098,6 +1099,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: tr('Was die App wann wohin sendet', 'What the app sends, when and where'),
               onTap: () => _open(
                   () => tr('Datenverkehr', 'Network use'), () => networkInfo(context, updates: u.supported)),
+            ),
+            // Beide Stores verlangen den Link in der App.
+            GroupRow(
+              key: const ValueKey('datenschutz'), // l10n-ok
+              leading: Icon(Icons.shield_outlined, color: Theme.of(context).colorScheme.primary),
+              title: tr('Datenschutzerklärung', 'Privacy policy'),
+              subtitle: tr('Öffnet im Browser', 'Opens in the browser'),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => _openLink(privacyUrl),
+            ),
+            // Die Lizenzen von Flutter, den Paketen, der Texterkennung und
+            // der Schrift verlangen, dass ihr Text der App beiliegt.
+            GroupRow(
+              key: const ValueKey('lizenzen'), // l10n-ok
+              leading: Icon(Icons.description_outlined, color: Theme.of(context).colorScheme.primary),
+              title: tr('Lizenzen', 'Licenses'),
+              subtitle: tr('Software und Schrift in der App', 'Software and font in the app'),
+              onTap: _openLicenses,
             ),
           ],
         ),
@@ -1155,25 +1174,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
-        Group(
-          footer: tr('Der Code ist öffentlich (PolyForm Noncommercial 1.0.0): Nutzen und Ändern ist für nicht-kommerzielle Zwecke erlaubt, Verkaufen nicht. Fehler und Ideen gern als Issue auf GitHub.',
-              'The code is public (PolyForm Noncommercial 1.0.0): you may use and change it for noncommercial purposes, but not sell it. Bugs and ideas are welcome as issues on GitHub.'),
-          children: [
-            GroupRow(
-              key: const ValueKey('github'),
-              title: tr('Code auf GitHub', 'Code on GitHub'),
-              subtitle: 'github.com/${UpdateCheck.repository}',
-              leading: Icon(Icons.code, color: Theme.of(context).colorScheme.primary),
-              trailing: const Icon(Icons.open_in_new, size: 18),
-              onTap: () => _openLink('https://github.com/${UpdateCheck.repository}'),
-            ),
-          ],
-        ),
+        // In den Stores kein Weg zu Ko-fi: Geld darf dort nur über deren
+        // eigene Käufe fließen.
+        if (appEdition.donations)
         Group(
           footer: tr('Deckfux bleibt ohne Werbung und ohne Abo. Wer mag, gibt über Ko-fi einen Kaffee aus.',
               'Deckfux stays free of ads and subscriptions. If you like, you can buy me a coffee on Ko-fi.'),
           children: [
             GroupRow(
+              key: const ValueKey('kofi'),
               title: tr('Deckfux unterstützen', 'Support Deckfux'),
               subtitle: 'ko-fi.com/stovecode',
               leading: Icon(Icons.local_cafe_outlined, color: Theme.of(context).colorScheme.primary),
@@ -1184,8 +1193,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         Group(
           title: tr('Quellen', 'Sources'),
+          // Wizards verlangt seinen Hinweis im Wortlaut; er bleibt darum
+          // auch in der deutschen Oberfläche englisch.
           footer: tr('Ein privates Projekt, ohne Verbindung zu Cardmarket, Wizards of the Coast oder Konami.',
-              'A private project, not affiliated with Cardmarket, Wizards of the Coast or Konami.'),
+                  'A private project, not affiliated with Cardmarket, Wizards of the Coast or Konami.') +
+              (gameShown(Game.magic) ? '\n\n$wizardsNotice' : ''),
           // Wie „Datenverkehr“: nur die Quellen der Spiele, die die App zeigt.
           children: [
             GroupRow(title: tr('Preise und Katalog', 'Prices and catalog'), value: 'Cardmarket'),
@@ -1203,6 +1215,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Öffnet die Seite auf Ko-fi im Browser, nicht in der App.
   Future<void> _openKofi() => _openLink('https://ko-fi.com/stovecode');
+
+  /// Flutters eigene Seite mit den Lizenzen: Flutter, die Pakete und was
+  /// [registerExtraLicenses] dazu anmeldet.
+  void _openLicenses() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => LicensePage(
+        applicationName: appName,
+        applicationVersion: appVersion,
+        applicationIcon: Padding(
+          padding: const EdgeInsets.only(top: Space.l),
+          child: Image.asset('assets/fuchs.png', width: 56, height: 56, excludeFromSemantics: true),
+        ),
+      ),
+    ));
+  }
 
   /// Öffnet einen Link im Browser, nicht in der App.
   Future<void> _openLink(String url) async {
@@ -1352,7 +1379,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
               // Leise Bitte ganz unten, kein Banner (Stoves Wunsch vom 02.12.2026).
-              _KofiBubble(onTap: _openKofi),
+              // Nicht in den Stores, siehe [AppEdition.donations].
+              if (appEdition.donations) _KofiBubble(onTap: _openKofi),
             ],
           );
         },
